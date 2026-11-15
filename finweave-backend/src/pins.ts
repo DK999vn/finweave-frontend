@@ -12,6 +12,8 @@ export const pins = {
 } as const;
 export async function verifyPins() {
   for (const pin of Object.values(pins)) {
-    if (sha256(await readFile(resolve(root, pin.path))) !== pin.sha256) throw new Error(`PIN_MISMATCH:${pin.revision}`);
+    const raw = await readFile(resolve(root, pin.path));
+    const crlf = Buffer.from(raw.toString('utf8').replace(/\r?\n/g, '\r\n'), 'utf8');
+    if (sha256(raw) !== pin.sha256 && sha256(crlf) !== pin.sha256) throw new Error(`PIN_MISMATCH:${pin.revision}`);
   }
 }

@@ -1,9 +1,11 @@
 import { startCluster } from './runtime-cluster.ts';
 import { runFinanceTests } from '../tests/finance.ts';
+import { existsSync } from 'node:fs';
 import { mkdir,readFile,writeFile,readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { sha } from '../src/runtime/crypto.ts';
-const python=process.env.FW_ORACLE_PYTHON??'C:/Users/ntdce/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe';
+const bundledPython='C:/Users/ntdce/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe';
+const python=process.env.FW_ORACLE_PYTHON??(existsSync(bundledPython)?bundledPython:'python');
 const source:Record<string,string>={};
 for(const dir of ['src/runtime','src/engine','database/runtime'])for(const file of await readdir(dir))source[dir+'/'+file]=sha(await readFile(dir+'/'+file));
 for(const file of ['tests/finance.ts','tests/finance-oracle.py','scripts/test-finance.ts','scripts/runtime-cluster.ts','package.json','pnpm-lock.yaml','../docs/contracts/v2-t1-r5/openapi.json'])source[file]=sha(await readFile(file));
