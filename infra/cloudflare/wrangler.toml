@@ -14,8 +14,7 @@ compatibility_flags = ["nodejs_compat"]
 
 [vars]
 APP_ENV = "production"
-# Override in Cloudflare Dashboard -> Settings -> Variables & Secrets:
-# UPSTREAM_BACKEND_URL = "https://api.your-domain.com"
+UPSTREAM_BACKEND_URL = "https://freebsd-determines-phrases-soc.trycloudflare.com"
 ALLOWED_ORIGIN = "https://finweave.pages.dev"
 
 # Cloudflare D1 Free Binding (Create via: npx wrangler d1 create finweave-d1)
@@ -24,7 +23,7 @@ ALLOWED_ORIGIN = "https://finweave.pages.dev"
 [[d1_databases]]
 binding = "FINWEAVE_D1"
 database_name = "finweave-d1"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "3de20e46-83a1-415c-a8df-90d427dc2bcd"
 
 # Cloudflare Workers AI / KV optional placeholders (commented until enabled)
 # [[kv_namespaces]]

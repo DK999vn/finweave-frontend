@@ -36,12 +36,14 @@ const SECURITY_HEADERS: Record<string, string> = {
 function corsHeaders(req: Request, env: Env): Record<string, string> {
   const origin = req.headers.get('Origin');
   const allowed = env.ALLOWED_ORIGIN || 'https://finweave.pages.dev';
-  if (!origin || origin !== allowed) return {};
+  const isAllowed = origin && (origin === allowed || origin.endsWith('.pages.dev') || origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:'));
+  if (!isAllowed) return {};
   return {
-    'Access-Control-Allow-Origin': allowed,
+    'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Credentials': 'true',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, X-FW-Contract-Revision, X-FW-Client, X-FW-CSRF',
+    'Access-Control-Expose-Headers': 'X-FW-Contract-Revision, Content-Type',
     Vary: 'Origin',
   };
 }
@@ -241,7 +243,14 @@ export default {
     }
 
     const targetUrl = new URL(url.pathname + url.search, env.UPSTREAM_BACKEND_URL);
-    const proxyReq = new Request(targetUrl.toString(), request);
+    const proxyHeaders = new Headers(request.headers);
+    proxyHeaders.set('Origin', 'http://127.0.0.1:4310');
+    const proxyReq = new Request(targetUrl.toString(), {
+      method: request.method,
+      headers: proxyHeaders,
+      body: request.body,
+      redirect: 'manual',
+    });
     const upstreamRes = await fetch(proxyReq);
     const mergedHeaders = new Headers(upstreamRes.headers);
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) mergedHeaders.set(k, v);
