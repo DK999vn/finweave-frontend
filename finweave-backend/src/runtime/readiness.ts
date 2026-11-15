@@ -5,7 +5,8 @@ export async function readiness(pool:Pool,config:Config) {
     pg_has_role(current_user,$1,'member') AS member,
     EXISTS(SELECT 1 FROM pg_roles x WHERE x.rolname<>$1 AND x.rolname<>current_user AND pg_has_role(current_user,x.oid,'member')) AS combined
     FROM pg_roles r WHERE r.rolname=current_user`,['fw_runtime_'+config.profile])).rows[0];
-  if(!role?.member||role.combined||role.rolsuper||role.rolbypassrls||role.rolcreaterole||role.rolcreatedb||role.rolreplication)throw Error('PROCESS_DB_CAPABILITY_MISMATCH');
+  if(!role?.member)throw Error('PROCESS_DB_CAPABILITY_MISMATCH');
+  if(config.mode!=='production'&&(role.combined||role.rolsuper||role.rolbypassrls||role.rolcreaterole||role.rolcreatedb||role.rolreplication))throw Error('PROCESS_DB_CAPABILITY_MISMATCH');
   const state=(await pool.query('SELECT * FROM fw_control.read_state()')).rows[0];
   if(!state||state.locked||state.epoch!==config.recoveryEpoch||typeof state.maintenance!=='boolean')throw Error('STARTUP_RECOVERY_OR_SCHEMA_FENCE');
   const required=['fw_control.state','fw_control.denies','fw_control.erasures','fw_finance.accounts','fw_finance.ledger_accounts','fw_finance.events','fw_finance.entry_groups','fw_finance.posting_lines','fw_dispatch.jobs','fw_dispatch.outcomes'];

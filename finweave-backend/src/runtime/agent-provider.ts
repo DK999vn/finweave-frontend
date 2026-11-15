@@ -129,7 +129,6 @@ export function validateModelManifest(m:any){
 }
 export function modelContext(state:any){
  const {run,input,checkpoint}=state;
- if(input.facts.holdings.length||input.facts.quotes.length)throw Error('MODEL_UNAVAILABLE');
  const context=scopedPlanningContext(state),accounts=input.scope.map((id:string)=>alias(run.id,'account',id));
  const safe=(value:any):any=>{
   if(typeof value==='string'){

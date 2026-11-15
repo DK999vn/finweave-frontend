@@ -1,0 +1,41 @@
+# syntax=docker/dockerfile:1
+# FinWeave Backend API Container (Node 24 + Fastify + PostgreSQL 16 client)
+
+FROM node:24-alpine AS base
+WORKDIR /app/finweave-backend
+
+# Enable corepack for pnpm@11.25.0
+RUN corepack enable && corepack prepare pnpm@11.25.0 --activate
+
+# Stage 1: Install production & dev dependencies deterministically (ignore postinstall scripts like embedded-postgres on Windows)
+FROM base AS deps
+COPY finweave-backend/package.json finweave-backend/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile --ignore-scripts
+
+# Stage 2: Verify TypeScript & static pins during image build
+FROM deps AS check
+COPY finweave-backend/ ./
+COPY docs/ /app/docs/
+RUN pnpm exec tsc --noEmit
+
+# Stage 3: Minimal non-root runtime image
+FROM node:24-alpine AS runner
+WORKDIR /app/finweave-backend
+ENV NODE_ENV=production
+
+# Install postgresql16-client, curl & Tesseract OCR (vie+eng) for Linux container screenshot scanning
+RUN apk add --no-cache curl postgresql16-client tesseract-ocr tesseract-ocr-vie
+
+COPY --from=deps /app/finweave-backend/node_modules ./node_modules
+COPY finweave-backend/ ./
+COPY docs/ /app/docs/
+
+RUN chown -R node:node /app
+USER node
+
+EXPOSE 4310
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD curl -fsS http://127.0.0.1:4310/health || exit 1
+
+CMD ["node", "src/runtime/main.ts"]

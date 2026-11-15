@@ -1,6 +1,6 @@
 .transactions-page { --tx-accent: #28594a; --tx-soft: #e9f3ed; background:linear-gradient(180deg,var(--tx-soft),transparent 700px); border-radius:16px; }
 .transactions-flow { --tx-accent: #26784b; --tx-soft: #e7f5df; }
-.transactions-transfers { --tx-accent: #7550a0; --tx-soft: #eee6fa; }
+.transactions-transfers { --tx-accent: #0f766e; --tx-soft: #e6f7f5; }
 .transactions-refunds { --tx-accent: #256b9e; --tx-soft: #e1f1fd; }
 .transaction-heading {
   padding: 28px;

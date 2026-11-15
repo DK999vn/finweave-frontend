@@ -68,6 +68,34 @@
   padding: 4px 8px;
 }
 
+[data-theme='dark'] .financial-summary .asset-hero {
+  background: linear-gradient(120deg, #10201a, #152b22);
+  border-color: #213d32;
+}
+[data-theme='dark'] .financial-summary .asset-hero .muted { color: #9ab3a8; }
+[data-theme='dark'] .financial-summary .asset-hero .metric { color: #ecfdf5; }
+[data-theme='dark'] .financial-summary .metric-card {
+  background-color: var(--color-surface);
+  background-image: none;
+  border-color: var(--color-border);
+}
+[data-theme='dark'] .financial-summary .metric-card strong { color: var(--color-ink); }
+[data-theme='dark'] .financial-summary .metric-card .muted { color: var(--color-muted); }
+[data-theme='dark'] .asset-background {
+  background-image: none;
+  background-color: var(--color-surface-alt);
+  color: var(--color-ink);
+  border-color: var(--color-border);
+}
+[data-theme='dark'] .asset-background strong,
+[data-theme='dark'] .asset-background .account-value,
+[data-theme='dark'] .asset-background .muted { color: var(--color-ink); }
+[data-theme='dark'] .asset-background .avatar,
+[data-theme='dark'] .asset-background.holding-tile > .row:nth-child(2) > strong {
+  background: rgba(16, 185, 129, 0.14);
+  color: var(--color-primary);
+}
+
 @media (max-width: 639px) {
   .financial-summary .money-hero {
     background-image: linear-gradient(90deg, #003f3566, #003f351a), url('/overview/cash.png');

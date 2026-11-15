@@ -39,6 +39,7 @@ export async function executeAction(c:Command,s:Store) {
  if(c.kind==='import'){let job=result.data;const deadline=Date.now()+10000;while(job.state==='pending'||job.state==='running'){if(Date.now()>deadline)throw Error('Import đang xử lý. Giữ batch/key và kiểm tra lịch sử job; không gửi batch mới.');await new Promise(resolve=>setTimeout(resolve,250));job=(await services.getImportJob({id:job.id},queryOptions())).data;}if(job.state==='failed')throw Error('Import thất bại: '+job.errorCode+'. Chưa ghi event. Preview lại sau khi khôi phục.');}
  return result;
 }
+export const hasActionPreviewOrCommit = (key: string) => pendingPreviews.has(key) || commitRequests.has(key);
 export function settleAction(key:string){commitRequests.delete(key);pendingPreviews.delete(key);}
 export function clearPresentationDrafts(){pendingPreviews.clear();importRequests.clear();commitRequests.clear();clearImportTransport();clearOperationalDrafts();}
 export function simulatePlanningDraft(s: Store, c: Command): Store | undefined {

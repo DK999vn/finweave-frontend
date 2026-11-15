@@ -1,0 +1,44 @@
+// Grafana Alloy Configuration for FinWeave ($0 Grafana Cloud Free Tier)
+// Collects Docker container logs from FinWeave services and forwards to Grafana Cloud Loki.
+
+discovery.docker "finweave_containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "finweave_logs" {
+  targets = discovery.docker.finweave_containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(finweave-.*)"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+
+  rule {
+    target_label = "app"
+    replacement  = "finweave"
+  }
+}
+
+loki.source.docker "finweave" {
+  host             = "unix:///var/run/docker.sock"
+  targets          = discovery.relabel.finweave_logs.output
+  relabel_rules    = discovery.relabel.finweave_logs.rules
+  forward_to       = [loki.write.grafana_cloud.receiver]
+}
+
+loki.write "grafana_cloud" {
+  endpoint {
+    url = sys.env("GRAFANA_CLOUD_LOKI_URL")
+    basic_auth {
+      username = sys.env("GRAFANA_CLOUD_USER")
+      password = sys.env("GRAFANA_CLOUD_API_KEY")
+    }
+  }
+}

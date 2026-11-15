@@ -65,18 +65,21 @@ export class Identity {
     await tx.query('INSERT INTO fw_auth.sessions(id,subject_id,kind,secret_digest,csrf_digest,public_key,installation_id,epoch,recovery_epoch,expires_at,absolute_at,idle_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$10)',[id,identity.id,session.kind,this.d('session',access),this.d('csrf',csrf),key,session.installation_id,identity.epoch,recovery,new Date(expires),new Date(absolute)]);
     if(refresh) await tx.query('INSERT INTO fw_auth.refresh_tokens(digest,session_id) VALUES($1,$2)',[this.d('refresh',refresh),id]);
     await tx.context(identity.id,null);
-    const data:any={session:await this.projection(tx,{identity,session,recovery,now,bearer:null}),profile:{email:identity.email,name:identity.name},synthetic:true};
+    const synthetic = this.config.mode !== 'production';
+    const data:any={session:await this.projection(tx,{identity,session,recovery,now,bearer:null}),profile:{email:identity.email,name:identity.name},synthetic};
     if(key) data.tokens={accessToken:access,refreshToken:refresh,tokenType:'Bearer',accessExpiresAt:new Date(expires).toISOString(),refreshExpiresAt:new Date(absolute).toISOString()};
-    return {data,authority:{kind:'owner',id},...(!key?{cookies:sessionCookies(access,csrf)}:{})};
+    const secure = this.config.origin.startsWith('https://');
+    return {data,authority:{kind:'owner',id},...(!key?{cookies:sessionCookies(access,csrf,false,secure)}:{})};
   }
   async challenge(tx:Tx,identity:any,purpose:string,key:string|null,session:any=null):Promise<Delivery> {
     const id=token(), nonce=token(), code=String(randomInt(1000000)).padStart(6,'0'), expires=new Date((await tx.now())+300000).toISOString();
     await tx.query('INSERT INTO fw_auth.challenges(id,subject_id,purpose,nonce,code_digest,public_key,session_id,epoch,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[id,identity?.id??null,purpose,nonce,this.d('otp:'+id,code),key,session?.id??null,identity?.epoch??0,expires]);
-    return {data:purpose==='reauth'?{challengeId:id,expiresAt:expires,nonce,channel:'email'}:{challengeId:id,state:'challenge',expiresAt:expires,synthetic:true,nonce,channel:'email'},...(identity?{mail:{email:identity.email,challengeId:id,code}}:{})};
+    const synthetic = this.config.mode !== 'production';
+    return {data:purpose==='reauth'?{challengeId:id,expiresAt:expires,nonce,channel:'email'}:{challengeId:id,state:'challenge',expiresAt:expires,synthetic,nonce,channel:'email'},...(identity?{mail:{email:identity.email,challengeId:id,code}}:{})};
   }
   async start(tx:Tx,req:Envelope,http:FastifyRequest):Promise<Delivery|ApiError> {
     await this.control(tx); const i=req.input, email=i.email.toLowerCase(), android=http.headers['x-fw-client']==='android';
-    if(!email.endsWith('.test')) fail('BAD_REQUEST');
+    if(!/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(email)) fail('BAD_REQUEST');
     if(!['web','android'].includes(String(http.headers['x-fw-client']))) fail('BAD_REQUEST');
     if(android) { if(!i.installationPublicKey) fail('BAD_REQUEST'); publicKey(i.installationPublicKey); } else if(i.installationPublicKey!==null) fail('BAD_REQUEST');
     await tx.lock('email:'+this.d('email',email));
@@ -133,7 +136,7 @@ export class Identity {
     });
   }
   async resetRequest(tx:Tx,req:Envelope):Promise<Delivery|ApiError> {
-    await this.control(tx); const email=req.input.email.toLowerCase(); if(!email.endsWith('.test')) fail('BAD_REQUEST');
+    await this.control(tx); const email=req.input.email.toLowerCase(); if(!/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(email)) fail('BAD_REQUEST');
     const limited=await this.rate(tx,'reset:'+email); if(limited)return limited;
     return authReplay(tx,this.config,'reset-request:'+this.d('email',email),req,async()=>{
       const identity=await tx.one("SELECT * FROM fw_auth.identities WHERE email=$1 AND state IN ('active','blocked') FOR UPDATE",[email]);
@@ -188,4 +191,4 @@ export class Identity {
   }
 }
 export function cookieMap(header?:string) { const result:Record<string,string>={}; for(const pair of (header??'').split(';')) { const [key,...rest]=pair.trim().split('='); if(key&&key in result) fail('UNAUTHENTICATED',401); if(key) result[key]=rest.join('='); } return result; }
-export function sessionCookies(access:string,csrf:string,admin=false) { const name=admin?'fw_test_admin':'fw_test'; return [`${name}_session=${access}; HttpOnly; SameSite=Lax; Path=/`,`${name}_csrf=${csrf}; SameSite=Lax; Path=/`]; }
+export function sessionCookies(access:string,csrf:string,admin=false,secure=false) { const name=admin?'fw_test_admin':'fw_test'; const suffix=secure?'; Secure':''; const sameSite=secure?'; SameSite=None':'; SameSite=Lax'; const maxAge=access===''?'; Max-Age=0':''; return [`${name}_session=${access}; HttpOnly${sameSite}; Path=/${suffix}${maxAge}`,`${name}_csrf=${csrf}${sameSite}; Path=/${suffix}${maxAge}`]; }

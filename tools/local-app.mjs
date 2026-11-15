@@ -43,12 +43,17 @@ try{
  const state=JSON.parse(await readFile(statePath,'utf8'));
  const {Pool}=createRequire(resolve(backend,'package.json'))('pg');
  const pool=new Pool({connectionString:state.adminUrl,connectionTimeoutMillis:2000});
- try{await pool.query('SELECT 1');}catch{await cli(['scripts/local-runtime.ts','start']);startedDatabase=true;}finally{await pool.end();}
+ try{await pool.query('SELECT 1');}catch{await cli(['scripts/local-runtime.ts','start']);startedDatabase=true;}
+ try{
+  const {hashPassword,token}=await import('../finweave-backend/src/runtime/crypto.ts');
+  const seededPw=await hashPassword('StrongPass!2026');
+  await pool.query("INSERT INTO fw_auth.identities(id,email,name,password,state) VALUES($1,'real.owner@example.com','Nguyen Van A',$2,'active') ON CONFLICT (email) DO NOTHING",[token(),seededPw]);
+ }finally{await pool.end();}
  let modelManifest=null;
  try{const path=resolve(root,'.local/model-toolchain/finweave-model-manifest.json'),manifest=JSON.parse(await readFile(path,'utf8'));const service=await fetch('http://127.0.0.1:11434/api/version',{signal:AbortSignal.timeout(2000)});if(service.ok&&(await service.json()).version===manifest.runtimeVersion)modelManifest=path;}catch{}
  for(const profile of ['user','ops','ingestion','market','forecast','agent','retention'])launch(profile,['src/runtime/main.ts'],backend,{FW_MODE:'synthetic-local',FW_PROFILE:profile,FW_SECRET_FILE:resolve(state.dir,profile+'.json'),...(profile==='agent'&&modelManifest?{FW_MODEL_MANIFEST:modelManifest}:{})});
  await ready('http://127.0.0.1:4310/health');await ready('http://127.0.0.1:4311/health');
- launch('web',['node_modules/vite/bin/vite.js','--host','127.0.0.1'],web,{VITE_DATA_MODE:'backend',FINWEAVE_VITE_CACHE:'.local/vite-app'});
+ launch('web',['node_modules/vite/bin/vite.js','--host'],web,{VITE_DATA_MODE:'backend',FINWEAVE_VITE_CACHE:'.local/vite-app'});
  launch('admin',['node_modules/vite/bin/vite.js','--config','vite.admin.config.ts'],web,{VITE_ADMIN_DATA_MODE:'backend',FINWEAVE_VITE_CACHE:'.local/vite-app'});
  await ready('http://127.0.0.1:5173');await ready('http://127.0.0.1:4183');
  console.log('FinWeave local: http://127.0.0.1:5173');console.log('Admin: http://127.0.0.1:4183');

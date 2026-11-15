@@ -23,7 +23,7 @@ export function CashflowChart({events,scope,period,onDrill}:{events:Event[];scop
   chart.setOption({animation:!matchMedia('(prefers-reduced-motion: reduce)').matches,animationDuration:250,tooltip:{trigger:'item',renderMode:'richText',confine:true,formatter:(params:any)=>{
    if(params.dataType==='edge')return `${byName.get(params.data.source)?.label} → ${byName.get(params.data.target)?.label}\n${money(params.data.value)}`;
    const node=byName.get(params.name);return node?`${node.label}\n${money(node.value)} · ${percentage(node.value)}${node.name.startsWith('balance-')?'\n'+node.note:''}`:'';
-  }},series:[{type:'sankey',left:12,right:18,top:24,bottom:24,nodeWidth:12,nodeGap:44,nodeAlign:'left',draggable:false,layoutIterations:32,emphasis:{focus:'adjacency'},lineStyle:{color:'gradient',opacity:.28,curveness:.5},label:{color:'#26362d',fontFamily:'Segoe UI, Arial, sans-serif',fontSize:12,lineHeight:19,formatter:(params:any)=>{
+  }},series:[{type:'sankey',left:12,right:18,top:24,bottom:24,nodeWidth:12,nodeGap:44,nodeAlign:'left',draggable:false,layoutIterations:32,emphasis:{focus:'adjacency'},lineStyle:{color:'gradient',opacity:.28,curveness:.5},label:{color:'#26362d',fontFamily:'Inter, Plus Jakarta Sans, sans-serif',fontSize:12,lineHeight:19,formatter:(params:any)=>{
    const node=byName.get(params.name);return node?`${node.label}\n${money(node.value)} (${percentage(node.value)})`:'';
   }},data:graph.nodes.map(node=>({...node,value:Number(node.value),itemStyle:{color:node.color,borderWidth:0},label:{position:node.depth>=2?'left':'right',distance:8}})),links:graph.links}]});
   chart.on('click',(params:any)=>{const name=params.dataType==='edge'?params.data.target:params.name;const node=byName.get(name);if(node?.filter)onDrill(node.filter);});

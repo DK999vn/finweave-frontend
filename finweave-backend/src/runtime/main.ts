@@ -15,7 +15,7 @@ import { readiness } from './readiness.ts';
 // connection URLs or dependency messages. Supervisor sees only an opaque code.
 process.on('uncaughtException',()=>{console.error('{"safeCode":"PROCESS_CRASH"}');process.exit(1);});
 process.on('unhandledRejection',()=>{console.error('{"safeCode":"PROCESS_FAILURE"}');process.exit(1);});
-const config=await loadConfig(),pool=new Pool({connectionString:config.databaseUrl,max:config.profile==='user'?8:4,connectionTimeoutMillis:5000});
+const config=await loadConfig(),pool=new Pool({connectionString:config.databaseUrl,max:config.profile==='user'?12:4,connectionTimeoutMillis:5000});
 pool.on('error',()=>console.error('{"safeCode":"DATABASE_CONNECTION_LOST"}'));
 try {await readiness(pool,config);}catch(e){await pool.end();throw e;}
 if(!['user','ops'].includes(config.profile)) {
@@ -39,12 +39,71 @@ if(!['user','ops'].includes(config.profile)) {
 const state=(await pool.query('SELECT * FROM fw_control.state')).rows[0];
 if(state.locked||state.epoch!==config.recoveryEpoch){await pool.end();throw Error('STARTUP_RECOVERY_FENCE');}
 const mailDir=resolve(dirname(process.env.FW_SECRET_FILE!), 'mail');await mkdir(mailDir,{recursive:true});
-const app=await buildApp(config,pool,{async send(mail){await writeFile(resolve(mailDir,token()+'.json'),JSON.stringify(mail),{flag:'wx'});}},event=>console.log(JSON.stringify(event)));
+const resendKey=process.env.RESEND_API_KEY?.trim();
+const resendFrom=process.env.RESEND_FROM_EMAIL?.trim()||'FinWeave Security <onboarding@resend.dev>';
+const app=await buildApp(config,pool,{async send(mail){
+  const payload = {...mail, createdAt: new Date().toISOString()};
+  await writeFile(resolve(mailDir,token()+'.json'),JSON.stringify(payload),{flag:'wx'});
+  if(config.local||config.mode==='synthetic-local'){
+    await writeFile(resolve(mailDir,'latest-otp.json'),JSON.stringify(payload));
+  }
+  if(resendKey && mail.email){
+    const subject = mail.code ? `[FinWeave] Mã xác thực OTP của bạn: ${mail.code}` : '[FinWeave] Liên kết đặt lại mật khẩu';
+    const text = mail.code
+      ? `Xin chào,\n\nMã xác thực đăng nhập/đăng ký FinWeave của bạn là: ${mail.code}\nMã có hiệu lực trong 5 phút (Challenge: ${mail.challengeId}).\n\nNếu không phải bạn yêu cầu, vui lòng bỏ qua email này.`
+      : `Xin chào,\n\nLiên kết đặt lại mật khẩu FinWeave của bạn:\n${config.origin}/auth/reset?token=${encodeURIComponent(mail.resetToken||'')}\n\nToken khôi phục: ${mail.resetToken}\nHiệu lực: 15 phút.`;
+    await fetch('https://api.resend.com/emails',{
+      method:'POST',
+      headers:{Authorization:`Bearer ${resendKey}`,'Content-Type':'application/json'},
+      body:JSON.stringify({from:resendFrom,to:[mail.email],subject,text}),
+      signal:AbortSignal.timeout(8000),
+    }).catch(()=>{});
+  }
+}},event=>console.log(JSON.stringify(event)));
 const authProfile=config.profile as 'user'|'ops';
 await expireAuthArtifacts(pool,authProfile);
 const expiry=setInterval(()=>{void expireAuthArtifacts(pool,authProfile).catch(()=>{});},60000);expiry.unref();
-const origin=new URL(config.origin);await app.listen({host:'127.0.0.1',port:Number(origin.port)});
-console.log(`${config.profile} API synthetic-local at ${config.origin}`);
 let closing=false;
-async function close(){if(closing)return;closing=true;clearInterval(expiry);await app.close();await pool.end();}
+let inlineAgentTimer: ReturnType<typeof setInterval> | undefined;
+let inlineWorkerTimer: ReturnType<typeof setInterval> | undefined;
+if(config.profile==='user'&&(config.mode==='production'||process.env.FW_INLINE_WORKERS==='1')){
+  const inlineAgent=new AgentWorker(pool,undefined,await configuredProvider(process.env.FW_MODEL_MANIFEST));
+  const inlineForecast=new ForecastWorker(pool);
+  const inlineIngestion=new AsyncPipeline(pool,'ingestion');
+  const inlineMarket=new AsyncPipeline(pool,'market');
+  let agentBusy=false;
+  inlineAgentTimer=setInterval(()=>{
+    if(agentBusy||closing)return;
+    agentBusy=true;
+    void (async()=>{
+      try{
+        while(!closing&&await inlineAgent.runOnce().catch(()=>false)){}
+      }finally{
+        agentBusy=false;
+      }
+    })();
+  },250);
+  inlineAgentTimer.unref();
+  let workerBusy=false;
+  inlineWorkerTimer=setInterval(()=>{
+    if(workerBusy||closing)return;
+    workerBusy=true;
+    void (async()=>{
+      try{
+        await inlineForecast.runOnce().catch(()=>{});
+        await inlineIngestion.runOnce().catch(()=>{});
+        await inlineMarket.runOnce().catch(()=>{});
+      }finally{
+        workerBusy=false;
+      }
+    })();
+  },2500);
+  inlineWorkerTimer.unref();
+}
+const origin=new URL(config.origin);
+const bindHost=process.env.FW_BIND_HOST||(config.mode==='production'||!['127.0.0.1','localhost'].includes(origin.hostname)?'0.0.0.0':'127.0.0.1');
+const bindPort=Number(origin.port||process.env.PORT||(origin.protocol==='https:'?4310:4310));
+await app.listen({host:bindHost,port:bindPort});
+console.log(`${config.profile} API (${config.mode}) at http://${bindHost}:${bindPort} (origin ${config.origin})`);
+async function close(){if(closing)return;closing=true;clearInterval(expiry);if(inlineAgentTimer)clearInterval(inlineAgentTimer);if(inlineWorkerTimer)clearInterval(inlineWorkerTimer);await app.close();await pool.end();}
 process.once('SIGINT',()=>void close());process.once('SIGTERM',()=>void close());

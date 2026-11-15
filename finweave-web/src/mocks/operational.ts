@@ -6,6 +6,7 @@ import { simulateDraft } from '../domain/planning-draft';
 import { snapshot, day, plannedRows } from '../domain/selectors';
 import { currentPlanningPeriod } from '../domain/planning';
 import { reviseDraftMessage } from '../domain/draft-message';
+import { DEFAULT_STOCK_UNIVERSE } from '../services/live-market';
 const uid = (prefix: string) => prefix + '_' + crypto.randomUUID(), now = () => new Date().toISOString();
 export class OperationalFailure extends Error {
     constructor(public code: string, message: string, public status = 422) { super(message); }
@@ -15,11 +16,22 @@ export const instruments = [
     { id: 'VN_FPT', symbol: 'FPT', name: 'Công ty cổ phần FPT', exchange: 'HOSE', currency: 'VND' as const, unit: 'share' as const, supported: true },
     { id: 'VN_VCB', symbol: 'VCB', name: 'Ngân hàng Vietcombank', exchange: 'HOSE', currency: 'VND' as const, unit: 'share' as const, supported: true },
     { id: 'VN_HPG', symbol: 'HPG', name: 'Tập đoàn Hòa Phát', exchange: 'HOSE', currency: 'VND' as const, unit: 'share' as const, supported: true },
+    ...DEFAULT_STOCK_UNIVERSE
+      .filter((s) => !['FPT', 'VCB', 'HPG'].includes(s.symbol))
+      .map((s) => ({
+        id: `VN_${s.symbol}`,
+        symbol: s.symbol,
+        name: s.name,
+        exchange: s.exchange || 'HOSE',
+        currency: 'VND' as const,
+        unit: 'share' as const,
+        supported: true,
+      })),
     { id: 'US_FPT', symbol: 'FPT', name: 'Mã trùng tên ở thị trường khác', exchange: 'Ngoài thị trường hỗ trợ', currency: 'VND' as const, unit: 'share' as const, supported: false }
 ];
 export const goldProfiles = [
-    { id: 'G_RING_BUY', name: 'Nhẫn trơn 9999 · giá mua vào', product: 'Nhẫn trơn', purity: '9999', source: 'Bảng giá minh họa trong nước', side: 'buy' as const, currency: 'VND' as const, unit: 'chi' as const },
-    { id: 'G_SJC_BUY', name: 'Vàng miếng SJC 9999 · giá mua vào', product: 'Vàng miếng SJC', purity: '9999', source: 'Bảng giá minh họa trong nước', side: 'buy' as const, currency: 'VND' as const, unit: 'chi' as const }
+    { id: 'G_RING_BUY', name: 'Nhẫn trơn 9999 · giá mua vào', product: 'Nhẫn trơn', purity: '9999', source: 'Bảng giá trong nước (SJC / DOJI / PNJ)', side: 'buy' as const, currency: 'VND' as const, unit: 'chi' as const },
+    { id: 'G_SJC_BUY', name: 'Vàng miếng SJC 9999 · giá mua vào', product: 'Vàng miếng SJC', purity: '9999', source: 'Bảng giá trong nước (SJC / DOJI / PNJ)', side: 'buy' as const, currency: 'VND' as const, unit: 'chi' as const }
 ];
 const emptyState = (): OperationalState => ({ devices: [], bindings: [], support: [{ packageName: 'test.finweave.bank', name: 'Ngân hàng minh họa', parserProfileId: 'SYNTHETIC_BANK_V1', supported: true, reason: 'Chỉ thông báo tổng hợp để dựng prototype; chưa xác minh app ngân hàng thật.' }, { packageName: 'test.finweave.wallet', name: 'Ví minh họa', parserProfileId: 'SYNTHETIC_WALLET_V1', supported: true, reason: 'Chỉ dữ liệu minh họa.' }, { packageName: 'unsupported', name: 'Ngân hàng / ví khác', parserProfileId: 'UNSUPPORTED', supported: false, reason: 'Chưa có bộ đọc đã kiểm chứng. Sử dụng nhập tay hoặc CSV.' }], receipts: [], priceJobs: [], runs: [], drafts: [], dailyPriceSchedule: 'Lịch đích: 18:00 hằng ngày (GMT+7). Prototype chưa có tác vụ nền trên máy chủ.', synthetic: true });
 type Host = {
@@ -68,9 +80,17 @@ export class OperationalRepository {
                 this.advance(host);
                 result = OperationalSnapshot.parse(this.state);
                 break;
-            case 'searchInstruments':
-                result = instruments.filter(i => (i.symbol + ' ' + i.name).toLocaleLowerCase('vi').includes(input.query.toLocaleLowerCase('vi')));
+            case 'searchInstruments': {
+                const q = input.query.trim();
+                const qLower = q.toLocaleLowerCase('vi');
+                const matched = instruments.filter(i => (i.symbol + ' ' + i.name).toLocaleLowerCase('vi').includes(qLower));
+                const upperSym = q.toUpperCase();
+                if (/^[A-Z0-9]{3,5}$/.test(upperSym) && !matched.some(i => i.symbol === upperSym && i.supported)) {
+                    matched.unshift({ id: `VN_${upperSym}`, symbol: upperSym, name: `Cổ phiếu ${upperSym} (HOSE / HNX / UPCOM)`, exchange: 'HOSE', currency: 'VND' as const, unit: 'share' as const, supported: true });
+                }
+                result = matched;
                 break;
+            }
             case 'getGoldProfiles':
                 result = goldProfiles;
                 break;
@@ -327,9 +347,21 @@ export class OperationalRepository {
     private reply(request: {
         requestId: string;
     }, data: unknown, version: number) { return { contractVersion: '2.0.0', requestId: request.requestId, workspaceVersion: version, data }; }
-    private catalog(input: any) { const c = input.kind === 'stock' ? instruments.find(i => i.id === input.catalogId && i.supported) : goldProfiles.find(p => p.id === input.catalogId); if (!c)
-        fail('VALIDATION', 'Chọn mã hoặc loại vàng được hỗ trợ.'); if (input.kind === 'gold' && !input.profileConfirmed)
-        fail('VALIDATION', 'Xác nhận loại vàng, độ tinh khiết và bảng giá trước khi nhập lượng.'); return c; }
+    private catalog(input: any) {
+      if (input.kind === 'stock') {
+        let c = instruments.find(i => i.id === input.catalogId && i.supported);
+        if (!c && /^VN_[A-Z0-9]{3,5}$/.test(String(input.catalogId || ''))) {
+          const sym = String(input.catalogId).slice(3);
+          c = { id: `VN_${sym}`, symbol: sym, name: `Cổ phiếu ${sym} (HOSE / HNX / UPCOM)`, exchange: 'HOSE', currency: 'VND' as const, unit: 'share' as const, supported: true };
+        }
+        if (!c) fail('VALIDATION', 'Chọn mã hoặc loại vàng được hỗ trợ.');
+        return c;
+      }
+      const g = goldProfiles.find(p => p.id === input.catalogId);
+      if (!g) fail('VALIDATION', 'Chọn mã hoặc loại vàng được hỗ trợ.');
+      if (!input.profileConfirmed) fail('VALIDATION', 'Xác nhận loại vàng, độ tinh khiết và bảng giá trước khi nhập lượng.');
+      return g;
+    }
     private holdingData(input: any, c: any) { return { kind: input.kind, name: input.kind === 'stock' ? c.symbol : c.product, quantity: input.quantity, unit: input.kind === 'stock' ? 'share' : 'chi', market: input.kind === 'stock' ? c.exchange : c.source, product: input.kind === 'gold' ? c.product : 'Cổ phiếu', purity: input.kind === 'gold' ? c.purity : '', date: input.date, cost: input.cost ?? '' }; }
     private device(id: string) { const d = this.state.devices.find(d => d.id === id && d.status === 'active'); if (!d)
         fail('FORBIDDEN', 'Thiết bị đã thu hồi hoặc không thuộc phiên này.', 403); return d; }

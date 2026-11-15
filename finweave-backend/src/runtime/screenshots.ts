@@ -35,7 +35,8 @@ export async function screenshotOperation(tx:Tx,config:Config,a:Actor,req:Envelo
    const {category,...fields}=row,{warnings,...extracted}=original;
    if(i.mode==='auto'&&(warnings.length||jcs(fields)!==jcs(extracted)))fail('SCREENSHOT_REVIEW_REQUIRED',409);
    if(row.bankAccount!==original.bankAccount||row.bank!==original.bank)fail('SCREENSHOT_ACCOUNT_MISMATCH',409);
-   if(row.bank&&account.payload.kind!=='bank')fail('SCREENSHOT_ACCOUNT_MISMATCH',409);
+   const wallets=['ZaloPay','MoMo','VNPay','ShopeePay'];
+   if(row.bank&&!wallets.includes(row.bank)&&account.payload.kind!=='bank')fail('SCREENSHOT_ACCOUNT_MISMATCH',409);
    const previous=(await tx.query("SELECT DISTINCT payload->'content'->'normalizedFields'->>'bankAccount' AS number,payload->'content'->'normalizedFields'->>'bank' AS bank FROM fw_business.evidence WHERE workspace_id=$1 AND payload->>'sourceId'='screenshot-owner' AND payload->'content'->'normalizedFields'->>'accountId'=$2 LIMIT 30",[w.id,account.id])).rows;
    for(const p of previous)if(!accountCompatible(p.number??'',row.bankAccount)||p.bank&&row.bank&&bankIdentity(p.bank)!==bankIdentity(row.bank))fail('SCREENSHOT_ACCOUNT_MISMATCH',409);
    if(row.bankAccount&&!/[*x•]/i.test(row.bankAccount)){

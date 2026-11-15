@@ -16,6 +16,7 @@ docs/execution/evidence/
 Thumbs.db
 
 .local/
+skills/
 artifacts/android/*.apk
 artifacts/android/*.zip
 artifacts/android/**/*.apk

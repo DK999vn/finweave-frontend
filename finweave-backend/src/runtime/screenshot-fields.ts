@@ -10,16 +10,18 @@ const normalize=(s:string)=>s.normalize('NFC').replace(/[−–—﹣]/g,'-').re
  .replace(/th[d0]i\s*gian/gi,'Thoi gian').replace(/t[ad]i\s+kho[ad]n/gi,'Tai khoan')
  .replace(/n[eéèê]i\s*dung/gi,'Noi dung').replace(/th[oö]ng\s*b[d0]o/gi,'Thong bao')
  .replace(/bi[eé]'?n\s+d[eé]ng/gi,'bien dong')
+ .replace(/\b([1Il])([oO]):([oO]{2})(?=\s*-\s*\d{2}\/\d{2}\/\d{4})/g,'10:00')
  .replace(/([\dx*])[1Il](?=(?:GD|SD|ND|DEN|TU)\s*:)/gi,'$1\n')
  .replace(/(VND)[1Il](?=(?:GD|SD|ND|DEN|TU)\s*:)/gi,'$1\n')
  .replace(/\|/g,'\n');
 const validDate=(s:string)=>/^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(Date.parse(s))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
+const addDays=(iso:string,days:number)=>new Date(Date.parse(iso+'T00:00:00Z')+days*86400000).toISOString().slice(0,10);
 const amountLabel='(?:so\\s*tien(?:\\s*(?:gd|cd|giao dich|thanh toan))?|gia tri(?: giao dich)?|giao dich|transaction amount|amount|phat sinh|ps|gd)';
-const balanceTail=/(?:so\s*du(?:\s*(?:cuoi|kha dung|hien tai|con lai))?|available\s*balance|balance|sdc?|sdkd)\s*[:=]?\s*$/;
+const balanceTail=/(?:s[oö0d]\s*(?:d[uư]|dd)?(?:\s*(?:cuoi|kha dung|hien tai|con lai|vi))?|sd\s*(?:du\s*)?vi|sd\s*dur?\s*v[ilr]|available\s*balance|balance|sdc?|sdkd|t[oö0d]ng\s*(?:thu|chi|cong)|total(?:\s*(?:in|out))?)\s*[:=.]?\s*$/;
 const credit=/(?:\bghi\s*co\b|\bcredit(?:ed)?\b|\bnhan(?: duoc)?\b|\btien\s*vao\b|\bcong\s*tien\b|\bcash\s*in\b)/;
 const debit=/(?:\bghi\s*no\b|\bdebit(?:ed)?\b|\btru\s*tien\b|\btien\s*ra\b|\bda\s*(?:chi|thanh toan|chuyen)\b|\bwithdraw(?:al|n)?\b|\bcash\s*out\b)/;
 const fieldEnd=/(?:ma\s*(?:giao dich|tham chieu)|so\s*tham chieu|ref(?:erence)?(?=\s|:|$)|transaction\s*(?:id|reference)|so\s*du|balance|noi\s*dung|\bnd\s*:|description|tai\s*khoan|\btk\b|ngan\s*hang|bank\s*:|ngay\s*giao dich|thoi\s*gian)/;
-const refLabel=/(?:ma\s*(?:giao\s*dich|tham\s*chieu|gd)|so\s*tham\s*chieu|\bref(?:erence)?\b|transaction\s*(?:id|reference)|trans\s*id|trace(?:\s*id)?)\s*[:#.]?\s*/i;
+const refLabel=/(?:ma\s*(?:giao dich|tham chieu|gd)|so\s*tham chieu|\bref(?:erence)?\b|transaction\s*(?:id|reference)|trans\s*id|trace(?:\s*id)?)\s*[:#.]?\s*/i;
 // Aliases only improve display names. An unseen bank uses the same extraction path.
 const bankAliases:[string,RegExp][]=[
  ['VCB',/\b(?:vcb|vietcombank)\b/],['BIDV',/\bbidv\b/],['VietinBank',/\b(?:vietinbank|vietin bank|ctg)\b/],
@@ -29,6 +31,7 @@ const bankAliases:[string,RegExp][]=[
  ['OCB',/\bocb\b/],['SeABank',/\bseabank\b/],['Eximbank',/\beximbank\b/],['LPBank',/\b(?:lpbank|lienvietpostbank)\b/],
  ['Bac A Bank',/\bbac\s*a\s*bank\b/],['Nam A Bank',/\bnam\s*a\s*bank\b/],['Shinhan',/\bshinhan\b/],
  ['HSBC',/\bhsbc\b/],['Standard Chartered',/\bstandard\s*chartered\b/],['UOB',/\buob\b/],
+ ['ZaloPay',/\b(?:zalopay|vizalopay|vi\s*zalopay)\b/],['MoMo',/\bmomo\b/],['VNPay',/\bvnpay\b/],['ShopeePay',/\bshopeepay\b/],
 ];
 export function parseVnd(raw:string):string|null {
  let s=raw.trim();
@@ -38,24 +41,27 @@ export function parseVnd(raw:string):string|null {
  if(!/^\d+$/.test(s)&&!/^\d{1,3}(?:,\d{3})+$/.test(s)&&!/^\d{1,3}(?:\.\d{3})+$/.test(s))return null;
  s=s.replace(/[.,]/g,'').replace(/^0+(?=\d)/,'');return /^[1-9]\d{0,17}$/.test(s)?s:null;
 }
-interface MoneyCandidate {start:number;end:number;amount:string;sign:string;currency:string;context:string;repaired?:boolean}
+interface MoneyCandidate {start:number;end:number;amount:string;sign:string;currency:string;context:string;repaired?:boolean;rawMatch:string}
 function moneyCandidates(text:string):MoneyCandidate[] {
  const normalized=fold(text),items:MoneyCandidate[]=[];
  const add=(m:RegExpMatchArray,sign:string,raw:string,currency:string)=>{
   const start=m.index!,before=normalized.slice(Math.max(0,start-100),start);
   if(balanceTail.test(before)||/(?:\bphi(?: giao dich| chuyen tien)?|fee)\s*[:=]?\s*$/.test(before))return;
+  if(/\bsd\s*:\s*(?:\S+\s+)?$/i.test(before.slice(-30)))return;
+  const curFold=fold(currency);
+  if(curFold==='d'&&!sign&&!/[.,]/.test(raw)&&raw.length<4)return;
   const explicit=new RegExp(amountLabel+'\\s*[:=]?\\s*$').test(before)||credit.test(before.slice(-40))||debit.test(before.slice(-40));
   if(!sign&&!explicit)return;
   if(start>0&&/[\d.,+\-]/.test(text[start-1]))return;
-  items.push({start,end:start+m[0].length,amount:parseVnd(raw.replace(/[Oo]/g,'0'))??'',sign,currency:fold(currency),context:before.slice(-80),repaired:/[Oo]/.test(raw)});
+  items.push({start,end:start+m[0].length,amount:parseVnd(raw.replace(/[Oo]/g,'0'))??'',sign,currency:curFold,context:before.slice(-80),repaired:/[Oo]/.test(raw),rawMatch:m[0]});
  };
- const currencyMoney=/(?<![\p{L}\d.,])([+\-]?)\s*(\d[\dOo., ]{0,45}?)\s*(VND|VNĐ|USD|EUR|GBP|JPY|₫|đ)(?![\p{L}\d])/giu;
+ const currencyMoney=/(?<![\p{L}\d.,])([+\-]?)\s*(\d[\dOo., ]{0,45}?)\s*(VND|VNĐ|USD|EUR|GBP|JPY|₫|đ|d)(?![\p{L}\d])/giu;
  for(const m of text.matchAll(currencyMoney))add(m,m[1],m[2],m[3]);
  const noCurrency=new RegExp('(?:'+amountLabel+'|ghi\\s*(?:co|no)|credited|debited)\\s*[:=]?\\s*([+\\-]?)\\s*(\\d[\\d., ]{0,45})(?=\\n|$)','gim');
  for(const m of normalized.matchAll(noCurrency)){
   if(items.some(item=>item.start>=m.index!&&item.start<m.index!+m[0].length))continue;
   const offset=m[0].search(/[+\-]?\s*\d/),start=m.index!+offset;
-  items.push({start,end:m.index!+m[0].length,amount:parseVnd(m[2])??'',sign:m[1],currency:'',context:normalized.slice(Math.max(0,start-80),start)});
+  items.push({start,end:m.index!+m[0].length,amount:parseVnd(m[2])??'',sign:m[1],currency:'',context:normalized.slice(Math.max(0,start-80),start),rawMatch:m[0].slice(offset)});
  }
  return items.sort((a,b)=>a.start-b.start);
 }
@@ -104,8 +110,164 @@ function referenceFrom(text:string):{reference:string;remainder:string;overflow:
  const reference=humanSuffix>=0?token.slice(0,humanSuffix):token;
  return {reference:reference.slice(0,80).replace(/[.,;-]+$/,''),remainder:value.slice(reference.length).replace(/^[.\s]+/,''),overflow:reference.length>80};
 }
+
+interface HistoryBlock {lines:string[];sectionDate:string|null;beforeFirstHeader:boolean}
+const isStandaloneDateHeader=(line:string):string|null=>{
+ const n=fold(line).trim();
+ if(/\b\d{2}:\d{2}\b/.test(n))return null;
+ const m=n.match(/^(?:(?:hom nay|hom qua|today|yesterday)\s*[-•·]?\s*)?(\d{2})[/.\-](\d{2})[/.\-](\d{4})(?:\s*[-•·]\s*.*)?$/);
+ if(!m)return null;
+ const iso=`${m[3]}-${m[2]}-${m[1]}`;
+ return validDate(iso)?iso:null;
+};
+const isHeaderChrome=(line:string):boolean=>{
+ const n=fold(line).trim();
+ if(!n)return true;
+ if(/^\d{1,2}:\d{2}(?:\s+.*)?$/.test(n)&&!/^\d{2}\/\d{2}\/\d{4}/.test(n)&&n.length<24)return true;
+ if(/^\d{4}(?:\s+\d{3,4}){1,4}(?:\s*[v▾▼])?$/.test(n))return true;
+ if(/^(?:lich\s*s[uưd]|thong\s*tin\s*tai|q?\s*tim\s*kiem|loc\s*theo|\d+\s*giao\s*dich|thang\s*\d{1,2}\/\d{4}|tong\s*(?:thu|chi)|hien\s*so\s*du|lay\s*sao\s*ke|sao\s*ke)/.test(n))return true;
+ return false;
+};
+const isItemNoiseLine=(line:string):boolean=>{
+ const n=fold(line).trim();
+ return !n||/^(?:sd\s*:|so\s*du|sd\s*(?:du\s*)?vi|sd\s*dur?\s*v[ilr]|vi\s*zalopay|vizalopay|thanh\s*cong|0)$/.test(n);
+};
+const stripOcrLineArtifacts=(line:string):string=>line
+ .replace(/\bSD\s*:\s*(?:[\d.,Oo]+\s*)?(?:VND|VNĐ|₫|đ)?/gi,'')
+ .replace(/\bS[oö0d]\s*(?:d[uư]|dd|dur?)\s*(?:v[ií]|vi|vr|vl)?\s*:?.*$/gi,'')
+ .replace(/\b(?:Vi\s*Zalopay|ViZalopay|Th[aå]nh\s*c[oö]ng)\b/gi,'')
+ .replace(/\b\d{2}:\d{2}(?::\d{2})?\s*-\s*\d{2}\/\d{2}\/\d{4}\b/g,'')
+ .replace(/\s{2,}/g,' ')
+ .trim();
+
+function cleanHistoryDescription(lines:string[],amountTokens:string[]):string {
+ let joined=lines.map(stripOcrLineArtifacts).filter(Boolean).join(' ');
+ for(const tok of amountTokens)if(tok)joined=joined.replace(tok,' ');
+ joined=joined
+  .replace(/^[„"'`•·.,\s]+/,'')
+  .replace(/^(?:Q\s+)?T[il1]m\s+ki[eéèêế]m\b\s*/i,'')
+  .replace(/\bT[dớoöi]{1,3}:\s*/g,'Tới: ')
+  .replace(/\bNh[aåä]n\s*ti[eé]n(?:\s*t[uưừ])?\s*/gi,'Nhận tiền từ ')
+  .replace(/\bChuy[eé]n\s*ti[eé]n\/thanh\s*to[aå]n\s*d[eé]n\s*/gi,'Chuyển tiền/thanh toán đến ')
+  .replace(/\bTRA\s*TWOC\b/gi,'TRẢ TRƯỚC')
+  .replace(/\s+[„"'`•·]+$/,'')
+  .replace(/\s+/g,' ')
+  .trim();
+ return (joined||'Biến động số dư từ ảnh').slice(0,500);
+}
+
+function tryParseHistoryList(text:string,context?:{startDate:string;endDate:string}):ScreenshotRow[]|null {
+ const lines=text.split('\n').map(l=>l.trim()).filter(Boolean);
+ const signedLines=lines.filter(l=>{
+  const mc=moneyCandidates(l).filter(c=>c.amount&&(c.sign==='+'||c.sign==='-'));
+  return mc.length===1;
+ });
+ if(signedLines.length<2)return null;
+ // Never split single receipts that contain repeated "Amount:" / "So tien:" fields back-to-back.
+ if(signedLines.every(l=>new RegExp('^\\s*'+amountLabel+'\\s*[:=]','i').test(fold(l))))return null;
+ if(signedLines.some(l=>new RegExp('^\\s*'+amountLabel+'\\s*[:=]','i').test(fold(l)))&&lines.filter(l=>isStandaloneDateHeader(l)||/\b\d{2}:\d{2}\s*-\s*\d{2}\/\d{2}\/\d{4}\b/.test(l)).length===0)return null;
+
+ const nAll=fold(text);
+ const headerBank=bankAliases.find(([,pat])=>pat.test(nAll))?.[0]??'';
+ let headerAccount='';
+ for(const line of lines.slice(0,8)){
+  const acctMatch=line.match(/^\s*(\d{4}(?:\s+\d{3,4}){1,4})(?:\s*[v▾▼])?\s*$/i);
+  if(acctMatch){headerAccount=acctMatch[1].replace(/\s+/g,'');break;}
+  const explicitAcct=accountFrom(line).value;
+  if(explicitAcct){headerAccount=explicitAcct;break;}
+ }
+
+ const blocks:HistoryBlock[]=[];
+ let currentSectionDate:string|null=null;
+ let firstSectionDate:string|null=null;
+ let current:HistoryBlock|null=null;
+ let pendingTitle:string|null=null;
+ let started=false;
+
+ for(let idx=0;idx<lines.length;idx++){
+  const line=lines[idx];
+  const headerDate=isStandaloneDateHeader(line);
+  if(headerDate){
+   currentSectionDate=headerDate;
+   if(!firstSectionDate)firstSectionDate=headerDate;
+   pendingTitle=null;
+   continue;
+  }
+  const mc=moneyCandidates(line).filter(c=>c.amount&&(c.sign==='+'||c.sign==='-'));
+  if(mc.length===1){
+   started=true;
+   const withoutAmt=stripOcrLineArtifacts(line.replace(mc[0].rawMatch,'')).replace(/^[„"'`•·.,\s]+|[„"'`•·.,\s]+$/g,'');
+   const itemLines:string[]=[];
+   if(!withoutAmt&&pendingTitle){itemLines.push(pendingTitle);pendingTitle=null;}
+   else if(pendingTitle&&!current){itemLines.push(pendingTitle);pendingTitle=null;}
+   itemLines.push(line);
+   current={lines:itemLines,sectionDate:currentSectionDate,beforeFirstHeader:firstSectionDate===null};
+   blocks.push(current);
+   pendingTitle=null;
+   continue;
+  }
+  if(!started){
+   if(!isHeaderChrome(line))pendingTitle=line;
+   continue;
+  }
+  if(current){
+   if(isItemNoiseLine(line)){
+    // Next non-noise line after a transaction footer could be a wrapped title for the next row.
+    const nextLine=lines[idx+1];
+    const nextMc=nextLine?moneyCandidates(nextLine).filter(c=>c.amount&&(c.sign==='+'||c.sign==='-')):[];
+    if(!nextMc.length&&nextLine&&!isStandaloneDateHeader(nextLine)&&!isItemNoiseLine(nextLine)){
+     const afterNext=lines[idx+2];
+     const afterMc=afterNext?moneyCandidates(afterNext).filter(c=>c.amount&&(c.sign==='+'||c.sign==='-')):[];
+     if(afterMc.length===1&&!stripOcrLineArtifacts(afterNext.replace(afterMc[0].rawMatch,'')).replace(/[„"'`•·.,\s]/g,'')){
+      pendingTitle=nextLine;idx++;continue;
+     }
+    }
+    continue;
+   }
+   current.lines.push(line);
+  }
+ }
+ if(blocks.length<2)return null;
+
+ const inferredTopDate=firstSectionDate
+  ?(context?.endDate&&validDate(context.endDate)&&context.endDate>firstSectionDate&&context.endDate<=addDays(firstSectionDate,7)?context.endDate:addDays(firstSectionDate,1))
+  :'';
+
+ return blocks.slice(0,20).map((b,index)=>{
+  const blockText=b.lines.join('\n');
+  const n=fold(blockText);
+  const mc=moneyCandidates(blockText).filter(c=>c.amount&&(c.sign==='+'||c.sign==='-'));
+  const candidate=mc[0];
+  const warnings:string[]=[];
+  const amount=candidate?.amount??'';
+  if(candidate?.repaired)warnings.push('Số tiền có ký tự OCR giống chữ O đã được chuẩn hóa; cần đối chiếu với ảnh.');
+  if(!amount)warnings.push('Chưa đọc được một số tiền giao dịch VND nguyên, dương.');
+  const kind:ScreenshotRow['kind']=candidate?.sign==='+'?'income':candidate?.sign==='-'?'expense':'unknown';
+  if(kind==='unknown')warnings.push('Chưa xác định được tiền vào/ra.');
+
+  const inlineDates=[...n.matchAll(/\b(?:(\d{4})[/.\-](\d{2})[/.\-](\d{2})|(\d{2})[/.\-](\d{2})[/.\-](\d{4}))\b/g)].map(m=>m[1]?`${m[1]}-${m[2]}-${m[3]}`:`${m[6]}-${m[5]}-${m[4]}`).filter(validDate);
+  const date=inlineDates[0]??b.sectionDate??(b.beforeFirstHeader?inferredTopDate:'');
+  if(!date)warnings.push('Ngày giao dịch thiếu, không hợp lệ hoặc có nhiều ngày.');
+
+  const timeMatch=blockText.match(/\b([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?\b/);
+  const time=timeMatch?timeMatch[0]:'';
+  const ref=referenceFrom(blockText);
+  const acct=accountFrom(blockText);
+  const bankAccount=acct.value||headerAccount;
+  const bank=bankAliases.find(([,pat])=>pat.test(n))?.[0]||headerBank;
+  const description=cleanHistoryDescription(b.lines,mc.map(c=>c.rawMatch));
+  if(/that bai|khong thanh cong|failed|huy giao dich|cancelled/.test(n))warnings.push('BLOCKED: Ảnh ghi nhận giao dịch thất bại hoặc bị hủy.');
+  if(/dang xu ly|cho xu ly|pending|hoan tien|refund/.test(n))warnings.push('Trạng thái hoặc hoàn tiền cần kiểm tra riêng.');
+  return {index,amount,kind,date,time,description,reference:ref.reference,bankAccount,bank,warnings};
+ });
+}
+
 export function parseScreenshot(input:string,context?:{startDate:string;endDate:string}):ScreenshotRow[] {
  const text=normalize(input).replace(/\r/g,'').trim(),blocks=splitNotifications(text);
+ if(blocks.length===1){
+  const historyRows=tryParseHistoryList(text,context);
+  if(historyRows)return historyRows;
+ }
  const fullDates=[...text.matchAll(/\b(\d{2})[/.\-](\d{2})[/.\-](\d{4})\b/g)].map(m=>`${m[3]}-${m[2]}-${m[1]}`).filter(validDate);
  return blocks.slice(0,20).map((block,index)=>{
   const n=fold(block),money=moneyCandidates(block),warnings:string[]=[],candidate=money.length===1?money[0]:undefined;

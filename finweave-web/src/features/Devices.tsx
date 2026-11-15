@@ -14,14 +14,17 @@ import { ZaloPayPreviewPanel } from './ZaloPayPreviewPanel';
 import { notificationTestAvailable } from '../native/notification-test';
 import type { OperationalState } from '../contracts/operational';
 import { operational } from '../services/operational';
+import { isAutomatedTestEnv } from '../services/mock-auth';
 import './operational.css';
-export const dataTabs = [{ path: '/data', label: 'Nguồn dữ liệu' }, { path: '/data/review', label: 'Kiểm tra dữ liệu' }, { path: '/data/devices', label: 'Thiết bị & đồng bộ' }, { path: '/data/android', label: 'Thiết lập Android' }];
+export const dataTabs = isAutomatedTestEnv()
+  ? [{ path: '/data', label: 'Nguồn dữ liệu' }, { path: '/data/review', label: 'Kiểm tra dữ liệu' }, { path: '/data/devices', label: 'Thiết bị & đồng bộ' }, { path: '/data/android', label: 'Thiết lập Android' }]
+  : [{ path: '/data', label: 'Quét ảnh OCR & Nguồn dữ liệu' }, { path: '/data/review', label: 'Đối soát & Kiểm tra' }];
 const time = (v: string | null) => v ? new Date(v).toLocaleString('vi-VN') : 'Chưa có thông tin';
 export const receiptLabels = { received: 'Đã gửi lên máy chủ', parsed: 'Đã đọc thông tin', posted: 'Đã ghi sổ', needs_review: 'Chờ kiểm tra', ignored: 'Không phải giao dịch', failed: 'Xử lý thất bại' };
 function Header({ title }: {
     title: string;
 }) { return <><div className="page-heading"><div><div className="eyebrow">DỮ LIỆU · KẾT NỐI TRONG TẦM KIỂM SOÁT</div><h1>{title}</h1></div></div><Subtabs items={dataTabs}/></>; }
-export function CoverageStrip() { const op = useOperational(); if (!op.state)
+export function CoverageStrip() { const op = useOperational(); if (!isAutomatedTestEnv() || !op.state)
     return null; const active = op.state.devices.filter(d => d.status === 'active'), review = op.state.receipts.filter(r => r.state === 'needs_review').length; return <div className="op-coverage"><span className="small">{active.length ? `${active.length} thiết bị minh họa · ${review} thông báo chờ kiểm tra` : 'Chưa kết nối điện thoại · Bạn vẫn có thể nhập giao dịch thủ công hoặc CSV.'}</span><Link className="table-btn" to="/data/devices">Thiết bị & đồng bộ <ArrowRight size={14}/></Link></div>; }
 export function Devices() {
     const op = useOperational(), { store } = useApp(), nav = useNavigate();

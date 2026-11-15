@@ -1,0 +1,110 @@
+name: Production CI/CD & DevSecOps Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prod-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality-and-security-gate:
+    name: Backend, Frontend & Security Hygiene
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 24.22.1
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+
+      - name: Setup pnpm 11.25.0
+        uses: pnpm/action-setup@v4
+        with:
+          version: '11.25.0'
+          run_install: false
+
+      - name: Install backend dependencies
+        working-directory: finweave-backend
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Install frontend dependencies
+        working-directory: finweave-web
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Verify Backend Contract Pins & TypeScript
+        working-directory: finweave-backend
+        run: |
+          pnpm exec tsc --noEmit
+          node scripts/verify-pins.ts
+
+      - name: Run Backend Screenshot & Agent Runtime Tests
+        working-directory: finweave-backend
+        run: |
+          node --test --test-concurrency=1 tests/screenshot.test.ts tests/screenshot-banks.test.ts
+          node --test tests/agent-runtime.test.ts
+
+      - name: Run Frontend TypeScript, Vitest (140 tests) & Vite Production Build
+        working-directory: finweave-web
+        run: |
+          pnpm exec tsc --noEmit
+          pnpm exec vitest run --maxWorkers=1 --pool=threads
+          pnpm build
+
+      - name: Security Audit Hygiene Checks (Secrets, CORS & Pin Integrity)
+        run: |
+          set -e
+          # 1. Fail on accidentally committed API keys / Neon / B2 credentials
+          if grep -rnE "(AIza[0-9A-Za-z_-]{35}|postgres(ql)?:\/\/[^:\s]+:[^@\s]{8,}@|005[0-9a-f]{39})" finweave-web/src finweave-backend/src infra/; then
+            echo "ERROR: Potential credential leak detected in source files!"
+            exit 1
+          fi
+          # 2. Ensure wildcard CORS with credentials never slips in
+          if grep -rnE "origin:\s*['\"]\*['\"]" finweave-backend/src; then
+            echo "ERROR: Wildcard CORS origin detected in backend!"
+            exit 1
+          fi
+          # 3. Verify legacy violet tokens never regress in frontend stylesheets
+          if grep -rnE "#6654a4|#8172af|#7550a0|#eee6fa|#f0ecfa" finweave-web/src; then
+            echo "ERROR: Legacy violet tokens detected in frontend!"
+            exit 1
+          fi
+          echo "Security & Taste hygiene checks passed."
+
+      - name: Upload built frontend artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: finweave-web-dist
+          path: finweave-web/dist
+          retention-days: 7
+
+  deploy-cloudflare-pages:
+    name: Deploy Frontend to Cloudflare Pages ($0 Free Tier)
+    needs: quality-and-security-gate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ENABLE_CLOUDFLARE_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download built dist artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: finweave-web-dist
+          path: finweave-web/dist
+
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy finweave-web/dist --project-name=finweave

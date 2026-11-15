@@ -1,0 +1,39 @@
+# Cloudflare Pages & Workers Free Tier Configuration for FinWeave
+# Reference: SOP-PROD-01 Step 08 / Step 15 ($0 Architecture)
+#
+# Deployment split:
+# 1. Static React App (`finweave-web/dist`) -> Cloudflare Pages (unlimited bandwidth on Free plan)
+# 2. Edge Market & Proxy Worker -> Cloudflare Worker (100,000 req/day Free)
+# 3. Primary ACID Financial Ledger -> Neon PostgreSQL Free (0.5 GB, Row-Level Security preserved)
+# 4. Edge Cache / Tag-Rule Backup (Optional) -> Cloudflare D1 Free (5 GB storage, 5M reads/day)
+
+name = "finweave-edge-gateway"
+main = "worker-gateway.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+APP_ENV = "production"
+# Override in Cloudflare Dashboard -> Settings -> Variables & Secrets:
+# UPSTREAM_BACKEND_URL = "https://api.your-domain.com"
+ALLOWED_ORIGIN = "https://finweave.pages.dev"
+
+# Cloudflare D1 Free Binding (Create via: npx wrangler d1 create finweave-d1)
+# Suitable for caching live gold/stock quotes, tag rule snapshots, or Cloudflare Pages edge data.
+# Do NOT move core RLS transactional ledger out of PostgreSQL without rewriting RLS policies.
+[[d1_databases]]
+binding = "FINWEAVE_D1"
+database_name = "finweave-d1"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+# Cloudflare Workers AI / KV optional placeholders (commented until enabled)
+# [[kv_namespaces]]
+# binding = "MARKET_CACHE"
+# id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+# Cloudflare Pages project metadata (when deploying via: wrangler pages deploy finweave-web/dist --project-name finweave)
+# pages_build_output_dir = "../../finweave-web/dist"

@@ -1,7 +1,7 @@
 import { readFile,writeFile,mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { randomBytes,generateKeyPairSync } from 'node:crypto';
-import { execFile } from 'node:child_process';
+import { execFile,execSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { pg_ctl } from '@embedded-postgres/windows-x64';
 import { Pool } from 'pg';
@@ -9,6 +9,7 @@ import { startCluster } from './runtime-cluster.ts';
 import { hashPassword,seal,token,totp } from '../src/runtime/crypto.ts';
 import { FileWitness,anchorDenies,fenceRestore,reconcileRestore } from '../src/runtime/recovery.ts';
 import { migrateRuntime } from '../src/runtime/migrate.ts';
+const shortPath=(p:string)=>process.platform==='win32'?execSync(`for %I in ("${p}") do @echo %~sI`,{shell:'cmd.exe',encoding:'utf8'}).trim()||p:p;
 const statePath=resolve(process.env.FINWEAVE_TEST_RUNTIME_STATE??'.local/runtime-state.json'),command=process.argv[2];
 if(command==='init') {
   try {await readFile(statePath);throw Error('LOCAL_RUNTIME_ALREADY_INITIALIZED');} catch(e){if((e as any).code!=='ENOENT')throw e;}
@@ -34,7 +35,7 @@ if(command==='init') {
   else if(command==='start'||command==='stop') {
     const target=new URL(state.adminUrl),port=Number(target.port);
     if(target.hostname!=='127.0.0.1'||!Number.isInteger(port)||port<1||port>65535)throw Error('LOCAL_CLUSTER_BINDING_INVALID');
-    await promisify(execFile)(pg_ctl,['-D',state.cluster,'-w',command,...(command==='start'?['-l',resolve(state.dir,'postgres.log'),'-o',`-h 127.0.0.1 -p ${port} -c timezone=UTC -c max_connections=30`]:['-m','fast'])],{windowsHide:true,timeout:30000});
+    await promisify(execFile)(shortPath(pg_ctl),['-D',shortPath(state.cluster),'-w',command,...(command==='start'?['-l',resolve(shortPath(state.dir),'postgres.log'),'-o',`-h 127.0.0.1 -p ${port} -c timezone=UTC -c max_connections=30`]:['-m','fast'])],{windowsHide:true,timeout:30000});
   }
   else if(command==='migrate'){
     const admin=new Pool({connectionString:state.adminUrl,max:2});

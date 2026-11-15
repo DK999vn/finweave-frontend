@@ -12,7 +12,11 @@ export function selectOcrText(texts:string[]):{text:string;warnings:string[]} {
  const candidates=[...new Set(texts)].map(text=>{const rows=parseScreenshot(text),complete=rows.filter(r=>r.amount&&r.kind!=='unknown'&&r.date);return {text,rows,complete,score:complete.length*100-rows.reduce((s,r)=>s+r.warnings.length,0)};}).sort((a,b)=>b.score-a.score||b.text.length-a.text.length);
  const best=candidates[0],warnings:string[]=[];
  for(const other of candidates.slice(1)){if(!best.complete.length||!other.complete.length)continue;
-  if(best.complete.length!==other.complete.length||best.complete.some((r,n)=>{const p=other.complete[n];return p&&(r.amount!==p.amount||r.kind!==p.kind||r.date!==p.date||r.bankAccount&&p.bankAccount&&r.bankAccount!==p.bankAccount);}))warnings.push('Các lượt đọc ảnh không thống nhất về thông tin giao dịch; cần kiểm tra trước khi lưu.');
+  const sameRow=(r:typeof best.complete[number],p:typeof best.complete[number])=>r.amount===p.amount&&r.kind===p.kind&&r.date===p.date&&(!r.bankAccount||!p.bankAccount||r.bankAccount===p.bankAccount);
+  let cursor=0;
+  const isOrderedSubset=best.complete.length>other.complete.length&&other.complete.every(p=>{while(cursor<best.complete.length){if(sameRow(best.complete[cursor++],p))return true;}return false;});
+  if(isOrderedSubset)continue;
+  if(best.complete.length!==other.complete.length||best.complete.some((r,n)=>{const p=other.complete[n];return p&&!sameRow(r,p);}))warnings.push('Các lượt đọc ảnh không thống nhất về thông tin giao dịch; cần kiểm tra trước khi lưu.');
  }
  return {text:best?.text??'',warnings:[...new Set(warnings)]};
 }
@@ -23,17 +27,65 @@ export function decodeScreenshot(base64:string,mimeType:string) {
  if(mimeType==='image/png'?!bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):mimeType!=='image/jpeg'||bytes[0]!==255||bytes[1]!==216||bytes[2]!==255)fail('SCREENSHOT_INVALID');
  return bytes;
 }
+function detectImageMime(bytes:Buffer): 'image/png'|'image/jpeg' {
+ return bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))?'image/png':'image/jpeg';
+}
+async function recognizeWithGeminiVision(bytes:Buffer):Promise<OcrResult|null> {
+ const key=process.env.GEMINI_API_KEY?.trim();
+ if(!key)return null;
+ const model=process.env.GEMINI_OCR_MODEL?.trim()||'gemini-2.5-flash';
+ const mimeType=detectImageMime(bytes);
+ try{
+  const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,{
+   method:'POST',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({
+    contents:[{parts:[
+     {text:'Trích xuất nguyên văn toàn bộ chữ, số tiền, ngày giờ, tên ngân hàng, tài khoản nguồn/đích và nội dung chuyển khoản từ ảnh chụp màn hình ngân hàng/ví điện tử này. Giữ mỗi giao dịch trên các dòng rõ ràng, không thêm giải thích.'},
+     {inlineData:{mimeType,data:bytes.toString('base64')}},
+    ]}],
+    generationConfig:{temperature:0.1,maxOutputTokens:2048},
+   }),
+   signal:AbortSignal.timeout(12000),
+  });
+  if(!res.ok)return null;
+  const json:any=await res.json();
+  const text=String(json?.candidates?.[0]?.content?.parts?.[0]?.text||'').trim().slice(0,30000);
+  if(!text)return null;
+  return {text,engine:'gemini-vision',language:'vi'};
+ }catch{return null;}
+}
 export async function recognizeScreenshot(bytes:Buffer):Promise<OcrResult> {
- if(process.platform!=='win32')fail('OCR_UNAVAILABLE',503);
  if(active>=2)fail('SERVICE_UNAVAILABLE',503);active++;
  let dir:string|undefined;
  try {
   dir=await mkdtemp(join(tmpdir(),'finweave-ocr-'));const path=join(dir,'image');await writeFile(path,bytes,{flag:'wx'});
-  const result=await run('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',fileURLToPath(new URL('../../scripts/recognize-screenshot.ps1',import.meta.url)),'-ImagePath',path],{windowsHide:true,timeout:12000,maxBuffer:128*1024,encoding:'utf8'});
-  const value=JSON.parse(result.stdout.replace(/^\uFEFF/,''));
-  if(typeof value.text!=='string'||value.text.length>30000||typeof value.language!=='string'||value.engine!=='windows-ocr')fail('OCR_UNAVAILABLE',503);
-  const alternatives=Array.isArray(value.alternatives)?value.alternatives:[];
-  if(alternatives.length>2||alternatives.some((t:unknown)=>typeof t!=='string'||t.length>30000))fail('OCR_UNAVAILABLE',503);
-  return {...selectOcrText([value.text,...alternatives]),engine:value.engine,language:value.language};
+  if(process.platform==='win32'){
+   const result=await run('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',fileURLToPath(new URL('../../scripts/recognize-screenshot.ps1',import.meta.url)),'-ImagePath',path],{windowsHide:true,timeout:12000,maxBuffer:128*1024,encoding:'utf8'});
+   const value=JSON.parse(result.stdout.replace(/^\uFEFF/,''));
+   if(typeof value.text!=='string'||value.text.length>30000||typeof value.language!=='string'||value.engine!=='windows-ocr')fail('OCR_UNAVAILABLE',503);
+   const alternatives=Array.isArray(value.alternatives)?value.alternatives:[];
+   if(alternatives.length>2||alternatives.some((t:unknown)=>typeof t!=='string'||t.length>30000))fail('OCR_UNAVAILABLE',503);
+   return {...selectOcrText([value.text,...alternatives]),engine:value.engine,language:value.language};
+  }
+  const attempts:string[]=[];
+  for(const psm of ['6','4']){
+   try{
+    const {stdout}=await run('tesseract',[path,'stdout','-l','vie+eng','--psm',psm],{timeout:12000,maxBuffer:256*1024,encoding:'utf8'});
+    if(stdout&&stdout.trim())attempts.push(stdout.trim().slice(0,30000));
+   }catch{
+    try{
+     const {stdout}=await run('tesseract',[path,'stdout','-l','eng','--psm',psm],{timeout:12000,maxBuffer:256*1024,encoding:'utf8'});
+     if(stdout&&stdout.trim())attempts.push(stdout.trim().slice(0,30000));
+    }catch{}
+   }
+  }
+  if(attempts.length){
+   const selected=selectOcrText(attempts);
+   if(selected.text)return {...selected,engine:'tesseract-ocr',language:'vie+eng'};
+  }
+  const vision=await recognizeWithGeminiVision(bytes);
+  if(vision)return vision;
+  return fail('OCR_UNAVAILABLE',503);
  }catch{return fail('OCR_UNAVAILABLE',503);}finally{active--;if(dir)await rm(dir,{recursive:true,force:true});}
 }

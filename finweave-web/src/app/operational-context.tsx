@@ -48,8 +48,26 @@ export function OperationalProvider({ children }: {
         try {
             const result = await operational(operation, input, attempt);
             attempts.current.delete(signature);
-            if (token === epoch.current)
+            if (token === epoch.current) {
+                client.setQueryData<OperationalState | undefined>(['fw', '2.0.0', 'operational', generation], prev => {
+                    if (!prev || !result || typeof result !== 'object') return prev;
+                    if (operation === 'startAgentRun' && 'intent' in result) {
+                        const run = result as any;
+                        return { ...prev, runs: [...prev.runs.filter(r => r.id !== run.id), run] };
+                    }
+                    if (operation === 'answerAgentRun' && 'body' in result) {
+                        const draft = result as any;
+                        const runId = (input as any)?.id;
+                        return {
+                            ...prev,
+                            runs: prev.runs.map(r => r.id === runId ? { ...r, state: 'draft_ready', draftId: draft.id } : r),
+                            drafts: [...prev.drafts.filter(d => d.id !== draft.id), draft],
+                        };
+                    }
+                    return prev;
+                });
                 await refresh();
+            }
             return result;
         }
         catch (error) {
@@ -72,7 +90,7 @@ export function OperationalProvider({ children }: {
     useEffect(() => { const signature = query.data?.priceJobs.map(j => j.id + j.status).join('|') ?? ''; if (priorPrice.current && signature !== priorPrice.current && query.data?.priceJobs.some(j => !['queued', 'running'].includes(j.status)))
         void client.invalidateQueries({ queryKey: ['fw', '1.1.0'] }); priorPrice.current = signature; }, [query.data?.priceJobs, client]);
     const beginAgent = async (intent: 'goal' | 'plan' | 'investigation', goalId?: string) => { if (!store)
-        return; chat.setEditingDraftId(null);chat.setPanel(true); try {
+        return; chat.setEditingDraftId(null);if(!location.pathname.startsWith('/ai'))chat.setPanel(true); try {
         const conversationId = await chat.ensureConversation(intent === 'goal' ? 'Cùng lập mục tiêu' : intent === 'plan' ? 'Cùng lập kế hoạch' : 'Kiểm tra kế hoạch');
         await execute('startAgentRun', { conversationId, intent, goalId: goalId ?? null, context: { route: location.pathname, scope: period.scope, snapshotVersion: store.version, periodStart: period.start, periodEnd: period.end }, settings });
     }
