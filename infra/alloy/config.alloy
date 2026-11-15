@@ -42,3 +42,23 @@ loki.write "grafana_cloud" {
     }
   }
 }
+
+prometheus.scrape "finweave_backend" {
+  targets = [{
+    __address__ = "127.0.0.1:4310",
+    app         = "finweave",
+  }]
+  metrics_path    = "/metrics"
+  scrape_interval = "30s"
+  forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+}
+
+prometheus.remote_write "grafana_cloud" {
+  endpoint {
+    url = sys.env("GRAFANA_CLOUD_PROM_URL")
+    basic_auth {
+      username = sys.env("GRAFANA_CLOUD_USER")
+      password = sys.env("GRAFANA_CLOUD_API_KEY")
+    }
+  }
+}

@@ -41,6 +41,75 @@ if(state.locked||state.epoch!==config.recoveryEpoch){await pool.end();throw Erro
 const mailDir=resolve(dirname(process.env.FW_SECRET_FILE!), 'mail');await mkdir(mailDir,{recursive:true});
 const resendKey=process.env.RESEND_API_KEY?.trim();
 const resendFrom=process.env.RESEND_FROM_EMAIL?.trim()||'FinWeave Security <onboarding@resend.dev>';
+const lokiUrl=process.env.GRAFANA_CLOUD_LOKI_URL?.trim();
+const promUrl=process.env.GRAFANA_CLOUD_PROM_URL?.trim();
+const lokiUser=process.env.GRAFANA_CLOUD_USER?.trim();
+const lokiKey=process.env.GRAFANA_CLOUD_API_KEY?.trim();
+function shipToGrafanaLoki(payload:Record<string,unknown>){
+  if(!lokiUser||!lokiKey)return;
+  const auth=Buffer.from(`${lokiUser}:${lokiKey}`).toString('base64');
+  const ns=String(BigInt(Date.now())*1000000n);
+  if(lokiUrl){
+    const logBody=lokiUrl.includes('/otlp/')
+      ? {
+          resourceLogs:[{
+            resource:{
+              attributes:[
+                {key:'service.name',value:{stringValue:'finweave'}},
+                {key:'app',value:{stringValue:'finweave'}},
+                {key:'profile',value:{stringValue:config.profile}},
+                {key:'mode',value:{stringValue:config.mode||'production'}},
+              ],
+            },
+            scopeLogs:[{
+              logRecords:[{
+                timeUnixNano:ns,
+                severityText:'INFO',
+                body:{stringValue:JSON.stringify(payload)},
+              }],
+            }],
+          }],
+        }
+      : {streams:[{stream:{app:'finweave',profile:config.profile,mode:config.mode||'production'},values:[[ns,JSON.stringify(payload)]]}]};
+    void fetch(lokiUrl,{
+      method:'POST',
+      headers:{Authorization:`Basic ${auth}`,'Content-Type':'application/json'},
+      body:JSON.stringify(logBody),
+      signal:AbortSignal.timeout(5000),
+    }).catch(()=>{});
+  }
+  if(promUrl&&promUrl.includes('/otlp/')){
+    const metricBody={
+      resourceMetrics:[{
+        resource:{
+          attributes:[
+            {key:'service.name',value:{stringValue:'finweave'}},
+            {key:'app',value:{stringValue:'finweave'}},
+            {key:'profile',value:{stringValue:config.profile}},
+          ],
+        },
+        scopeMetrics:[{
+          metrics:[
+            {
+              name:'finweave_up',
+              gauge:{dataPoints:[{asInt:'1',timeUnixNano:ns}]},
+            },
+            {
+              name:'finweave_memory_rss_bytes',
+              gauge:{dataPoints:[{asInt:String(process.memoryUsage().rss),timeUnixNano:ns}]},
+            },
+          ],
+        }],
+      }],
+    };
+    void fetch(promUrl,{
+      method:'POST',
+      headers:{Authorization:`Basic ${auth}`,'Content-Type':'application/json'},
+      body:JSON.stringify(metricBody),
+      signal:AbortSignal.timeout(5000),
+    }).catch(()=>{});
+  }
+}
 const app=await buildApp(config,pool,{async send(mail){
   const payload = {...mail, createdAt: new Date().toISOString()};
   await writeFile(resolve(mailDir,token()+'.json'),JSON.stringify(payload),{flag:'wx'});
@@ -59,7 +128,7 @@ const app=await buildApp(config,pool,{async send(mail){
       signal:AbortSignal.timeout(8000),
     }).catch(()=>{});
   }
-}},event=>console.log(JSON.stringify(event)));
+}},event=>{console.log(JSON.stringify(event));shipToGrafanaLoki({...event,ts:new Date().toISOString()});});
 const authProfile=config.profile as 'user'|'ops';
 await expireAuthArtifacts(pool,authProfile);
 const expiry=setInterval(()=>{void expireAuthArtifacts(pool,authProfile).catch(()=>{});},60000);expiry.unref();

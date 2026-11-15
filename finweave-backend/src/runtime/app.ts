@@ -37,7 +37,13 @@ userOperations.push(...screenshotOperations);
 export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(event:SafeEvent)=>void=()=>{},ports:{recognizeScreenshot?:ScreenshotRecognizer}={}) {
   if(!['user','ops'].includes(config.profile))throw Error('WORKER_HAS_NO_PUBLIC_HTTP');
   const app=Fastify({logger:false,bodyLimit:256*1024,trustProxy:false,requestTimeout:30000});
-  app.addHook('onResponse',async(_req,res)=>{telemetry(safeEvent(config.profile,res.statusCode,res.elapsedTime));});
+  const httpRequestsTotal:Record<string,number>={};
+  app.addHook('onResponse',async(_req,res)=>{
+    const ev=safeEvent(config.profile,res.statusCode,res.elapsedTime);
+    const key=`${ev.profile}|${ev.statusClass}|${ev.latencyBucket}`;
+    httpRequestsTotal[key]=(httpRequestsTotal[key]??0)+1;
+    telemetry(ev);
+  });
   let cachedMarket: { at: number; data: any } | null = null;
   const runtimeStateDir = process.env.FW_SECRET_FILE ? dirname(process.env.FW_SECRET_FILE) : tmpdir();
   const tagRulesFile = resolve(runtimeStateDir, 'tag-rules.json');
@@ -51,6 +57,31 @@ export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(
     return res.code(204).send();
   });
   app.get('/health',async()=>{try {const r=await pool.query('SELECT * FROM fw_control.read_state()');return {healthy:!r.rows[0].locked&&!r.rows[0].maintenance};}catch{return {healthy:false};}});
+  app.get('/metrics',async(_req,res)=>{
+    let dbHealthy=0;
+    try{const r=await pool.query('SELECT * FROM fw_control.read_state()');dbHealthy=!r.rows[0].locked&&!r.rows[0].maintenance?1:0;}catch{dbHealthy=0;}
+    const lines=[
+      '# HELP finweave_up FinWeave backend process availability (1 = up)',
+      '# TYPE finweave_up gauge',
+      'finweave_up 1',
+      '# HELP finweave_db_healthy PostgreSQL readiness state (1 = healthy, 0 = unhealthy)',
+      '# TYPE finweave_db_healthy gauge',
+      `finweave_db_healthy ${dbHealthy}`,
+      '# HELP finweave_process_uptime_seconds Process uptime in seconds',
+      '# TYPE finweave_process_uptime_seconds gauge',
+      `finweave_process_uptime_seconds ${Math.floor(process.uptime())}`,
+      '# HELP finweave_process_resident_memory_bytes Resident set size memory in bytes',
+      '# TYPE finweave_process_resident_memory_bytes gauge',
+      `finweave_process_resident_memory_bytes ${process.memoryUsage().rss}`,
+      '# HELP finweave_http_requests_total Total HTTP responses grouped by profile, status_class, and latency_bucket',
+      '# TYPE finweave_http_requests_total counter',
+    ];
+    for(const [key,count] of Object.entries(httpRequestsTotal)){
+      const [profile,statusClass,latencyBucket]=key.split('|');
+      lines.push(`finweave_http_requests_total{profile="${profile}",status_class="${statusClass}",latency_bucket="${latencyBucket}"} ${count}`);
+    }
+    return res.header('Content-Type','text/plain; version=0.0.4; charset=utf-8').send(lines.join('\n')+'\n');
+  });
   app.get('/v2/market/live',async(http)=>{
     const now=Date.now();
     const symsParam=String((http.query as any)?.symbols||'');
