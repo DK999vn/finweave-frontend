@@ -12,6 +12,7 @@ docs/execution/evidence/
 **/test-results/
 **/playwright-report/
 **/.vercel/
+**/.wrangler/
 .DS_Store
 Thumbs.db
 
