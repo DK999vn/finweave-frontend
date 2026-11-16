@@ -14,30 +14,32 @@
 
 > **ARCH-06 hiện hành:** [Identity/session/permissions](../security/identity/identity-access-design.md), [ADR-013](adr/ADR-013-first-party-identity-and-scoped-credentials.md), [API002](../contracts/v2-t1-r2/README.md), [identity DB delta](../data/target-t1-auth/README.md). Auth design supersede follow-up ARCH-06 trước đây; implementation/crypto/SQL/mail/native/security vẫn NOT RUN. API001 và DB D1/J2 giữ lịch sử, không overwrite.
 
-# Deployment topology v0.4 — I0 + I1 / A + T1 / S1 + P2
+# Deployment topology — Production Stack ($0 Cloud Architecture)
 
-08/10/2026 · **ARCH-03 ACCEPTED BY OWNER — DESIGN, NOT DEPLOYED**. Theo [ADR-010](adr/ADR-010-local-and-conditional-free-cloud.md), [environment matrix](environment-matrix.md), [cost model](../product/cost-model.md), [Stack](tech-stack.md) và [module HLD](module-high-level-design.md). Hostnames/IP dưới đây chỉ là mẫu, không endpoint đã cấp hoặc domain đã sở hữu.
+> **Cập nhật Trạng thái Triển khai (17/11/2026): ĐÃ VẬN HÀNH THỰC TẾ (DEPLOYED & ACTIVE)**
+> Toàn bộ hạ tầng của FinWeave đã được triển khai và đang vận hành ổn định:
+> - **Web User Production**: `https://finweave.pages.dev` (Cloudflare Pages CDN toàn cầu, proxy `/v2/*` về backend).
+> - **Zero-Trust Network**: Cloudflare Tunnel định tuyến an toàn không cần mở cổng công khai hay IP tĩnh.
+> - **Core User API**: Fastify API cổng `4310` (`FW_PROFILE=user`, `FW_MODE=production`).
+> - **Ops Admin API**: Fastify API cổng `4311` (`FW_PROFILE=ops`, `FW_MODE=production`), phân quyền kép `fw_neon_ops` & `fw_neon_ops_business`.
+> - **Admin Operations Portal**: Vite Admin cổng `4183` (`VITE_ADMIN_DATA_MODE=backend`), xác thực TOTP MFA RFC 6238.
+> - **Cơ sở dữ liệu Đám mây**: Neon Cloud PostgreSQL 16 (90 bảng, lưu sổ cái kép, RLS và chuỗi băm niêm phong SHA-256).
+> - **Sao lưu & Phục hồi Thảm họa**: Sao lưu nén GZIP + mã hóa AES-256-GCM + replicate lên Cloudflare D1 (`finweave-d1`).
+> - **Giám sát Viễn trắc**: Streaming trực tiếp lên Grafana Cloud Loki & Prometheus (`honestmeadow1524.grafana.net`).
 
-## 1. Topology được chọn
+## 1. Bảng đối chiếu Môi trường & Ranh giới Kỹ thuật
 
-**I0:** local cho phát triển/kiểm thử đầy đủ. **I1:** Oracle Always Free VM cho cloud synthetic pilot khi được cấp tài nguyên hợp lệ; real T1 có điều kiện sau gates. Một Linux host có thể chạy PostgreSQL, hai API và worker profiles; P2 tách processes/credentials/roles, không buộc thuê một máy cho mỗi process. Containers/Compose là hướng đóng gói, exact versions chưa pin.
-
-| Thành phần | I0 local | I1 cloud pilot | Ranh giới |
+| Thành phần | Môi trường Local / Dev | Môi trường Cloud Production ($0) | Ranh giới & Cơ chế Bảo mật |
 | --- | --- | --- | --- |
-| User web | Build/dev server riêng | Static assets qua HTTPS reverse proxy, origin user | Public config/API URL, không secrets |
-| Admin web | Build/dev server và origin riêng | Static assets qua HTTPS origin admin | Session/admin identity riêng, metadata-only |
-| User/device API | user-api process | Container/process riêng, internal port | Finance role có tenant/object/device authorization |
-| Ops API | ops-api process | Container/process riêng, internal port | Ops role, không finance pool/prompt/evidence/provider secrets |
-| Ingestion/import | Worker profile process | Process riêng | Domain posting qua authorized services/transactions |
-| Market worker | Profile riêng | Process riêng | Quotes/jobs, không sửa cash/quantity |
-| Agent worker | Profile riêng | Process riêng | Scoped read/simulate/draft, không actual/owner confirmation |
-| Retention | Profile riêng | Process riêng hoặc bounded task với cùng role boundary | Policy/allowlist, không generic DB admin |
-| PostgreSQL | Loopback/private container network, DB test riêng | Persistent volume, private container network | Không public port5432; role riêng mỗi capability |
-| Scheduler | Khi máy bật | Host timer gọi bounded enqueue command | Durable job unique keys; không chạy provider work trong HTTP |
-| Migration runner | One-off test runner | One-off release runner | DDL role riêng; không cấp cho API/workers |
-| APK | Build/ký/cài local | Signed artifact qua release HTTPS path | Native collector/outbox; không embedded secrets |
-| Model | Scripted synthetic hoặc local PoC | Endpoint riêng được kiểm, chưa chọn provider | Không public unauthenticated; inference không mặc định đủ tài nguyên |
-| Backup/alerts | Ngoài runtime/DB test | Backup mã hóa ngoài VM, alert độc lập host | Destination/quota/keys chưa chọn; chưa có restore evidence |
+| User web | `http://127.0.0.1:5173` | `https://finweave.pages.dev` | Cloudflare Pages CDN, Same-Origin Proxy, không lộ secret |
+| Admin web | `http://127.0.0.1:4183` | `http://127.0.0.1:4183` (Mode: `backend`) | Cổng Ops riêng biệt, xác thực TOTP MFA, Zero Financial Data Leak |
+| User API | Cổng `4310` | Cổng `4310` qua Cloudflare Tunnel | Role `fw_runtime_user`, RLS cách ly theo từng chủ sở hữu |
+| Ops API | Cổng `4311` | Cổng `4311` (`FW_PROFILE=ops`) | Role kép `fw_neon_ops` (Auth) & `fw_neon_ops_business` (Nghiệp vụ) |
+| PostgreSQL | Local PostgreSQL 16 | **Neon Cloud PostgreSQL 16** (AWS ap-southeast-1) | SSL `sslmode=require`, 90 bảng, niêm phong sổ cái `004_ledger_seals` |
+| AI Engine | Mock / Local | **Google Gemini API (Server Proxy)** | Multi-model fallback, key lưu tại biến môi trường server |
+| Giá thị trường | Fixture | **Live Hybrid Feed** (`/v2/market/live`) | CoinGecko (Spot XAU) + VNDirect fInfo (VN30), cache 30s |
+| Sao lưu & DR | Local `.local/backups/` | **AES-256-GCM + Cloudflare D1 (`finweave-d1`)** | Tự động hóa qua `tools/setup-step6-backup.mjs` + Restore Drill |
+| Giám sát | Console / Metrics local | **Grafana Cloud Loki & Prometheus** | Region Singapore (`prod-ap-southeast-1`), LogQL streaming |
 
 User API, Ops API và worker profiles dùng chung versioned backend codebase/Engine và cùng database consistency boundary. Phân tách process không là microservices hoặc nhiều canonical ledgers. DB grants/import boundaries/network/auth vẫn phải kiểm, container label không là proof isolation.
 

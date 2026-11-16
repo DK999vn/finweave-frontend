@@ -1,6 +1,9 @@
-> Baseline v3 — 07/10/2026: hướng dẫn bên dưới chỉ dành cho frontend demo cũ, không triển khai toàn hệ thống. Xem [Deployment topology](architecture/deployment-topology.md) và [topology hiện hành; nguồn Tech Stack ở root đã bị xóa](architecture/deployment-topology.md) cho ba giao diện/API/DB/scheduler. Vercel Hobby cần tuân thủ giới hạn personal non-commercial; không có deploy nào trong lượt sửa tài liệu.
+> [!WARNING]
+> **TÀI LIỆU LỊCH SỬ (DEPRECATED)**: Hướng dẫn này thuộc giai đoạn prototype tĩnh cũ (tháng 10/2026).
+> Hiện tại hệ thống FinWeave đã chính thức phát hành trên **Cloudflare Pages (`https://finweave.pages.dev`)** kết nối trực tiếp với cụm backend Fastify và Neon Cloud PostgreSQL qua Cloudflare Tunnel.
+> Vui lòng tham khảo tài liệu chính thức: [HUONG-DAN-DEPLOY-0-DONG.md](HUONG-DAN-DEPLOY-0-DONG.md) và [FinWeave-Production-Architecture-Report.md](FinWeave-Production-Architecture-Report.md).
 
-# Đưa FinWeave lên GitHub và liên kết Vercel
+# Đưa FinWeave lên GitHub và liên kết Vercel (Lưu trữ Lịch sử)
 
 Repo đề xuất: **finweave-frontend**, tài khoản GitHub **DK999vn**. Repo riêng tư vẫn có thể dùng để xuất bản frontend demo qua Vercel. Hướng dẫn này dành cho repo mới, trống, chưa có README/commit.
 

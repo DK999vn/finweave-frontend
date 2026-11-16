@@ -2,7 +2,7 @@
   "revision": "FW-OPS-001",
   "baseRevision": "FW-API-T1-D1J2-005",
   "baseSha256": "35ebbbabd8d6dbc6f19cc9a123c2c6c2df3e1d0a3046c16d795adc9ed8b81802",
-  "contractSha256": "9b7b6a0f2d3f073361727415d1d10de9a8bc3c0fb4a580536a9833e5768620f3",
+  "contractSha256": "faed84007e756a5a230020227971f9d2764c1095e4bfb8c9f88de96f0dfa8c27",
   "frontendChanged": false,
   "frontendIntegration": "BE19_PENDING",
   "catalogue": [

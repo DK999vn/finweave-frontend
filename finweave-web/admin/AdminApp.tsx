@@ -1,100 +1,584 @@
-import { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { NavLink, Navigate, useLocation } from 'react-router';
-import { Activity, Users, Database, Workflow, Gauge, Package, ShieldAlert, RefreshCw, LogOut, ShieldCheck } from 'lucide-react';
-import { Button, Badge, Modal, Empty } from '../src/components/ui';
-import { adminGateway,adminDataMode,reauthenticateAdmin } from './api';
+import { Activity, Users, Database, Workflow, ShieldAlert, Bot, RefreshCw, LogOut, ShieldCheck } from 'lucide-react';
+import { Button, Modal } from '../src/components/ui';
+import { adminGateway, adminDataMode, reauthenticateAdmin, adminTelemetry, type TelemetryReadResult } from './api';
+import { deriveSignals, type TelemetrySample, type DerivedSignals } from './telemetry';
+import { label, time, type JobItem } from './labels';
 import type { AdminSessionDTO, OpsState, OpsActionInput, OpsPreviewDTO } from './contracts';
-const pages = [{ path: 'overview', label: 'Tổng quan vận hành', icon: Activity }, { path: 'accounts', label: 'Tài khoản & thiết bị', icon: Users }, { path: 'sources', label: 'Nguồn & bộ đọc', icon: Database }, { path: 'jobs', label: 'Tác vụ', icon: Workflow }, { path: 'quotas', label: 'Hạn mức', icon: Gauge }, { path: 'releases', label: 'Phiên bản Android', icon: Package }, { path: 'incidents', label: 'Sự cố & nhật ký', icon: ShieldAlert }];
-const label: Record<string, string> = { enabled: 'Đang bật', disabled: 'Đã tắt', degraded: 'Cần kiểm tra', queued: 'Đang chờ', running: 'Đang chạy', failed: 'Thất bại', succeeded: 'Hoàn tất', paused: 'Tạm dừng', active: 'Hoạt động', suspended: 'Tạm ngừng', online: 'Có kết nối', offline: 'Mất kết nối', unknown: 'Chưa xác định', open: 'Đang mở', resolved: 'Đã xử lý', warning: 'Cảnh báo', critical: 'Nghiêm trọng', info: 'Thông tin', price_refresh: 'Cập nhật giá', ingestion: 'Tiếp nhận dữ liệu', sync: 'Đồng bộ', retry_job: 'Thử lại tác vụ', disable_source: 'Tắt nguồn' };
-const time = (value: string | null) => value ? new Date(value).toLocaleString('vi-VN') : 'Chưa có';
-const Status = ({ value }: {
-    value: string;
-}) => <Badge tone={['failed', 'critical'].includes(value) ? 'error' : ['degraded', 'warning', 'paused', 'offline', 'unknown'].includes(value) ? 'warning' : ['disabled', 'suspended'].includes(value) ? 'unknown' : ''}>{label[value] ?? value}</Badge>;
+
+import { OverviewPage } from './pages/OverviewPage';
+import { AiEnginePage } from './pages/AiEnginePage';
+import { SourcesPage } from './pages/SourcesPage';
+import { JobsPage } from './pages/JobsPage';
+import { AccountsPage } from './pages/AccountsPage';
+import { AuditPage } from './pages/AuditPage';
+
+const pages = [
+  { path: 'overview', label: 'Tổng quan & Giám sát', icon: Activity },
+  { path: 'ai', label: 'AI Engine', icon: Bot },
+  { path: 'sources', label: 'Nguồn & bộ đọc', icon: Database },
+  { path: 'jobs', label: 'Tác vụ', icon: Workflow },
+  { path: 'accounts', label: 'Tài khoản & thiết bị', icon: Users },
+  { path: 'audit', label: 'Kiểm toán & sự cố', icon: ShieldAlert },
+];
+
 export function AdminApp() {
-    const [reauthOpen,setReauthOpen]=useState(false);
-    const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[mfaCode,setMfaCode]=useState(''),[notice,setNotice]=useState('');
-    const [session, setSession] = useState<AdminSessionDTO | null>(null), [state, setState] = useState<OpsState | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState(''), [action, setAction] = useState<Omit<OpsActionInput, 'reason'> | null>(null), [reason, setReason] = useState(''), [preview, setPreview] = useState<OpsPreviewDTO | null>(null), [jobFilter, setJobFilter] = useState('all'), [accountSearch, setAccountSearch] = useState(''), [sourceFilter, setSourceFilter] = useState('all'), [detail, setDetail] = useState<OpsState['jobs'][number] | null>(null);
-    const latch = useRef(false), identity = useRef<string | null>(null), confirmKey = useRef<string | null>(null), location = useLocation();
-    const page = location.pathname.split('/')[2] ?? 'overview', title = pages.find(p => p.path === page)?.label ?? 'Tổng quan vận hành';
-    const load = async () => { if (!session)
-        return; try {
-        setError('');
-        const result = await adminGateway.snapshot(session.id);
-        if (identity.current === session.id)
-            setState(result);
-    }
-    catch (e) {
-        if (identity.current === session.id) {
-            setError((e as Error).message);
-            if ((e as {
-                code?: string;
-            }).code === 'UNAUTHENTICATED') {
-                setSession(null);
-                setState(null);
-                identity.current = null;
-            }
-        }
-    } };
-    const logout = () => { const id = session?.id; identity.current = null; setSession(null); setState(null); setPreview(null); setAction(null); setDetail(null); confirmKey.current = null; if (id)
-        void adminGateway.signOut(id).catch(e=>setError((e as Error).message)); };
-    useEffect(() => { if (!session)
-        return; identity.current = session.id; void load(); const timer = setTimeout(logout, Math.max(0, session.expiresAt - Date.now())); const poll=adminDataMode==='backend'?setInterval(()=>void load(),3000):undefined;return () => {clearTimeout(timer);clearInterval(poll);}; }, [session?.id]);
-    useEffect(() => { document.title = 'FinWeave Admin · ' + title; document.getElementById('admin-main')?.focus(); }, [page]);
-    const openAction = (value: Omit<OpsActionInput, 'reason'>) => { setAction(value); setReason(''); setPreview(null); confirmKey.current = null; setError(''); };
-    const submit = async () => { if (!session || !action || latch.current)
-        return; latch.current = true; setBusy(true); setError(''); try {
-        if (!preview) {
-            const captured=session.id;const result = await adminGateway.preview(session.id, { ...action, reason });
-            if(identity.current!==captured)return;setPreview(result);
-            confirmKey.current = crypto.randomUUID();
-        }
-        else {
-            const result=await adminGateway.confirm(session.id, preview, confirmKey.current!);if((result as any).disposition==='accepted')setNotice('Máy chủ đã tiếp nhận yêu cầu. Theo dõi nhật ký để biết đã áp dụng hoặc bị từ chối.');
-            await load();
-            if(identity.current!==session.id)return;setAction(null);
-            setPreview(null);
-            confirmKey.current = null;
-        }
-    }
-    catch (e) {
+  const [reauthOpen, setReauthOpen] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [mfaCode, setMfaCode] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const [session, setSession] = useState<AdminSessionDTO | null>(null);
+  const [state, setState] = useState<OpsState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  // Modals & Action confirmation state
+  const [action, setAction] = useState<Omit<OpsActionInput, 'reason'> | null>(null);
+  const [reason, setReason] = useState('');
+  const [preview, setPreview] = useState<OpsPreviewDTO | null>(null);
+  const [detail, setDetail] = useState<JobItem | null>(null);
+
+  // Telemetry HUD state
+  const [currentSample, setCurrentSample] = useState<TelemetrySample | null>(null);
+  const [prevSample, setPrevSample] = useState<TelemetrySample | null>(null);
+  const [telemetryState, setTelemetryState] = useState<'ok' | 'unavailable' | 'loading'>('loading');
+  const [telemetryReason, setTelemetryReason] = useState<string | undefined>();
+  const [historyRps, setHistoryRps] = useState<number[]>([]);
+
+  const latch = useRef(false);
+  const identity = useRef<string | null>(null);
+  const confirmKey = useRef<string | null>(null);
+  const location = useLocation();
+
+  const currentPath = location.pathname.split('/')[2] ?? 'overview';
+  const currentTitle = pages.find(p => p.path === currentPath)?.label ?? 'Tổng quan & Giám sát';
+
+  const loadSnapshot = useCallback(async () => {
+    if (!session) return;
+    try {
+      setError('');
+      const result = await adminGateway.snapshot(session.id);
+      if (identity.current === session.id) {
+        setState(result);
+      }
+    } catch (e) {
+      if (identity.current === session.id) {
         setError((e as Error).message);
-        if (['VERSION_CONFLICT', 'PREVIEW_EXPIRED'].includes((e as {
-            code?: string;
-        }).code ?? '')) {
-            setPreview(null);
-            confirmKey.current = null;
-            await load();
+        if ((e as { code?: string }).code === 'UNAUTHENTICATED') {
+          setSession(null);
+          setState(null);
+          identity.current = null;
         }
+      }
     }
-    finally {
-        latch.current = false;
-        setBusy(false);
-    } };
-    if (!session)
-        return <main className="admin-login"><div className="admin-login-card stack"><div className="admin-brand"><span>FW</span><strong>FinWeave <small>Operations</small></strong></div><h1>Quản trị vận hành</h1><p>Không gian riêng để theo dõi nguồn dữ liệu, tác vụ, hạn mức và phiên bản ứng dụng.</p><div className="notice info"><ShieldCheck size={18}/> Phiên minh họa chỉ chứa metadata tổng hợp. Không dùng tài khoản hoặc dữ liệu tài chính cá nhân.</div>{adminDataMode!=='synthetic_mock'&&<><div className="field"><label htmlFor="admin-email">Email quản trị</label><input id="admin-email" type="email" value={email} onChange={e=>setEmail(e.target.value)}/></div><div className="field"><label htmlFor="admin-password">Mật khẩu</label><input id="admin-password" type="password" value={password} onChange={e=>setPassword(e.target.value)}/></div><div className="field"><label htmlFor="admin-mfa">Mã MFA</label><input id="admin-mfa" inputMode="numeric" value={mfaCode} onChange={e=>setMfaCode(e.target.value)}/></div></>}{error && <div className="notice error" role="alert">{error}</div>}<Button variant="primary" disabled={busy} onClick={async () => { if (latch.current)
-            return; latch.current = true; setBusy(true); try {
-            const next = await adminGateway.signIn(adminDataMode==='synthetic_mock'?undefined:{email,password,mfaCode});setPassword('');setMfaCode('');
-            setSession(next);
+  }, [session]);
+
+  const loadTelemetry = useCallback(async () => {
+    try {
+      const res: TelemetryReadResult = await adminTelemetry.read();
+      if (res.state === 'ok' && res.sample) {
+        setPrevSample(prev => {
+          if (prev && res.sample) {
+            const sig = deriveSignals(prev, res.sample);
+            setHistoryRps(h => [...h.slice(-19), sig.requestsPerSec]);
+          }
+          return res.sample;
+        });
+        setCurrentSample(res.sample);
+        setTelemetryState('ok');
+        setTelemetryReason(undefined);
+      } else {
+        setTelemetryState('unavailable');
+        setTelemetryReason(res.reason);
+      }
+    } catch (err) {
+      setTelemetryState('unavailable');
+      setTelemetryReason((err as Error).message);
+    }
+  }, []);
+
+  const logout = () => {
+    const id = session?.id;
+    identity.current = null;
+    setSession(null);
+    setState(null);
+    setPreview(null);
+    setAction(null);
+    setDetail(null);
+    confirmKey.current = null;
+    if (id) {
+      void adminGateway.signOut(id).catch(e => setError((e as Error).message));
+    }
+  };
+
+  useEffect(() => {
+    if (!session) return;
+    identity.current = session.id;
+    void loadSnapshot();
+    void loadTelemetry();
+
+    const timer = setTimeout(logout, Math.max(0, session.expiresAt - Date.now()));
+    const pollInterval = adminDataMode === 'backend' ? 15000 : 30000;
+    const poll = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadSnapshot();
+        void loadTelemetry();
+      }
+    }, pollInterval);
+
+    return () => {
+      clearTimeout(timer);
+      clearInterval(poll);
+    };
+  }, [session?.id, loadSnapshot, loadTelemetry]);
+
+  useEffect(() => {
+    document.title = 'FinWeave Admin · ' + currentTitle;
+    document.getElementById('admin-main')?.focus();
+  }, [currentTitle]);
+
+  const openAction = (value: Omit<OpsActionInput, 'reason'>) => {
+    setAction(value);
+    setReason('');
+    setPreview(null);
+    confirmKey.current = null;
+    setError('');
+  };
+
+  const submitAction = async () => {
+    if (!session || !action || latch.current) return;
+    latch.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      if (!preview) {
+        const captured = session.id;
+        const result = await adminGateway.preview(session.id, { ...action, reason });
+        if (identity.current !== captured) return;
+        setPreview(result);
+        confirmKey.current = crypto.randomUUID();
+      } else {
+        const result = await adminGateway.confirm(session.id, preview, confirmKey.current!);
+        if ((result as { disposition?: string }).disposition === 'accepted') {
+          setNotice('Máy chủ đã tiếp nhận yêu cầu. Theo dõi nhật ký để biết đã áp dụng hoặc bị từ chối.');
         }
-        catch (e) {
-            setError((e as Error).message);
-        }
-        finally {
-            latch.current = false;
-            setBusy(false);
-        } }}>{adminDataMode==='synthetic_mock'?'Mở phiên quản trị minh họa':'Đăng nhập quản trị'}</Button><p className="small muted">Xác thực và kiểm quyền máy chủ thật cần được kết nối trước khi phát hành.</p></div></main>;
-    return <div className="admin-shell"><a href="#admin-main" className="skip">Đến nội dung vận hành</a><aside className="admin-sidebar"><div className="admin-brand"><span>FW</span><strong>FinWeave <small>Operations</small></strong></div><nav aria-label="Điều hướng quản trị">{pages.map(p => <NavLink key={p.path} to={'/admin/' + p.path}><p.icon size={19}/>{p.label}</NavLink>)}</nav><div className="admin-sidebar-footer"><Badge tone="warning">Môi trường minh họa</Badge><Button variant="ghost" onClick={logout}><LogOut size={17}/>Đăng xuất</Button></div></aside><div className="admin-body"><header className="admin-header"><span><ShieldCheck size={16}/> Phiên admin riêng · metadata vận hành</span>{adminDataMode==='backend'&&<Button onClick={()=>{setPassword('');setMfaCode('');setReauthOpen(true);}}>Xác thực lại</Button>}<Button disabled={busy} onClick={() => void load()}><RefreshCw size={16}/>Làm mới</Button></header><main id="admin-main" className="admin-main stack" tabIndex={-1}><div className="page-heading"><div><div className="eyebrow">FINWEAVE / OPERATIONS</div><h1>{title}</h1></div><span className="meta muted">{state?.build} · {state ? time(state.asOf) : 'Đang tải'}</span></div>{notice&&<p className="notice info" role="status">{notice}</p>}{error && !action && <p className="notice error" role="alert">{error}</p>}{!state ? <p role="status">Đang tải dữ liệu vận hành…</p> : <>
-  {page === 'overview' && <><section className="admin-metrics">{[{ label: 'Nguồn đang bật', value: state.sources.filter(s => s.status === 'enabled').length, icon: Database }, { label: 'Tác vụ chờ / đang chạy', value: state.jobs.filter(j => ['queued', 'running'].includes(j.state)).length, icon: Workflow }, { label: 'Sự cố đang mở', value: state.incidents.filter(i => i.status === 'open').length, icon: ShieldAlert }, { label: 'Thiết bị đã biết', value: state.accounts.reduce((n, a) => n + a.devices.length, 0), icon: Users }].map(m => <article className="card" key={m.label}><div className="row between"><span className="small muted">{m.label}</span><m.icon size={20}/></div><strong>{m.value}</strong></article>)}</section><div className="admin-grid"><section className="card stack"><h2>Sức khỏe nguồn dữ liệu</h2>{state.sources.map(s => <div className="list-row" key={s.id}><div><strong>{s.name}</strong><p className="small muted">{s.errorCode ?? 'Không ghi nhận lỗi'} · {s.parserVersion}</p></div><Status value={s.status}/></div>)}<NavLink className="btn" to="/admin/sources">Mở quản lý nguồn</NavLink></section><section className="card stack"><h2>Hạn mức hiện tại</h2>{state.quotas.map(q => <div key={q.id}><div className="row between"><span>{q.name}</span><strong>{q.used}/{q.limit}</strong></div><progress aria-label={q.name} max={q.limit || 1} value={q.used}/><p className="meta muted">Đặt lại {time(q.resetAt)}</p></div>)}<NavLink className="btn" to="/admin/quotas">Xem hạn mức</NavLink></section></div><section className="card stack"><h2>Tác vụ cần xử lý</h2>{state.jobs.filter(j => j.state === 'failed').map(j => <div className="list-row" key={j.id}><div><strong>{j.id}</strong><p className="small muted">{label[j.type]} · {j.errorCode}</p></div><Button onClick={() => openAction({ action: 'retry_job', id: j.id, expectedVersion: j.version })}>Xem tác động thử lại</Button></div>)}</section></>}
-  {page === 'accounts' && <section className="card stack"><div className="field"><label htmlFor="ops-account-id">Tìm bằng mã tài khoản SaaS hoặc workspace chính xác</label><input id="ops-account-id" value={accountSearch} onChange={e => setAccountSearch(e.target.value.trim())} placeholder="SAAS_001 hoặc WORKSPACE_001"/></div><p className="small muted">Chỉ mã định danh và trạng thái hỗ trợ. Không có email, số tài khoản ngân hàng, số dư hoặc giao dịch.</p>{state.accounts.filter(a => !accountSearch || a.id === accountSearch || a.workspaceId === accountSearch).map(a => <article className="admin-record" key={a.id}><div className="row between"><strong>{a.id}</strong><Status value={a.status}/></div><p className="small muted">Workspace {a.workspaceId}</p>{a.devices.map(d => <div className="list-row" key={d.id}><div><strong>{d.id}</strong><p className="small muted">{d.appVersion} · báo trạng thái {time(d.lastSeen)}</p></div><Status value={d.health}/></div>)}</article>)}{accountSearch && !state.accounts.some(a => a.id === accountSearch || a.workspaceId === accountSearch) && <Empty title="Không có mã khớp chính xác"/>}</section>}
-  {page === 'sources' && <section className="card stack"><div className="field admin-filter"><label htmlFor="ops-source-filter">Trạng thái nguồn</label><select id="ops-source-filter" value={sourceFilter} onChange={e => setSourceFilter(e.target.value)}><option value="all">Tất cả</option><option value="enabled">Đang bật</option><option value="degraded">Cần kiểm tra</option><option value="disabled">Đã tắt</option></select></div>{state.sources.filter(s => sourceFilter === 'all' || s.status === sourceFilter).map(s => <article className="admin-record stack" key={s.id}><div className="row between"><h2>{s.name}</h2><Status value={s.status}/></div><dl className="admin-details"><dt>Mã nguồn / package</dt><dd>{s.id} / {s.packageName}</dd><dt>Bộ đọc</dt><dd>{s.parserVersion}</dd><dt>Khả năng tương thích</dt><dd>{s.appCompatibility}</dd><dt>Liên kết bị ảnh hưởng</dt><dd>{s.bindings}</dd><dt>Cập nhật thành công gần nhất</dt><dd>{time(s.lastSuccess)}</dd><dt>Mã lỗi</dt><dd>{s.errorCode ?? 'Không có'}</dd></dl><Button disabled={s.status === 'disabled'} onClick={() => openAction({ action: 'disable_source', id: s.id, expectedVersion: s.version })}>Tắt nguồn có xác nhận</Button></article>)}<p className="small muted">Bật lại nguồn, chỉnh parser hoặc phát hành parser mới cần quy trình phát hành riêng.</p></section>}
-  {page === 'jobs' && <section className="card stack"><div className="field admin-filter"><label htmlFor="ops-job-filter">Trạng thái tác vụ</label><select id="ops-job-filter" value={jobFilter} onChange={e => setJobFilter(e.target.value)}><option value="all">Tất cả</option>{['queued', 'running', 'failed', 'succeeded', 'paused'].map(s => <option value={s} key={s}>{label[s]}</option>)}</select></div><div className="table-wrap"><table><caption className="sr-only">Metadata tác vụ vận hành</caption><thead><tr><th>Tác vụ</th><th>Nguồn</th><th>Trạng thái</th><th>Lần thử / lease</th><th>Mã lỗi</th><th>Thao tác</th></tr></thead><tbody>{state.jobs.filter(j => jobFilter === 'all' || j.state === jobFilter).map(j => <tr key={j.id}><td><Button variant="ghost" onClick={() => setDetail(j)}>{j.id}</Button><p className="meta muted">{label[j.type]}</p></td><td>{j.sourceId}</td><td><Status value={j.state}/></td><td>{j.attempts}<p className="meta muted">{j.leaseUntil ? time(j.leaseUntil) : 'Không có lease'}</p></td><td>{j.errorCode ?? '—'}</td><td><Button disabled={j.state !== 'failed' || !!j.leaseUntil && Date.parse(j.leaseUntil) > Date.now() || state.sources.find(s => s.id === j.sourceId)?.status === 'disabled'} onClick={() => openAction({ action: 'retry_job', id: j.id, expectedVersion: j.version })}>Thử lại</Button></td></tr>)}</tbody></table></div><p className="small muted">Chỉ thử lại tác vụ thất bại, không còn lease và nguồn chưa bị tắt. Không có thao tác ép thành công.</p></section>}
-  {page === 'quotas' && <section className="card stack"><h2>Theo dõi sử dụng</h2><p>Hạn mức chỉ để đọc. Không có thao tác tăng chi phí, đổi nhà cung cấp hoặc tự mua thêm.</p>{state.quotas.map(q => <article className="admin-record" key={q.id}><div className="row between"><h3>{q.name}</h3><strong>{q.used}/{q.limit}</strong></div><progress aria-label={q.name} value={q.used} max={q.limit || 1}/><p className="small muted">Đặt lại {time(q.resetAt)} · Hết thời gian chờ: {q.cooldownUntil ? time(q.cooldownUntil) : 'Không trong thời gian chờ'}</p></article>)}</section>}
-  {page === 'releases' && <section className="card stack"><h2>Phiên bản APK & khả năng tương thích</h2>{state.releases.map(r => <article className="admin-record stack" key={r.id}><div className="row between"><h3>{r.versionName}</h3><Badge tone="warning">{r.testState === 'not_run' ? 'Chưa kiểm trên thiết bị' : r.testState === 'passed' ? 'Đã kiểm' : 'Kiểm tra thất bại'}</Badge></div><p>{r.channel} · {r.compatibility}</p>{r.artifact ? <><p className="small break">SHA-256 {r.artifact.sha256}</p><p className="small break">Danh tính ký {r.artifact.signingFingerprint}</p><a className="btn" href={r.artifact.url}>Tải APK đã công bố</a></> : <p className="notice">Chưa có APK đã ký, mã kiểm tra tệp hoặc bằng chứng cài / cập nhật trên điện thoại thật.</p>}</article>)}<div className="table-wrap"><table><thead><tr><th>Hạng mục</th><th>Trạng thái</th></tr></thead><tbody>{['Cài APK đã ký', 'Cập nhật giữ nguyên danh tính ký', 'Quyền đọc thông báo', 'Hàng đợi khi mất mạng / khởi động lại', 'Thu hồi / đăng xuất / đổi tài khoản', 'TalkBack và cỡ chữ lớn'].map(t => <tr key={t}><td>{t}</td><td>Chưa chạy trên thiết bị</td></tr>)}</tbody></table></div></section>}
-  {page === 'incidents' && <><section className="card stack"><h2>Sự cố</h2>{state.incidents.map(i => <div className="list-row" key={i.id}><div><strong>{i.id} · {i.code}</strong><p className="small muted">{i.sourceId ?? 'Hệ thống'} · {time(i.createdAt)}</p></div><div className="row"><Status value={i.severity}/><Status value={i.status}/></div></div>)}</section><section className="card stack"><h2>Nhật ký thao tác quản trị</h2>{state.audit.length ? state.audit.slice().reverse().map(a => <article className="admin-record" key={a.id}><div className="row between"><strong>{label[a.action]} · {a.objectId}</strong><Badge>Hoàn tất</Badge></div><p className="small">Lý do: {a.reason}</p><p className="meta muted">{a.actorId} · v{a.fromVersion} → v{a.toVersion} · {time(a.at)} · {a.requestId}</p></article>) : <p className="small muted">Chưa có thao tác. Nhật ký được tạo sau khi xác nhận thành công.</p>}</section></>}
-  {!pages.some(p => p.path === page) && <Navigate to="/admin/overview" replace/>}
- </>}</main></div>
- {action && <Modal open onClose={() => { setAction(null); setPreview(null); }} title={label[action.action]} description="Thao tác vận hành có kiểm tra phiên bản và lưu nhật ký. Không thay dữ liệu tài chính cá nhân."><form className="stack" onSubmit={e => { e.preventDefault(); void submit(); }}><p>Đối tượng {action.id} · v{action.expectedVersion}</p><div className="field"><label htmlFor="ops-reason">Lý do thao tác *</label><textarea id="ops-reason" required minLength={3} maxLength={300} rows={3} value={reason} onChange={e => { setReason(e.target.value); setPreview(null); confirmKey.current = null; }} placeholder="Chỉ ghi lý do vận hành, không nhập dữ liệu tài chính riêng hoặc thông tin bí mật."/></div>{preview && <div className="notice info stack"><strong>Tác động sau khi xác nhận</strong><p>{preview.impact}</p><p className="meta muted">Dữ liệu v{preview.snapshotVersion} · hết hạn {time(preview.expiresAt)} · mã {preview.digest.slice(0, 12)}</p></div>}{error && <div className="notice error" role="alert">{error}</div>}<div className="dialog-footer"><Button type="button" onClick={() => { setAction(null); setPreview(null); }}>Đóng</Button><Button variant="primary" type="submit" disabled={busy || reason.trim().length < 3}>{busy ? 'Đang xử lý…' : preview ? 'Xác nhận thao tác' : 'Xem tác động'}</Button></div></form></Modal>}
- {reauthOpen&&<Modal open onClose={()=>setReauthOpen(false)} title="Xác thực lại quản trị" description="Mật khẩu và mã MFA mới để xác nhận thao tác có quyền cao."><form className="stack" onSubmit={async e=>{e.preventDefault();if(latch.current)return;latch.current=true;setBusy(true);try{await reauthenticateAdmin(password,mfaCode);setReauthOpen(false);setPassword('');setMfaCode('');setError('');}catch(e){setError((e as Error).message);}finally{latch.current=false;setBusy(false);}}}><div className="field"><label htmlFor="reauth-password">Mật khẩu</label><input id="reauth-password" type="password" required value={password} onChange={e=>setPassword(e.target.value)}/></div><div className="field"><label htmlFor="reauth-mfa">Mã MFA</label><input id="reauth-mfa" required inputMode="numeric" value={mfaCode} onChange={e=>setMfaCode(e.target.value)}/></div>{error&&<p role="alert">{error}</p>}<Button type="submit" disabled={busy}>Xác nhận</Button></form></Modal>}
- {detail && <Modal open onClose={() => setDetail(null)} title={'Tác vụ ' + detail.id} description="Thông tin vận hành đã giới hạn, không có payload tài chính hoặc thông báo thô."><dl className="admin-details"><dt>Loại</dt><dd>{label[detail.type]}</dd><dt>Nguồn</dt><dd>{detail.sourceId}</dd><dt>Trạng thái</dt><dd>{label[detail.state]}</dd><dt>Yêu cầu lúc</dt><dd>{time(detail.requestedAt)}</dd><dt>Cập nhật lúc</dt><dd>{time(detail.updatedAt)}</dd><dt>Số lần thử</dt><dd>{detail.attempts}</dd><dt>Mã yêu cầu</dt><dd>{detail.requestId}</dd><dt>Mã lỗi đã lọc</dt><dd>{detail.errorCode ?? 'Không có'}</dd></dl></Modal>}
- </div>;
+        await loadSnapshot();
+        if (identity.current !== session.id) return;
+        setAction(null);
+        setPreview(null);
+        confirmKey.current = null;
+      }
+    } catch (e) {
+      setError((e as Error).message);
+      if (['VERSION_CONFLICT', 'PREVIEW_EXPIRED'].includes((e as { code?: string }).code ?? '')) {
+        setPreview(null);
+        confirmKey.current = null;
+        await loadSnapshot();
+      }
+    } finally {
+      latch.current = false;
+      setBusy(false);
+    }
+  };
+
+  const signals = currentSample ? deriveSignals(prevSample, currentSample) : null;
+  const isBackend = adminDataMode === 'backend';
+
+  // LOGIN SCREEN
+  if (!session) {
+    return (
+      <main className="admin-login">
+        <div className="admin-login-card stack">
+          <div className="admin-brand">
+            <span>FW</span>
+            <strong>
+              FinWeave <small>Operations</small>
+            </strong>
+          </div>
+          <h1>Quản trị vận hành</h1>
+          <p>Không gian kiểm soát an toàn nguồn dữ liệu, tác vụ async, AI engine và giám sát viễn trắc.</p>
+
+          <div className={`notice ${isBackend ? 'success' : 'info'}`}>
+            <ShieldCheck size={18} /> {isBackend ? 'MÁY CHỦ PRODUCTION THẬT: Đang kết nối trực tiếp Cổng Ops 4311 & Neon PostgreSQL. Yêu cầu mật khẩu quản trị và mã 2 lớp TOTP MFA.' : 'Phiên minh họa chỉ chứa metadata tổng hợp. Không dùng tài khoản hoặc dữ liệu tài chính cá nhân.'}
+          </div>
+
+          {!isBackend && (
+            <Button
+              variant="primary"
+              disabled={busy}
+              onClick={async () => {
+                if (latch.current) return;
+                latch.current = true;
+                setBusy(true);
+                try {
+                  const next = await adminGateway.signIn();
+                  setSession(next);
+                } catch (e) {
+                  setError((e as Error).message);
+                } finally {
+                  latch.current = false;
+                  setBusy(false);
+                }
+              }}
+            >
+              Mở phiên quản trị minh họa
+            </Button>
+          )}
+
+          {isBackend && (
+            <>
+              <div className="field">
+                <label htmlFor="admin-email">Email quản trị</label>
+                <input
+                  id="admin-email"
+                  type="email"
+                  value={email}
+                  onChange={e => setEmail(e.target.value)}
+                  placeholder="operator@ops.test"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="admin-password">Mật khẩu</label>
+                <input
+                  id="admin-password"
+                  type="password"
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="admin-mfa">Mã MFA</label>
+                <input
+                  id="admin-mfa"
+                  inputMode="numeric"
+                  value={mfaCode}
+                  onChange={e => setMfaCode(e.target.value)}
+                  placeholder="6 chữ số TOTP"
+                />
+              </div>
+              {error && <div className="notice error" role="alert">{error}</div>}
+              <Button
+                variant="primary"
+                disabled={busy || !email || !password || !mfaCode}
+                onClick={async () => {
+                  if (latch.current) return;
+                  latch.current = true;
+                  setBusy(true);
+                  try {
+                    const next = await adminGateway.signIn({ email, password, mfaCode });
+                    setPassword('');
+                    setMfaCode('');
+                    setSession(next);
+                  } catch (e) {
+                    setError((e as Error).message);
+                  } finally {
+                    latch.current = false;
+                    setBusy(false);
+                  }
+                }}
+              >
+                Đăng nhập quản trị
+              </Button>
+            </>
+          )}
+
+          <p className="small muted">{isBackend ? 'Hệ thống Ops phân quyền đa người dùng với vai trò độc lập fw_neon_ops & fw_neon_ops_business.' : 'Xác thực và kiểm quyền máy chủ thật cần được kết nối trước khi phát hành.'}</p>
+        </div>
+      </main>
+    );
+  }
+
+  // AUTHENTICATED DASHBOARD SHELL
+  return (
+    <div className="admin-shell">
+      <a href="#admin-main" className="skip">
+        Đến nội dung vận hành
+      </a>
+
+      {/* SIDEBAR NAVIGATION */}
+      <aside className="admin-sidebar">
+        <div className="admin-brand">
+          <span>FW</span>
+          <strong>
+            FinWeave <small>Operations</small>
+          </strong>
+        </div>
+
+        <nav aria-label="Điều hướng quản trị">
+          {pages.map(p => (
+            <NavLink key={p.path} to={'/admin/' + p.path}>
+              <p.icon size={19} />
+              {p.label}
+            </NavLink>
+          ))}
+        </nav>
+
+        <div className="admin-sidebar-footer">
+          <span className={`badge ${isBackend ? 'tone-healthy' : 'tone-warning'}`}>
+            {isBackend ? 'Máy chủ Production' : 'Môi trường minh họa'}
+          </span>
+          <Button variant="ghost" onClick={logout}>
+            <LogOut size={17} />
+            Đăng xuất
+          </Button>
+        </div>
+      </aside>
+
+      {/* MAIN CONTENT AREA */}
+      <div className="admin-body">
+        <header className="admin-header">
+          <span>
+            <ShieldCheck size={16} /> Phiên admin riêng · Zero-Trust metadata
+          </span>
+          <div className="row wrap">
+            {isBackend && (
+              <Button
+                onClick={() => {
+                  setPassword('');
+                  setMfaCode('');
+                  setReauthOpen(true);
+                }}
+              >
+                Xác thực lại
+              </Button>
+            )}
+            <Button disabled={busy} onClick={() => { void loadSnapshot(); void loadTelemetry(); }}>
+              <RefreshCw size={16} />
+              Làm mới
+            </Button>
+          </div>
+        </header>
+
+        <main id="admin-main" className="admin-main stack" tabIndex={-1}>
+          <div className="page-heading">
+            <div>
+              <div className="eyebrow">FINWEAVE / OPERATIONS</div>
+              <h1>{currentTitle}</h1>
+            </div>
+            <span className="meta muted">
+              {state?.build} · {state ? time(state.asOf) : 'Đang tải'}
+            </span>
+          </div>
+
+          {notice && <p className="notice info" role="status">{notice}</p>}
+          {error && !action && <p className="notice error" role="alert">{error}</p>}
+
+          {!state ? (
+            <p role="status">Đang tải dữ liệu vận hành…</p>
+          ) : (
+            <>
+              {currentPath === 'overview' && (
+                <OverviewPage
+                  state={state}
+                  sample={currentSample}
+                  signals={signals}
+                  telemetryState={telemetryState}
+                  telemetryReason={telemetryReason}
+                  historyRps={historyRps}
+                  onRefreshTelemetry={loadTelemetry}
+                  openAction={openAction}
+                />
+              )}
+
+              {currentPath === 'ai' && (
+                <AiEnginePage
+                  state={state}
+                  isBackendMode={isBackend}
+                  telemetrySample={currentSample}
+                  openAction={openAction}
+                />
+              )}
+
+              {currentPath === 'sources' && (
+                <SourcesPage state={state} openAction={openAction} />
+              )}
+
+              {currentPath === 'jobs' && (
+                <JobsPage
+                  state={state}
+                  openAction={openAction}
+                  onSelectDetail={setDetail}
+                />
+              )}
+
+              {currentPath === 'accounts' && (
+                <AccountsPage state={state} />
+              )}
+
+              {currentPath === 'audit' && (
+                <AuditPage state={state} isBackendMode={isBackend} />
+              )}
+
+              {/* ROUTE REDIRECTS FOR LEGACY 7-TAB PATHS */}
+              {currentPath === 'quotas' && <Navigate to="/admin/ai" replace />}
+              {currentPath === 'releases' && <Navigate to="/admin/overview" replace />}
+              {currentPath === 'incidents' && <Navigate to="/admin/audit" replace />}
+              {!pages.some(p => p.path === currentPath) && (
+                <Navigate to="/admin/overview" replace />
+              )}
+            </>
+          )}
+        </main>
+      </div>
+
+      {/* ACTION MODAL (Preview -> Confirm) */}
+      {action && (
+        <Modal
+          open
+          onClose={() => {
+            setAction(null);
+            setPreview(null);
+          }}
+          title={label[action.action]}
+          description="Thao tác vận hành có kiểm tra phiên bản và lưu nhật ký. Không thay dữ liệu tài chính cá nhân."
+        >
+          <form
+            className="stack"
+            onSubmit={e => {
+              e.preventDefault();
+              void submitAction();
+            }}
+          >
+            <p>
+              Đối tượng {action.id} · v{action.expectedVersion}
+            </p>
+            <div className="field">
+              <label htmlFor="ops-reason">Lý do thao tác *</label>
+              <textarea
+                id="ops-reason"
+                required
+                minLength={3}
+                maxLength={300}
+                rows={3}
+                value={reason}
+                onChange={e => {
+                  setReason(e.target.value);
+                  setPreview(null);
+                  confirmKey.current = null;
+                }}
+                placeholder="Chỉ ghi lý do vận hành, không nhập dữ liệu tài chính riêng hoặc thông tin bí mật."
+              />
+            </div>
+            {preview && (
+              <div className="notice info stack">
+                <strong>Tác động sau khi xác nhận</strong>
+                <p>{preview.impact}</p>
+                <p className="meta muted">
+                  Dữ liệu v{preview.snapshotVersion} · hết hạn {time(preview.expiresAt)} · mã {preview.digest.slice(0, 12)}
+                </p>
+              </div>
+            )}
+            {error && <div className="notice error" role="alert">{error}</div>}
+            <div className="dialog-footer">
+              <Button
+                type="button"
+                onClick={() => {
+                  setAction(null);
+                  setPreview(null);
+                }}
+              >
+                Đóng
+              </Button>
+              <Button
+                variant="primary"
+                type="submit"
+                disabled={busy || reason.trim().length < 3}
+              >
+                {busy ? 'Đang xử lý…' : preview ? 'Xác nhận thao tác' : 'Xem tác động'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* REAUTHENTICATE MFA MODAL */}
+      {reauthOpen && (
+        <Modal
+          open
+          onClose={() => setReauthOpen(false)}
+          title="Xác thực lại quản trị"
+          description="Mật khẩu và mã MFA mới để xác nhận thao tác có quyền cao."
+        >
+          <form
+            className="stack"
+            onSubmit={async e => {
+              e.preventDefault();
+              if (latch.current) return;
+              latch.current = true;
+              setBusy(true);
+              try {
+                await reauthenticateAdmin(password, mfaCode);
+                setReauthOpen(false);
+                setPassword('');
+                setMfaCode('');
+                setError('');
+              } catch (err) {
+                setError((err as Error).message);
+              } finally {
+                latch.current = false;
+                setBusy(false);
+              }
+            }}
+          >
+            <div className="field">
+              <label htmlFor="reauth-password">Mật khẩu</label>
+              <input
+                id="reauth-password"
+                type="password"
+                required
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="reauth-mfa">Mã MFA</label>
+              <input
+                id="reauth-mfa"
+                required
+                inputMode="numeric"
+                value={mfaCode}
+                onChange={e => setMfaCode(e.target.value)}
+              />
+            </div>
+            {error && <p role="alert" className="notice error">{error}</p>}
+            <Button type="submit" disabled={busy}>
+              Xác nhận
+            </Button>
+          </form>
+        </Modal>
+      )}
+
+      {/* JOB DETAIL MODAL */}
+      {detail && (
+        <Modal
+          open
+          onClose={() => setDetail(null)}
+          title={'Tác vụ ' + detail.id}
+          description="Thông tin vận hành đã giới hạn, không có payload tài chính hoặc thông báo thô."
+        >
+          <dl className="admin-details">
+            <dt>Loại</dt>
+            <dd>{label[detail.type] ?? detail.type}</dd>
+            <dt>Nguồn</dt>
+            <dd>{detail.sourceId}</dd>
+            <dt>Trạng thái</dt>
+            <dd>{label[detail.state] ?? detail.state}</dd>
+            <dt>Yêu cầu lúc</dt>
+            <dd>{time(detail.requestedAt)}</dd>
+            <dt>Cập nhật lúc</dt>
+            <dd>{time(detail.updatedAt)}</dd>
+            <dt>Số lần thử</dt>
+            <dd>{detail.attempts}</dd>
+            <dt>Mã yêu cầu</dt>
+            <dd>{detail.requestId}</dd>
+            <dt>Mã lỗi đã lọc</dt>
+            <dd>{detail.errorCode ? label[detail.errorCode] ?? detail.errorCode : 'Không có'}</dd>
+          </dl>
+        </Modal>
+      )}
+    </div>
+  );
 }

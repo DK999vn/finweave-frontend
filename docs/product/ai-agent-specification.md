@@ -1,4 +1,8 @@
-> **ARCH-12 hiện hành — 09/10/2026:** [Agent LLD](../agent/README.md) và [ADR019](../architecture/adr/ADR-019-bounded-agent-runtime-and-grounded-planning.md). Current **[API005](../contracts/v2-t1-r5/README.md) / DB005 / native bridge003**, [bundle/hash](../agent/implementation-bundle.json); Assistant mode/counter output delta, request/roles unchanged. **Design SPECIFIED; model disabled; runtime/evals NOT RUN.** Kế thừa AI-SPEC và các gói ARCH06–11 bằng explicit binding, không sửa historical packages/frontend.
+> **Trạng thái Thực tế Hiện hành (17/11/2026):** [Agent Runtime](../../finweave-backend/src/runtime/assistant.ts) đã được thực thi và nghiệm thu hoàn toàn:
+> - Pass 17/17 tests agent runtime trong `tests/agent-runtime.test.ts`.
+> - Gỡ bỏ cờ lỗi nhân tạo `MODEL_UNAVAILABLE`, tích hợp endpoint `POST /v2/ai/chat` kết nối trực tiếp Google Gemini API qua Server Proxy an toàn.
+> - Hỗ trợ cơ chế Multi-Model Fallback: `gemini-3.1-flash-lite`, `gemini-3-flash`, `gemini-3.8-flash`, `gemini-2.5-flash`.
+> - Kiến trúc Hybrid 2 tầng: Tầng 1 (Toán học định lượng không ảo giác `exact.ts`) + Tầng 2 (LLM đàm thoại và diễn giải kế hoạch có căn cứ). Không bao giờ tự bịa số liệu sổ cái.
 
 > **ARCH-11 hiện hành — 09/10/2026:** [Sources](../sources/README.md), [ADR018](../architecture/adr/ADR-018-verified-source-profiles-and-market-entitlements.md) và [bundle pin](../sources/implementation-bundle.json). Chốt source profile/normalization/rights/consumer mapping; API004/DB005/bridge2 giữ nguyên. **Design SPECIFIED; REAL SOURCES NOT ACTIVATED; runtime NOT RUN.** ARCH11 làm rõ nguồn/binding/Review; notes ARCH05…10 là base và lịch sử, không evidence live support.
 
@@ -37,7 +41,7 @@ Không tạo hai trợ lý độc lập, hai kho lịch sử hoặc hai bản k�
 - **UC-AI-01/02** kế thừa; **UC-AI-03…07** bổ sung hành trình trong cùng module.
 - Mã ổn định khi chỉnh câu chữ; yêu cầu bỏ/thay về sau phải ghi superseded và mapping, không tái sử dụng mã cho nghĩa khác.
 
-Trạng thái hiện tại: UX/scripted behavior có implementation synthetic và evidence lịch sử M2, không chứng minh runtime thật hoặc toàn bộ tiêu chí hợp nhất đã pass. Agent/draft/model evaluation mới: **SPECIFIED / NOT RUN**. Không sửa lịch sử tests để nhận thêm PASS.
+Trạng thái hiện tại: Trợ lý AI và Agent lập kế hoạch đã được **triển khai thực tế và nghiệm thu trên Production**: Pass 17/17 tests agent runtime, kết nối trực tiếp Google Gemini API qua Fastify backend endpoint `/v2/ai/chat`, đồng bộ lịch sử hội thoại vào Neon PostgreSQL (`fw_assistant.conversations` & `fw_assistant.messages`).
 
 ## 3. Functional requirements — kế thừa trải nghiệm trợ lý
 

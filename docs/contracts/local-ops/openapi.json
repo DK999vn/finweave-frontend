@@ -7093,7 +7093,12 @@
               "MODEL_UNAVAILABLE",
               "HISTORY_UNAVAILABLE",
               "CONTEXT_LIMIT",
-              "QUESTION_CONFLICT"
+              "QUESTION_CONFLICT",
+              "SCREENSHOT_INVALID",
+              "OCR_UNAVAILABLE",
+              "SCREENSHOT_REVIEW_REQUIRED",
+              "SCREENSHOT_ACCOUNT_MISMATCH",
+              "SCREENSHOT_POSSIBLE_DUPLICATE"
             ]
           },
           "message": {

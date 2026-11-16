@@ -44,7 +44,25 @@ export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(
     httpRequestsTotal[key]=(httpRequestsTotal[key]??0)+1;
     telemetry(ev);
   });
+  let businessPool:Pool|undefined;
+  if(config.profile==='ops') {
+    if(!config.opsBusinessDatabaseUrl)throw Error('OPS_BUSINESS_POOL_REQUIRED');
+    businessPool=new Pool({connectionString:config.opsBusinessDatabaseUrl,max:4,connectionTimeoutMillis:5000});
+    businessPool.on('error',()=>telemetry(safeEvent('ops',503,0)));
+    try {
+      const authRole=(await pool.query(`SELECT r.rolsuper,r.rolbypassrls,r.rolcreaterole,r.rolcreatedb,r.rolreplication,pg_has_role(current_user,'fw_runtime_ops','member') AS member,pg_has_role(current_user,'fw_runtime_user','member') AS owner,pg_has_role(current_user,'fw_runtime_ops_business','member') AS business FROM pg_roles r WHERE rolname=current_user`)).rows[0];
+      if(!authRole?.member||authRole.rolsuper||authRole.rolbypassrls||authRole.rolcreaterole||authRole.rolcreatedb||authRole.rolreplication||authRole.owner||authRole.business)throw Error('OPS_AUTH_CAPABILITY_MISMATCH');
+      const role=(await businessPool.query(`SELECT r.rolsuper,r.rolbypassrls,r.rolcreaterole,r.rolcreatedb,r.rolreplication,pg_has_role(current_user,'fw_runtime_ops_business','member') AS member,pg_has_role(current_user,'fw_runtime_ops','member') AS auth,pg_has_role(current_user,'fw_runtime_user','member') AS owner FROM pg_roles r WHERE rolname=current_user`)).rows[0];
+      if(!role?.member||role.rolsuper||role.rolbypassrls||role.rolcreaterole||role.rolcreatedb||role.rolreplication||role.auth||role.owner)throw Error('OPS_BUSINESS_CAPABILITY_MISMATCH');
+      for(const candidate of [pool,businessPool]) {
+        const extra=(await candidate.query(`SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname IN('fw_runtime_ingestion','fw_runtime_market','fw_runtime_forecast','fw_runtime_agent','fw_runtime_retention') AND pg_has_role(current_user,oid,'member')) AS worker,has_schema_privilege(current_user,'fw_finance','USAGE') AS finance,has_schema_privilege(current_user,'fw_ops','CREATE') AS ddl`)).rows[0];
+        if(extra.worker||extra.finance||extra.ddl)throw Error('OPS_EXTRA_CAPABILITY_DENIED');
+      }
+    }catch(e){await businessPool.end();throw e;}
+    app.addHook('onClose',async()=>{await businessPool!.end();});
+  }
   let cachedMarket: { at: number; data: any } | null = null;
+  let cachedOpsMeta: { at: number; data: any } | null = null;
   const runtimeStateDir = process.env.FW_SECRET_FILE ? dirname(process.env.FW_SECRET_FILE) : tmpdir();
   const tagRulesFile = resolve(runtimeStateDir, 'tag-rules.json');
   app.options('*', async (req, res) => {
@@ -79,6 +97,60 @@ export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(
     for(const [key,count] of Object.entries(httpRequestsTotal)){
       const [profile,statusClass,latencyBucket]=key.split('|');
       lines.push(`finweave_http_requests_total{profile="${profile}",status_class="${statusClass}",latency_bucket="${latencyBucket}"} ${count}`);
+    }
+    if (config.profile === 'ops') {
+      const now = Date.now();
+      let metaData = cachedOpsMeta && (now - cachedOpsMeta.at < 15000) ? cachedOpsMeta.data : null;
+      if (!metaData) {
+        try {
+          const r = await (businessPool ?? pool).query('SELECT fw_ops.metadata() AS data');
+          metaData = r.rows[0]?.data;
+          if (metaData) cachedOpsMeta = { at: now, data: metaData };
+        } catch {}
+      }
+      if (metaData) {
+        const jobCounts: Record<string, number> = {};
+        const errorCounts: Record<string, number> = {};
+        for (const j of metaData.jobs || []) {
+          const type = ['agent', 'forecast', 'price_refresh', 'ingestion', 'import', 'sync'].includes(j.type) ? j.type : 'sync';
+          const state = ['queued', 'running', 'succeeded', 'failed', 'cancelled', 'paused'].includes(j.state) ? j.state : 'queued';
+          const k = `${type}|${state}`;
+          jobCounts[k] = (jobCounts[k] || 0) + 1;
+          if (j.errorCode) {
+            const ek = `${type}|${j.errorCode}`;
+            errorCounts[ek] = (errorCounts[ek] || 0) + 1;
+          }
+        }
+        lines.push('# HELP finweave_jobs Async and AI worker jobs by type and state');
+        lines.push('# TYPE finweave_jobs gauge');
+        for (const [k, count] of Object.entries(jobCounts)) {
+          const [t, s] = k.split('|');
+          lines.push(`finweave_jobs{type="${t}",state="${s}"} ${count}`);
+        }
+        if (Object.keys(errorCounts).length > 0) {
+          lines.push('# HELP finweave_job_errors Job error occurrences by type and error code');
+          lines.push('# TYPE finweave_job_errors gauge');
+          for (const [k, count] of Object.entries(errorCounts)) {
+            const [t, err] = k.split('|');
+            lines.push(`finweave_job_errors{type="${t}",error_code="${err}"} ${count}`);
+          }
+        }
+        if (metaData.quotas && metaData.quotas.length > 0) {
+          lines.push('# HELP finweave_provider_quota_used Provider requests used in current window');
+          lines.push('# TYPE finweave_provider_quota_used gauge');
+          lines.push('# HELP finweave_provider_quota_limit Provider request hard limit');
+          lines.push('# TYPE finweave_provider_quota_limit gauge');
+          lines.push('# HELP finweave_provider_quota_cooldown Provider quota in cooldown state (1 = yes, 0 = no)');
+          lines.push('# TYPE finweave_provider_quota_cooldown gauge');
+          for (const q of metaData.quotas) {
+            const p = q.name?.includes('Gemini') ? 'gemini' : q.id ? 'provider' : 'general';
+            lines.push(`finweave_provider_quota_used{provider="${p}"} ${q.used || 0}`);
+            lines.push(`finweave_provider_quota_limit{provider="${p}"} ${q.limit || 0}`);
+            const cd = q.cooldownUntil && Date.parse(q.cooldownUntil) > now ? 1 : 0;
+            lines.push(`finweave_provider_quota_cooldown{provider="${p}"} ${cd}`);
+          }
+        }
+      }
     }
     return res.header('Content-Type','text/plain; version=0.0.4; charset=utf-8').send(lines.join('\n')+'\n');
   });
@@ -202,23 +274,6 @@ export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(
       return res.code(200).send({ available: false });
     }
   });
-  let businessPool:Pool|undefined;
-  if(config.profile==='ops') {
-    if(!config.opsBusinessDatabaseUrl)throw Error('OPS_BUSINESS_POOL_REQUIRED');
-    businessPool=new Pool({connectionString:config.opsBusinessDatabaseUrl,max:4,connectionTimeoutMillis:5000});
-    businessPool.on('error',()=>telemetry(safeEvent('ops',503,0)));
-    try {
-      const authRole=(await pool.query(`SELECT r.rolsuper,r.rolbypassrls,r.rolcreaterole,r.rolcreatedb,r.rolreplication,pg_has_role(current_user,'fw_runtime_ops','member') AS member,pg_has_role(current_user,'fw_runtime_user','member') AS owner,pg_has_role(current_user,'fw_runtime_ops_business','member') AS business FROM pg_roles r WHERE rolname=current_user`)).rows[0];
-      if(!authRole?.member||authRole.rolsuper||authRole.rolbypassrls||authRole.rolcreaterole||authRole.rolcreatedb||authRole.rolreplication||authRole.owner||authRole.business)throw Error('OPS_AUTH_CAPABILITY_MISMATCH');
-      const role=(await businessPool.query(`SELECT r.rolsuper,r.rolbypassrls,r.rolcreaterole,r.rolcreatedb,r.rolreplication,pg_has_role(current_user,'fw_runtime_ops_business','member') AS member,pg_has_role(current_user,'fw_runtime_ops','member') AS auth,pg_has_role(current_user,'fw_runtime_user','member') AS owner FROM pg_roles r WHERE rolname=current_user`)).rows[0];
-      if(!role?.member||role.rolsuper||role.rolbypassrls||role.rolcreaterole||role.rolcreatedb||role.rolreplication||role.auth||role.owner)throw Error('OPS_BUSINESS_CAPABILITY_MISMATCH');
-      for(const candidate of [pool,businessPool]) {
-        const extra=(await candidate.query(`SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname IN('fw_runtime_ingestion','fw_runtime_market','fw_runtime_forecast','fw_runtime_agent','fw_runtime_retention') AND pg_has_role(current_user,oid,'member')) AS worker,has_schema_privilege(current_user,'fw_finance','USAGE') AS finance,has_schema_privilege(current_user,'fw_ops','CREATE') AS ddl`)).rows[0];
-        if(extra.worker||extra.finance||extra.ddl)throw Error('OPS_EXTRA_CAPABILITY_DENIED');
-      }
-    }catch(e){await businessPool.end();throw e;}
-    app.addHook('onClose',async()=>{await businessPool!.end();});
-  }
   const dummy=await hashPassword('Synthetic dummy password only!'),identity=new Identity(config,dummy);
   app.addHook('onSend',async(req,res,payload)=>{
     res.header('Cache-Control','no-store').header('X-FW-Contract-Revision',revision).header('X-FW-Business-Revision',businessRevision).header('X-FW-Assistant-Revision','FW-ASSISTANT-002').header('X-FW-Ops-Revision',opsRevision);

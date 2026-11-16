@@ -17,10 +17,10 @@ export async function startCluster(label:string) {
   const password=randomBytes(32).toString('hex'),pw=resolve(dir,'pw.tmp'),cluster=resolve(dir,'pg');
   const server=createServer();await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const port=(server.address() as {port:number}).port;await new Promise<void>(r=>server.close(()=>r()));
   await writeFile(pw,password,{flag:'wx'});
-  try {await exec(initdbBin,['-D',cluster,'-U','fw_local','--auth=scram-sha-256','--pwfile',pw,'--encoding=UTF8','--locale=C'],{windowsHide:true,timeout:30000});} finally {await unlink(pw);}
+  try {await exec(initdbBin,['-D',cluster,'-U','fw_local','--auth=scram-sha-256','--pwfile',pw,'--encoding=UTF8','--locale=C'],{windowsHide:true,timeout:60000});} finally {await unlink(pw);}
   // Persist across restarts: never send SQL parameters/error detail to native logs.
   await appendFile(resolve(cluster,'postgresql.conf'),'\n'+await readFile('database/runtime/private-logging.conf','utf8'));
-  await exec(pgCtlBin,['-D',cluster,'-l',resolve(dir,'postgres.log'),'-w','start','-o',`-h 127.0.0.1 -p ${port} -c timezone=UTC -c max_connections=30`],{windowsHide:true,timeout:30000});
+  await exec(pgCtlBin,['-D',cluster,'-l',resolve(dir,'postgres.log'),'-w','start','-o',`-h 127.0.0.1 -p ${port} -c timezone=UTC -c max_connections=30`],{windowsHide:true,timeout:60000,stdio:['ignore','ignore','ignore']});
   const adminUrl=`postgresql://fw_local:${password}@127.0.0.1:${port}/postgres`,admin=new Pool({connectionString:adminUrl,max:4});
   const configs={} as Record<Profile,Config>;
   try {

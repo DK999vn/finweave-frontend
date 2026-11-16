@@ -25,12 +25,10 @@
 ```
 
 > [!IMPORTANT]
-> **Lưu ý về cơ chế khóa an toàn hiện tại trong Backend (`finweave-backend/src/runtime/config.ts` & `main.ts`)**:
-> Hiện tại mã nguồn backend chủ động bật hàng rào **fail-closed**:
-> 1. `src/runtime/config.ts` bắt buộc `FW_MODE === 'synthetic-local'`, file secret có `"local": true`, và `databaseUrl` + `origin` phải có hostname là `127.0.0.1` hoặc `localhost` (nếu khác sẽ ném lỗi `REAL_PROFILE_NOT_ENABLED` hoặc `LOCAL_LOOPBACK_REQUIRED`).
-> 2. `src/runtime/main.ts` gọi `app.listen({ host: '127.0.0.1', port: ... })`.
->
-> Nhờ thiết kế **Cloudflare Tunnel (`cloudflared`)** hoặc **Docker network / SSH tunnel**, bạn có thể đưa ứng dụng lên mạng an toàn mà vẫn giữ backend nghe trên `127.0.0.1` trong giai đoạn thử nghiệm; chỉ khi chuyển sang **Neon PostgreSQL (cloud DB có hostname ngoài localhost)** bạn mới mở khóa có kiểm soát trong `config.ts` theo Mục 2.3 bên dưới.
+> **Cơ chế Runtime Production đã hỗ trợ đầy đủ (`finweave-backend/src/runtime/config.ts` & `main.ts`)**:
+> Backend hỗ trợ 2 chế độ vận hành linh hoạt qua biến môi trường `FW_MODE`:
+> 1. `FW_MODE=synthetic-local`: Dành cho kiểm thử loopback nội bộ trên `127.0.0.1`.
+> 2. `FW_MODE=production`: Kết nối trực tiếp cơ sở dữ liệu **Neon Cloud PostgreSQL 16** (`sslmode=require`) và origin Cloudflare Pages qua Cloudflare Tunnel Zero-Trust. Cả 2 profile `FW_PROFILE=user` (cổng 4310) và `FW_PROFILE=ops` (cổng 4311) đều vận hành ổn định trên production.
 
 ---
 
@@ -145,23 +143,29 @@ npx wrangler d1 create finweave-d1
 # Copy database_id trả về điền vào wrangler.toml dòng database_id = "..."
 ```
 
-### Bước 2.3: Checklist mở khóa `config.ts` khi đưa Backend lên Public Cloud + Neon
+### Bước 2.3: Cấu hình Khởi động Backend Production thật
 
-> [!WARNING]
-> Chỉ thực hiện bước này sau khi đã cấu hình HTTPS (Cloudflare Origin CA / Tunnel), mật khẩu DB riêng không phải superuser/BYPASSRLS, và đã chạy xong bước Audit bảo mật!
-
-Khi chuyển `finweave-backend` từ `synthetic-local` sang dùng **Neon Cloud PostgreSQL** hoặc **HTTPS Origin thật**:
-1. Trong `finweave-backend/src/runtime/config.ts`:
-   - Mở thêm nhánh `FW_MODE === 'production-selfhost'` (giữ nguyên kiểm tra chặt độ dài 256-bit của `pepper`, `replayKey`, phân tách `ops` vs `user`).
-   - Cho phép `url.protocol === 'postgresql:'` với `url.searchParams.get('sslmode') === 'require'` khi ở mode `production-selfhost`.
-   - Cho phép `origin.protocol === 'https:'` khớp domain Cloudflare Pages / custom domain của bạn (tuyệt đối KHÔNG cho phép wildcard `*`).
-2. Trong `finweave-backend/src/runtime/main.ts`:
-   - Bind `host: process.env.FW_BIND_HOST || '127.0.0.1'` (trên Oracle VM/Docker sau Nginx/Cloudflared có thể giữ `127.0.0.1` hoặc đặt `0.0.0.0` bên trong mạng Docker nội bộ).
-3. Chạy lại `node scripts/verify-pins.ts` để bảo đảm hợp đồng API/DB (`openapi.json`, `target-model.json`) vẫn giữ nguyên chữ ký SHA-256.
+Backend đã hỗ trợ sẵn chế độ `FW_MODE=production`:
+1. **Core User API (Cổng 4310)**:
+   - Cấu hình file bí mật: `.local/docker-user-secret.json` trỏ tới connection string Neon DB (`sslmode=require`) và origin `http://127.0.0.1:4310`.
+   - Chạy lệnh khởi động:
+     ```powershell
+     $env:FW_PROFILE = 'user'; $env:FW_MODE = 'production'; $env:FW_SECRET_FILE = '.local/docker-user-secret.json'; node finweave-backend/src/runtime/main.ts
+     ```
+   - Chạy Cloudflare Tunnel: `cloudflared tunnel --url http://127.0.0.1:4310`.
+2. **Operations Ops API (Cổng 4311)**:
+   - Cấu hình file bí mật: `.local/docker-ops-secret.json` phân tách 2 user riêng biệt: `databaseUrl` dùng role `fw_neon_ops` (Auth pool) và `opsBusinessDatabaseUrl` dùng role `fw_neon_ops_business` (Business pool).
+   - Chạy lệnh khởi động:
+     ```powershell
+     $env:FW_PROFILE = 'ops'; $env:FW_MODE = 'production'; $env:FW_SECRET_FILE = '.local/docker-ops-secret.json'; node finweave-backend/src/runtime/main.ts
+     ```
+3. **Admin Operations Portal (Cổng 4183)**:
+   - Đặt `VITE_ADMIN_DATA_MODE=backend` trong `finweave-web/admin/.env.local`.
+   - Chạy: `node node_modules/vite/bin/vite.js --config vite.admin.config.ts`.
 
 ---
 
-## 3. GitHub Actions CI/CD, Grafana Cloud Free & Backblaze B2 Backup ($0)
+## 3. GitHub Actions CI/CD, Grafana Cloud Free & Sao lưu Khôi phục Thảm họa ($0)
 
 ### Bước 3.1: Kích hoạt GitHub Actions CI/CD
 
@@ -175,41 +179,30 @@ File pipeline đã được tạo sẵn tại `finweave/.github/workflows/ci-cd-
     - Thêm **Secrets**: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`.
     - Thêm **Variable**: `ENABLE_CLOUDFLARE_DEPLOY` = `true`.
 
-### Bước 3.2: Giám sát miễn phí với Grafana Cloud Free
+### Bước 3.2: Giám sát viễn trắc với Grafana Cloud Free
 
 1. Đăng ký tài khoản miễn phí tại [Grafana Cloud](https://grafana.com/products/cloud/) (10k metrics, 50 GB logs/tháng miễn phí).
-2. Trong Grafana Cloud Portal → **Connections → Add new connection → Linux / Docker (Grafana Alloy)** để lấy:
-   - `GRAFANA_CLOUD_PROM_URL`
-   - `GRAFANA_CLOUD_USER`
-   - `GRAFANA_CLOUD_API_KEY` (scope MetricsPublisher + LogsPublisher)
-   - `GRAFANA_CLOUD_LOKI_URL`
-3. Điền các biến trên vào `.env` (KHÔNG đưa lên Git), tạo file `/etc/alloy/config.alloy` trỏ tới container log & endpoint `http://127.0.0.1:4310/health`, rồi khởi động profile observability:
+2. Tạo Access Policy với quyền `logs:write` và `metrics:write`, trỏ về region Singapore (`prod-ap-southeast-1`):
+   - `GRAFANA_CLOUD_LOKI_URL`: `https://insight-logs-prod-ap-southeast-1.grafana.net`
+   - `GRAFANA_CLOUD_USER`: ID người dùng (ví dụ: `1924462`)
+   - `GRAFANA_CLOUD_API_KEY`: Mã token `glc_...`
+3. Backend tự động đẩy các log bảo mật và viễn trắc lên Loki. Xem log trực tiếp tại:
+   `https://honestmeadow1524.grafana.net/explore` với truy vấn LogQL: `{service_name="finweave"}`.
 
-```bash
-docker compose --profile observability up -d grafana-alloy
-```
+### Bước 3.3: Sao lưu & Diễn tập Phục hồi Thảm họa Đa nền tảng (AES-256 + Cloudflare D1)
 
-4. Cài đặt 3 cảnh báo tối thiểu trên Grafana Cloud (gửi về Telegram/Email):
-   - `/health` HTTP != `200` liên tiếp 2 phút.
-   - Tỷ lệ lỗi `5xx` API > `1%`.
-   - Dung lượng đĩa server hoặc quota DB Neon vượt `80%`.
+Hệ thống cung cấp sẵn công cụ sao lưu và kiểm thử khôi phục tự động độc lập nền tảng tại `finweave/tools/setup-step6-backup.mjs`:
 
-### Bước 3.3: Sao lưu & Diễn tập Phục hồi lên Backblaze B2 Free (10 GB)
-
-1. Tạo tài khoản Backblaze B2 Free (miễn phí 10 GB lưu trữ + egress qua Cloudflare Bandwidth Alliance), tạo **Private Bucket** `finweave-backups` và App Key chỉ có quyền đọc/ghi lên bucket đó.
-2. Cài đặt `rclone`, `postgresql-client` và `gnupg` trên máy Ubuntu/WSL2/Oracle VM, chạy `rclone config` tạo remote tên `b2finweave` (type `b2`).
-3. Tạo file biến môi trường bảo mật `~/.finweave-backup.env`:
-
-```bash
-chmod 700 ~/.finweave-backup.env
-cat << 'EOF' > ~/.finweave-backup.env
-export DATABASE_URL="postgresql://finweave_app:PASSWORD@127.0.0.1:5432/finweave"
-export BACKUP_PASSPHRASE="CHANGE_ME_LONG_GPG_PASSPHRASE_STORED_IN_PASSWORD_MANAGER"
-export B2_REMOTE_BUCKET="b2finweave:finweave-backups"
-export RETENTION_DAYS="7"
-EOF
-chmod 600 ~/.finweave-backup.env
-```
+1. **Chạy sao lưu và diễn tập khôi phục ngay**:
+   ```powershell
+   node finweave/tools/setup-step6-backup.mjs
+   ```
+2. **Quy trình 5 bước tự động**:
+   - Xuất dữ liệu 90 bảng từ **Neon PostgreSQL 16**.
+   - Nén GZIP level 9 + mã hóa mật mã học chuẩn **AES-256-GCM**.
+   - Tạo file đối soát toàn vẹn SHA-256 Manifest trong `.local/backups/`.
+   - **Restore Verification Drill**: Tự động giải mã vào bộ nhớ tạm, giải nén và đếm đối soát 100% số dòng của từng bảng.
+   - **Off-Host Replication**: Tự động nhân bản các khối dữ liệu mã hóa lên **Cloudflare D1 (`finweave-d1`)**, đảm bảo dữ liệu không phụ thuộc vào một nhà cung cấp duy nhất.
 
 4. Cấp quyền thực thi và chạy thử backup ngay:
 

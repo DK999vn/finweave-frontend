@@ -380,7 +380,7 @@ export function LiveMarketTicker({ onMarketLoaded }: { onMarketLoaded?: (m: Live
           <div className="market-search-box" style={{ flex: '1 1 220px', maxWidth: 320 }}>
             <Search size={14} aria-hidden="true" />
             <input
-              aria-label="Lọc mã cổ phiếu"
+              aria-label="Lọc bảng giá thị trường"
               placeholder="Tìm mã FPT, VCB, HPG hoặc ngành..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -389,7 +389,7 @@ export function LiveMarketTicker({ onMarketLoaded }: { onMarketLoaded?: (m: Live
 
           <form onSubmit={(e) => void addTicker(e)} className="row" style={{ gap: 6 }}>
             <input
-              aria-label="Thêm mã cổ phiếu bất kỳ"
+              aria-label="Thêm mã chứng khoán theo dõi"
               className="control"
               style={{ width: 128, minHeight: 38, textTransform: 'uppercase' }}
               placeholder="VD: DGC"

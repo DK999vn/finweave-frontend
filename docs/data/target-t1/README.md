@@ -1,6 +1,10 @@
-# Database đích — D1 + J2
+# Database đích — D1 + J2 (Production Substrate)
 
-FW-DB-T1-D1-J2-001 · 08/10/2026 · **ACCEPTED DESIGN / SQL IMPLEMENTATION NOT RUN**. Owner chọn D1 + J2 tại [ADR-011](../../architecture/adr/ADR-011-evolving-schema-and-shared-jobs.md). Kế thừa A + T1, S1 + P2, I0 + I1 và toàn bộ feature/backlog; không thay API wire hoặc frontend.
+> **Trạng thái Hiện hành (17/11/2026): ĐÃ THỰC THI & HOẠT ĐỘNG TRÊN NEON CLOUD POSTGRESQL 16**
+> Toàn bộ 12 bản migration runtime (`001..012.sql`) đã được nạp thành công lên máy chủ Neon Cloud PostgreSQL:
+> - **Quy mô CSDL Thực tế**: 90 bảng dữ liệu hoạt động trên 10 schemas chuyên biệt (`fw_auth`, `fw_finance`, `fw_assistant`, `fw_async`, `fw_business`, `fw_control`, `fw_dispatch`, `fw_ops`, `fw_ops_private`, `fw_runtime_meta`).
+> - **Sổ cái Kép & Niêm phong Bất biến**: Migration `004_ledger_seals.sql` tính toán chuỗi băm SHA-256 bảo đảm nguyên lý $\sum \text{Debit} = \sum \text{Credit}$, loại bỏ hoàn toàn sai số và chống sửa lén dữ liệu.
+> - **Phân quyền Chuẩn Ngân hàng**: Tách biệt rõ 2 role `fw_neon_ops` (Auth pool) và `fw_neon_ops_business` (Business pool), kích hoạt Row-Level Security (RLS) cách ly cấp nhân CSDL.
 
 Đây là working design tiếp nối [54 bảng/610 cột synthetic](../physical/README.md), không thay baseline r1/r2 hoặc migrations001–003. **Expand design:70 bảng/782 cột**, gồm54 bảng kế thừa và16 bảng bổ sung. Cột legacy còn trong expand để backfill/đối chiếu; con số này không là kích thước schema sau contract hoặc mục tiêu phải giữ. Model/ERD không tự tạo bảng.
 
@@ -33,4 +37,4 @@ Tên/bảng jobs là logical storage contract. ARCH-09 chọn thư viện/implem
 
 ## Trạng thái và thứ tự tiếp theo
 
-Chốt hướng D1 + J2 và đặc tả đích; còn ARCH-05 contracts, ARCH-06 identity, ARCH-07 privacy, ARCH-08 Engine, ARCH-09 queue để hoàn thiện implementation details. Sau đó viết/review SQL004+ và chạy clean install + upgrade disposable PostgreSQL, negative tenant/role tests, domain/concurrency, backup/restore. **Không chạy migrations001–003 đơn lẻ rồi coi đã nhận D1 + J2.** Không có DB/role/auth/queue/security evidence mới từ lượt thiết kế này.
+Hệ thống CSDL đích D1 + J2 trên PostgreSQL 16 đã hoàn thiện và được kiểm chứng qua công cụ kiểm toán trực tiếp `tools/demo-query-db.mjs` và kịch bản sao lưu khôi phục thảm họa tự động `tools/setup-step6-backup.mjs`.

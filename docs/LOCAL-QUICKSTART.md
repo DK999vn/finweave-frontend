@@ -1,17 +1,26 @@
-# Dùng FinWeave trên máy cá nhân
+# Dùng FinWeave trên máy cá nhân & Môi trường Production
 
-Bản hiện hành phục vụ chạy và kiểm thử cục bộ trên Windows. Dữ liệu mẫu, hộp thư xác nhận cục bộ và chế độ backend được ghi rõ trong ứng dụng. Tên miền dự kiến cho giai đoạn máy chủ là `finweave-demo.com`; chưa có cấu hình DNS hoặc dịch vụ email thật từ lần bàn giao này.
+FinWeave hỗ trợ 2 môi trường vận hành:
+1. **Bản Production Thật ($0 Cloud Stack)**:
+   - Web Production: **`https://finweave.pages.dev`** (Cloudflare Pages CDN toàn cầu).
+   - Core User Backend: Cổng `4310` kết nối qua Cloudflare Tunnel Zero-Trust.
+   - Operations Admin Backend: Cổng `4311` (`FW_PROFILE=ops`, `FW_MODE=production`).
+   - Cổng Quản trị Admin: **`http://127.0.0.1:4183`** (`VITE_ADMIN_DATA_MODE=backend`).
+   - Cơ sở dữ liệu: **Neon Cloud PostgreSQL 16** (`ep-small-flower-az0xpj4v.c-3.ap-southeast-1.aws.neon.tech`).
+2. **Bản Local Thử nghiệm**: Chạy trên máy Windows cục bộ với Fastify + PostgreSQL.
 
-## Mở ứng dụng
+## Mở ứng dụng Production & Quản trị Thật
 
-1. Lần đầu trên máy: chạy [Setup-FinWeave.cmd](../Setup-FinWeave.cmd). Công cụ cài đúng phiên bản thư viện và kiểm tra backend, frontend, build user/admin và giá tài sản. Cần Node.js 24.19 trở lên trong nhánh 24 và pnpm 11.25.0; công cụ cũng nhận bộ Node/pnpm đã có trong Codex trên máy này.
-2. Chạy [Start-FinWeave.cmd](../Start-FinWeave.cmd), giữ cửa sổ đó mở.
-3. Mở [FinWeave local](http://127.0.0.1:5173). Bản này lưu dữ liệu qua PostgreSQL cục bộ. Các lần mở lại giữ nguyên dữ liệu; trình chạy không reset database và không chiếm dịch vụ khác đang dùng cổng.
-4. Tạo tài khoản thử nghiệm, ví dụ `you@finweave.test`, và dùng mật khẩu ít nhất 15 ký tự.
-5. Khi cần mã xác nhận, chạy [Local-Login-Code.cmd](../Local-Login-Code.cmd), nhập đúng email vừa đăng ký rồi sao chép mã vào ứng dụng. Công cụ chỉ đọc hộp thư thử nghiệm trên máy này, không gửi email ra ngoài. Mã cho thao tác xác minh lại chủ tài khoản cũng được lấy theo cách này.
-6. Nhấn `Ctrl+C` ở cửa sổ chạy app để dừng những dịch vụ do cửa sổ đó khởi động. Không đóng cửa sổ giữa một lần ghi hoặc nhập CSV đang thực hiện.
-
-Nếu chỉ muốn xem giao diện với dữ liệu minh họa, dùng [Start-Prototype.cmd](../Start-Prototype.cmd). Chế độ này dùng nút điền thông tin mẫu và mã `123456`, có phạm vi lưu trữ khác bản backend local.
+1. Khởi động các tiến trình dịch vụ:
+   - User Backend (4310): Chạy với secret `docker-user-secret.json`.
+   - Ops Backend (4311): Chạy với secret `docker-ops-secret.json` (kết nối Neon DB với vai trò phân quyền `fw_neon_ops` & `fw_neon_ops_business`).
+   - Admin Vite (4183): Khởi chạy tại `finweave-web` bằng lệnh `node node_modules/vite/bin/vite.js --config vite.admin.config.ts`.
+2. Mở trình duyệt:
+   - **Giao diện người dùng**: Truy cập `https://finweave.pages.dev` (hoặc `http://127.0.0.1:5173` khi test local). Đăng nhập bằng `real.owner@example.com` / `StrongPass!2026`. Mã OTP kiểm tra trong `.local/mail/latest-otp.json`.
+   - **Cổng Quản trị Vận hành**: Truy cập `http://127.0.0.1:4183`. Đăng nhập bằng tài khoản quản trị:
+     - **Email**: `admin@finweave.test`
+     - **Mật khẩu**: `AdminPass!2026RealOps`
+     - **Mã MFA**: Chạy `node tools/get-mfa.mjs` trong terminal để sinh mã 6 số TOTP RFC 6238 thời gian thực (đổi sau mỗi 30s). Huy hiệu góc sidebar hiển thị màu xanh: **`Máy chủ Production`**.
 
 ## Nhập giao dịch bằng ảnh
 
@@ -41,12 +50,9 @@ Hai bản APK có mục đích khác nhau:
 
 Kết nối thiết bị yêu cầu đồng ý xử lý dữ liệu, mật khẩu và mã xác nhận trong hộp thoại native. Token và khóa ký nằm trong vùng native, không trả vào JavaScript. Nguồn ngân hàng/ví thật chỉ được mở sau khi xác minh hồ sơ ứng dụng và notification; bản thử nghiệm không tự giả có dữ liệu đã thu được.
 
-## Quản trị và bảo trì
+## Quản trị, Giám sát & Khôi phục Thảm họa (Production Stack)
 
-- [Admin local](http://127.0.0.1:4183) dùng tài khoản/factor cục bộ riêng. Fixture mặc định của môi trường thử là `operator@ops.test`; cách cấp tài khoản và lấy MFA ở [RUNTIME.md](../finweave-backend/RUNTIME.md). Có thể chạy `Local-Login-Code.cmd --admin` để đọc mã MFA của fixture trên máy của mình.
-- Nếu database cũ cần nâng cấp, dùng `node tools/upgrade-local.mjs` sau khi bật PostgreSQL local. Công cụ tạo bản sao lưu riêng, kiểm hash công cụ backup rồi áp dụng migration; không reset dữ liệu. Các bản sao này nằm trong `.local/pre-upgrade-backups`, không đưa lên Git.
-- Lịch `FinWeave-Local-Synthetic-Observation` lấy mẫu scheduler mỗi giờ khi máy hoạt động. Xem `docs/execution/evidence/backend-async-observation/latest.json`. Bảy ngày chỉ được đánh dấu đạt sau khi có đủ quan sát thật; lịch sử gián đoạn và bộ đếm cũ được giữ nguyên.
-- Muốn gỡ lịch đã tạo, chạy `powershell -NoProfile -ExecutionPolicy Bypass -File tools/observe-local.ps1 -RemoveSchedule`.
-- Chạy `node tools/verify-local.mjs` để kiểm tra lại bản local. Mỗi lần chạy lưu kết quả vào thư mục mới dưới `docs/execution/evidence/completion-2026-11-03/`.
-
-Các lượt kiểm thử local không thay nghiệm thu nguồn tài chính thật, phân phối APK qua Play Protect, hoạt động trên mọi OEM, backup ngoài máy hoặc môi trường máy chủ dùng dữ liệu thật. Trạng thái hiện hành và bằng chứng nằm ở [báo cáo hoàn thiện](execution/completion-2026-11-03.md).
+- **Cổng Quản trị Vận hành**: Truy cập `http://127.0.0.1:4183/`. Hệ thống kết nối trực tiếp với backend Ops (cổng 4311) và Neon PostgreSQL. Sử dụng email `admin@finweave.test` / `AdminPass!2026RealOps`, mã TOTP MFA lấy qua `node tools/get-mfa.mjs`.
+- **Kiểm tra Dữ liệu Cơ sở dữ liệu Thực tế**: Chạy `node tools/demo-query-db.mjs` để truy vấn trực tiếp từ cụm Neon Cloud PostgreSQL 16 các bảng `fw_auth.identities`, `fw_finance.workspaces`, `fw_finance.accounts`, và `fw_assistant.messages`.
+- **Giám sát Viễn trắc Đám mây (Grafana Cloud)**: Truy cập `https://honestmeadow1524.grafana.net/explore`, chọn nguồn dữ liệu Loki và nhập `{service_name="finweave"}` để xem luồng log đẩy trực tiếp từ server lên region Singapore (`prod-ap-southeast-1`).
+- **Sao lưu & Diễn tập Khôi phục Tự động (Disaster Recovery)**: Chạy `node tools/setup-step6-backup.mjs`. Kịch bản thực hiện xuất 90 bảng từ Neon DB, nén GZIP, mã hóa AES-256-GCM, sinh tệp SHA-256 Manifest, chạy Restore Verification Drill và replicate ra ngoài máy chủ lên **Cloudflare D1 (`finweave-d1`)**.

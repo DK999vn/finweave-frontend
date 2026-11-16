@@ -31,27 +31,23 @@ Một backend, một ledger, cùng workspace trên web/mobile. Web vẫn dùng �
 
 ## 4. Cổ phiếu và vàng
 
-### Cổ phiếu
+### Cổ phiếu & Vàng Realtime (Live Hybrid Feed)
 
-User chọn mã từ catalog hỗ trợ và nhập số cổ phiếu; hệ thống gắn instrumentId/sàn/đơn vị, ngày khai báo mặc định hôm nay. Chỉ hỏi thêm khi mã không duy nhất; cost basis tùy chọn. Không bắt user nhập API key để khai báo holdings. Nếu provider chỉ cho key cá nhân, đó là dependency chưa đạt luồng tối giản, không tự thêm vào onboarding bắt buộc.
+Hệ thống cung cấp luồng định giá thị trường trực tiếp (`GET /v2/market/live`) kết hợp:
+1. **Cổ phiếu VN30 & Sàn Việt Nam**: Kết nối trực tiếp feed thời gian thực từ VNDirect fInfo cho hơn 40 mã cổ phiếu chủ lực (`FPT`, `VCB`, `HPG`, `TCB`, `MBB`, `SSI`, `VNM`, `MWG`...).
+2. **Vàng Miếng SJC & Vàng Nhẫn 9999**: Kéo giá vàng thế giới Spot XAU và tỷ giá USDT/VND từ CoinGecko, quy đổi trực tiếp ra giá chỉ vàng và lượng vàng Việt Nam theo công thức chuẩn thị trường.
+3. **Bộ đệm Edge Cache**: Dữ liệu giá được lưu tạm với chu kỳ 30 giây để giảm tải mạng và phục vụ mượt mà hàng nghìn truy vấn đồng thời.
 
-Giá trị = quantity × quote hợp lệ VND/cổ phiếu. Quote không thay quantity hoặc cash/income. Thiếu giá vốn thì lãi/lỗ unknown, vẫn định giá được. Quantity do user khai báo/sửa có lịch sử; instrument đổi hoặc corporate action chưa xử lý phải Review, không suy đoán holdings từ giá.
+## 5. Thu thập giao dịch ngân hàng & ví điện tử
 
-### Vàng
-
-User xác nhận **một hồ sơ vàng mặc định** trong onboarding: loại, tuổi vàng, thương hiệu/nguồn, chiều mua/bán. Sau đó chỉ nhập số chỉ; có thể chọn loại khác khi cần. Đề xuất vàng nhẫn 9999 của một nguồn nội địa có quyền, dùng giá mua vào để ước tính bán lại. Nguồn/sản phẩm cụ thể còn phải xác minh; không dùng profile demo làm giá thật.
-
-Giá trị = số chỉ × giá mua vào VND/chỉ; một lượng = 10 chỉ. Ghi là giá trị tham chiếu, không giá bán lại được bảo đảm. Không gộp nhẫn/miếng/tuổi vàng/thương hiệu, không lấy giá quốc tế quy đổi làm giá thu mua trong nước. Hồ sơ chưa xác nhận hoặc quote không tương thích: giữ quantity và hiển thị chưa định giá.
-
-### Giá hằng ngày và cập nhật chủ động
-
-Server lập lịch một lượt mỗi ngày; mặc định thiết kế 18:00 Asia/Ho_Chi_Minh, cấu hình được. Không bảo đảm provider có giá đóng cửa đúng thời điểm đó. Ngày nghỉ dùng giá phiên gần nhất với quoteAsOf gốc. Nút Cập nhật yêu cầu lấy dữ liệu mới nhất nguồn cho phép, không hứa giá sẽ đổi.
-
-Daily/manual dùng chung pipeline, coalesce job đang chạy, cooldown/cache/quota theo quyền dữ liệu. Phân biệt lastAttempt, lastSuccess, quoteAsOf và trạng thái job. Lỗi/partial giữ giá cuối cùng có nhãn, không thay missing bằng 0 hoặc đổi timestamp giá khi chưa có giá mới. Giá biến động không tạo income/expense trong ledger.
-
-## 5. Giao dịch ngân hàng/ví qua Android
-
-Luồng: giải thích quyền → user bật Notification access trong Android → chọn app hỗ trợ → map nguồn với tài khoản → thu notification mới → lọc/chuẩn hóa → durable receipt trên server → posting hoặc Review → hai client lấy snapshot mới.
+1. **Phương thức Chính — Nhận diện Hóa đơn / Sao kê qua Ảnh (OCR 3-Pass)**:
+   - Người dùng tải lên hoặc chụp ảnh màn hình chuyển khoản, hóa đơn, lịch sử giao dịch từ app ngân hàng (TPBank, Vietcombank, MBBank...) hoặc ví điện tử (ZaloPay, MoMo).
+   - Hệ thống áp dụng thuật toán WinRT OCR 3-pass Layout-Aware phân tích dòng chữ theo tọa độ `(Y_bucket, X)`, tự động nhận diện ngày, số tiền và nội dung.
+   - Kết hợp bộ quy tắc `#Tag` đối tác (`tag-rules.ts`): Tự động phân loại danh mục chi tiêu và tự động lưu (Auto-save) vào sổ cái kép khi đủ trường; các giao dịch thiếu thông tin được giữ trong hàng đợi Chờ duyệt (Review Queue).
+2. **Phương thức Phụ — Thu nhận Thông báo Android (Tùy chọn)**:
+   - Ứng dụng Android (APK đã ký) cung cấp tùy chọn lắng nghe Notification từ các ứng dụng ngân hàng/ví đã được cấp quyền, đẩy vào Outbox mã hóa Keystore và đồng bộ về máy chủ.
+3. **Nhập Tiền mặt Nhanh & Kiểm đếm Két sắt**:
+   - Cung cấp hộp thoại Quick Cash Modal để ghi nhận chi tiêu tiền mặt trong 5 giây và kiểm kê tiền mặt thực tế theo từng mệnh giá tờ tiền (`500k..10k`).
 
 Từ chối/thu hồi quyền không ngăn dùng manual/CSV. Chỉ xử lý app được chọn, không thu OTP/credentials/nội dung app khác. Notification là evidence quan sát, không chứng nhận giao dịch cuối cùng ở ngân hàng. Thiếu amount/direction/account, mẫu không hỗ trợ hoặc nội dung che: Review, không bịa bút toán.
 

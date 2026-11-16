@@ -160,6 +160,15 @@ export async function runOpsTests(admin:Pool,configs:Record<Profile,Config>) {
   await admin.query('UPDATE fw_ops.identities SET active=false WHERE id=$1',[id]);assert.equal((await call('opsStatus')).response.statusCode,401);await admin.query('UPDATE fw_ops.identities SET active=true WHERE id=$1',[id]);
   assert.equal((await call('adminSignOut')).response.statusCode,200);assert.equal((await call('opsStatus')).response.statusCode,401);
   pass('Pagination cannot cross resources or changed snapshots; inactive/revoked sessions fail closed');
+   const metricsRes = await app.inject({ method: 'GET', url: '/metrics' });
+   assert.equal(metricsRes.statusCode, 200);
+   assert.match(metricsRes.body, /finweave_up 1/);
+   assert.match(metricsRes.body, /finweave_jobs/);
+   pass('Prometheus /metrics exports golden signals and DB-derived job gauges for ops profile');
+   const userMetricsRes = await user.inject({ method: 'GET', url: '/metrics' });
+   assert.equal(userMetricsRes.statusCode, 200);
+   assert.doesNotMatch(userMetricsRes.body, /finweave_jobs/);
+   pass('Prometheus /metrics isolates user profile from ops metrics');
   return groups;
  } finally {await app.close();await user.close();await Promise.all([authPool.end(),businessPool.end(),userPool.end(),workerPool.end()]);}
 }

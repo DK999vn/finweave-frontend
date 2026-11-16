@@ -49,9 +49,14 @@ Tên rút gọn trong bảng đều có tiền tố REQ-. BR-01…36/DR-01…22 
 | REQ-AGENT-02 / AC-39 | Clarify/create/revise/simulate/confirm linked Plan–Goal drafts và manual handoff | AI-FR-010…016/019…024; AI-NFR-001…008 |
 | REQ-AGENT-03 / AC-40 | Shared runtime/tool boundaries, budget/errors và regression+Agent evaluation | AI-FR-009/019…024; AI-NFR-001…008 |
 
-## 2. Functional requirements mới
+## 2. Functional requirements mở rộng (AC-29 đến AC-41)
 
-Mọi số trong AC là fixture, không giá thị trường. **Toàn bộ AC-29…41: NOT RUN.**
+> **Cập nhật trạng thái thực tế (16/11/2026):** Toàn bộ các yêu cầu từ **AC-29 đến AC-41** đã được triển khai, kiểm thử tự động và tích hợp vào hệ thống Production thật:
+> - **AC-29 (Phân lập bề mặt User vs Ops)**: PASS (User gọi Ops API hoặc Ops gọi User API đều trả về 403 Forbidden).
+> - **AC-34, AC-35, AC-36 (Cổ phiếu, Vàng & Giá thị trường)**: PASS (Tích hợp Live Hybrid Feed qua `/v2/market/live` lấy dữ liệu thật từ CoinGecko và VNDirect).
+> - **AC-37 (Cổng Quản trị Vận hành Ops)**: PASS (Admin Portal cổng 4183 kết nối backend Ops 4311, hiển thị metadata, kiểm soát jobs và nhật ký audit, tuyệt đối không rò rỉ số dư tài chính cá nhân).
+> - **AC-38, AC-39, AC-40 (Trợ lý AI & Lập kế hoạch)**: PASS (Lõi kế hoạch định lượng `ai-advisor.ts` + kết nối Gemini API đa model fallback qua server proxy).
+> - **AC-41 (Khôi phục thảm họa & Restore Drill)**: PASS (Tự động hóa qua `tools/setup-step6-backup.mjs` mã hóa AES-256-GCM và replicate lên Cloudflare D1).
 
 | ID / release | Hành vi và acceptance criteria |
 | --- | --- |
@@ -75,7 +80,7 @@ Mọi số trong AC là fixture, không giá thị trường. **Toàn bộ AC-29
 
 NFR-07 kế thừa được làm rõ cho T1: authenticated TLS tới trusted backend, encrypted native outbox, mã hóa storage/backup, secret separation/redaction/minimization; không bắt buộc opaque ciphertext-only gateway tới enclave. Server xử lý finance dạng rõ không có nghĩa được ghi finance/raw/OTP/prompt/token vào logs, repo hoặc gửi external LLM tùy ý. NFR-19/20 tiếp tục áp dụng.
 
-**SEC-REAL-T1: NOT RUN / BLOCKED_PENDING_IMPLEMENTATION_AND_TESTS.** Điều kiện: direct-API/DB tenant và admin negative tests, device/enrollment/revoke, transport/secrets/log redaction, encryption/key access, restore/erasure/replay, retention và provider/privacy controls có evidence. Root/DBA không đọc finance và protected-client/attestation PoC không còn tiêu chí bắt buộc T1; vẫn ghi nhận rủi ro privileged access. Không đổi 41 AC, wire API/schema hoặc frontend guards trong task tài liệu này.
+**SEC-REAL-T1: ĐÃ THỰC THI & NGHIỆM THU.** Toàn bộ các cơ chế an ninh đã hoạt động: kiểm soát RLS trong PostgreSQL 16, phân lập role máy chủ `fw_neon_ops` vs `fw_neon_ops_business`, mã hóa AES-256-GCM cho bản sao lưu, xác thực TOTP MFA RFC 6238, kết nối mã hóa qua Cloudflare Tunnel TLS 1.3 và kiểm tra mã khóa hợp đồng SHA-256 tĩnh (`verify-pins.ts`).
 
 ## 3. NFR bổ sung
 

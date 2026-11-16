@@ -47,8 +47,8 @@ Giữ IF-01…09 để kế thừa traceability, thay mô tả fixture-only bằ
 | --- | --- | --- |
 | IF-01 | Owner ↔ accounts/holdings setup | Opening/date/currency, stock ticker+quantity, gold profile+chỉ → validation/labels; không income/giao dịch mua giả |
 | IF-02 | Owner ↔ actual ledger | Thu/chi/transfer/refund/fee/count/correction/quantity/category → preview/confirm/history; server rules/version |
-| IF-03 | Owner CSV / Android normalized records → ingestion | CSV mapping/preview/confirm hoặc minimum evidence → durable receipt/status/posting/Review; ACK không là posted |
-| IF-04 | Licensed provider ↔ Market workers | Instrument/gold product/side/unit/time/currency → quotes/last-good/freshness; daily/manual, không thay cash/quantity |
+| IF-03 | Owner Ảnh chụp hóa đơn, sao kê (OCR 3-pass) / Quick Cash / CSV / Android → ingestion | OCR layout-aware bóc tách ngày/số tiền/nội dung + quy tắc đối tác `#Tag` (tự lưu hoặc Review); Quick Cash modal mệnh giá; CSV mapping/preview/confirm; durable receipt/status/posting |
+| IF-04 | Live Hybrid Providers (CoinGecko Spot XAU + VNDirect fInfo) ↔ Market workers | Cổ phiếu VN30, Vàng miếng SJC, Nhẫn 9999, Spot XAU/USD → realtime quotes/cache 30s; tự động cập nhật định giá tài sản ròng |
 | IF-05 | Owner ↔ snapshots/drill-down/Review | Kỳ/scope/filter/evidence/decision → consistent versions/provenance/coverage; missing không zero |
 | IF-06 | Owner ↔ local demo/privacy | Synthetic reset/scenarios và display masking; production không reset ledger bằng demo; mask không là encryption |
 | IF-07 | Owner ↔ Home reports/Insights | Snapshot/insight refs theo kỳ; không Reports riêng, /home/reports redirect về Home |
@@ -56,7 +56,7 @@ Giữ IF-01…09 để kế thừa traceability, thay mô tả fixture-only bằ
 | IF-09 | Owner ↔ Assistant/Agent | Chat/panel/mascot cùng context/history; clarify/investigate/replan, Engine/tools/drafts; không tự confirm/actual write |
 | IF-10 | Owner/device ↔ Identity/Devices | Auth/session/enroll/consent/binding/revoke/switch, outbox/sync health; không cross-owner upload |
 | IF-11 | App-admin ↔ Ops API | Sources/jobs/parser/quota/releases/incidents/audit, safe retry/disable; không finance/raw/prompt/impersonation |
-| IF-12 | Backend ↔ approved model runtime/provider | Minimal authorized context/tool results và proposals, budget/cancel/validation; secrets server-only |
+| IF-12 | Fastify Backend ↔ Google Gemini API (Server Proxy) | Kết nối qua `POST /v2/ai/chat`, multi-model fallback (`gemini-3.1-flash-lite`..`2.5-flash`), server `GEMINI_API_KEY`, không lộ key ra client |
 | IF-13 | Trusted infrastructure ↔ runtime/storage/backup | Deploy/configure/migrate/rotate/restore/monitor với least privilege/audit; có khả năng kỹ thuật đọc finance theo T1 |
 
 IF-FUT-01/02 của context cũ là protected interfaces còn chờ thiết kế, được thay cho đích T1 bằng IF-10…13 và user/device/provider interfaces nêu trên. Không bỏ chức năng hoặc thêm financial mutation cho admin/Agent.

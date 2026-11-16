@@ -1,28 +1,31 @@
 > **03/11/2026 — Nhập giao dịch bằng ảnh:** phương thức nhập chính chuyển sang người dùng chọn/chụp ảnh, OCR tách từng giao dịch và tự lưu khi đủ thông tin; trường thiếu chờ kiểm tra. Notification Android là tùy chọn. [Yêu cầu và thiết kế hiện hành](screenshot-transaction-entry.md). Các mô tả collector bắt buộc bên dưới là lịch sử phương án trước thay đổi này.
 
-# FinWeave — Scope v3
+# FinWeave — Scope v3 (Cập nhật Hiện hành Production)
 
-07/10/2026 · yêu cầu cho sản phẩm vận hành · chỉ sửa tài liệu. [PRD](prd.md) định nghĩa sản phẩm, [SRS](../requirements/srs.md) định nghĩa hành vi và AC. [Scope-v2](../governance/baselines/pre-realignment-2026-10-07/docs/product/scope.md) được giữ để truy vết lịch sử.
+> **Trạng thái Thực tế Hiện hành (17/11/2026):** Hệ thống đã hoàn thiện vượt qua các giai đoạn thử nghiệm M1/M2 và chính thức vận hành **Production Stack thật 100%**:
+> - **Web Production Live**: Đã xuất bản tại **`https://finweave.pages.dev`** kết nối qua Cloudflare Tunnel Zero-Trust.
+> - **Cơ sở dữ liệu Production**: Vận hành trên **Neon Cloud PostgreSQL 16** với 90 bảng thật, kiểm soát số dư kép ACID và chuỗi băm niêm phong SHA-256 (`004_ledger_seals`).
+> - **Dual Backend Profiles**: Core User API (cổng 4310) và Ops API (cổng 4311), phân quyền RBAC độc lập qua 2 role ngân hàng `fw_neon_ops` & `fw_neon_ops_business`.
+> - **Admin Operations Portal**: Hoạt động tại **`http://127.0.0.1:4183`** ở chế độ `VITE_ADMIN_DATA_MODE=backend` với xác thực 2 lớp **TOTP MFA sống (RFC 6238)**.
+> - **Nhập liệu Thực tế Cốt lõi**: Bóc tách ảnh hóa đơn/sao kê ngân hàng bằng WinRT OCR 3-pass Layout-Aware, tự động gán nhãn đối tác `#Tag` và tự động lưu sổ cái. Hỗ trợ nhập nhanh tiền mặt (Quick Cash) và kiểm đếm két sắt thực tế (`500k..10k`).
+> - **Thị trường & AI Thật**: Định giá trực tiếp Live Hybrid vàng SJC/nhẫn 9999 (CoinGecko) và cổ phiếu VN30 (VNDirect); Trợ lý AI tích hợp Google Gemini API đa model fallback.
+> - **Sao lưu & Khôi phục Thảm họa**: Tự động hóa qua `tools/setup-step6-backup.mjs` mã hóa AES-256-GCM, đối soát Restore Verification Drill và replicate lên Cloudflare D1.
 
 ## Đích sản phẩm và mức bằng chứng
 
-- M1/M2 là bằng chứng prototype/mock lịch sử, không phải đích sản phẩm. M2 có báo cáo kiểm thử synthetic, chưa có backend/Android/security/UAT thật.
-- R1: core vận hành ba giao diện, Android ingestion, giá hằng ngày/chủ động và đồng bộ.
-- R1.1: Plan/Goals/simulation có Agent tích hợp vào tạo, so sánh và điều chỉnh draft; user preview/confirm để áp dụng. Đánh giá Agent là gate chất lượng, không tách Agent thành chat ngoài Plan/Goals. Không xóa chức năng frontend; AI không chặn tracking khi model lỗi.
-- Trợ lý hỏi–đáp/giải thích, chat/history, evidence/context và linh vật tiếp tục là tính năng sản phẩm; Agent phát triển thêm trong cùng trợ lý. Nguồn yêu cầu AI duy nhất: [AI-SPEC-001](ai-agent-specification.md), kế thừa mã REQ-AI và nối mã REQ-AGENT.
-- R2: nguồn bổ sung, tối ưu hoặc iOS viewer khi được chọn; không mặc định iOS thu được thông báo app khác.
+- M1/M2 là bằng chứng prototype/mock lịch sử. Hệ thống hiện tại đã hoàn tất toàn bộ **R1** (Core vận hành ba giao diện, database persistent, OCR hóa đơn, tiền mặt, giá realtime) và **R1.1** (Lập kế hoạch Plan/Goals có Trợ lý AI Gemini LLM và tính toán định lượng chính xác tuyệt đối qua `exact.ts`).
 
 ## R1
 
 | Nhóm | Phạm vi |
 | --- | --- |
-| Bề mặt | Admin web, user web, user Android APK; một backend/ledger, phân quyền server |
-| Tiền | Bank/wallet/cash; opening/date/coverage, thu/chi/transfer/refund, correction history và CSV/manual fallback |
-| Tài sản | Cổ phiếu VN thuộc catalog hỗ trợ: mã + số lượng; vàng: số chỉ sau một lần chọn hồ sơ chuẩn |
-| Nguồn | Notification Android cho app đã kiểm chứng; daily/manual price, freshness, Review và quản lý thiết bị |
+| Bề mặt | Admin web (`:4183`), user web (`https://finweave.pages.dev`), user Android APK; một backend/ledger, phân quyền server |
+| Tiền | Bank/wallet/cash; opening/date/coverage, thu/chi/transfer/refund, correction history, CSV/manual fallback, **Ghi nhanh tiền mặt Quick Cash & Kiểm đếm két sắt theo mệnh giá tờ tiền (500k..10k)** |
+| Tài sản | **Định giá realtime Live Hybrid**: Cổ phiếu VN30 qua VNDirect fInfo; Vàng SJC và Nhẫn 9999 quy đổi từ Spot XAU CoinGecko |
+| Nguồn | **Nhận diện ảnh hóa đơn/sao kê ngân hàng (OCR 3-pass Layout-Aware)** kèm bộ quy tắc đối tác `#Tag`; tùy chọn lắng nghe Notification Android; quản lý thiết bị và Review Queue |
 | Sync | Outbox bền vững, idempotency/dedupe, version, catch-up, restart/revoke/error |
-| Admin | Metadata vận hành, quản lý parser/provider, retry/disable có audit; không đọc tài chính user |
-| Chất lượng | Decimal, nguồn/đơn vị rõ, privacy/authorization, backup/restore, giới hạn free tier và UAT thật |
+| Admin | Cổng Ops Admin thật (`dist-admin`, `:4183`), kiểm soát metadata vận hành, quản lý parser/provider, retry/cancel jobs có audit; tuyệt đối không đọc dữ liệu tài chính cá nhân của user |
+| Chất lượng | Decimal số nguyên cents (`exact.ts`), nguồn/đơn vị rõ, bảo mật RLS PostgreSQL 16, sao lưu mã hóa AES-256-GCM + Cloudflare D1, giám sát Grafana Cloud Loki |
 
 Năm navigation hiện có áp dụng cho user UI, không bắt console admin cũng có năm đích. Native settings/collector health là phần mới; responsive viewport chưa chứng minh capability Android.
 

@@ -45,25 +45,47 @@ Alternative/error flows: thiếu opening → giữ unknown, bổ sung 2m sau re-
 
 Business rules: BR-01/02/04/14. Dữ liệu liên quan: DR-02/07/08/12/15. Postcondition: cash2m khi khai báo hợp lệ; count vẫn unknown, không chứng minh tiền thực. Truy vết: REQ-CASH-01, AC-03, SCN-CASH-01.
 
-## UC-STOCK-01 — Khai báo cổ phiếu
+## UC-STOCK-01 — Khai báo và Định giá Cổ phiếu Realtime
 
-Actor: C; N cung cấp quote demo. Mục tiêu: biết lượng khai báo và định giá riêng. Trigger: Thêm cổ phiếu. Precondition: workspace/mốc có; fixture DEMO-A/marketDEMO và quote fake phù hợp.
+Actor: C; N nguồn cấp giá Live Hybrid (`GET /v2/market/live` kết nối VNDirect fInfo + HOSE/HNX). Mục tiêu: theo dõi số lượng cổ phiếu sở hữu và tự động cập nhật định giá thị trường. Trigger: Thêm cổ phiếu hoặc bấm Đồng bộ giá. Precondition: workspace hoạt động, mã cổ phiếu thuộc danh mục thị trường Việt Nam (VN30 và các mã niêm yết).
 
-Luồng chính: (1) C nhập ticker+market, quantity100 share/date, bỏ cost basis. (2) Hệ thống validate, hiện quote50k VND/share/time riêng. (3) C confirm; hệ thống tạo identity/holding/declaration movement. (4) Detail hiện5m, quantityAsOf và quotedAt riêng; gain/loss chưa xác định.
+Luồng chính: (1) C nhập mã (ticker, ví dụ `FPT`, `VCB`, `HPG`) và số lượng sở hữu (quantity), giá vốn tùy chọn. (2) Hệ thống xác thực mã và hiển thị giá thị trường trực tiếp theo thời gian thực (ví dụ 136.400 VND/cổ phiếu). (3) C xác nhận; hệ thống ghi nhận holding và cập nhật biến động giá trị tài sản ròng. (4) Chi tiết hiển thị tổng giá trị thị trường, thời điểm cập nhật giá và nguồn trích dẫn dữ liệu.
 
-Alternative/error flows: market missing/quantity âm CF-01; cùng ticker khác market là asset khác, quote phải đúng market; quote missing/stale → valuation unknown hoặc số cũ có nhãn, không 0; cost missing không tạo cost 0/gain 5m; không có source connection vẫn cho declaration, không pretend fetch; CF-02/03/04 save/read/cancel.
+Alternative/error flows: mã không tồn tại → CF-01; nguồn giá ngoài giờ giao dịch → sử dụng giá đóng cửa phiên gần nhất kèm nhãn thời gian; mất kết nối feed giá → giữ nguyên định giá trước đó và hiển thị trạng thái cảnh báo, không gán về 0.
 
-Business rules: BR-02/15/18/19/22. Dữ liệu liên quan: DR-03/04/05/11/14. Postcondition: holding tự khai báo100, valuation5m nếu quote đủ; không money/income event. Truy vết: REQ-STOCK-01, AC-04, SCN-STOCK-01.
+Business rules: BR-02/15/18/19/22. Dữ liệu liên quan: DR-03/04/05/11/14. Postcondition: holding tự khai báo, valuation tính theo giá realtime; biến động giá không tạo bút toán income/expense ảo trong sổ cái tiền tệ. Truy vết: REQ-STOCK-01, AC-04, AC-34.
 
-## UC-GOLD-01 — Khai báo vàng và đổi đơn vị
+## UC-GOLD-01 — Khai báo Vàng và Định giá Đa loại (SJC & Nhẫn 9999)
 
-Actor: C; N quote/FX demo. Mục tiêu: định giá đúng loại/đơn vị. Trigger: Thêm vàng hoặc đổi display unit. Precondition: workspace/mốc; quote OD-04 cho nhẫn demo9999; không gold provider thật.
+Actor: C; N nguồn giá vàng quốc tế Spot XAU (CoinGecko) và tỷ giá quy đổi trong nước. Mục tiêu: định giá chính xác theo loại vàng (SJC, Nhẫn 9999) và chuyển đổi linh hoạt đơn vị (Chỉ / Lượng). Trigger: Thêm vàng hoặc chuyển đổi đơn vị hiển thị. Precondition: workspace hoạt động; luồng giá vàng hoạt động.
 
-Luồng chính: (1) C chọn nhẫn demo9999,5 chỉ/date, optional cost. (2) Hệ thống validate product/purity/unit và preview quote8m VND/chỉ/source/time. (3) C confirm; hệ thống tạo holding40m. (4) C chuyển display sang lượng; hệ thống hiện0,5 lượng, vẫn40m và nguồn giá riêng.
+Luồng chính: (1) C chọn loại vàng (Vàng miếng SJC hoặc Vàng nhẫn 9999) và nhập số lượng (chỉ hoặc lượng), ngày ghi nhận. (2) Hệ thống xác thực và hiển thị giá mua/bán thị trường trực tiếp theo thời gian thực (ví dụ ~8.800.000 VND/chỉ). (3) C xác nhận; hệ thống lưu trữ holding và tính tổng giá trị tài sản. (4) C chuyển đổi hiển thị giữa "Chỉ" và "Lượng"; hệ thống tự động quy đổi (1 Lượng = 10 Chỉ) mà không làm thay đổi giá trị kinh tế.
 
-Alternative/error flows: quote USD/lượng3200 + FX25000 → preview40m với nhãn quốc tế; FX absent → chưa định giá; khác product/purity hoặc unit không mapping → không apply quote, Review; quantity âm/loại thiếu CF-01; không nhân purity lần nữa khi quote đã phù hợp; stale quote giữ thời điểm; CF-02/03/04 save/refresh/cancel.
+Alternative/error flows: gián đoạn kết nối feed quốc tế → chuyển sang chế độ giá dự phòng thị trường nội địa kèm nhãn; đơn vị nhập âm hoặc thiếu loại vàng → CF-01.
 
-Business rules: BR-02/15/16/18/19. Dữ liệu liên quan: DR-03/04/05/10/11/14. Postcondition: unit display đổi không quantity economics/value; declaration không money event. Truy vết: REQ-GOLD-01, AC-05, SCN-GOLD-01/X09.
+Business rules: BR-02/15/16/18/19. Dữ liệu liên quan: DR-03/04/05/10/11/14. Postcondition: định giá theo giá thị trường sống; chuyển đổi đơn vị hiển thị không tạo bút toán mới. Truy vết: REQ-GOLD-01, AC-05, AC-35.
+
+## UC-OCR-01 — Nhập giao dịch bằng ảnh chụp màn hình (Bank/Ví OCR 3-Pass)
+
+Actor: C. Mục tiêu: tự động trích xuất giao dịch từ ảnh chụp biên lai hoặc lịch sử biến động số dư ngân hàng/ví điện tử, giảm thiểu 90% thao tác gõ tay. Trigger: Chọn ảnh hoặc Chụp ảnh trong màn hình Giao dịch. Precondition: tài khoản ngân hàng/ví đã được tạo; ảnh định dạng JPEG/PNG/WebP dung lượng <= 10MB.
+
+Luồng chính: (1) C tải lên hoặc chụp ảnh biên lai/sao kê (hỗ trợ TPBank, Vietcombank, ZaloPay, MoMo, MBBank...). (2) Hệ thống thực thi bóc tách 3 lượt bố cục (Layout-aware OCR 3-pass), nhận diện ngày, số tiền, tên người nhận/gửi và nội dung chuyển khoản. (3) Hệ thống đối chiếu bộ quy tắc đối tác (`tag-rules.ts`): tự động điền danh mục và gán nhãn `#Tag` phù hợp. (4) Nếu ảnh đủ thông tin: hệ thống tự động ghi nhận bút toán kép (Auto-save) và thông báo thành công. (5) Nếu ảnh thiếu trường thông tin (ví dụ mờ ngày hoặc thiếu số tiền): hệ thống đưa vào hàng đợi Chờ duyệt (Review Queue) để C kiểm tra và bổ sung trước khi commit.
+
+Alternative/error flows: ảnh mờ hoặc không nhận dạng được chữ số → thông báo lỗi rõ ràng, giữ ảnh gốc để C nhập tay; giao dịch trùng lặp mã tham chiếu đã tồn tại trong sổ cái → cảnh báo deduplication, không ghi nhận 2 lần.
+
+Business rules: BR-01/02/09/10/21. Postcondition: giao dịch hợp lệ được ghi nhận vào sổ cái kép; ảnh và dữ liệu đọc tạm tuân thủ chính sách hủy sau 24h. Truy vết: REQ-INPUT-01, REQ-CAPTURE-01, AC-31, AC-32.
+
+## UC-CASH-QUICK — Ghi nhanh thu/chi tiền mặt & Kiểm đếm két sắt
+
+Actor: C. Mục tiêu: ghi nhận chi tiêu tiền mặt lẻ hàng ngày trong 5 giây và kiểm kê đối soát tiền mặt định kỳ theo từng mệnh giá tờ tiền. Trigger: Bấm nút Ghi nhanh tiền mặt hoặc Mở hộp thoại Kiểm đếm két sắt. Precondition: tài khoản tiền mặt (Ví tiền mặt) đã kích hoạt.
+
+Luồng chính:
+- **Nhánh Ghi nhanh (Quick Cash)**: (1) C chọn nhanh mệnh giá mẫu (`20k`, `50k`, `100k`, `200k`, `500k`, `1tr`), chọn Chi hoặc Thu. (2) C gõ nhãn nhanh (ví dụ `#an_trua`, `#cafe`) và bấm Xác nhận. (3) Hệ thống phát sinh ngay bút toán kép giảm ví tiền mặt và ghi nhận chi phí sinh hoạt tương ứng.
+- **Nhánh Kiểm đếm thực tế (Cash Count)**: (1) C đếm số tờ tiền mặt thực tế trong ví theo từng mệnh giá từ `500.000đ` xuống `10.000đ`. (2) Hệ thống tự động tính tổng tiền đếm được và so sánh với số dư sổ sách hiện hành. (3) Nếu khớp: xác nhận kiểm đếm thành công. Nếu lệch: hệ thống hiển thị khoản chênh lệch và tạo bản ghi Kiểm kê (Cash Reconciliation) minh bạch để C quyết định xử lý mà không tự ý bù trừ sai số.
+
+Alternative/error flows: C hủy hộp thoại trước khi bấm Lưu → không phát sinh bút toán; nhập số lượng tờ âm → CF-01.
+
+Business rules: BR-01/02/04/14. Postcondition: tiền mặt được đối soát chính xác tuyệt đối; mọi chênh lệch kiểm đếm đều được lưu vết kiểm toán. Truy vết: REQ-CASH-01, REQ-CASH-02, AC-03, AC-09.
 
 ## UC-IMPORT-01 — Import sao kê CSV demo
 

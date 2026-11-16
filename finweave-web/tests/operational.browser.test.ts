@@ -126,13 +126,13 @@ test('OP05 cancelling an Agent run leaves no active Goal, Plan or automatic fina
  expect((await state(page)).runs[0].state).toBe('cancelled');await capture(page,'OP05-cancel');
 });
 
-test('OP06 separate admin renders seven metadata views; safe retry and disable require preview and audit',async({page})=>{
+test('OP06 separate admin renders six metadata views; safe retry and disable require preview and audit',async({page})=>{
  test.setTimeout(180000);await page.goto((process.env.FINWEAVE_ADMIN_URL||'http://127.0.0.1:4185')+'/admin/overview');
  await page.getByRole('button',{name:'Mở phiên quản trị minh họa'}).click();
  const findings=[];
  for(const width of [1440,390,360]){
   await page.setViewportSize({width,height:900});
-  for(const [route,title] of [['overview','Tổng quan vận hành'],['accounts','Tài khoản & thiết bị'],['sources','Nguồn & bộ đọc'],['jobs','Tác vụ'],['quotas','Hạn mức'],['releases','Phiên bản Android'],['incidents','Sự cố & nhật ký']]){
+  for(const [route,title] of [['overview','Tổng quan & Giám sát'],['ai','AI Engine'],['sources','Nguồn & bộ đọc'],['jobs','Tác vụ'],['accounts','Tài khoản & thiết bị'],['audit','Kiểm toán & sự cố']]){
    await page.getByRole('navigation').getByRole('link',{name:title,exact:true}).click();
    await expect(page.locator('#admin-main h1')).toHaveText(title);
    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),route+' overflow '+width).toBe(true);
@@ -156,7 +156,7 @@ test('OP06 separate admin renders seven metadata views; safe retry and disable r
  await page.locator('article').filter({hasText:'OPS_PRICE'}).getByRole('button',{name:'Tắt nguồn có xác nhận'}).click();
  await page.getByLabel('Lý do thao tác *').fill('Tạm dừng nguồn minh họa');
  await page.getByRole('dialog').getByRole('button',{name:'Xem tác động'}).click();await page.getByRole('button',{name:'Xác nhận thao tác'}).click();
- await page.getByRole('navigation').getByRole('link',{name:'Sự cố & nhật ký',exact:true}).click();
+ await page.getByRole('navigation').getByRole('link',{name:'Kiểm toán & sự cố',exact:true}).click();
  await expect(page.locator('.admin-record')).toHaveCount(2);
  await expect(page.locator('.admin-record').filter({hasText:'JOB_01'})).toHaveCount(1);
  await capture(page,'OP06-audit-two-confirmed-actions');
