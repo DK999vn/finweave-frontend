@@ -42,6 +42,9 @@ if(state.locked||state.epoch!==config.recoveryEpoch){await pool.end();throw Erro
 const mailDir=resolve(dirname(process.env.FW_SECRET_FILE!), 'mail');await mkdir(mailDir,{recursive:true});
 const resendKey=process.env.RESEND_API_KEY?.trim();
 const resendFrom=process.env.RESEND_FROM_EMAIL?.trim();
+const mailProvider=process.env.MAIL_PROVIDER?.trim()||'resend';
+if(!['resend','gmail'].includes(mailProvider))throw Error('MAIL_PROVIDER_INVALID');
+const mailOrigin=process.env.MAIL_PUBLIC_ORIGIN?.trim()||config.origin;
 const lokiUrl=process.env.GRAFANA_CLOUD_LOKI_URL?.trim();
 const promUrl=process.env.GRAFANA_CLOUD_PROM_URL?.trim();
 const lokiUser=process.env.GRAFANA_CLOUD_USER?.trim();
@@ -118,7 +121,10 @@ const app=await buildApp(config,pool,{async send(mail){
     await writeFile(resolve(mailDir,'latest-otp.json'),JSON.stringify(payload));
     return;
   }
-  await sendEmail(mail,{apiKey:resendKey,from:resendFrom,origin:config.origin});
+  await sendEmail(mail,{
+    provider:mailProvider as 'resend'|'gmail',apiKey:resendKey,from:resendFrom,origin:mailOrigin,
+    gmail:{user:process.env.GMAIL_USER,appPassword:process.env.GMAIL_APP_PASSWORD},
+  });
 }},event=>{console.log(JSON.stringify(event));shipToGrafanaLoki({...event,ts:new Date().toISOString()});});
 const authProfile=config.profile as 'user'|'ops';
 await expireAuthArtifacts(pool,authProfile);

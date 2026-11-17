@@ -40,6 +40,10 @@ services:
       FW_BIND_HOST: 0.0.0.0
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:-FinWeave Security <onboarding@resend.dev>}
+      MAIL_PROVIDER: ${MAIL_PROVIDER:-resend}
+      MAIL_PUBLIC_ORIGIN: ${MAIL_PUBLIC_ORIGIN:-https://finweave.pages.dev}
+      GMAIL_USER: ${GMAIL_USER:-}
+      GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     volumes:
       # Mount your generated local/production secret JSON outside git (chmod 600)

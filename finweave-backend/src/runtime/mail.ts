@@ -10,17 +10,28 @@ export class EmailDeliveryError extends ApiError {
   }
 }
 
+export function emailContent(mail:NonNullable<Delivery['mail']>,origin:string){
+  return {
+    subject:mail.code?'Mã xác thực FinWeave':'Đặt lại mật khẩu FinWeave',
+    text:mail.code
+      ?`Mã xác thực FinWeave của bạn là ${mail.code}. Mã có hiệu lực trong 5 phút.`
+      :`Đặt lại mật khẩu FinWeave tại ${origin}/auth/reset?token=${encodeURIComponent(mail.resetToken||'')}`,
+  };
+}
+
 export async function sendEmail(mail: NonNullable<Delivery['mail']>, options: {
+  provider?: 'resend'|'gmail';
+  gmail?: import('./gmail.ts').GmailOptions;
   apiKey?: string;
   from?: string;
   origin: string;
   fetch?: typeof fetch;
 }) {
+  if(options.provider==='gmail'){
+    const {sendGmail}=await import('./gmail.ts');
+    return sendGmail(mail,options.origin,options.gmail??{});
+  }
   if (!options.apiKey || !options.from) throw new EmailDeliveryError('configuration', 'Máy chủ chưa được cấu hình dịch vụ gửi email.');
-  const code = mail.code;
-  const text = code
-    ? `Mã xác thực FinWeave của bạn là ${code}. Mã có hiệu lực trong 5 phút.`
-    : `Đặt lại mật khẩu FinWeave tại ${options.origin}/auth/reset?token=${encodeURIComponent(mail.resetToken || '')}`;
   try {
     const response = await (options.fetch ?? fetch)('https://api.resend.com/emails', {
       method: 'POST',
@@ -29,7 +40,7 @@ export async function sendEmail(mail: NonNullable<Delivery['mail']>, options: {
         'Content-Type': 'application/json',
         'Idempotency-Key': `finweave-${mail.challengeId ?? mail.resetToken}`,
       },
-      body: JSON.stringify({ from: options.from, to: [mail.email], subject: code ? 'Mã xác thực FinWeave' : 'Đặt lại mật khẩu FinWeave', text }),
+      body: JSON.stringify({ from: options.from, to: [mail.email], ...emailContent(mail,options.origin) }),
       signal: AbortSignal.timeout(8000),
     });
     if (!response.ok) {

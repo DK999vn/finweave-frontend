@@ -54,7 +54,7 @@ jobs:
         working-directory: finweave-backend
         run: |
           node --test --test-concurrency=1 tests/screenshot.test.ts tests/screenshot-banks.test.ts
-          node --test tests/agent-runtime.test.ts tests/mail.test.ts tests/identity-start.test.ts
+          node --test tests/agent-runtime.test.ts tests/mail.test.ts tests/gmail.test.ts tests/identity-start.test.ts
 
       - name: Run Frontend TypeScript, Vitest & Vite Production Build
         working-directory: finweave-web
