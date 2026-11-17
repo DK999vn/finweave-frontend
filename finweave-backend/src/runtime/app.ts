@@ -267,7 +267,7 @@ export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(
     return res.code(allTimedOut ? 504 : 502).send({ available: false, upstreamStatus: lastStatus, message: lastError });
   });
   app.get('/v2/dev/latest-otp', async (_http, res) => {
-    if (!config.local && config.mode === 'production') return res.code(404).send({ available: false });
+    if (config.mode === 'production' || !config.local) return res.code(404).send({ available: false });
     try {
       const raw = await readFile(resolve(runtimeStateDir, 'mail', 'latest-otp.json'), 'utf8');
       const parsed = JSON.parse(raw);

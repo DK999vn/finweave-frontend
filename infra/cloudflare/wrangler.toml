@@ -14,7 +14,7 @@ compatibility_flags = ["nodejs_compat"]
 
 [vars]
 APP_ENV = "production"
-UPSTREAM_BACKEND_URL = "https://supported-video-ireland-christ.trycloudflare.com"
+UPSTREAM_BACKEND_URL = "https://thoroughly-essay-applying-distributors.trycloudflare.com"
 ALLOWED_ORIGIN = "https://finweave.pages.dev"
 
 # Cloudflare D1 Free Binding (Create via: npx wrangler d1 create finweave-d1)
