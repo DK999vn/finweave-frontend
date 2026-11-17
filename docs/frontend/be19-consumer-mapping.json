@@ -10,11 +10,11 @@
   "source": {
     "docs/contracts/v2-t1-r5/openapi.json": "35ebbbabd8d6dbc6f19cc9a123c2c6c2df3e1d0a3046c16d795adc9ed8b81802",
     "finweave-backend/src/runtime/contracts.ts": "d8c1b533f6764ea4d338905c7836b84fdb9f543a3aa3eeaf667f2740d05612c5",
-    "finweave-backend/src/runtime/business-contract.ts": "a9a3218a96e79f8f6da42caad4e474b28cfec4429ca85e9cfbcc6bdae320abd9",
+    "finweave-backend/src/runtime/business-contract.ts": "a9aed356332c62a861ba6230b0b8f8dd03588b96622df777411e216f9ecb5109",
     "finweave-backend/src/runtime/ops-contract.ts": "0bb317e01327b98e341d0407d1a0e0a4f98317c09824b90d8918db5eba159578",
     "finweave-backend/src/runtime/screenshot-contract.ts": "8ccaa89ce16103c06d20986175452d5174757b420c6abe2d116448db682c503f"
   },
-  "effectiveContractSha256": "165dafe22c221bf64c83f8f4248a4b5a74d25a4dce23b3dfd71466b9c04c3b67",
+  "effectiveContractSha256": "f67b2c10b6cbdbd34c7300e812663eea673caca59e366fdc72fd2a57e4e2256b",
   "dataProfile": "synthetic-local",
   "operations": [
     {

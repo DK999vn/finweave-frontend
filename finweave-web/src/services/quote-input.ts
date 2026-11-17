@@ -1,2 +1,2 @@
 // Shared by the UI command adapter and PostgreSQL integration tests.
-export function quoteInput(d:Record<string,string>,clock:string){return {holdingId:d.id,price:{value:d.price,currency:d.currency,per:d.unit},at:d.at||(d.date===clock.slice(0,10)?clock:d.date+'T17:00:00+07:00'),sourceId:'manual-owner',fxVndPerUsd:d.fx||null,fxAt:d.fx?d.date+'T17:00:00+07:00':null,compatible:d.compatible!=='false'};}
+export function quoteInput(d:Record<string,string>,clock:string){return {holdingId:d.id,price:{value:d.price,currency:d.currency,per:d.unit},at:d.at||(d.date===clock.slice(0,10)?clock:d.date+'T17:00:00+07:00'),sourceId:d.sourceId||'manual-owner',fxVndPerUsd:d.fx||null,fxAt:d.fx?d.date+'T17:00:00+07:00':null,compatible:d.compatible!=='false'};}

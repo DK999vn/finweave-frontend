@@ -8,5 +8,5 @@ test('PNJ thousand VND per chi uses the ring buy price and provider timestamp',(
  assert.equal(quote.at,'2026-11-17T02:46:33.000Z');
  assert.equal(BigInt(quote.price)*6n,79440000n);
  assert.throws(()=>normalizePnjGold({updateDate:'17/11/2026 09:46:33',data:[]},'00',now));
- assert.throws(()=>normalizePnjGold({updateDate:'01/11/2026 09:46:33',data:[{masp:'N24K',giamua:13240}]},'00',now));
+ assert.throws(()=>normalizePnjGold({updateDate:'01/11/2026 09:46:33',data:[{masp:'N24K',giamua:13240,giaban:13660}]},'00',now));
 });

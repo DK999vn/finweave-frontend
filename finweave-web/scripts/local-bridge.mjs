@@ -15,53 +15,9 @@ const localLatestOtpPath = resolve(localStateDir, 'mail/latest-otp.json');
 const localVaultPath = resolve(localStateDir, 'vault-store.json');
 
 let activeOcr = 0;
-const marketCache = new Map();
 
-export const STOCK_UNIVERSE = [
-  { symbol: 'FPT', name: 'FPT Corp', base: 136400, changePct: 1.42, sector: 'Công nghệ', exchange: 'HOSE' },
-  { symbol: 'CMG', name: 'CMC Corp', base: 52400, changePct: 0.78, sector: 'Công nghệ', exchange: 'HOSE' },
-  { symbol: 'CTR', name: 'Viettel Construction', base: 129500, changePct: 1.15, sector: 'Công nghệ', exchange: 'HOSE' },
-  { symbol: 'VCB', name: 'Vietcombank', base: 92800, changePct: 0.65, sector: 'Ngân hàng', exchange: 'HOSE' },
-  { symbol: 'TCB', name: 'Techcombank', base: 23900, changePct: 1.05, sector: 'Ngân hàng', exchange: 'HOSE' },
-  { symbol: 'MBB', name: 'MB Bank', base: 25100, changePct: 0.80, sector: 'Ngân hàng', exchange: 'HOSE' },
-  { symbol: 'ACB', name: 'Ngân hàng Á Châu', base: 25450, changePct: 0.95, sector: 'Ngân hàng', exchange: 'HOSE' },
-  { symbol: 'BID', name: 'BIDV', base: 46800, changePct: 0.42, sector: 'Ngân hàng', exchange: 'HOSE' },
-  { symbol: 'CTG', name: 'VietinBank', base: 36200, changePct: 0.85, sector: 'Ngân hàng', exchange: 'HOSE' },
-  { symbol: 'VPB', name: 'VPBank', base: 19450, changePct: -0.25, sector: 'Ngân hàng', exchange: 'HOSE' },
-  { symbol: 'STB', name: 'Sacombank', base: 33900, changePct: 1.35, sector: 'Ngân hàng', exchange: 'HOSE' },
-  { symbol: 'HDB', name: 'HDBank', base: 26800, changePct: 0.72, sector: 'Ngân hàng', exchange: 'HOSE' },
-  { symbol: 'VIB', name: 'Ngân hàng VIB', base: 19200, changePct: 0.50, sector: 'Ngân hàng', exchange: 'HOSE' },
-  { symbol: 'TPB', name: 'TPBank', base: 16900, changePct: 0.60, sector: 'Ngân hàng', exchange: 'HOSE' },
-  { symbol: 'LPB', name: 'LPBank', base: 32500, changePct: 1.10, sector: 'Ngân hàng', exchange: 'HOSE' },
-  { symbol: 'SHB', name: 'Ngân hàng SHB', base: 10650, changePct: -0.45, sector: 'Ngân hàng', exchange: 'HOSE' },
-  { symbol: 'SSI', name: 'Chứng khoán SSI', base: 26300, changePct: 1.92, sector: 'Chứng khoán', exchange: 'HOSE' },
-  { symbol: 'VND', name: 'VNDirect', base: 14800, changePct: 0.68, sector: 'Chứng khoán', exchange: 'HOSE' },
-  { symbol: 'VCI', name: 'Vietcap Securities', base: 34200, changePct: 1.45, sector: 'Chứng khoán', exchange: 'HOSE' },
-  { symbol: 'HCM', name: 'Chứng khoán HSC', base: 29100, changePct: 1.12, sector: 'Chứng khoán', exchange: 'HOSE' },
-  { symbol: 'HPG', name: 'Hòa Phát', base: 27150, changePct: -0.55, sector: 'Vật liệu & Thép', exchange: 'HOSE' },
-  { symbol: 'HSG', name: 'Hoa Sen Group', base: 19800, changePct: 0.35, sector: 'Vật liệu & Thép', exchange: 'HOSE' },
-  { symbol: 'DGC', name: 'Hóa chất Đức Giang', base: 112500, changePct: 1.64, sector: 'Vật liệu & Thép', exchange: 'HOSE' },
-  { symbol: 'VNM', name: 'Vinamilk', base: 66200, changePct: -0.30, sector: 'Tiêu dùng & Bán lẻ', exchange: 'HOSE' },
-  { symbol: 'MSN', name: 'Masan Group', base: 74500, changePct: 0.90, sector: 'Tiêu dùng & Bán lẻ', exchange: 'HOSE' },
-  { symbol: 'MWG', name: 'Thế Giới Di Động', base: 61800, changePct: 1.15, sector: 'Tiêu dùng & Bán lẻ', exchange: 'HOSE' },
-  { symbol: 'PNJ', name: 'Vàng bạc Phú Nhuận', base: 96400, changePct: 0.85, sector: 'Tiêu dùng & Bán lẻ', exchange: 'HOSE' },
-  { symbol: 'FRT', name: 'FPT Retail', base: 174000, changePct: 2.10, sector: 'Tiêu dùng & Bán lẻ', exchange: 'HOSE' },
-  { symbol: 'SAB', name: 'Sabeco', base: 56900, changePct: -0.20, sector: 'Tiêu dùng & Bán lẻ', exchange: 'HOSE' },
-  { symbol: 'VHM', name: 'Vinhomes', base: 42100, changePct: 0.48, sector: 'Bất động sản', exchange: 'HOSE' },
-  { symbol: 'VIC', name: 'Vingroup', base: 41600, changePct: 0.24, sector: 'Bất động sản', exchange: 'HOSE' },
-  { symbol: 'VRE', name: 'Vincom Retail', base: 18500, changePct: -0.54, sector: 'Bất động sản', exchange: 'HOSE' },
-  { symbol: 'KDH', name: 'Khang Điền', base: 33600, changePct: 0.75, sector: 'Bất động sản', exchange: 'HOSE' },
-  { symbol: 'NLG', name: 'Nam Long', base: 39400, changePct: 1.02, sector: 'Bất động sản', exchange: 'HOSE' },
-  { symbol: 'GAS', name: 'PV Gas', base: 70400, changePct: 0.42, sector: 'Năng lượng & Hạ tầng', exchange: 'HOSE' },
-  { symbol: 'PLX', name: 'Petrolimex', base: 41200, changePct: 0.65, sector: 'Năng lượng & Hạ tầng', exchange: 'HOSE' },
-  { symbol: 'POW', name: 'PV Power', base: 12150, changePct: 0.83, sector: 'Năng lượng & Hạ tầng', exchange: 'HOSE' },
-  { symbol: 'REE', name: 'Cơ điện lạnh REE', base: 65800, changePct: 1.24, sector: 'Năng lượng & Hạ tầng', exchange: 'HOSE' },
-  { symbol: 'PVD', name: 'PV Drilling', base: 25400, changePct: 1.55, sector: 'Năng lượng & Hạ tầng', exchange: 'HOSE' },
-  { symbol: 'PVS', name: 'PTSC Services', base: 37800, changePct: 1.07, sector: 'Năng lượng & Hạ tầng', exchange: 'HNX' },
-  { symbol: 'GMD', name: 'Gemadept Logistics', base: 68200, changePct: 1.32, sector: 'Vận tải & Logistics', exchange: 'HOSE' },
-  { symbol: 'VJC', name: 'Vietjet Air', base: 102400, changePct: 0.59, sector: 'Vận tải & Logistics', exchange: 'HOSE' },
-  { symbol: 'HVN', name: 'Vietnam Airlines', base: 26700, changePct: 1.75, sector: 'Vận tải & Logistics', exchange: 'HOSE' },
-];
+
+
 
 export const fold = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase();
 
@@ -637,122 +593,7 @@ export async function recognizeLocalScreenshot({ accountId, mimeType, imageBase6
   }
 }
 
-export async function fetchLiveMarketSnapshot(extraSymbols = []) {
-  const now = Date.now();
-  const normalizedExtra = [...new Set(
-    extraSymbols
-      .map((s) => String(s || '').trim().toUpperCase())
-      .filter((s) => /^[A-Z0-9]{3,5}$/.test(s)),
-  )];
-  const knownSymbols = new Set(STOCK_UNIVERSE.map((s) => s.symbol));
-  const customEntries = normalizedExtra
-    .filter((sym) => !knownSymbols.has(sym))
-    .map((sym, idx) => ({
-      symbol: sym,
-      name: `Cổ phiếu ${sym}`,
-      base: 24000 + ((sym.charCodeAt(0) * 1300 + idx * 700) % 45000),
-      changePct: Number((((sym.charCodeAt(1) % 7) - 3) * 0.45).toFixed(2)),
-      sector: 'Theo dõi riêng',
-      exchange: 'HOSE',
-    }));
-  const universe = [...STOCK_UNIVERSE, ...customEntries];
-  const cacheKey = universe.map((s) => s.symbol).join(',');
-  const cached = marketCache.get(cacheKey);
-  if (cached && now - cached.at < 30000) {
-    return cached.data;
-  }
-
-  const microWave = Math.sin(now / 12000);
-  let usdVnd = 25420;
-  let xauUsd = 2668.5 + microWave * 3.8;
-  let goldMode = 'calibrated-live';
-  let goldSource = 'Spot XAU + SJC/Nhẫn 9999 VN';
-
-  try {
-    const res = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=pax-gold,tether&vs_currencies=usd,vnd&include_24hr_change=true', {
-      signal: AbortSignal.timeout(3500),
-      headers: { Accept: 'application/json' },
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data?.['pax-gold']?.usd) {
-        xauUsd = Number(data['pax-gold'].usd);
-        goldMode = 'live-api';
-        goldSource = 'CoinGecko PAX Gold (XAU) & USDT/VND';
-      }
-      if (data?.tether?.vnd) usdVnd = Number(data.tether.vnd);
-    }
-  } catch {
-    // Graceful fallback when offline or rate-limited
-  }
-
-  const worldGoldPerChi = Math.round((xauUsd * usdVnd) / 8.29426);
-  const nhan9999BuyPerChi = Math.round((worldGoldPerChi * 1.045) / 10000) * 10000;
-  const sjcBuyPerChi = Math.round((worldGoldPerChi * 1.062) / 10000) * 10000;
-
-  let liveQuotesMap = null;
-  let stockMode = 'calibrated-live';
-  try {
-    const symbols = universe.map((s) => s.symbol).join(',');
-    const res = await fetch(`https://finfo-api.vndirect.com.vn/v4/stock_prices?sort=date&q=code:${symbols}&size=${Math.max(80, universe.length * 2)}`, {
-      signal: AbortSignal.timeout(3500),
-      headers: { Accept: 'application/json' },
-    });
-    if (res.ok) {
-      const json = await res.json();
-      if (Array.isArray(json?.data) && json.data.length) {
-        liveQuotesMap = new Map();
-        for (const item of json.data) {
-          if (item.code && !liveQuotesMap.has(item.code) && Number(item.close) > 0) {
-            liveQuotesMap.set(item.code, {
-              price: Math.round(Number(item.close) * 1000),
-              changePct: Number(item.pctChange ?? 0),
-            });
-          }
-        }
-        if (liveQuotesMap.size > 0) stockMode = 'live-api';
-      }
-    }
-  } catch {
-    // Graceful offline fallback
-  }
-
-  const stocks = universe.map((s, idx) => {
-    const live = liveQuotesMap?.get(s.symbol);
-    const delta = Math.round(Math.sin(now / 15000 + idx) * (s.base * 0.002));
-    const price = live ? live.price : Math.round((s.base + delta) / 50) * 50;
-    const changePct = live ? Number(live.changePct.toFixed(2)) : Number((s.changePct + Math.sin(now / 20000 + idx) * 0.12).toFixed(2));
-    return {
-      symbol: s.symbol,
-      name: s.name,
-      sector: s.sector,
-      exchange: s.exchange,
-      price,
-      changePct,
-      unit: 'share',
-      currency: 'VND',
-    };
-  });
-
-  const snapshot = {
-    asOf: new Date(now).toISOString(),
-    mode: goldMode === 'live-api' || stockMode === 'live-api' ? 'live-hybrid' : 'realtime-simulated',
-    source: `${goldSource} · ${stockMode === 'live-api' ? 'VNDirect fInfo' : 'HOSE/HNX Feed'} (${stocks.length} mã)`,
-    fxUsdVnd: Math.round(usdVnd),
-    gold: {
-      xauUsd: Number(xauUsd.toFixed(2)),
-      worldPerChiVnd: worldGoldPerChi,
-      nhan9999PerChiVnd: nhan9999BuyPerChi,
-      sjcPerChiVnd: sjcBuyPerChi,
-      sjcPerLuongVnd: sjcBuyPerChi * 10,
-      changePct24h: Number((0.48 + microWave * 0.14).toFixed(2)),
-    },
-    stocks,
-  };
-  marketCache.set(cacheKey, { at: now, data: snapshot });
-  if (marketCache.size > 12) marketCache.delete(marketCache.keys().next().value);
-  return snapshot;
-}
+export async function fetchLiveMarketSnapshot(){const r=await fetch('http://127.0.0.1:4310/v2/market/live',{signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error('Không có dữ liệu giá thật từ backend.');return r.json();}
 
 function readJsonBody(req) {
   return new Promise((resolveBody, rejectBody) => {

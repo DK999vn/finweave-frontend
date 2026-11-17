@@ -18,6 +18,7 @@ export function extendBusinessContract(c:any) {
  s.Error.properties.code.enum.push('SNAPSHOT_UNAVAILABLE','INSUFFICIENT_DATA','INSUFFICIENT_FUNDS','GOAL_CRITERION_UNMET','GOAL_LIQUIDITY_UNMET','ACTUAL_ALREADY_LINKED','CSV_INVALID','CSV_LIMIT','CSV_MAPPING_INVALID','SELECTION_INVALID','PREVIEW_ALREADY_CONFIRMED','PRIVACY_REPHRASE','MODEL_UNAVAILABLE','HISTORY_UNAVAILABLE','CONTEXT_LIMIT','QUESTION_CONFLICT');
  for(const op of ['getTransaction','getAccount','getHolding','getPresentationSnapshot','listPlanItems','listGoals','getGoalProgress','getPlanForecast'])s[op+'Input'].properties.context=structuredClone(s.getOverviewInput.properties.context);
  const holding=s.getPresentationSnapshotOutput.properties.data.properties.holdings.items.properties;holding.catalogId=id;
+ holding.quotes.items.properties.recordedAt={type:'string',format:'date-time'};
  holding.quotes.items.properties.date={type:'string',anyOf:[{format:'date'},{format:'date-time'}]};
  const source=s.getPresentationSnapshotOutput.properties.data.properties.sources.items.properties;for(const k of ['lastSuccess','lastAttempt'])source[k]=nullable(source[k]);
  const inputs:any={retryImportJob:obj({id,expectedVersion:{type:'integer',minimum:0},reason:{type:'string',minLength:1,maxLength:500}}),getBusinessHistory:obj({id,type:{enum:['plan','goal','import','simulation','forecast']}}),compareSimulations:obj({ids:{type:'array',items:id,minItems:2,maxItems:10,uniqueItems:true}}),listForecastRuns:s.listImportJobsInput,getForecastInputs:obj({id})};

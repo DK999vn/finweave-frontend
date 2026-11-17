@@ -19,6 +19,7 @@ process.on('unhandledRejection',()=>{console.error('{"safeCode":"PROCESS_FAILURE
 const config=await loadConfig(),pool=new Pool({connectionString:config.databaseUrl,max:config.profile==='user'?12:4,connectionTimeoutMillis:5000});
 pool.on('error',()=>console.error('{"safeCode":"DATABASE_CONNECTION_LOST"}'));
 try {await readiness(pool,config);}catch(e){await pool.end();throw e;}
+if(config.mode==='production'&&config.profile==='market')throw Error('SYNTHETIC_MARKET_WORKER_DISABLED: real collector runs in the user service');
 if(!['user','ops'].includes(config.profile)) {
   const worker=new Worker(pool,config.profile);let stopped=false;
   const pipeline=['ingestion','market'].includes(config.profile)?new AsyncPipeline(pool,config.profile as 'ingestion'|'market'):null;
@@ -136,7 +137,7 @@ if(config.profile==='user'&&(config.mode==='production'||process.env.FW_INLINE_W
   const inlineAgent=new AgentWorker(pool,undefined,await configuredProvider(process.env.FW_MODEL_MANIFEST));
   const inlineForecast=new ForecastWorker(pool);
   const inlineIngestion=new AsyncPipeline(pool,'ingestion');
-  const inlineMarket=new AsyncPipeline(pool,'market');
+  const inlineMarket=config.mode==='production'?null:new AsyncPipeline(pool,'market');
   let agentBusy=false;
   inlineAgentTimer=setInterval(()=>{
     if(agentBusy||closing)return;
@@ -158,7 +159,7 @@ if(config.profile==='user'&&(config.mode==='production'||process.env.FW_INLINE_W
       try{
         await inlineForecast.runOnce().catch(()=>{});
         await inlineIngestion.runOnce().catch(()=>{});
-        await inlineMarket.runOnce().catch(()=>{});
+        if(inlineMarket)await inlineMarket.runOnce().catch(()=>{});
       }finally{
         workerBusy=false;
       }

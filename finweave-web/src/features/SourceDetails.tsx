@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { useApp, PrivateText } from '../app/context';
 import { useOperational } from '../app/operational-context';
 import { Button, Badge, Empty } from '../components/ui';
-import { PriceRefresh } from './AssetSetup';
+import {LiveMarketTicker as PriceRefresh} from '../components/LiveMarketTicker';
 import { Receipts, dataTabs } from './Devices';
 import { Subtabs } from './Home';
 import { useView } from '../app/view';

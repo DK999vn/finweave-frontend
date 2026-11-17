@@ -1,3 +1,4 @@
+import {verifiedQuote} from './market-data.ts';
 import type { Tx } from './uow.ts';
 import type { Actor } from './identity.ts';
 import type { Config } from './config.ts';
@@ -94,12 +95,13 @@ export async function applyFinance(tx:Tx,a:Actor,w:any,req:Envelope):Promise<{da
   const date=i.quantityDate??i.date;if(date<w.tracking_start)fail('VALIDATION');
   const q=quantity(op==='createHolding'?i.quantity.value:i.quantity,op==='createHolding'?i.quantity.unit:c.payload.unit,i.kind);
   if(i.existingId) {
-   const h=await checked('holdings',i.existingId);if(h.payload.kind!==i.kind||i.kind!=='gold'&&h.payload.catalogId!==c.id)fail('UNIT_INCOMPATIBLE');
-   if(i.kind==='gold'){
+   const h=await checked('holdings',i.existingId);if(h.payload.kind!==i.kind||i.kind!=='gold'&&h.payload.catalogId!==c.id&&!(h.payload.catalogId==='manual-stock'&&c.id.startsWith('stock-')))fail('UNIT_INCOMPATIBLE');
+   const reprofile=i.kind==='gold'||h.payload.catalogId==='manual-stock'&&c.id.startsWith('stock-');
+   if(reprofile){
     if(q!==await holdingQuantity(tx,w.id,h.id)||date!==h.payload.quantityDate)fail('UNIT_INCOMPATIBLE');
-    await tx.query('UPDATE fw_finance.holdings SET payload=payload||$3::jsonb WHERE workspace_id=$1 AND id=$2',[w.id,h.id,{catalogId:c.id,name:c.payload.name,product:c.payload.product,purity:c.payload.purity,profileConfirmedVersion:c.version}]);await touch('holdings',h);await history(tx,a,w.id,h.id,h.version+1,op,'Xác nhận loại vàng và thương hiệu');
+    await tx.query('UPDATE fw_finance.holdings SET payload=payload||$3::jsonb WHERE workspace_id=$1 AND id=$2',[w.id,h.id,{catalogId:c.id,name:c.payload.name,market:c.payload.exchange??'VN',product:c.payload.product??null,purity:c.payload.purity??null,profileConfirmedVersion:c.version}]);await touch('holdings',h);await history(tx,a,w.id,h.id,h.version+1,op,'Xác nhận mã tài sản và bảng giá');
    }else await move(h,{value:q,unit:c.payload.unit},date,'set',null,'Owner declaration');
-   if(i.kind!=='gold')await tx.query('UPDATE fw_finance.holdings SET payload=payload||$3::jsonb WHERE workspace_id=$1 AND id=$2',[w.id,h.id,{cost:i.cost===null?null:vnd(i.cost),costDate:i.cost===null?null:date,costQuantity:i.cost===null?null:{value:q,unit:c.payload.unit}}]);
+   if(!reprofile)await tx.query('UPDATE fw_finance.holdings SET payload=payload||$3::jsonb WHERE workspace_id=$1 AND id=$2',[w.id,h.id,{cost:i.cost===null?null:vnd(i.cost),costDate:i.cost===null?null:date,costQuantity:i.cost===null?null:{value:q,unit:c.payload.unit}}]);
   } else {
    const id=token(),cost=op==='createHolding'?i.cost:i.cost===null?null:vnd(i.cost),p={name:op==='createHolding'?i.name:c.payload.name,kind:i.kind,quantityDate:date,market:c.payload.exchange??'VN',product:c.payload.product??null,purity:c.payload.purity??null,cost,costDate:cost?(i.costDate??date):null,costQuantity:cost?{value:q,unit:c.payload.unit}:null,archived:false,catalogId:c.id,profileConfirmedVersion:c.version};
    await tx.query('INSERT INTO fw_finance.holdings(workspace_id,id,payload) VALUES($1,$2,$3)',[w.id,id,p]);const mid=token();
@@ -114,9 +116,11 @@ export async function applyFinance(tx:Tx,a:Actor,w:any,req:Envelope):Promise<{da
    await tx.query('UPDATE fw_finance.holdings SET payload=payload||$3::jsonb WHERE workspace_id=$1 AND id=$2',[w.id,h.id,{cost:i.cost,costDate:i.cost?i.date:null,costQuantity:i.cost?{value:q,unit:h.payload.kind==='gold'?'chi':'share'}:null}]);await touch('holdings',h);await history(tx,a,w.id,h.id,h.version+1,op,i.reason);
   } else {
    const c=await catalog(tx,h.payload.catalogId,h.payload.kind);
+   let trusted:any=null;
+   if(i.sourceId!=='manual-owner'){try{trusted=await verifiedQuote(c.id,i.sourceId);}catch{fail('SERVICE_UNAVAILABLE',503);}if(trusted.price!==i.price.value||Date.parse(trusted.at)!==Date.parse(i.at)||trusted.unit!==i.price.per||i.price.currency!=='VND')fail('VALIDATION',422);}
    decimal(i.price.value,true);if(i.fxVndPerUsd!==null)decimal(i.fxVndPerUsd,true);
-   if(!i.compatible||h.payload.kind==='stock'&&i.price.per!=='share'||h.payload.kind==='gold'&&!['chi','luong'].includes(i.price.per)||i.sourceId!=='manual-owner'||new Date(i.at).getTime()>a.now||i.price.currency==='USD'&&(!i.fxVndPerUsd||!i.fxAt)||i.price.currency==='USD'&&new Date(i.fxAt).getTime()>a.now)fail('UNIT_INCOMPATIBLE');
-   const id=token(),p={id,version:0,...i,evidenceIds:[],quoteAsOf:i.at,fetchedAt:new Date(a.now).toISOString(),instrumentId:h.payload.kind==='stock'?c.id:null,goldProfileId:h.payload.kind==='gold'?c.id:null,side:h.payload.kind==='stock'?'close':c.payload.side,quality:'fresh'};
+   if(!i.compatible||h.payload.kind==='stock'&&i.price.per!=='share'||h.payload.kind==='gold'&&!['chi','luong'].includes(i.price.per)||i.sourceId!=='manual-owner'&&!trusted||new Date(i.at).getTime()>a.now||i.price.currency==='USD'&&(!i.fxVndPerUsd||!i.fxAt)||i.price.currency==='USD'&&new Date(i.fxAt).getTime()>a.now)fail('UNIT_INCOMPATIBLE');
+   const id=token(),p={id,version:0,...i,...(trusted?{providerUrl:trusted.url,providerCollectedAt:trusted.collectedAt}:{}),evidenceIds:[],quoteAsOf:i.at,fetchedAt:new Date(a.now).toISOString(),instrumentId:h.payload.kind==='stock'?c.id:null,goldProfileId:h.payload.kind==='gold'?c.id:null,side:h.payload.kind==='stock'?'close':c.payload.side,quality:'fresh'};
    await tx.query('INSERT INTO fw_finance.quotes VALUES($1,$2,$3,$4)',[w.id,id,h.id,p]);await touch('holdings',h);touched[id]=0;await history(tx,a,w.id,h.id,h.version+1,op);
   }
  } else if(op==='recordCashCount') {
@@ -173,7 +177,7 @@ export async function financeOperation(tx:Tx,config:Config,a:Actor,req:Envelope)
   return {data:{previewToken:id,operationId:i.operationId,workspaceVersion:w.version,expiresAt,before,after,warnings:businessMutations.includes(i.operationId)?['Plan/Goal changes preserve actual cash; referenced Plan/Goal versions identify the proposed changes.']:[],classification:businessMutations.includes(i.operationId)?'planned':'actual'},version:w.version};
  });
  if(op==='previewHolding')return await command(tx,config,a.identity.id,req,w.version,async()=>{
-  await checkVersions(tx,w.id,req.mutation!.expectedObjectVersions);const c=await catalog(tx,i.catalogId,i.kind);quantity(i.quantity,c.payload.unit,i.kind);if(i.date<w.tracking_start||i.kind==='gold'&&!i.profileConfirmed)fail('UNIT_INCOMPATIBLE');if(i.existingId){const h=await object(tx,w.id,'holdings',i.existingId);if(req.mutation!.expectedObjectVersions[h.id]!==h.version)fail('VERSION_CONFLICT',409);if(h.payload.kind!==i.kind||i.kind!=='gold'&&h.payload.catalogId!==c.id)fail('UNIT_INCOMPATIBLE');}
+  await checkVersions(tx,w.id,req.mutation!.expectedObjectVersions);const c=await catalog(tx,i.catalogId,i.kind);quantity(i.quantity,c.payload.unit,i.kind);if(i.date<w.tracking_start||i.kind==='gold'&&!i.profileConfirmed)fail('UNIT_INCOMPATIBLE');if(i.existingId){const h=await object(tx,w.id,'holdings',i.existingId);if(req.mutation!.expectedObjectVersions[h.id]!==h.version)fail('VERSION_CONFLICT',409);if(h.payload.kind!==i.kind||i.kind!=='gold'&&h.payload.catalogId!==c.id&&!(h.payload.catalogId==='manual-stock'&&c.id.startsWith('stock-')))fail('UNIT_INCOMPATIBLE');}
   decimal(i.quantity,true);
   await tx.query('SAVEPOINT holding_preview_effect');
   try {await applyFinance(tx,a,w,{...req,operationId:'confirmHolding'});await tx.query('SET CONSTRAINTS ALL IMMEDIATE');await snapshot(tx,{...w,version:w.version+1},a.now);}finally{await tx.query('ROLLBACK TO SAVEPOINT holding_preview_effect');await tx.query('RELEASE SAVEPOINT holding_preview_effect');}
