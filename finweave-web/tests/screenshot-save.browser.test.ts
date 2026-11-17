@@ -21,5 +21,9 @@ test('seven OCR rows show an inline date error, then save the four selected vali
  await page.getByRole('button',{name:'Xác nhận và lưu 4 giao dịch',exact:true}).click();
  await expect(page.locator('.screenshot-success')).toContainText('Đã lưu 4 giao dịch');
  await expect(page.locator('.screenshot-success')).toBeInViewport();
- await expect(page.getByRole('link',{name:'Xem giao dịch đã ghi'})).toBeVisible();
+ const history=page.getByRole('link',{name:'Xem giao dịch đã ghi'});
+ await expect(history).toBeVisible();
+ await expect(history).toHaveAttribute('href',/start=2026-10-01&end=2026-11-01&scope=bank&account=bank#transaction-history$/);
+ await history.click();
+ await expect(page.locator('.transaction-list')).toContainText('OCR kiểm thử 0');
 });

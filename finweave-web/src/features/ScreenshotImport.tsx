@@ -1,3 +1,4 @@
+import {transactionHistoryUrl} from '../domain/transaction-history';
 import { useEffect, useRef, useState } from 'react';
 import { Camera, Upload, CheckCircle2, Sparkles, Tag, BookmarkPlus, Trash2, RotateCcw, Wand2, ScanLine, FileImage } from 'lucide-react';
 import { Link } from 'react-router';
@@ -811,7 +812,7 @@ export function ScreenshotImport() {
                       <>
                         <CheckCircle2 size={20}/>
                         <p>Đã lưu <strong>{result.saved.length}</strong> giao dịch. Bỏ qua {result.duplicates.length} dòng trùng.</p>
-                        <Link className="btn" to="/transactions">Xem giao dịch đã ghi</Link>
+                        <Link className="btn" to={transactionHistoryUrl(store,scan.accountId)}>Xem giao dịch đã ghi</Link>
                         <Button onClick={reset}>Quét ảnh khác</Button>
                       </>
                     )}
