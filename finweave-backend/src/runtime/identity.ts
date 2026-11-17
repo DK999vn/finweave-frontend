@@ -90,13 +90,15 @@ export class Identity {
         if(password(i.password)!==password(i.passwordConfirmation)) fail('PASSWORD_MISMATCH');
         if(!i.syntheticAcknowledgement) fail('BAD_REQUEST');
         const phc=await hashPassword(i.password);
-        if(identity) identity=null;
+        if(identity) {
+          if(identity.state!=='pending'||!await checkPassword(identity.password,i.password))return new ApiError('INVALID_CREDENTIALS',401);
+        }
         else { identity={id:token(),email,name:i.name,password:phc,epoch:0,state:'pending'}; await tx.query("INSERT INTO fw_auth.identities(id,email,name,password,state) VALUES($1,$2,$3,$4,'pending')",[identity.id,email,i.name,phc]); }
       } else {
         const matches=await checkPassword(identity?.password??this.dummy,i.password);
-        if(!matches||identity?.state!=='active') identity=null;
+        if(!matches||!['active','pending'].includes(identity?.state))return new ApiError('INVALID_CREDENTIALS',401);
       }
-      return this.challenge(tx,identity,(req.operationId==='registerIdentity'?'register':'login')+(android?'_native':'_web'),i.installationPublicKey);
+      return this.challenge(tx,identity,(identity.state==='pending'?'register':'login')+(android?'_native':'_web'),i.installationPublicKey);
     });
   }
   async verify(tx:Tx,req:Envelope,http:FastifyRequest):Promise<Delivery|ApiError> {

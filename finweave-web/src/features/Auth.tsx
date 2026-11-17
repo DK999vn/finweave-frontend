@@ -369,6 +369,7 @@ function AuthScreen() {
   );
 
   const [email, setEmail] = useState(() => {
+    if(!mock&&screen==='verify'){const recipient=sessionStorage.getItem('fw:challenge-email');if(recipient)return recipient;}
     if (mock && isAutomated) return DEMO_EMAIL;
     const saved = getSavedRealAccount();
     if (saved) return saved.email;
@@ -388,7 +389,6 @@ function AuthScreen() {
   const [result, setResult] = useState('');
   const [busy, setBusy] = useState(false);
   const [passkeyNote, setPasskeyNote] = useState('');
-  const [otpHelp, setOtpHelp] = useState('');
 
   useEffect(() => {
     setError('');
@@ -399,22 +399,18 @@ function AuthScreen() {
     setVisible(false);
     setBusy(false);
     setPasskeyNote('');
-    setOtpHelp('');
     document.title = (headings[screen] || headings.login) + ' · FinWeave';
     document.getElementById('auth-title')?.focus();
   }, [screen]);
 
   useEffect(() => {
+    if(!mock&&screen==='verify'&&(!sessionStorage.getItem('fw:synthetic-challenge')||!sessionStorage.getItem('fw:challenge-email')))nav('/auth/login',{replace:true});
+  },[screen,nav]);
+
+  useEffect(() => {
     if (screen === 'expired' && user) void endSession(true);
   }, [screen]);
 
-  useEffect(() => {
-    if (screen !== 'verify' || mock || isAutomated) return;
-    const timer = window.setTimeout(() => {
-      void fetchDevOtp();
-    }, 250);
-    return () => window.clearTimeout(timer);
-  }, [screen]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -434,6 +430,7 @@ function AuthScreen() {
           authOptions({ email: email.trim(), password }),
         );
         sessionStorage.setItem('fw:synthetic-challenge', response.challengeId);
+        if(!mock)sessionStorage.setItem('fw:challenge-email',email.trim());
         setPassword('');
         nav('/auth/verify', { state: { returnTo: (loc.state as { returnTo?: string } | null)?.returnTo } });
       } else if (screen === 'register') {
@@ -445,6 +442,7 @@ function AuthScreen() {
           authOptions({ name, email: email.trim(), password, passwordConfirmation: confirm, syntheticAcknowledgement: ack }),
         );
         sessionStorage.setItem('fw:synthetic-challenge', response.challengeId);
+        if(!mock)sessionStorage.setItem('fw:challenge-email',email.trim());
         setPassword('');
         setConfirm('');
         nav('/auth/verify');
@@ -464,6 +462,7 @@ function AuthScreen() {
         };
         setUser(identity);
         sessionStorage.removeItem('fw:synthetic-challenge');
+        sessionStorage.removeItem('fw:challenge-email');
         const target = (loc.state as { returnTo?: string } | null)?.returnTo;
         const allowed = [
           '/home',
@@ -501,7 +500,8 @@ function AuthScreen() {
         setConfirm('');
       }
     } catch (ex) {
-      setError((ex as any)?.code==='SERVICE_UNAVAILABLE'&&['login','register','forgot'].includes(screen)?'Máy chủ chưa gửi được email. Vui lòng thử lại. Nếu lỗi tiếp tục, cần kiểm tra cấu hình dịch vụ email.':(ex as Error).message);
+      if(['REAUTH_REQUIRED','CHALLENGE_EXPIRED','CHALLENGE_INVALID','INVALID_CREDENTIALS'].includes((ex as any)?.code))attempts.current.clear();
+      setError((ex as any)?.code==='INVALID_CREDENTIALS'?'Email hoặc mật khẩu chưa đúng. Nếu chưa có tài khoản, hãy chọn Tạo tài khoản.':(ex as any)?.code==='SERVICE_UNAVAILABLE'&&['login','register','forgot'].includes(screen)?'Máy chủ chưa gửi được email. Vui lòng thử lại. Nếu lỗi tiếp tục, cần kiểm tra cấu hình dịch vụ email.':(ex as Error).message);
       requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.auth-form input:not([type=checkbox])')?.focus());
     } finally {
       setBusy(false);
@@ -534,24 +534,6 @@ function AuthScreen() {
     }
   };
 
-  const fetchDevOtp = async () => {
-    setOtpHelp('');
-    const apiBase = import.meta.env.VITE_API_URL || '';
-    for (const endpoint of [`${apiBase}/v2/dev/latest-otp`, '/__local/latest-otp']) {
-      try {
-        const res = await fetch(endpoint, { signal: AbortSignal.timeout(2500) });
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.available && typeof data?.code === 'string') {
-            setCode(data.code);
-            setOtpHelp(`Đã tự động điền mã OTP mới nhất gửi tới ${data.email || 'hộp thư nội bộ'}.`);
-            return;
-          }
-        }
-      } catch { }
-    }
-    setOtpHelp('Không đọc được hộp thư dev cục bộ. Hãy kiểm tra email từ Resend hoặc thư mục .local/mail trên máy chủ.');
-  };
 
   const field = (id: string, label: string, value: string, set: (value: string) => void, type = 'text', autoComplete = 'off') => (
     <div className={`field auth-field ${id === 'auth-password' ? 'auth-password-field' : ''}`}>
@@ -791,18 +773,8 @@ function AuthScreen() {
                         aria-describedby={error ? 'auth-error' : undefined}
                       />
                     </div>
-                    {!mock && (
-                      <div className="auth-otp-helper">
-                        <button type="button" className="auth-fill" onClick={() => void fetchDevOtp()}>
-                          Lấy mã OTP mới nhất (Local Mail Sink)
-                        </button>
-                      </div>
-                    )}
-                    {otpHelp && (
-                      <p className="meta muted" role="status">
-                        {otpHelp}
-                      </p>
-                    )}
+                    {!mock && <p className="meta muted" role="status">Mã đã được gửi tới {email || 'email bạn vừa nhập'}. Kiểm tra cả thư mục Spam. Mã có hiệu lực 5 phút.</p>}
+                    {!mock && <Link className="auth-fill" to="/auth/login" onClick={() => {attempts.current.clear();sessionStorage.removeItem('fw:synthetic-challenge');}}>Đăng nhập lại để nhận mã mới</Link>}
                   </div>
                 )}
                 {screen === 'register' && (
