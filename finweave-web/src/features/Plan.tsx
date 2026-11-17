@@ -7,7 +7,7 @@ import {useApp,MoneyValue,PrivateText} from '../app/context';
 import {useView} from '../app/view';
 import {action} from '../app/actions';
 import {D,fmtDate,accountAvailable,eligible,quantityLabel} from '../domain/selectors';
-import {cleanAssetName,forecastPlans,investmentEstimate,projectGoal,addDays} from '../domain/planning';
+import {cleanAssetName,forecastPlans,investmentEstimate,projectGoal,planningBudget,addDays} from '../domain/planning';
 import type {PlanItem} from '../domain/model';
 import {Subtabs} from './Home';
 import {Button,Badge,Empty} from '../components/ui';
@@ -22,10 +22,12 @@ export function Plan(){
  const {openAction,setAction}=useView();
  const nav=useNavigate();
  const [type,setType]=useState('all'),[query,setQuery]=useState('');
+ const [budgetEnd,setBudgetEnd]=useState(''),[reserve,setReserve]=useState('0');
  if(!store)return null;
  const section=location.pathname.split('/')[2]||'overview';
  if(section==='drafts')return <PlanningDraftPage/>;
  if(section==='simulation')return <Navigate replace to={'/plan/goals'+location.search}/>;
+ const budget=planningBudget(store,budgetEnd||undefined,reserve);
  const data=forecastPlans(store,period.scope),goals=store.goals.filter(g=>g.status!=='archived');
  const items=data.items.filter(i=>(section==='investments'?i.kind==='investment':section==='items'?i.kind!=='investment':true)&&(section!=='items'||type==='all'||i.kind===type)&&(masked||!query||i.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())));
  const createPlan=(kind:PlanItem['kind'])=>{
@@ -45,7 +47,23 @@ export function Plan(){
  const archived=section==='goals'?store.goals.filter(g=>g.status==='archived'):store.plans.filter(i=>i.archived&&(section==='investments'?i.kind==='investment':section==='items'?i.kind!=='investment':true));
  return <div className="stack plan-workspace">
   <div className="page-heading"><div><div className="eyebrow">LÊN KẾ HOẠCH CHO ĐIỀU BẠN MUỐN</div><h1>{title}</h1></div><Button variant="primary" onClick={()=>section==='goals'?openAction('goal'):createPlan(section==='investments'?'investment':'income')}><Plus size={18}/>{section==='goals'?'Đặt mục tiêu mới':section==='investments'?'Thêm kế hoạch đầu tư':'Thêm kế hoạch'}</Button></div>
-  <Subtabs items={tabs}/><AgentEntry/>
+  <Subtabs items={tabs}/>
+  <section className="card stack" aria-label="Ngân sách có thể dành">
+   <h2>Hôm nay có thể dành bao nhiêu?</h2>
+   <div className="grid three">
+    <label className="field">Chừa tiền chi đến ngày<input type="date" min={store.clock.slice(0,10)} value={budgetEnd||budget.horizon} onChange={e=>setBudgetEnd(e.target.value)}/></label>
+    <label className="field">Dự phòng thêm cho kỳ này (VND)<input type="text" inputMode="numeric" value={reserve} onChange={e=>setReserve(e.target.value.replace(/[^0-9]/g,'')||'0')}/></label>
+    <div><p>Còn có thể dành</p><strong><MoneyValue value={budget.available}/></strong></div>
+   </div>
+   <p className="small muted">Từ tiền hiện có, trừ tiền đã dành cho mục tiêu, các khoản chi và đầu tư còn phải thực hiện đến {fmtDate(budget.horizon)}, cùng dự phòng vừa nhập. Dự phòng ở đây dùng để tính thử trong lần xem này. {budget.nextIncome?'Lần thu dự kiến tiếp theo: '+fmtDate(budget.nextIncome)+'.':'Hãy thêm ngày nhận thu nhập để tính theo kỳ lương.'}</p>
+   <div className="row between"><span>Đã dành cho các mục tiêu</span><MoneyValue value={budget.allocated}/></div>
+   <div className="row between"><span>Còn phải chừa theo kế hoạch</span><MoneyValue value={budget.committed}/></div>
+   {budget.shortage&&D(budget.shortage).gt(0)&&<p role="status" className="notice error">Thiếu <MoneyValue value={budget.shortage}/> cho kỳ này. Điều chỉnh khoản chi, ngày đến hạn hoặc mức dự phòng trước khi dành thêm tiền.</p>}
+   {D(budget.accountShortage).gt(0)&&<p className="notice">Có tài khoản thiếu tiền cho các khoản đã lên kế hoạch. Kiểm tra tài khoản nguồn và chuyển tiền thực tế trước khi thanh toán.</p>}
+   <div className="table-wrap"><table><thead><tr><th>Tài khoản</th><th>Tiền hiện có</th><th>Đã dành</th><th>Phải chừa</th><th>Còn lại</th></tr></thead><tbody>{budget.accounts.map(a=><tr key={a.id}><td><PrivateText>{a.name}</PrivateText></td><td><MoneyValue value={a.balance}/></td><td><MoneyValue value={a.allocated}/></td><td><MoneyValue value={a.committed}/></td><td><MoneyValue value={a.remaining}/></td></tr>)}</tbody></table></div>
+   <details><summary>Các khoản còn phải thực hiện</summary>{budget.obligations.length?budget.obligations.map((r,i)=><div className="list-row" key={i}><span>{fmtDate(r.date)} · <PrivateText>{r.name}</PrivateText></span><MoneyValue value={r.remaining}/></div>):<p>Chưa có khoản chi dự kiến trong kỳ. Thêm tiền nhà, ăn uống và hóa đơn để ước tính đầy đủ.</p>}</details>
+   <div className="row"><Button onClick={()=>createPlan('income')}>Thêm ngày nhận thu nhập</Button><Button onClick={()=>createPlan('expense')}>Chừa tiền cho khoản chi</Button></div>
+  </section><AgentEntry/>
   {section==='goals'?<>
    <CollapsibleCard title="Chọn điều bạn muốn đạt được" storageKey="goal-templates"><GoalTemplates store={store} onCreate={createGoal}/></CollapsibleCard>
    {!!goals.length&&<CollapsibleCard title="Lịch góp & các mốc sắp tới" storageKey="goal-calendar"><GoalCalendar store={store} onEdit={id=>openAction('goal',id)} onAllocate={id=>openAction('allocate',id)}/></CollapsibleCard>}
@@ -53,14 +71,16 @@ export function Plan(){
     const projection=projectGoal(store,g),simulations=store.simulations.filter(s=>s.goal===g.id).slice().reverse();
     return <CollapsibleCard key={g.id} storageKey={'goal-'+g.id} title={masked?'Mục tiêu đã ẩn':g.name} actions={<Badge tone={g.status==='achieved'?'':'planned'}>{g.status==='achieved'?'Đã hoàn thành':'Đang thực hiện'}</Badge>}>
      <div className="row between"><p className="small muted">Hạn hoàn thành {fmtDate(g.due)}</p><strong>Mục tiêu <MoneyValue value={g.target}/></strong></div>
-     {(!g.projection||g.projection.criterion==='savings')&&<div className="goal-actual-progress">{!masked&&<div className="goal-progress-ring" style={{background:`conic-gradient(#35a67d ${projection.progress*3.6}deg,#e7eee9 0)`}} role="progressbar" aria-label="Tiến độ tiền đã dành" aria-valuenow={Math.round(projection.progress)} aria-valuemin={0} aria-valuemax={100}><span>{projection.progress.toFixed(0)}<small>%</small></span></div>}<div><p className="small muted">Tiến độ thực tế · Đã dành <MoneyValue value={projection.funded}/></p><strong>{D(projection.funded).gte(g.target)?'Đã đủ tiền cho mục tiêu':'Tích lũy từng bước, tiến gần điều bạn muốn.'}</strong>{!masked&&<div className="goal-progress-milestones">{[25,50,75,100].map(m=><span key={m} className={projection.progress>=m?'achieved':''}>{projection.progress>=m?'✓ ':''}{m}%</span>)}</div>}</div></div>}
-     <GoalProjectionView store={store} goal={g}/><AgentEntry goalId={g.id}/>
+     {(!g.projection||g.projection.criterion==='savings')&&<div className="goal-actual-progress">{!masked&&<div className="goal-progress-ring" style={{background:`conic-gradient(#35a67d ${projection.progress*3.6}deg,#e7eee9 0)`}} role="progressbar" aria-label="Tiến độ tiền đã dành" aria-valuenow={Math.round(projection.progress)} aria-valuemin={0} aria-valuemax={100}><span>{projection.progress.toFixed(0)}<small>%</small></span></div>}<div><p className="small muted">Tiến độ thực tế · Đã dành <MoneyValue value={projection.funded}/></p><strong>{D(projection.funded).gte(g.target)?'Đã đủ tiền cho mục tiêu':projection.required?'Cần dành '+projection.required+' VND mỗi lần góp còn lại để kịp hạn.':'Thêm lịch góp để ước tính ngày đạt mục tiêu.'}</strong>{!masked&&<div className="goal-progress-milestones">{[25,50,75,100].map(m=><span key={m} className={projection.progress>=m?'achieved':''}>{projection.progress>=m?'✓ ':''}{m}%</span>)}</div>}</div></div>}
+     {(!g.projection||g.projection.criterion==='savings')&&<div className="grid three planning-metrics"><div><p>Còn thiếu để đủ tiền</p><MoneyValue value={D(g.target).minus(projection.funded).gt(0)?D(g.target).minus(projection.funded).toFixed(0):'0'}/></div><div><p>Nếu góp đúng lịch đến hạn</p><MoneyValue value={projection.projected}/></div><div><p>Ngày dự kiến đủ theo lịch góp</p><strong>{projection.achievedAt?fmtDate(projection.achievedAt):'Chưa đạt trước hạn đã chọn'}</strong></div></div>}
+     {projection.shortage&&<p className="notice">Lịch góp cần thêm <MoneyValue value={projection.shortage.amount}/> tại tài khoản nguồn vào {fmtDate(projection.shortage.date)}. Điều chỉnh mức góp, lịch thu chi hoặc hạn hoàn thành.</p>}
+     <details><summary>Giả định đầu tư và mô phỏng nâng cao</summary><GoalProjectionView store={store} goal={g}/></details><AgentEntry goalId={g.id}/>
      <div className="planning-card-actions"><Button variant="primary" onClick={()=>openAction('goal',g.id)}>Điều chỉnh & mô phỏng</Button><Button onClick={()=>openAction('simulate',g.id)} disabled={g.status!=='active'}>Thử kịch bản với tiền hiện có</Button><Button onClick={()=>openAction('allocate',g.id)} disabled={g.status!=='active'}>Dành tiền cho mục tiêu</Button><Button onClick={()=>openAction('goalAction',g.id)}>Hoàn thành / quản lý</Button></div>
      <details className="chart-table"><summary>Nguồn tiền & lịch sử</summary>{g.allocations.length?g.allocations.map(a=><div className="list-row" key={a.id}><PrivateText>{cleanAssetName(store.accounts.find(x=>x.id===a.account)?.name??'')}</PrivateText><MoneyValue value={a.amount}/></div>):<p className="small muted">Chưa dành khoản tiền hiện có nào cho mục tiêu này.</p>}<div className="small muted"><PrivateText replacement="Lịch sử đã ẩn">{g.history.map((line,i)=><p key={i}>{line}</p>)}</PrivateText></div></details>
      {!!simulations.length&&<details className="chart-table"><summary>Kịch bản cũ với giá cố định · {simulations.length}</summary><div className="stack">{simulations.map(sim=><div key={sim.id} className="planning-saved-simulation"><SimulationResult simulation={sim} store={store}/><Button style={{marginTop:12}} onClick={()=>{const spec=action(store,'simulate',g.id);spec.fields=spec.fields.map(f=>({...f,initial:({mode:sim.mode,account:sim.account,amount:sim.amount,count:String(sim.count),firstDate:sim.steps[0]?.date,intervalDays:sim.steps.length>1?String(Math.round((Date.parse(sim.steps[1].date)-Date.parse(sim.steps[0].date))/86400000)):'30',horizon:sim.horizon} as Record<string,string>)[f.key]??f.initial}));setAction(spec);}}>Điều chỉnh & tính lại</Button></div>)}</div></details>}
     </CollapsibleCard>;
    })}
-   <CollapsibleCard title="Tiền có thể dành cho mục tiêu" storageKey="goal-available">{store.accounts.filter(a=>!a.archived).map(a=><div className="list-row" key={a.id}><PrivateText>{cleanAssetName(a.name)}</PrivateText><MoneyValue value={accountAvailable(store,a.id)}/></div>)}</CollapsibleCard>
+   <CollapsibleCard title="Tiền chưa phân bổ cho mục tiêu" storageKey="goal-available">{store.accounts.filter(a=>!a.archived).map(a=><div className="list-row" key={a.id}><PrivateText>{cleanAssetName(a.name)}</PrivateText><MoneyValue value={accountAvailable(store,a.id)}/></div>)}</CollapsibleCard>
   </>:<>
    <CollapsibleCard title="Dự báo & mô phỏng tài chính" storageKey="plan-forecast"><ForecastView store={store} scope={period.scope}/></CollapsibleCard>
    {section==='overview'&&<CollapsibleCard title="Bắt đầu một kế hoạch" storageKey="plan-start"><div className="grid three">{(['income','expense','investment'] as const).map(kind=><div className="stack" key={kind}><span className="avatar">{kind==='income'?<ArrowDownLeft/>:kind==='expense'?<ArrowUpRight/>:<ChartNoAxesCombined/>}</span><h3>{kindLabels[kind]}</h3><p className="small muted">{kind==='income'?'Lên lịch nhận lương, thưởng hoặc nguồn thu khác.':kind==='expense'?'Dự trù khoản mua sắm, hóa đơn và chi tiêu định kỳ.':'Chọn tài sản, ngân sách và lịch mua dự kiến.'}</p><Button onClick={()=>createPlan(kind)}><Plus size={16}/>Thêm {kindLabels[kind].toLowerCase()}</Button></div>)}</div></CollapsibleCard>}

@@ -61,15 +61,21 @@ export async function recognizeScreenshot(bytes:Buffer):Promise<OcrResult> {
  try {
   dir=await mkdtemp(join(tmpdir(),'finweave-ocr-'));const path=join(dir,'image');await writeFile(path,bytes,{flag:'wx'});
   if(process.platform==='win32'){
-   const result=await run('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',fileURLToPath(new URL('../../scripts/recognize-screenshot.ps1',import.meta.url)),'-ImagePath',path],{windowsHide:true,timeout:12000,maxBuffer:128*1024,encoding:'utf8'});
+   try {
+   const result=await run('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',fileURLToPath(new URL('../../scripts/recognize-screenshot.ps1',import.meta.url)),'-ImagePath',path],{windowsHide:true,timeout:35000,maxBuffer:128*1024,encoding:'utf8'});
    const value=JSON.parse(result.stdout.replace(/^\uFEFF/,''));
    if(typeof value.text!=='string'||value.text.length>30000||typeof value.language!=='string'||value.engine!=='windows-ocr')fail('OCR_UNAVAILABLE',503);
    const alternatives=Array.isArray(value.alternatives)?value.alternatives:[];
    if(alternatives.length>2||alternatives.some((t:unknown)=>typeof t!=='string'||t.length>30000))fail('OCR_UNAVAILABLE',503);
-   return {...selectOcrText([value.text,...alternatives]),engine:value.engine,language:value.language};
+   const selected=selectOcrText([value.text,...alternatives]);
+   if(parseScreenshot(selected.text).some(r=>r.amount&&r.date&&r.kind!=='unknown'))return {...selected,engine:value.engine,language:value.language};
+   }catch{}
+   const vision=await recognizeWithGeminiVision(bytes);
+   if(vision)return vision;
+   return fail('OCR_UNAVAILABLE',503);
   }
   const attempts:string[]=[];
-  for(const psm of ['6','4']){
+  await Promise.all(['6','4'].map(async psm=>{
    try{
     const {stdout}=await run('tesseract',[path,'stdout','-l','vie+eng','--psm',psm],{timeout:12000,maxBuffer:256*1024,encoding:'utf8'});
     if(stdout&&stdout.trim())attempts.push(stdout.trim().slice(0,30000));
@@ -79,10 +85,10 @@ export async function recognizeScreenshot(bytes:Buffer):Promise<OcrResult> {
      if(stdout&&stdout.trim())attempts.push(stdout.trim().slice(0,30000));
     }catch{}
    }
-  }
+  }));
   if(attempts.length){
    const selected=selectOcrText(attempts);
-   if(selected.text)return {...selected,engine:'tesseract-ocr',language:'vie+eng'};
+   if(parseScreenshot(selected.text).some(r=>r.amount&&r.date&&r.kind!=='unknown'))return {...selected,engine:'tesseract-ocr',language:'vie+eng'};
   }
   const vision=await recognizeWithGeminiVision(bytes);
   if(vision)return vision;

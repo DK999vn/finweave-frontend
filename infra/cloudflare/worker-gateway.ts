@@ -250,7 +250,8 @@ export default {
       headers: proxyHeaders,
       body: request.body,
       redirect: 'manual',
-    });
+      duplex: 'half',
+    } as RequestInit & {duplex: string});
     const upstreamRes = await fetch(proxyReq);
     const mergedHeaders = new Headers(upstreamRes.headers);
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) mergedHeaders.set(k, v);

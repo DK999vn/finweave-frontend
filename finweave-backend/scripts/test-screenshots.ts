@@ -8,7 +8,8 @@ import {token} from '../src/runtime/crypto.ts';
 const cluster=await startCluster('screenshots-test-'+Date.now()),pool=new Pool({connectionString:cluster.configs.user.databaseUrl,max:4});
 const notice=(amount='-10,000',ref='TEST-001',number='1234567890')=>`BIDV xin thong bao toi Quy khach\nThoi gian giao dich: 14:58 03/11/2026\nTai khoan thanh toan: ${number}\nSo tien GD: ${amount} VND\nSo du cuoi: 999,000 VND\nNoi dung giao dich: Giao dich thu nghiem\nMa giao dich: ${ref}`;
 let text=notice()+'\n'+notice('+10,000','TEST-002'),ocrCalls=0,auth:any,workspace:string|null=null,version=0;
-const mails:any[]=[],groups:string[]=[],app=await buildApp(cluster.configs.user,pool,{async send(m){mails.push(m);} },()=>{},{async recognizeScreenshot(){ocrCalls++;return {text,engine:'test-ocr',language:'en-US'};}});
+let failNextMail=true;
+const mails:any[]=[],groups:string[]=[],app=await buildApp(cluster.configs.user,pool,{async send(m){if(failNextMail){failNextMail=false;throw Error('TEST_MAIL_FAILURE');}mails.push(m);} },()=>{},{async recognizeScreenshot(){ocrCalls++;return {text,engine:'test-ocr',language:'en-US'};}});
 app.addHook('onError',async(_req,_res,e)=>{if(!(e as any).status)console.error(e.message);});
 const check=(s:string)=>{groups.push(s);console.log('PASS '+s);};
 const path=(op:string)=>Object.entries(contract.paths).find(([,p]:any)=>p.post.operationId===op)![0];
@@ -22,7 +23,9 @@ async function addAccount(name:string){const values={name,kind:'bank',opening:{v
 try{
  const unauthorized=await call('scanScreenshot',{accountId:'none',mimeType:'image/png',imageBase64:png},'nonexistent');assert.equal(unauthorized.status,401);assert.equal(ocrCalls,0);check('unauthenticated request never reaches OCR');
  const password='Screenshot test password 2026!';
- const start=await call('registerIdentity',{email:'screenshots@owner.test',name:'Screenshot Test',password,passwordConfirmation:password,syntheticAcknowledgement:true,installationPublicKey:null},null);
+ const registration=request('registerIdentity',{email:'screenshots@owner.test',name:'Screenshot Test',password,passwordConfirmation:password,syntheticAcknowledgement:true,installationPublicKey:null},null);
+ assert.equal((await send(registration)).status,503);
+ const start=await send(registration);assert.equal(start.status,200);assert.equal(mails.length,1);check('mail failure is visible and the same registration request retries delivery');
  const verified=await call('verifyIdentityChallenge',{challengeId:start.body.data.challengeId,code:mails.at(-1).code},null);
  const cookies=verified.headers['set-cookie'] as string[];auth={cookie:cookies.map(x=>x.split(';')[0]).join('; '),'x-fw-csrf':cookies[1].split(';')[0].split('=')[1]};
  const ws=await call('createWorkspace',{trackingStart:'2026-01-01',currency:'VND',timezone:'Asia/Ho_Chi_Minh'},null);assert.equal(ws.status,200);workspace=ws.body.data.id;version=ws.body.data.version;

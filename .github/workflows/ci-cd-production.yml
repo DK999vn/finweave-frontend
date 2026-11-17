@@ -54,14 +54,15 @@ jobs:
         working-directory: finweave-backend
         run: |
           node --test --test-concurrency=1 tests/screenshot.test.ts tests/screenshot-banks.test.ts
-          node --test tests/agent-runtime.test.ts
+          node --test tests/agent-runtime.test.ts tests/mail.test.ts
 
-      - name: Run Frontend TypeScript, Vitest (140 tests) & Vite Production Build
+      - name: Run Frontend TypeScript, Vitest & Vite Production Build
         working-directory: finweave-web
         run: |
           pnpm exec tsc --noEmit
           pnpm exec vitest run --maxWorkers=1 --pool=threads
-          pnpm build
+          VITE_DATA_MODE=backend pnpm build
+          pnpm exec vite build --config vite.pages.config.ts
 
       - name: Security Audit Hygiene Checks (Secrets, CORS & Pin Integrity)
         run: |

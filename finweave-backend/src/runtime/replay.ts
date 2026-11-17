@@ -22,7 +22,7 @@ export async function authReplay(tx: Tx, config: Config, scope: string, req: Env
   }
   const result=await work();
   if(result instanceof ApiError) return result;
-  const {mail,...stored}=result;
+  const stored=result; // Encrypted replay retains delivery for retry after a provider failure.
   await tx.query(`INSERT INTO ${table}(scope,operation,key,digest,body,expires_at) VALUES($1,$2,$3,$4,$5,clock_timestamp()+interval '5 minutes')`,[scope,req.operationId,key,hash,seal(config.replayKey,stored,aad)]);
   return result;
 }

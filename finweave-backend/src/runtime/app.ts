@@ -9,7 +9,9 @@ import { Identity } from './identity.ts';
 import { hashPassword } from './crypto.ts';
 import { unitOfWork } from './uow.ts';
 import { ApiError,fail } from './errors.ts';
-import { workspaceOperation } from './workspace.ts';
+import { workspaceOperation,authorizeWorkspace } from './workspace.ts';
+import { object } from './finance-store.ts';
+import { decodeScreenshot,recognizeScreenshot,type OcrResult } from './screenshot-ocr.ts';
 import { deviceOperation,renewCollector } from './devices.ts';
 import { opsOperation } from './ops.ts';
 import { sessionOperation,redeemRecovery } from './sessions.ts';
@@ -304,6 +306,20 @@ export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(
         if(http.headers.origin!==config.origin)fail('FORBIDDEN',403);
       } else if(http.headers.origin!==undefined)fail('FORBIDDEN',403);
       const opsBusiness=config.profile==='ops'&&opsBusinessOperations.includes(op);
+      let recognized:OcrResult|undefined;
+      if(config.profile==='user'&&op==='scanScreenshot'){
+        // Authorize and charge admission before external OCR, then reauthorize before persisting.
+        const admission=await unitOfWork(pool,async tx=>{
+          const actor=await identity.actor(tx,req,http);
+          const w=await authorizeWorkspace(tx,actor,req);
+          const account=await object(tx,w.id,'accounts',req.input.accountId);
+          if(account.payload.archived)fail('ACTION_NOT_ALLOWED');
+          const limited=await identity.rate(tx,'screenshot:'+actor.identity.id,30,900);
+          return limited??decodeScreenshot(req.input.imageBase64,req.input.mimeType);
+        });
+        if(admission instanceof ApiError)throw admission;
+        recognized=await (ports.recognizeScreenshot??recognizeScreenshot)(admission);
+      }
       const result=await unitOfWork(opsBusiness?businessPool!:pool,async tx=>{
         // Share lock serializes maintenance with admission through COMMIT.
         // Denial/reset/revoke workflows remain available; backup/witness/erase are host ports.
@@ -332,8 +348,7 @@ export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(
           if(['requestOwnerReauthentication','verifyOwnerReauthentication'].includes(op))delivery=await identity.reauth(tx,req,actor);
           else if(['requestDeviceEnrollment','registerDevice','listDevices','revokeDevice','requestCollectorCredentialChallenge','issueCollectorCredential'].includes(op))delivery=await deviceOperation(tx,identity,actor,req);
           else if(screenshotOperations.includes(op)){
-            const limited=op==='scanScreenshot'?await identity.rate(tx,'screenshot:'+actor.identity.id,30,900):null;
-            delivery=limited??await screenshotOperation(tx,config,actor,req,ports.recognizeScreenshot);
+            delivery=await screenshotOperation(tx,config,actor,req,recognized?async()=>recognized!:ports.recognizeScreenshot);
           }
           else if(financeOperations.includes(op))delivery=await financeOperation(tx,config,actor,req);
           else if(businessOperations.includes(op))delivery=await businessOperation(tx,config,actor,req);
@@ -351,7 +366,7 @@ export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(
         return {...delivery,body:reply(op,req,delivery.data,delivery.version??null)};
       },opsBusiness);
       if(result instanceof ApiError)throw result;
-      if(result.mail)await mail.send(result.mail).catch(()=>{}); // best effort, no transaction/network overlap
+      if(result.mail)await mail.send(result.mail); // Send after commit. A retry reuses the encrypted delivery and provider key.
       if(result.cookies)res.header('Set-Cookie',result.cookies);
       if(['ingestNotifications','startForecastRun','confirmImport'].includes(op))res.code(202);
       if(op==='opsConfirmAction')res.code(202);

@@ -225,7 +225,8 @@ export function ScreenshotImport() {
     if (signal.aborted || !alive.current) return;
     pending.current = null;
     setResult(saved);
-    await refresh();
+    setError('');
+    await refresh().catch(() => setError('Đã lưu giao dịch. Chưa tải được số liệu mới, hãy tải lại dữ liệu.'));
   };
 
   const persistPrototype = async (currentScan: ScreenshotScan, currentRows: ScreenshotRow[]) => {

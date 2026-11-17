@@ -1,4 +1,5 @@
 import { Pool } from 'pg';
+import { sendEmail } from './mail.ts';
 import { mkdir,writeFile } from 'node:fs/promises';
 import { resolve,dirname } from 'node:path';
 import { loadConfig } from './config.ts';
@@ -40,7 +41,7 @@ const state=(await pool.query('SELECT * FROM fw_control.state')).rows[0];
 if(state.locked||state.epoch!==config.recoveryEpoch){await pool.end();throw Error('STARTUP_RECOVERY_FENCE');}
 const mailDir=resolve(dirname(process.env.FW_SECRET_FILE!), 'mail');await mkdir(mailDir,{recursive:true});
 const resendKey=process.env.RESEND_API_KEY?.trim();
-const resendFrom=process.env.RESEND_FROM_EMAIL?.trim()||'FinWeave Security <onboarding@resend.dev>';
+const resendFrom=process.env.RESEND_FROM_EMAIL?.trim();
 const lokiUrl=process.env.GRAFANA_CLOUD_LOKI_URL?.trim();
 const promUrl=process.env.GRAFANA_CLOUD_PROM_URL?.trim();
 const lokiUser=process.env.GRAFANA_CLOUD_USER?.trim();
@@ -111,23 +112,13 @@ function shipToGrafanaLoki(payload:Record<string,unknown>){
   }
 }
 const app=await buildApp(config,pool,{async send(mail){
-  const payload = {...mail, createdAt: new Date().toISOString()};
-  await writeFile(resolve(mailDir,token()+'.json'),JSON.stringify(payload),{flag:'wx'});
-  if(config.local||config.mode==='synthetic-local'){
+  if(config.mode==='synthetic-local'){
+    const payload = {...mail, createdAt: new Date().toISOString()};
+    await writeFile(resolve(mailDir,token()+'.json'),JSON.stringify(payload),{flag:'wx'});
     await writeFile(resolve(mailDir,'latest-otp.json'),JSON.stringify(payload));
+    return;
   }
-  if(resendKey && mail.email){
-    const subject = mail.code ? `[FinWeave] Mã xác thực OTP của bạn: ${mail.code}` : '[FinWeave] Liên kết đặt lại mật khẩu';
-    const text = mail.code
-      ? `Xin chào,\n\nMã xác thực đăng nhập/đăng ký FinWeave của bạn là: ${mail.code}\nMã có hiệu lực trong 5 phút (Challenge: ${mail.challengeId}).\n\nNếu không phải bạn yêu cầu, vui lòng bỏ qua email này.`
-      : `Xin chào,\n\nLiên kết đặt lại mật khẩu FinWeave của bạn:\n${config.origin}/auth/reset?token=${encodeURIComponent(mail.resetToken||'')}\n\nToken khôi phục: ${mail.resetToken}\nHiệu lực: 15 phút.`;
-    await fetch('https://api.resend.com/emails',{
-      method:'POST',
-      headers:{Authorization:`Bearer ${resendKey}`,'Content-Type':'application/json'},
-      body:JSON.stringify({from:resendFrom,to:[mail.email],subject,text}),
-      signal:AbortSignal.timeout(8000),
-    }).catch(()=>{});
-  }
+  await sendEmail(mail,{apiKey:resendKey,from:resendFrom,origin:config.origin});
 }},event=>{console.log(JSON.stringify(event));shipToGrafanaLoki({...event,ts:new Date().toISOString()});});
 const authProfile=config.profile as 'user'|'ops';
 await expireAuthArtifacts(pool,authProfile);

@@ -501,7 +501,7 @@ function AuthScreen() {
         setConfirm('');
       }
     } catch (ex) {
-      setError((ex as Error).message);
+      setError((ex as any)?.code==='SERVICE_UNAVAILABLE'&&['login','register','forgot'].includes(screen)?'Máy chủ chưa gửi được email. Vui lòng thử lại. Nếu lỗi tiếp tục, cần kiểm tra cấu hình dịch vụ email.':(ex as Error).message);
       requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.auth-form input:not([type=checkbox])')?.focus());
     } finally {
       setBusy(false);

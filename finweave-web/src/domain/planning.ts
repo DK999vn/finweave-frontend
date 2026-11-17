@@ -7,6 +7,30 @@ export const addDays=(date:string,n:number)=>new Date(Date.parse(date+'T00:00:00
 export function nextMonthEnd(date:string){const [y,m]=date.split('-').map(Number);return new Date(Date.UTC(y,m+1,0)).toISOString().slice(0,10);}
 export function currentPlanningPeriod(s:Store,scope=s.accounts.filter(a=>!a.archived).map(a=>a.id)):Period{return {...periodPreset('month',s),scope};}
 
+/** Cash that can be reserved today, before the next expected receipt or a chosen date. */
+export function planningBudget(s:Store,end?:string,reserve='0'){
+ const today=day(s.clock),summary=planSummary(s,currentPlanningPeriod(s));
+ const rows=summary.items.flatMap(item=>item.rows.map(row=>({...row,kind:item.kind,account:item.account,name:item.name}))).filter(row=>D(row.remaining).gt(0));
+ const nextIncome=rows.filter(row=>row.kind==='income'&&row.date>today).sort((a,b)=>a.date.localeCompare(b.date))[0]?.date;
+ const month=periodPreset('month',s);
+ const horizon=end??nextIncome??addDays(month.end,-1);
+ const obligations=rows.filter(row=>row.kind!=='income'&&row.date<=horizon);
+ const accounts=s.accounts.filter(a=>!a.archived).map(account=>{
+  const balance=summary.snap.balances.find(a=>a.id===account.id)?.balance??null;
+  const allocated=sum(s.goals.filter(g=>g.status!=='archived').flatMap(g=>g.allocations.filter(a=>a.account===account.id).map(a=>a.amount)));
+  const committed=sum(obligations.filter(row=>row.account===account.id).map(row=>row.remaining));
+  const remaining=balance===null?null:D(balance).minus(allocated).minus(committed).toFixed(0);
+  return {id:account.id,name:account.name,balance,allocated,committed,remaining};
+ });
+ const complete=accounts.every(a=>a.remaining!==null);
+ const remaining=complete?D(sum(accounts.map(a=>a.remaining!))).minus(reserve):null;
+ // A surplus in one account requires a real transfer before it can cover another account.
+ const accountShortage=sum(accounts.map(a=>a.remaining===null?'0':Decimal.max(0,D(a.remaining).neg()).toFixed(0)));
+ return {horizon,nextIncome,accounts,obligations,allocated:sum(accounts.map(a=>a.allocated)),committed:sum(accounts.map(a=>a.committed)),
+  available:remaining===null?null:Decimal.max(0,remaining).toFixed(0),
+  shortage:remaining===null?null:Decimal.max(0,remaining.neg()).toFixed(0),accountShortage};
+}
+
 /** Project remaining occurrences from today's balances, including overdue unmatched items. */
 export function forecastPlans(s:Store,scope?:string[]){
  const p=currentPlanningPeriod(s,scope),summary=planSummary(s,p);

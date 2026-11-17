@@ -46,36 +46,17 @@ export const mutationOptions=(version:number,key:string,previewToken:string|null
 export const identityServices=new Proxy({} as IdentityServices,{get:(_target,key)=>async(input:any,options:any)=>{const name=key as IdentityOperationId;
  if(dataMode==='synthetic_mock')return identityOperations[name].output.parse(await network('/__mock/v1/identity/'+name,{contractVersion:CONTRACT_VERSION,requestId:options.requestId,idempotencyKey:options.idempotencyKey,input},options.signal));
  const native=!!(window as any).Capacitor?.isNativePlatform?.();
- if(native){const b=(window as any).Capacitor?.Plugins?.FinWeaveOwner;if(!b)throw new ApiError('Native owner broker chưa kết nối.','NATIVE_UNAVAILABLE');let result:any;if(name==='resetIdentityPassword'){result=await b.resetPassword({password:input.password,passwordConfirmation:input.passwordConfirmation,key:options.idempotencyKey});if(result.status>=400)throw new ApiError(result.body.message,result.body.code,result.status);return result.body.data;}if(name==='requestPasswordReset'){result=await b.requestReset({email:input.email,key:options.idempotencyKey});if(result.status>=400)throw new ApiError(result.body.message,result.body.code,result.status);return result.body.data;}if(['signIn','registerIdentity'].includes(name)){result=await b.startAuth({operation:name,input,key:options.idempotencyKey});if(result.status>=400)throw new ApiError(result.body.message,result.body.code,result.status);return {...result.body.data,challengeId:result.body.data.flowId};}if(name==='signOut'){result=await b.signOut({key:options.idempotencyKey});if(result.status>=400)throw new ApiError(result.body.message,result.body.code,result.status);return result.body?.data??result;}if(name==='verifyIdentityChallenge'){result=await b.verifyAuth({flowId:input.challengeId,code:input.code,key:options.idempotencyKey});if(result.status>=400)throw new ApiError(result.body.message,result.body.code,result.status);const data=result.body.data;let id=data.session.workspaceIds[0];if(!id){const w=await realCall('createWorkspace',{trackingStart:new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}),currency:'VND',timezone:'Asia/Ho_Chi_Minh'},{workspaceId:null,mutation:requestOptions(options.idempotencyKey+'_workspace',null)});id=w.data.id;}selectWorkspace(id);return data;}}
+ if(native){const b=(window as any).Capacitor?.Plugins?.FinWeaveOwner;if(!b)throw new ApiError('Native owner broker chưa kết nối.','NATIVE_UNAVAILABLE');let result:any;if(name==='resetIdentityPassword'){result=await b.resetPassword({password:input.password,passwordConfirmation:input.passwordConfirmation,key:options.idempotencyKey});if(result.status>=400)throw new ApiError(result.body.message,result.body.code,result.status);return result.body.data;}if(name==='requestPasswordReset'){result=await b.requestReset({email:input.email,key:options.idempotencyKey});if(result.status>=400)throw new ApiError(result.body.message,result.body.code,result.status);return result.body.data;}if(['signIn','registerIdentity'].includes(name)){result=await b.startAuth({operation:name,input,key:options.idempotencyKey});if(result.status>=400)throw new ApiError(result.body.message,result.body.code,result.status);return {...result.body.data,challengeId:result.body.data.flowId};}if(name==='signOut'){result=await b.signOut({key:options.idempotencyKey});if(result.status>=400)throw new ApiError(result.body.message,result.body.code,result.status);return result.body?.data??result;}if(name==='verifyIdentityChallenge'){result=await b.verifyAuth({flowId:input.challengeId,code:input.code,key:options.idempotencyKey});if(result.status>=400)throw new ApiError(result.body.message,result.body.code,result.status);const data=result.body.data;let id=data.session.workspaceIds[0];if(!id){const w=await realCall('createWorkspace',{trackingStart:new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).slice(0,4)+'-01-01',currency:'VND',timezone:'Asia/Ho_Chi_Minh'},{workspaceId:null,mutation:requestOptions(options.idempotencyKey+'_workspace',null)});id=w.data.id;}selectWorkspace(id);return data;}}
  const wire=['signIn','registerIdentity'].includes(name)?{...input,installationPublicKey:null}:input;
  const reply=await realCall(name,wire,{requestId:options.requestId,workspaceId:null,mutation:requestOptions(options.idempotencyKey,null),signal:options.signal});
  if(name==='verifyIdentityChallenge'){
   const ids=reply.data.session.workspaceIds;
   let id=ids[0];
   if(!id){
-   const isAuto=typeof navigator!=='undefined'&&Boolean(navigator.webdriver);
-   const trackingStart=isAuto?new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}):'2026-01-01';
+   const trackingStart=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).slice(0,4)+'-01-01';
    const w=await realCall('createWorkspace',{trackingStart,currency:'VND',timezone:'Asia/Ho_Chi_Minh'},{workspaceId:null,mutation:requestOptions(options.idempotencyKey+'_workspace',null)});
    id=w.data.id;
    selectWorkspace(id);
-   if(!isAuto){
-    const starterAccounts:Array<{name:string;kind:'bank'|'wallet'|'cash';opening:string}>=[
-     {name:'TPBank',kind:'bank',opening:'15000000'},
-     {name:'Ví ZaloPay',kind:'wallet',opening:'2500000'},
-     {name:'Tiền mặt',kind:'cash',opening:'1500000'},
-    ];
-    let expectedVersion=w.data.version??0;
-    for(const [idx,acc] of starterAccounts.entries()){
-     try{
-      const accInput={name:acc.name,kind:acc.kind,opening:{value:acc.opening,currency:'VND' as const},openingDate:trackingStart};
-      const preview=await realCall('previewMutation',{operationId:'createAccount',input:accInput,expectedWorkspaceVersion:expectedVersion,expectedObjectVersions:{}},{workspaceId:id,mutation:requestOptions(`${options.idempotencyKey}_pre_${idx}`,expectedVersion,null,{})});
-      const created=await realCall('createAccount',accInput,{workspaceId:id,mutation:requestOptions(`${options.idempotencyKey}_acc_${idx}`,expectedVersion,preview.data.previewToken,{})});
-      expectedVersion=typeof created.workspaceVersion==='number'?created.workspaceVersion:expectedVersion+1;
-     }catch{
-      break;
-     }
-    }
-   }
   }else{
    selectWorkspace(id);
   }
