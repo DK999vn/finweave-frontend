@@ -1,3 +1,5 @@
+import {useView} from '../app/view';
+import {action} from '../app/actions';
 import {useForecast} from '../app/forecast-context';
 import {forecastBaseline} from '../domain/forecast';
 import {useState,useMemo,useRef,useEffect} from 'react';
@@ -15,7 +17,7 @@ import {PlanningPreview} from './PlanningResults';
 export type Field={key:string;label:string;type?:'text'|'money'|'quantity'|'date'|'select'|'textarea';options?:{value:string;label:string}[];optionsFor?:(v:Record<string,string>)=>{value:string;label:string}[];required?:boolean;hint?:string;initial?:string;when?:(v:Record<string,string>)=>boolean};
 export type ActionSpec={title:string;kind:string;fields:Field[];data?:Record<string,string>;description?:string;onDone?:(command?:Command)=>void};
 export function ActionForm({spec,onClose}:{spec:ActionSpec;onClose:()=>void}){
- const {store,perform,masked,refetch}=useApp();const {settings:forecastSettings}=useForecast();
+ const {store,perform,masked,refetch}=useApp();const {setAction}=useView();const {settings:forecastSettings}=useForecast();
  const busyLock=useRef(false),previewFocus=useRef<HTMLDivElement>(null);
  const [step,setStep]=useState<'form'|'preview'>('form'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[uncertain,setUncertain]=useState(false);
  const [command,setCommand]=useState<Command>(),[proposal,setProposal]=useState<Store>(),[previewBase,setPreviewBase]=useState<Store>();
@@ -84,7 +86,7 @@ export function ActionForm({spec,onClose}:{spec:ActionSpec;onClose:()=>void}){
  const back=()=>{setStep('form');setError('');requestAnimationFrame(()=>document.getElementById('field-'+spec.fields[0]?.key)?.focus());};
  return <Modal open className={planning?'planning-dialog':''} lockClose={busy} onClose={onClose} title={spec.title} description={spec.description??'Nhập → xem tác động → xác nhận. Hủy không thay dữ liệu. Mọi số liệu là giả.'}>
   {planning&&<div className="planning-form-steps"><span>{step==='form'?<strong>1. Nhập thông tin</strong>:'1. Nhập thông tin'}</span><span>{step==='preview'?<strong>2. Xem dự tính</strong>:'2. Xem dự tính'}</span><span>3. Lưu</span></div>}
-  {masked?<div className="notice">Đang ẩn thông tin tài chính. Đóng hộp thoại và bật hiển thị để nhập hoặc xem dự tính.</div>:step==='form'?<form onSubmit={handleSubmit(review)} noValidate>
+  {masked?<div className="notice">Đang ẩn thông tin tài chính. Đóng hộp thoại và bật hiển thị để nhập hoặc xem dự tính.</div>:spec.kind==='cashCount'&&store&&!store.accounts.some(a=>a.kind==='cash'&&!a.archived)?<div className="stack"><p className="notice warning">Chưa có tài khoản tiền mặt. Hãy tạo tài khoản Tiền mặt trước khi ghi thu, chi hoặc kiểm đếm.</p><Button variant="primary" onClick={()=>{const next=action(store,'account');next.fields=next.fields.map(f=>f.key==='kind'?{...f,initial:'cash'}:f.key==='name'?{...f,initial:'Tiền mặt'}:f);setAction(next);}}>Tạo tài khoản tiền mặt</Button></div>:step==='form'?<form onSubmit={handleSubmit(review)} noValidate>
    <div className="form-grid">{spec.fields.filter(f=>!f.when||f.when(values)).map(f=>{
     const accessibility={'aria-invalid':!!errors[f.key],'aria-describedby':errors[f.key]?'error-'+f.key:f.hint?'hint-'+f.key:undefined};
     return <div className={`field ${f.type==='textarea'?'wide':''}`} key={f.key}>

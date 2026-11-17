@@ -1,3 +1,5 @@
+import {useView} from '../app/view';
+import {action} from '../app/actions';
 import { useEffect, useMemo, useState } from 'react';
 import { Banknote, Calculator, Check, Plus } from 'lucide-react';
 import { useApp, MoneyValue } from '../app/context';
@@ -34,6 +36,7 @@ export function QuickCashModal({
   initialTab?: 'entry' | 'count';
 }) {
   const { store, perform, setToast } = useApp();
+  const {setAction}=useView();
   const [tab, setTab] = useState<'entry' | 'count'>(initialTab);
   const [kind, setKind] = useState<'expense' | 'income'>('expense');
   const [account, setAccount] = useState('');
@@ -63,7 +66,7 @@ export function QuickCashModal({
 
   useEffect(() => {
     if (!store) return;
-    if (!account) setAccount(cashAccounts[0]?.id || allAccounts[0]?.id || '');
+    if (!cashAccounts.some(a=>a.id===account)) setAccount(cashAccounts[0]?.id || '');
     if (!date) setDate(day(store.clock));
   }, [store, account, date, cashAccounts, allAccounts]);
 
@@ -88,6 +91,7 @@ export function QuickCashModal({
   const submitEntry = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy) return;
+    if(!cashAccounts.some(a=>a.id===account)){setError('Hãy chọn tài khoản tiền mặt.');return;}
     if (!/^\d+$/.test(amount) || Number(amount) <= 0) {
       setError('Nhập số tiền VND hợp lệ (> 0).');
       return;
@@ -131,7 +135,7 @@ export function QuickCashModal({
       await perform({
         kind: 'cashCount',
         data: {
-          account: cashAccounts[0]?.id || account,
+          account,
           observed,
           reason: reason || 'Kiểm đếm tiền mặt thực tế',
         },
@@ -177,7 +181,7 @@ export function QuickCashModal({
           </button>
         </div>
 
-        {tab === 'entry' ? (
+        {!cashAccounts.length ? <div className="stack"><p className="notice warning">Chưa có tài khoản tiền mặt. Tạo tài khoản để ghi thu, chi và kiểm đếm.</p><Button variant="primary" onClick={()=>{onClose();const next=action(store,'account');next.fields=next.fields.map(f=>f.key==='kind'?{...f,initial:'cash'}:f.key==='name'?{...f,initial:'Tiền mặt'}:f);setAction(next);}}>Tạo tài khoản tiền mặt</Button></div> : tab === 'entry' ? (
           <form onSubmit={submitEntry} className="stack">
             <div className="segmented">
               <button
@@ -224,7 +228,7 @@ export function QuickCashModal({
               <div className="field">
                 <label htmlFor="qc-account">Tài khoản nguồn</label>
                 <select id="qc-account" value={account} onChange={(e) => setAccount(e.target.value)} disabled={busy}>
-                  {allAccounts.map((a) => (
+                  {cashAccounts.map((a) => (
                     <option key={a.id} value={a.id}>{a.name}</option>
                   ))}
                 </select>
@@ -285,9 +289,9 @@ export function QuickCashModal({
             </div>
           </form>
         ) : (
-          <form onSubmit={submitCount} className="stack">
+          <form onSubmit={submitCount} className="stack"><div className="field"><label htmlFor="qc-count-account">Tài khoản tiền mặt</label><select id="qc-count-account" value={account} disabled={busy} onChange={e=>{setAccount(e.target.value);setObserved(snap?.balances.find(b=>b.id===e.target.value)?.balance??'0');}}>{cashAccounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></div>
             <div className="notice info row between">
-              <span>Số dư sổ sách ví tiền mặt ({cashAccounts[0]?.name || 'Tiền mặt'}):</span>
+              <span>Số dư sổ sách ví tiền mặt ({cashAccounts.find(a=>a.id===account)?.name || 'Tiền mặt'}):</span>
               <strong><MoneyValue value={selectedBalance} /></strong>
             </div>
 
