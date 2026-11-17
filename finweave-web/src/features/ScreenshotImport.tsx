@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useGSAP } from '@gsap/react';
 import gsap from 'gsap';
 import { useApp } from '../app/context';
+import { useView } from '../app/view';
 import { Button, Badge } from '../components/ui';
 import { dataMode } from '../services/api';
 import { day } from '../domain/selectors';
@@ -66,6 +67,7 @@ function enrichRowsWithRules(rawRows: ScreenshotRow[], rules: TagRule[]): Screen
 
 export function ScreenshotImport() {
   const { store, masked, generation, perform, setFilter, setToast } = useApp();
+  const { openAction } = useView();
   const client = useQueryClient();
   const containerRef = useRef<HTMLElement>(null);
 
@@ -443,23 +445,32 @@ export function ScreenshotImport() {
         <div className="notice">Bật hiển thị nội dung để nhập ảnh giao dịch.</div>
       ) : (
         <>
+          {!accounts.length && (
+            <div className="notice info stack" role="status" id="screenshot-account-help">
+              <strong>Thêm tài khoản tiền để bắt đầu quét ảnh</strong>
+              <p>Tạo tài khoản ngân hàng, ví điện tử hoặc tiền mặt để ghi các giao dịch đọc từ ảnh. Số dư đầu kỳ mặc định là 0 đồng, bạn có thể khai báo theo số dư thực tế của mình.</p>
+              <Button variant="primary" onClick={() => openAction('account')}>Thêm tài khoản tiền</Button>
+            </div>
+          )}
           <div className="form-grid">
             <div className="field">
-              <label htmlFor="screenshot-account">Ghi vào tài khoản</label>
+              <label htmlFor="screenshot-account">Ghi vào tài khoản tiền</label>
               <select
                 id="screenshot-account"
                 value={account}
-                disabled={busy || !!scan}
+                disabled={busy || !!scan || !accounts.length}
+                aria-describedby={!accounts.length ? 'screenshot-account-help' : undefined}
                 onChange={(e) => {
                   setAccount(e.target.value);
                   reset();
                 }}
               >
-                <option value="" disabled>Chọn tài khoản</option>
+                <option value="" disabled>{accounts.length ? 'Chọn tài khoản' : 'Chưa có tài khoản tiền'}</option>
                 {accounts.map((a) => (
                   <option key={a.id} value={a.id}>{a.name} ({a.kind === 'bank' ? 'Ngân hàng' : a.kind === 'wallet' ? 'Ví điện tử' : 'Tiền mặt'})</option>
                 ))}
               </select>
+              {!!accounts.length && <Button onClick={() => openAction('account')} disabled={busy || !!scan}>Thêm tài khoản tiền</Button>}
               {accounts.length > 0 && (
                 <div className="row" style={{ gap: 6, marginTop: 4 }}>
                   {accounts.map((a) => (
@@ -485,7 +496,7 @@ export function ScreenshotImport() {
                 <input
                   type="checkbox"
                   checked={auto}
-                  disabled={busy || !!scan}
+                  disabled={busy || !!scan || !accounts.length}
                   onChange={(e) => setAuto(e.target.checked)}
                 />
                 <span>
@@ -542,10 +553,10 @@ export function ScreenshotImport() {
               )}
               <div className="ocr-quick-presets row" style={{ gap: 6 }}>
                 <span className="meta muted">Biên lai nhanh:</span>
-                <button type="button" className="chip" disabled={busy || !!scan} onClick={() => void runSample('tpbank')}>
+                <button type="button" className="chip" disabled={busy || !!scan || !accounts.length} onClick={() => void runSample('tpbank')}>
                   <Sparkles size={12} /> TPBank
                 </button>
-                <button type="button" className="chip" disabled={busy || !!scan} onClick={() => void runSample('zalopay')}>
+                <button type="button" className="chip" disabled={busy || !!scan || !accounts.length} onClick={() => void runSample('zalopay')}>
                   <Sparkles size={12} /> ZaloPay
                 </button>
               </div>
@@ -580,7 +591,6 @@ export function ScreenshotImport() {
             }}
           />
 
-          {!accounts.length && <div className="notice">Thêm tài khoản tiền trước khi nhập ảnh.</div>}
 
           {busy && (
             <div role="status" className="ocr-hud-stage stack">
