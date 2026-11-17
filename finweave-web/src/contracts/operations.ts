@@ -13,6 +13,7 @@ function operation<I extends z.ZodType,O extends z.ZodType>(kind:'query'|'mutati
 const financial = ['workspace','accounts','transactions','reports','holdings','reviews','plans','goals','insights','aiStaleness'];
 const planning = ['workspace','plans','goals','simulations','insights','aiStaleness'];
 export const operations = {
+ saveMonthlyBudget:operation('mutation',obj({month:z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),accountIds:z.array(S.Id).min(1).max(100),income:z.string().regex(/^\d{1,15}$/),reserve:z.string().regex(/^\d{1,15}$/),categories:z.array(obj({category:z.string().min(1).max(80),amount:z.string().regex(/^\d{1,15}$/)})).min(1).max(40)}),S.MutationAck,planning,true),
  getPresentationSnapshot:operation('query',empty,PresentationSnapshot,[]),
  getImportTemplate:operation('query',empty,obj({csv:z.string().max(65536)}),[]),
  ingestSourceEvidence:operation('mutation',obj({sourceId:S.Id,matchedEventId:S.Id,rawEvidence:z.string().min(1).max(65536)}),S.MutationAck,[...financial,'sources'],true),

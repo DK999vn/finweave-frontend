@@ -8,7 +8,7 @@ import {screenCatalogue} from '../../finweave-web/src/contracts/surface-catalogu
 const sha=(s:Buffer|string)=>createHash('sha256').update(s).digest('hex');
 const root=resolve('..'),checks=process.argv.includes('--check');
 async function put(path:string,value:string){const target=resolve(root,path);if(checks){if(await readFile(target,'utf8')!==value)throw Error('BE19_PIN_DRIFT:'+path);}else{await mkdir(resolve(target,'..'),{recursive:true});await writeFile(target,value);}}
-const sourcePaths=['docs/contracts/v2-t1-r5/openapi.json','finweave-backend/src/runtime/contracts.ts','finweave-backend/src/runtime/business-contract.ts','finweave-backend/src/runtime/ops-contract.ts','finweave-backend/src/runtime/screenshot-contract.ts','finweave-backend/src/runtime/assistant-ux-contract.ts'];
+const sourcePaths=['docs/contracts/v2-t1-r5/openapi.json','finweave-backend/src/runtime/contracts.ts','finweave-backend/src/runtime/business-contract.ts','finweave-backend/src/runtime/ops-contract.ts','finweave-backend/src/runtime/screenshot-contract.ts','finweave-backend/src/runtime/assistant-ux-contract.ts','finweave-backend/src/runtime/budget-contract.ts'];
 const hashes=Object.fromEntries(await Promise.all(sourcePaths.map(async p=>[p,sha(await readFile(resolve(root,p)))])));
 const canonicalHash=hashes[sourcePaths[0]!];if(canonicalHash!=='35ebbbabd8d6dbc6f19cc9a123c2c6c2df3e1d0a3046c16d795adc9ed8b81802')throw Error('API005_PIN_MISMATCH');
 const bytes=JSON.stringify({revision,contract});

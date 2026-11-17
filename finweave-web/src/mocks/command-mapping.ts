@@ -3,8 +3,8 @@ import type {OperationId} from '../contracts/operations';
 export function toDomainCommand(operation:OperationId,input:any,store:Store,key='PREVIEW'):Command {
  const i=input;let kind='',data:Record<string,string>={};const fields=(value:any)=>Object.fromEntries(Object.entries(value).map(([k,v])=>[k,String(v??'')]));
  const event=(v:any)=>fields({kind:v.kind,amount:v.amount.value,date:v.date,account:v.accountId,description:v.description,category:v.category,posting:v.posting,reference:v.reference,to:v.toAccountId,fee:v.fee?.value,oneLeg:v.oneLeg,origin:v.originId,holding:v.holdingId,quantity:v.quantity?.value});
- const plan=(v:any)=>fields({name:v.name,kind:v.kind,amount:v.amount.value,account:v.accountId,date:v.start,end:v.end,recurrence:v.recurrence,day:v.dayOfMonth,category:v.category,holding:v.holdingId,reason:i.reason||'Lưu planned item'});
- const goal=(v:any)=>fields({name:v.name,target:v.target.value,due:v.due,...v.projection,contribution:v.contributionSchedule?.amount.value,contributionAccount:v.contributionSchedule?.accountId,contributionStart:v.contributionSchedule?.start,contributionDay:v.contributionSchedule?.dayOfMonth,contributionSkipMonths:v.contributionSchedule?.skipMonths?JSON.stringify(v.contributionSchedule.skipMonths):undefined,reason:i.reason||'Lưu mục tiêu'});
+ const plan=(v:any)=>fields({name:v.name,kind:v.kind,amount:v.amount.value,account:v.accountId,date:v.start,end:v.end,recurrence:v.recurrence,day:v.dayOfMonth,category:v.category,holding:v.holdingId,goalId:v.goalId,reason:i.reason||'Lưu planned item'});
+ const goal=(v:any)=>fields({name:v.name,target:v.target.value,due:v.due,priority:v.priority??2,...v.projection,contribution:v.contributionSchedule?.amount.value,contributionAccount:v.contributionSchedule?.accountId,contributionStart:v.contributionSchedule?.start,contributionDay:v.contributionSchedule?.dayOfMonth,contributionSkipMonths:v.contributionSchedule?.skipMonths?JSON.stringify(v.contributionSchedule.skipMonths):undefined,reason:i.reason||'Lưu mục tiêu'});
  switch(operation) {
  case 'updateTrackingSettings':kind='tracking';data={date:i.trackingStart};break;
  case 'createAccount':kind='account';data=fields({name:i.name,kind:i.kind,opening:i.opening.value,date:i.openingDate});break;
@@ -21,6 +21,7 @@ export function toDomainCommand(operation:OperationId,input:any,store:Store,key=
  case 'refreshSource':case 'disconnectSource':case 'reconnectSource':kind='source';data={id:i.id,action:operation==='refreshSource'?'success':operation==='disconnectSource'?'disconnect':'reconnect'};break;
  case 'ingestSourceEvidence':kind='source';data={id:i.sourceId,action:'notification'};break;
  case 'reviseSourceRecord':kind='revision';data={id:i.eventId,amount:i.amount.value,reason:i.reason};break;
+ case 'saveMonthlyBudget':kind='monthlyBudget';data={payload:JSON.stringify(i)};break;
  case 'createPlanItem':case 'updatePlanItem':kind='plan';data={...plan(i.item||i),...(i.id?{id:i.id}:{})};break;
  case 'archivePlanItem':kind='planArchive';data=i;break;
  case 'linkPlanActual':kind='planLink';data={event:i.eventId,plan:i.planItemId,reason:i.reason};break;

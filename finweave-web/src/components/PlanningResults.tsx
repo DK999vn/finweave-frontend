@@ -1,3 +1,4 @@
+import {monthlyBudget} from '../domain/monthly-budget';
 import type {Command,Goal,Simulation,Store} from '../domain/model';
 import {useApp,MoneyValue,PrivateText} from '../app/context';
 import {D,fmtDate,quantityLabel} from '../domain/selectors';
@@ -24,7 +25,8 @@ export function PlanningPreview({before,after,command}:{before:Store;after:Store
  if(command.kind==='planLink')return <div className="stack"><p className="notice info">Giao dịch được liên kết vào kế hoạch. Phần đã thực hiện sẽ được trừ khỏi số tiền còn lại của đúng lần thực hiện.</p><ForecastView store={after} compact/></div>;
  if(['goal','allocate','goalAction'].includes(command.kind)){
   const goal=command.data.id?after.goals.find(g=>g.id===command.data.id)!:after.goals.at(-1)!;
-  return <div className="stack"><h3><PrivateText>{goal.name}</PrivateText> · <MoneyValue value={goal.target}/></h3><GoalProjectionView store={after} goal={goal} compact/></div>;
+  const saved=after.monthlyBudgets?.find(b=>b.month===after.clock.slice(0,7)),budget=saved?monthlyBudget(after,saved):null;
+  return <div className="stack"><h3><PrivateText>{goal.name}</PrivateText> · <MoneyValue value={goal.target}/></h3>{budget&&<p className={D(budget.unassigned).lt(0)||budget.cashAfter!==null&&D(budget.cashAfter).lt(0)?'notice error':'notice'}>Sau thay đổi: thu nhập tháng chưa phân bổ <MoneyValue value={budget.unassigned}/>; tiền hiện có sau các khoản cần chừa <MoneyValue value={budget.cashAfter}/>. Số âm cho biết kế hoạch đang thiếu tiền.</p>}<GoalProjectionView store={after} goal={goal} compact/></div>;
  }
  if(command.kind==='simulate')return <SimulationResult simulation={after.simulations.at(-1)!} store={before}/>;
  const plan=command.data.id?after.plans.find(i=>i.id===command.data.id)!:after.plans.at(-1)!;
@@ -32,6 +34,7 @@ export function PlanningPreview({before,after,command}:{before:Store;after:Store
  const estimate=investmentEstimate(after,plan.holding,plan.amount);
  return <div className="stack"><div><Badge tone="planned">{({income:'Thu nhập',expense:'Chi tiêu',investment:'Đầu tư'})[plan.kind]}</Badge><h3 style={{marginTop:8}}><PrivateText>{plan.name}</PrivateText></h3><p className="small muted">{item.rows.length} lần × <MoneyValue value={plan.amount}/> · Tổng <MoneyValue value={item.planned}/></p></div>
   {plan.kind==='investment'&&<div className="notice info">Tài sản: <PrivateText>{cleanAssetName(estimate.holding?.name??'')}</PrivateText>. {estimate.quantity!==null?<>Dự tính mua {quantityLabel(estimate.quantity)} {estimate.holding?.unit==='share'?'cổ phiếu':'chỉ'} mỗi lần ở giá <MoneyValue value={estimate.unitPrice}/>. {estimate.holding?.kind==='stock'&&<>Ngân sách còn lại sau làm tròn cổ phiếu: <MoneyValue value={estimate.remainder}/>.</>}</>:<>Chưa có giá phù hợp để dự tính số lượng mua.</>}</div>}
+  {after.monthlyBudgets?.find(b=>b.month===after.clock.slice(0,7))&&(()=>{const b=after.monthlyBudgets!.find(b=>b.month===after.clock.slice(0,7))!,m=monthlyBudget(after,b);return <p className={D(m.unassigned).lt(0)?'notice error':'notice'}>Sau thay đổi, ngân sách tháng {D(m.unassigned).lt(0)?'phân bổ vượt thu nhập dự kiến':'còn chưa phân bổ'} <MoneyValue value={D(m.unassigned).abs().toFixed(0)}/>. Đây là dự tính, chưa ghi giao dịch.</p>;})()}
   <ForecastView store={after} compact/>
   <details className="chart-table" open><summary>Lịch thực hiện kế hoạch này</summary><div className="table-wrap"><table><thead><tr><th>Ngày</th><th className="num">Dự kiến</th><th className="num">Đã thực hiện</th><th className="num">Còn lại</th></tr></thead><tbody>{item.rows.map(row=><tr key={row.id}><td>{fmtDate(row.date)}</td><td className="num"><MoneyValue value={row.amount}/></td><td className="num"><MoneyValue value={row.actual}/></td><td className="num"><MoneyValue value={row.remaining}/></td></tr>)}</tbody></table></div></details>
  </div>;

@@ -12,7 +12,7 @@ function fixture(){
 test('spending answers and evidence honor account, date, category and search filters',()=>{
  const {f,ctx,snap}=fixture();ctx.route='/transactions?category='+encodeURIComponent('Ăn uống');ctx.navigation='transactions';ctx.transactionFilter={category:'Ăn uống',search:'Cà phê'};
  const r=buildShortAnswer('Nhóm chi nào lớn nhất?',f,snap,ctx,now);
- assert.equal(r.metrics[0].value.value,'70000');assert.deepEqual(r.relatedTransactions.map(e=>e.id),['COFFEE_PRIVATE']);assert.match(r.answer.conclusion,/Ăn uống/);assert(!r.answer.conclusion.includes('PRIVATE'));
+ assert.equal(r.metrics[0].value.value,'70000');assert.deepEqual(r.relatedTransactions.map((e:any)=>e.id),['COFFEE_PRIVATE']);assert.match(r.answer.conclusion,/Ăn uống/);assert(!r.answer.conclusion.includes('PRIVATE'));
 });
 test('a selected event proposes a category without writing any facts',()=>{
  const {f,ctx,snap}=fixture(),before=JSON.stringify(f);ctx.selected={type:'event',id:'MEAL_PRIVATE'};
@@ -27,13 +27,13 @@ test('an explicit period-wide question does not accidentally sum only the select
 test('balance evidence includes prior-month movements and never equates balance with spending capacity',()=>{
  const {f,ctx,snap}=fixture();ctx.selected={type:'account',id:'cash'};ctx.transactionFilter={category:'Ăn uống',search:'Cà phê'};
  const r=buildShortAnswer('Giải thích số dư',f,snap,ctx,now);
- assert.equal(r.metrics[0].value.value,'780000');assert.equal(r.relatedTotal,3);assert(r.relatedTransactions.some(e=>e.id==='OLD_PRIVATE'));assert(!r.relatedTransactions.some(e=>e.id==='BANK_PRIVATE'));assert(r.answer.details.some(s=>s.includes('dự phòng')));
+ assert.equal(r.metrics[0].value.value,'780000');assert.equal(r.relatedTotal,3);assert(r.relatedTransactions.some((e:any)=>e.id==='OLD_PRIVATE'));assert(!r.relatedTransactions.some((e:any)=>e.id==='BANK_PRIVATE'));assert(r.answer.details.some(s=>s.includes('dự phòng')));
  const decision=buildShortAnswer('Có nên mua laptop 15 triệu?',f,snap,ctx,now);assert.equal(decision.answer.classification,'unknown');assert.equal(decision.answer.choices.length,2);
 });
 test('missing budget amount asks one question and prepares the existing plan',()=>{
- const {f,ctx,snap}=fixture();f.plans=[{id:'p',version:0,payload:{name:'Ăn uống',kind:'expense',accountId:'cash',amount:{value:'2000000'},archived:false}}];
- const r=buildShortAnswer('Điều chỉnh ngân sách',f,snap,ctx,now);assert.equal(r.answer.clarification,'Bạn muốn đặt mức mới là bao nhiêu mỗi lần?');assert.equal(r.answer.actions[0].objectId,'p');
- const adjusted=buildShortAnswer('Điều chỉnh ngân sách 1,5 triệu',f,snap,ctx,now);assert.equal(adjusted.answer.actions[0].fields.amount,'1500000');assert.equal(f.plans[0].payload.amount.value,'2000000');
+ const {f,ctx,snap}=fixture();f.budgets=[{id:'p',version:0,payload:{month:'2026-11',accountIds:['cash'],income:'3000000',reserve:'0',categories:[{category:'Ăn uống',amount:'2000000'}]}}];
+ const r=buildShortAnswer('Điều chỉnh ngân sách ăn uống',f,snap,ctx,now);assert.equal(r.answer.clarification,'Bạn muốn đặt ngân sách Ăn uống là bao nhiêu cho cả tháng?');assert.equal(r.answer.actions[0].objectId,'p');
+ const adjusted=buildShortAnswer('Điều chỉnh ngân sách 1,5 triệu',f,snap,ctx,now);assert.equal(adjusted.answer.actions[0].fields.amount,'1500000');assert.equal(f.budgets[0].payload.categories[0].amount,'2000000');
 });
 test('plan from this transaction inherits facts while staying a proposal',()=>{
  const {f,ctx,snap}=fixture();ctx.selected={type:'event',id:'MEAL_PRIVATE'};

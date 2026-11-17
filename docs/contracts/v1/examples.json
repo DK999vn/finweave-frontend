@@ -1,5 +1,31 @@
 [
   {
+    "operationId": "saveMonthlyBudget",
+    "input": {
+      "month": "2026-11",
+      "accountIds": [
+        "A-BANK"
+      ],
+      "income": "10000000",
+      "reserve": "500000",
+      "categories": [
+        {
+          "category": "Ăn uống",
+          "amount": "3000000"
+        }
+      ]
+    },
+    "output": {
+      "operationId": "saveMonthlyBudget",
+      "workspaceVersion": 11,
+      "objectVersions": {},
+      "affectedIds": [
+        "CREATED-01"
+      ],
+      "replayed": false
+    }
+  },
+  {
     "operationId": "getPresentationSnapshot",
     "input": {},
     "output": {

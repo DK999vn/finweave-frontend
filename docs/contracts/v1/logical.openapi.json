@@ -13,6 +13,174 @@
     }
   ],
   "paths": {
+    "/__mock/v1/logical/saveMonthlyBudget": {
+      "post": {
+        "operationId": "saveMonthlyBudget",
+        "summary": "mutation; synthetic mock only",
+        "tags": [
+          "mutation"
+        ],
+        "security": [
+          {
+            "SyntheticOwner": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-FinWeave-Synthetic",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "true"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/saveMonthlyBudgetRequest"
+              },
+              "example": {
+                "contractVersion": "1.1.0",
+                "requestId": "REQ-demo-01",
+                "workspaceId": "W-DEMO",
+                "operationId": "saveMonthlyBudget",
+                "input": {
+                  "month": "2026-11",
+                  "accountIds": [
+                    "A-BANK"
+                  ],
+                  "income": "10000000",
+                  "reserve": "500000",
+                  "categories": [
+                    {
+                      "category": "Ăn uống",
+                      "amount": "3000000"
+                    }
+                  ]
+                },
+                "mutation": {
+                  "idempotencyKey": "KEY-demo-01",
+                  "expectedWorkspaceVersion": 10,
+                  "expectedObjectVersions": {},
+                  "previewToken": "PT-01"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Logical result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/saveMonthlyBudgetReply"
+                },
+                "example": {
+                  "contractVersion": "1.1.0",
+                  "requestId": "REQ-demo-01",
+                  "workspaceVersion": 10,
+                  "data": {
+                    "operationId": "saveMonthlyBudget",
+                    "workspaceVersion": 11,
+                    "objectVersions": {},
+                    "affectedIds": [
+                      "CREATED-01"
+                    ],
+                    "replayed": false
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Encrypted logical error in protected mode; synthetic plaintext only here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDTO"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Encrypted logical error in protected mode; synthetic plaintext only here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDTO"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Encrypted logical error in protected mode; synthetic plaintext only here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDTO"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Encrypted logical error in protected mode; synthetic plaintext only here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDTO"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Encrypted logical error in protected mode; synthetic plaintext only here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDTO"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Encrypted logical error in protected mode; synthetic plaintext only here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDTO"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Encrypted logical error in protected mode; synthetic plaintext only here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDTO"
+                }
+              }
+            }
+          }
+        },
+        "x-finweave-kind": "mutation",
+        "x-finweave-preview-required": true,
+        "x-finweave-invalidation": [
+          "workspace",
+          "plans",
+          "goals",
+          "simulations",
+          "insights",
+          "aiStaleness"
+        ],
+        "x-real-transport": "BLOCKED; no plaintext real endpoint"
+      }
+    },
     "/__mock/v1/logical/getPresentationSnapshot": {
       "post": {
         "operationId": "getPresentationSnapshot",
@@ -22842,6 +23010,17 @@
                 "type": "null"
               }
             ]
+          },
+          "goalId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,80}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -22925,6 +23104,17 @@
             "maxLength": 500
           },
           "holdingId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,80}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "goalId": {
             "anyOf": [
               {
                 "type": "string",
@@ -23726,6 +23916,17 @@
                         }
                       ]
                     },
+                    "goalId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{1,80}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "id": {
                       "type": "string",
                       "pattern": "^[A-Za-z0-9_-]{1,80}$"
@@ -24106,6 +24307,11 @@
             "format": "date",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
           },
+          "priority": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3
+          },
           "contributionSchedule": {
             "anyOf": [
               {
@@ -24360,6 +24566,11 @@
             "type": "string",
             "format": "date",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3
           },
           "contributionSchedule": {
             "anyOf": [
@@ -27934,6 +28145,141 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "answer": {
+            "type": "object",
+            "properties": {
+              "topic": {
+                "type": "string"
+              },
+              "conclusion": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "classification": {
+                "type": "string",
+                "enum": [
+                  "actual",
+                  "planned",
+                  "simulated",
+                  "unknown"
+                ]
+              },
+              "details": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                }
+              },
+              "nextStep": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "clarification": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "choices": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                }
+              },
+              "actions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "open_budget",
+                        "categorize",
+                        "edit_plan",
+                        "create_plan",
+                        "create_goal",
+                        "review"
+                      ]
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    "objectId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{1,80}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "fields": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "label",
+                    "objectId",
+                    "fields"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "evidenceKind": {
+                "type": "string",
+                "enum": [
+                  "transactions",
+                  "portfolio",
+                  "plans",
+                  "goals",
+                  "simulation"
+                ]
+              }
+            },
+            "required": [
+              "topic",
+              "conclusion",
+              "classification",
+              "details",
+              "nextStep",
+              "clarification",
+              "choices",
+              "actions",
+              "evidenceKind"
+            ],
+            "additionalProperties": false
+          },
           "id": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{1,80}$"
@@ -27944,7 +28290,12 @@
           },
           "mode": {
             "type": "string",
-            "const": "scripted_mock"
+            "enum": [
+              "scripted_mock",
+              "deterministic",
+              "local_model",
+              "hosted_model"
+            ]
           },
           "context": {
             "type": "object",
@@ -29022,6 +29373,141 @@
               {
                 "type": "object",
                 "properties": {
+                  "answer": {
+                    "type": "object",
+                    "properties": {
+                      "topic": {
+                        "type": "string"
+                      },
+                      "conclusion": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      },
+                      "classification": {
+                        "type": "string",
+                        "enum": [
+                          "actual",
+                          "planned",
+                          "simulated",
+                          "unknown"
+                        ]
+                      },
+                      "details": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        }
+                      },
+                      "nextStep": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 500
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "clarification": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 500
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "choices": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        }
+                      },
+                      "actions": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "open_budget",
+                                "categorize",
+                                "edit_plan",
+                                "create_plan",
+                                "create_goal",
+                                "review"
+                              ]
+                            },
+                            "label": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
+                            },
+                            "objectId": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z0-9_-]{1,80}$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "fields": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "label",
+                            "objectId",
+                            "fields"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "evidenceKind": {
+                        "type": "string",
+                        "enum": [
+                          "transactions",
+                          "portfolio",
+                          "plans",
+                          "goals",
+                          "simulation"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "topic",
+                      "conclusion",
+                      "classification",
+                      "details",
+                      "nextStep",
+                      "clarification",
+                      "choices",
+                      "actions",
+                      "evidenceKind"
+                    ],
+                    "additionalProperties": false
+                  },
                   "id": {
                     "type": "string",
                     "pattern": "^[A-Za-z0-9_-]{1,80}$"
@@ -29032,7 +29518,12 @@
                   },
                   "mode": {
                     "type": "string",
-                    "const": "scripted_mock"
+                    "enum": [
+                      "scripted_mock",
+                      "deterministic",
+                      "local_model",
+                      "hosted_model"
+                    ]
                   },
                   "context": {
                     "type": "object",
@@ -33983,6 +34474,73 @@
                   "additionalProperties": false
                 }
               },
+              "monthlyBudgets": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "maxLength": 65536
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "month": {
+                      "type": "string",
+                      "maxLength": 65536
+                    },
+                    "accountIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 65536
+                      }
+                    },
+                    "income": {
+                      "type": "string",
+                      "pattern": "^-?\\d+(\\.\\d+)?$"
+                    },
+                    "reserve": {
+                      "type": "string",
+                      "pattern": "^-?\\d+(\\.\\d+)?$"
+                    },
+                    "categories": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "category": {
+                            "type": "string",
+                            "maxLength": 65536
+                          },
+                          "amount": {
+                            "type": "string",
+                            "pattern": "^-?\\d+(\\.\\d+)?$"
+                          }
+                        },
+                        "required": [
+                          "category",
+                          "amount"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "version",
+                    "month",
+                    "accountIds",
+                    "income",
+                    "reserve",
+                    "categories"
+                  ],
+                  "additionalProperties": false
+                }
+              },
               "plans": {
                 "type": "array",
                 "items": {
@@ -34035,6 +34593,10 @@
                       "maximum": 9007199254740991
                     },
                     "holding": {
+                      "type": "string",
+                      "maxLength": 65536
+                    },
+                    "goalId": {
                       "type": "string",
                       "maxLength": 65536
                     },
@@ -34129,6 +34691,11 @@
                         "achieved",
                         "archived"
                       ]
+                    },
+                    "priority": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 3
                     },
                     "allocations": {
                       "type": "array",
@@ -34568,6 +35135,313 @@
           "currency",
           "timezone",
           "snapshotVersion",
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "saveMonthlyBudgetInput": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          },
+          "accountIds": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,80}$"
+            }
+          },
+          "income": {
+            "type": "string",
+            "pattern": "^\\d{1,15}$"
+          },
+          "reserve": {
+            "type": "string",
+            "pattern": "^\\d{1,15}$"
+          },
+          "categories": {
+            "minItems": 1,
+            "maxItems": 40,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "category": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "amount": {
+                  "type": "string",
+                  "pattern": "^\\d{1,15}$"
+                }
+              },
+              "required": [
+                "category",
+                "amount"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "month",
+          "accountIds",
+          "income",
+          "reserve",
+          "categories"
+        ],
+        "additionalProperties": false
+      },
+      "saveMonthlyBudgetOutput": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,80}$"
+          },
+          "workspaceVersion": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "objectVersions": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,80}$"
+            },
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "affectedIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,80}$"
+            }
+          },
+          "replayed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "operationId",
+          "workspaceVersion",
+          "objectVersions",
+          "affectedIds",
+          "replayed"
+        ],
+        "additionalProperties": false
+      },
+      "saveMonthlyBudgetRequest": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "contractVersion": {
+            "type": "string",
+            "const": "1.1.0"
+          },
+          "requestId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,80}$"
+          },
+          "workspaceId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,80}$"
+          },
+          "operationId": {
+            "type": "string",
+            "const": "saveMonthlyBudget"
+          },
+          "input": {
+            "type": "object",
+            "properties": {
+              "month": {
+                "type": "string",
+                "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+              },
+              "accountIds": {
+                "minItems": 1,
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,80}$"
+                }
+              },
+              "income": {
+                "type": "string",
+                "pattern": "^\\d{1,15}$"
+              },
+              "reserve": {
+                "type": "string",
+                "pattern": "^\\d{1,15}$"
+              },
+              "categories": {
+                "minItems": 1,
+                "maxItems": 40,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "category": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "amount": {
+                      "type": "string",
+                      "pattern": "^\\d{1,15}$"
+                    }
+                  },
+                  "required": [
+                    "category",
+                    "amount"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "month",
+              "accountIds",
+              "income",
+              "reserve",
+              "categories"
+            ],
+            "additionalProperties": false
+          },
+          "mutation": {
+            "type": "object",
+            "properties": {
+              "idempotencyKey": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,80}$"
+              },
+              "expectedWorkspaceVersion": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "expectedObjectVersions": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,80}$"
+                },
+                "additionalProperties": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "previewToken": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,80}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "idempotencyKey",
+              "expectedWorkspaceVersion",
+              "expectedObjectVersions",
+              "previewToken"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "contractVersion",
+          "requestId",
+          "workspaceId",
+          "operationId",
+          "input",
+          "mutation"
+        ],
+        "additionalProperties": false
+      },
+      "saveMonthlyBudgetReply": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "contractVersion": {
+            "type": "string",
+            "const": "1.1.0"
+          },
+          "requestId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,80}$"
+          },
+          "workspaceVersion": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "operationId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,80}$"
+              },
+              "workspaceVersion": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "objectVersions": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,80}$"
+                },
+                "additionalProperties": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "affectedIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,80}$"
+                }
+              },
+              "replayed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "operationId",
+              "workspaceVersion",
+              "objectVersions",
+              "affectedIds",
+              "replayed"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "contractVersion",
+          "requestId",
+          "workspaceVersion",
           "data"
         ],
         "additionalProperties": false
@@ -35130,6 +36004,73 @@
                   "additionalProperties": false
                 }
               },
+              "monthlyBudgets": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "maxLength": 65536
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "month": {
+                      "type": "string",
+                      "maxLength": 65536
+                    },
+                    "accountIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 65536
+                      }
+                    },
+                    "income": {
+                      "type": "string",
+                      "pattern": "^-?\\d+(\\.\\d+)?$"
+                    },
+                    "reserve": {
+                      "type": "string",
+                      "pattern": "^-?\\d+(\\.\\d+)?$"
+                    },
+                    "categories": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "category": {
+                            "type": "string",
+                            "maxLength": 65536
+                          },
+                          "amount": {
+                            "type": "string",
+                            "pattern": "^-?\\d+(\\.\\d+)?$"
+                          }
+                        },
+                        "required": [
+                          "category",
+                          "amount"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "version",
+                    "month",
+                    "accountIds",
+                    "income",
+                    "reserve",
+                    "categories"
+                  ],
+                  "additionalProperties": false
+                }
+              },
               "plans": {
                 "type": "array",
                 "items": {
@@ -35182,6 +36123,10 @@
                       "maximum": 9007199254740991
                     },
                     "holding": {
+                      "type": "string",
+                      "maxLength": 65536
+                    },
+                    "goalId": {
                       "type": "string",
                       "maxLength": 65536
                     },
@@ -35276,6 +36221,11 @@
                         "achieved",
                         "archived"
                       ]
+                    },
+                    "priority": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 3
                     },
                     "allocations": {
                       "type": "array",
@@ -36326,6 +37276,73 @@
                       "additionalProperties": false
                     }
                   },
+                  "monthlyBudgets": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "maxLength": 65536
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "month": {
+                          "type": "string",
+                          "maxLength": 65536
+                        },
+                        "accountIds": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 65536
+                          }
+                        },
+                        "income": {
+                          "type": "string",
+                          "pattern": "^-?\\d+(\\.\\d+)?$"
+                        },
+                        "reserve": {
+                          "type": "string",
+                          "pattern": "^-?\\d+(\\.\\d+)?$"
+                        },
+                        "categories": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "category": {
+                                "type": "string",
+                                "maxLength": 65536
+                              },
+                              "amount": {
+                                "type": "string",
+                                "pattern": "^-?\\d+(\\.\\d+)?$"
+                              }
+                            },
+                            "required": [
+                              "category",
+                              "amount"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "version",
+                        "month",
+                        "accountIds",
+                        "income",
+                        "reserve",
+                        "categories"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
                   "plans": {
                     "type": "array",
                     "items": {
@@ -36378,6 +37395,10 @@
                           "maximum": 9007199254740991
                         },
                         "holding": {
+                          "type": "string",
+                          "maxLength": 65536
+                        },
+                        "goalId": {
                           "type": "string",
                           "maxLength": 65536
                         },
@@ -36472,6 +37493,11 @@
                             "achieved",
                             "archived"
                           ]
+                        },
+                        "priority": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 3
                         },
                         "allocations": {
                           "type": "array",
@@ -66030,6 +67056,17 @@
                     }
                   ]
                 },
+                "goalId": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{1,80}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "id": {
                   "type": "string",
                   "pattern": "^[A-Za-z0-9_-]{1,80}$"
@@ -66394,6 +67431,17 @@
                         }
                       ]
                     },
+                    "goalId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{1,80}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "id": {
                       "type": "string",
                       "pattern": "^[A-Za-z0-9_-]{1,80}$"
@@ -66661,6 +67709,17 @@
                 "type": "null"
               }
             ]
+          },
+          "goalId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,80}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -66808,6 +67867,17 @@
                 "maxLength": 500
               },
               "holdingId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,80}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "goalId": {
                 "anyOf": [
                   {
                     "type": "string",
@@ -67041,6 +68111,17 @@
                     "type": "null"
                   }
                 ]
+              },
+              "goalId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,80}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -67208,6 +68289,17 @@
                     "maxLength": 500
                   },
                   "holdingId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{1,80}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "goalId": {
                     "anyOf": [
                       {
                         "type": "string",
@@ -68210,6 +69302,17 @@
                         }
                       ]
                     },
+                    "goalId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{1,80}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "id": {
                       "type": "string",
                       "pattern": "^[A-Za-z0-9_-]{1,80}$"
@@ -69164,6 +70267,17 @@
                             }
                           ]
                         },
+                        "goalId": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9_-]{1,80}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "id": {
                           "type": "string",
                           "pattern": "^[A-Za-z0-9_-]{1,80}$"
@@ -70054,6 +71168,11 @@
                   "format": "date",
                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                 },
+                "priority": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 3
+                },
                 "contributionSchedule": {
                   "anyOf": [
                     {
@@ -70683,6 +71802,11 @@
                       "format": "date",
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                     },
+                    "priority": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 3
+                    },
                     "contributionSchedule": {
                       "anyOf": [
                         {
@@ -71233,6 +72357,11 @@
             "type": "string",
             "format": "date",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3
           },
           "contributionSchedule": {
             "anyOf": [
@@ -71786,6 +72915,11 @@
                 "format": "date",
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
               },
+              "priority": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 3
+              },
               "contributionSchedule": {
                 "anyOf": [
                   {
@@ -72284,6 +73418,11 @@
             "format": "date",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
           },
+          "priority": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3
+          },
           "contributionSchedule": {
             "anyOf": [
               {
@@ -72506,6 +73645,11 @@
                 "type": "string",
                 "format": "date",
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              "priority": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 3
               },
               "contributionSchedule": {
                 "anyOf": [
@@ -72798,6 +73942,11 @@
                 "format": "date",
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
               },
+              "priority": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 3
+              },
               "contributionSchedule": {
                 "anyOf": [
                   {
@@ -73040,6 +74189,11 @@
                     "type": "string",
                     "format": "date",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  "priority": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3
                   },
                   "contributionSchedule": {
                     "anyOf": [
@@ -91166,6 +92320,141 @@
                         {
                           "type": "object",
                           "properties": {
+                            "answer": {
+                              "type": "object",
+                              "properties": {
+                                "topic": {
+                                  "type": "string"
+                                },
+                                "conclusion": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 500
+                                },
+                                "classification": {
+                                  "type": "string",
+                                  "enum": [
+                                    "actual",
+                                    "planned",
+                                    "simulated",
+                                    "unknown"
+                                  ]
+                                },
+                                "details": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 500
+                                  }
+                                },
+                                "nextStep": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "clarification": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "choices": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 500
+                                  }
+                                },
+                                "actions": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "open_budget",
+                                          "categorize",
+                                          "edit_plan",
+                                          "create_plan",
+                                          "create_goal",
+                                          "review"
+                                        ]
+                                      },
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 500
+                                      },
+                                      "objectId": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "pattern": "^[A-Za-z0-9_-]{1,80}$"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "fields": {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "additionalProperties": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "label",
+                                      "objectId",
+                                      "fields"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "evidenceKind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "transactions",
+                                    "portfolio",
+                                    "plans",
+                                    "goals",
+                                    "simulation"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "topic",
+                                "conclusion",
+                                "classification",
+                                "details",
+                                "nextStep",
+                                "clarification",
+                                "choices",
+                                "actions",
+                                "evidenceKind"
+                              ],
+                              "additionalProperties": false
+                            },
                             "id": {
                               "type": "string",
                               "pattern": "^[A-Za-z0-9_-]{1,80}$"
@@ -91176,7 +92465,12 @@
                             },
                             "mode": {
                               "type": "string",
-                              "const": "scripted_mock"
+                              "enum": [
+                                "scripted_mock",
+                                "deterministic",
+                                "local_model",
+                                "hosted_model"
+                              ]
                             },
                             "context": {
                               "type": "object",
@@ -92854,6 +94148,141 @@
                             {
                               "type": "object",
                               "properties": {
+                                "answer": {
+                                  "type": "object",
+                                  "properties": {
+                                    "topic": {
+                                      "type": "string"
+                                    },
+                                    "conclusion": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    "classification": {
+                                      "type": "string",
+                                      "enum": [
+                                        "actual",
+                                        "planned",
+                                        "simulated",
+                                        "unknown"
+                                      ]
+                                    },
+                                    "details": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 500
+                                      }
+                                    },
+                                    "nextStep": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 500
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "clarification": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 500
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "choices": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 500
+                                      }
+                                    },
+                                    "actions": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "kind": {
+                                            "type": "string",
+                                            "enum": [
+                                              "open_budget",
+                                              "categorize",
+                                              "edit_plan",
+                                              "create_plan",
+                                              "create_goal",
+                                              "review"
+                                            ]
+                                          },
+                                          "label": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 500
+                                          },
+                                          "objectId": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string",
+                                                "pattern": "^[A-Za-z0-9_-]{1,80}$"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "fields": {
+                                            "type": "object",
+                                            "propertyNames": {
+                                              "type": "string"
+                                            },
+                                            "additionalProperties": {
+                                              "type": "string"
+                                            }
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "label",
+                                          "objectId",
+                                          "fields"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    },
+                                    "evidenceKind": {
+                                      "type": "string",
+                                      "enum": [
+                                        "transactions",
+                                        "portfolio",
+                                        "plans",
+                                        "goals",
+                                        "simulation"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "topic",
+                                    "conclusion",
+                                    "classification",
+                                    "details",
+                                    "nextStep",
+                                    "clarification",
+                                    "choices",
+                                    "actions",
+                                    "evidenceKind"
+                                  ],
+                                  "additionalProperties": false
+                                },
                                 "id": {
                                   "type": "string",
                                   "pattern": "^[A-Za-z0-9_-]{1,80}$"
@@ -92864,7 +94293,12 @@
                                 },
                                 "mode": {
                                   "type": "string",
-                                  "const": "scripted_mock"
+                                  "enum": [
+                                    "scripted_mock",
+                                    "deterministic",
+                                    "local_model",
+                                    "hosted_model"
+                                  ]
                                 },
                                 "context": {
                                   "type": "object",
@@ -94080,6 +95514,141 @@
                     {
                       "type": "object",
                       "properties": {
+                        "answer": {
+                          "type": "object",
+                          "properties": {
+                            "topic": {
+                              "type": "string"
+                            },
+                            "conclusion": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
+                            },
+                            "classification": {
+                              "type": "string",
+                              "enum": [
+                                "actual",
+                                "planned",
+                                "simulated",
+                                "unknown"
+                              ]
+                            },
+                            "details": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 500
+                              }
+                            },
+                            "nextStep": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 500
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "clarification": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 500
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "choices": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 500
+                              }
+                            },
+                            "actions": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "open_budget",
+                                      "categorize",
+                                      "edit_plan",
+                                      "create_plan",
+                                      "create_goal",
+                                      "review"
+                                    ]
+                                  },
+                                  "label": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 500
+                                  },
+                                  "objectId": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "pattern": "^[A-Za-z0-9_-]{1,80}$"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "fields": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "label",
+                                  "objectId",
+                                  "fields"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "evidenceKind": {
+                              "type": "string",
+                              "enum": [
+                                "transactions",
+                                "portfolio",
+                                "plans",
+                                "goals",
+                                "simulation"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "topic",
+                            "conclusion",
+                            "classification",
+                            "details",
+                            "nextStep",
+                            "clarification",
+                            "choices",
+                            "actions",
+                            "evidenceKind"
+                          ],
+                          "additionalProperties": false
+                        },
                         "id": {
                           "type": "string",
                           "pattern": "^[A-Za-z0-9_-]{1,80}$"
@@ -94090,7 +95659,12 @@
                         },
                         "mode": {
                           "type": "string",
-                          "const": "scripted_mock"
+                          "enum": [
+                            "scripted_mock",
+                            "deterministic",
+                            "local_model",
+                            "hosted_model"
+                          ]
                         },
                         "context": {
                           "type": "object",
@@ -95339,6 +96913,141 @@
                         {
                           "type": "object",
                           "properties": {
+                            "answer": {
+                              "type": "object",
+                              "properties": {
+                                "topic": {
+                                  "type": "string"
+                                },
+                                "conclusion": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 500
+                                },
+                                "classification": {
+                                  "type": "string",
+                                  "enum": [
+                                    "actual",
+                                    "planned",
+                                    "simulated",
+                                    "unknown"
+                                  ]
+                                },
+                                "details": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 500
+                                  }
+                                },
+                                "nextStep": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "clarification": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "choices": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 500
+                                  }
+                                },
+                                "actions": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "open_budget",
+                                          "categorize",
+                                          "edit_plan",
+                                          "create_plan",
+                                          "create_goal",
+                                          "review"
+                                        ]
+                                      },
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 500
+                                      },
+                                      "objectId": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "pattern": "^[A-Za-z0-9_-]{1,80}$"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "fields": {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "additionalProperties": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "label",
+                                      "objectId",
+                                      "fields"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "evidenceKind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "transactions",
+                                    "portfolio",
+                                    "plans",
+                                    "goals",
+                                    "simulation"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "topic",
+                                "conclusion",
+                                "classification",
+                                "details",
+                                "nextStep",
+                                "clarification",
+                                "choices",
+                                "actions",
+                                "evidenceKind"
+                              ],
+                              "additionalProperties": false
+                            },
                             "id": {
                               "type": "string",
                               "pattern": "^[A-Za-z0-9_-]{1,80}$"
@@ -95349,7 +97058,12 @@
                             },
                             "mode": {
                               "type": "string",
-                              "const": "scripted_mock"
+                              "enum": [
+                                "scripted_mock",
+                                "deterministic",
+                                "local_model",
+                                "hosted_model"
+                              ]
                             },
                             "context": {
                               "type": "object",
@@ -96934,6 +98648,141 @@
               {
                 "type": "object",
                 "properties": {
+                  "answer": {
+                    "type": "object",
+                    "properties": {
+                      "topic": {
+                        "type": "string"
+                      },
+                      "conclusion": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      },
+                      "classification": {
+                        "type": "string",
+                        "enum": [
+                          "actual",
+                          "planned",
+                          "simulated",
+                          "unknown"
+                        ]
+                      },
+                      "details": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        }
+                      },
+                      "nextStep": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 500
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "clarification": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 500
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "choices": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        }
+                      },
+                      "actions": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "open_budget",
+                                "categorize",
+                                "edit_plan",
+                                "create_plan",
+                                "create_goal",
+                                "review"
+                              ]
+                            },
+                            "label": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
+                            },
+                            "objectId": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z0-9_-]{1,80}$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "fields": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "label",
+                            "objectId",
+                            "fields"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "evidenceKind": {
+                        "type": "string",
+                        "enum": [
+                          "transactions",
+                          "portfolio",
+                          "plans",
+                          "goals",
+                          "simulation"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "topic",
+                      "conclusion",
+                      "classification",
+                      "details",
+                      "nextStep",
+                      "clarification",
+                      "choices",
+                      "actions",
+                      "evidenceKind"
+                    ],
+                    "additionalProperties": false
+                  },
                   "id": {
                     "type": "string",
                     "pattern": "^[A-Za-z0-9_-]{1,80}$"
@@ -96944,7 +98793,12 @@
                   },
                   "mode": {
                     "type": "string",
-                    "const": "scripted_mock"
+                    "enum": [
+                      "scripted_mock",
+                      "deterministic",
+                      "local_model",
+                      "hosted_model"
+                    ]
                   },
                   "context": {
                     "type": "object",
@@ -98571,6 +100425,141 @@
                   {
                     "type": "object",
                     "properties": {
+                      "answer": {
+                        "type": "object",
+                        "properties": {
+                          "topic": {
+                            "type": "string"
+                          },
+                          "conclusion": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 500
+                          },
+                          "classification": {
+                            "type": "string",
+                            "enum": [
+                              "actual",
+                              "planned",
+                              "simulated",
+                              "unknown"
+                            ]
+                          },
+                          "details": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
+                            }
+                          },
+                          "nextStep": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 500
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "clarification": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 500
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "choices": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
+                            }
+                          },
+                          "actions": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "open_budget",
+                                    "categorize",
+                                    "edit_plan",
+                                    "create_plan",
+                                    "create_goal",
+                                    "review"
+                                  ]
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 500
+                                },
+                                "objectId": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z0-9_-]{1,80}$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "fields": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "label",
+                                "objectId",
+                                "fields"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "evidenceKind": {
+                            "type": "string",
+                            "enum": [
+                              "transactions",
+                              "portfolio",
+                              "plans",
+                              "goals",
+                              "simulation"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "topic",
+                          "conclusion",
+                          "classification",
+                          "details",
+                          "nextStep",
+                          "clarification",
+                          "choices",
+                          "actions",
+                          "evidenceKind"
+                        ],
+                        "additionalProperties": false
+                      },
                       "id": {
                         "type": "string",
                         "pattern": "^[A-Za-z0-9_-]{1,80}$"
@@ -98581,7 +100570,12 @@
                       },
                       "mode": {
                         "type": "string",
-                        "const": "scripted_mock"
+                        "enum": [
+                          "scripted_mock",
+                          "deterministic",
+                          "local_model",
+                          "hosted_model"
+                        ]
                       },
                       "context": {
                         "type": "object",
@@ -99718,6 +101712,141 @@
               {
                 "type": "object",
                 "properties": {
+                  "answer": {
+                    "type": "object",
+                    "properties": {
+                      "topic": {
+                        "type": "string"
+                      },
+                      "conclusion": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      },
+                      "classification": {
+                        "type": "string",
+                        "enum": [
+                          "actual",
+                          "planned",
+                          "simulated",
+                          "unknown"
+                        ]
+                      },
+                      "details": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        }
+                      },
+                      "nextStep": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 500
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "clarification": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 500
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "choices": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        }
+                      },
+                      "actions": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "open_budget",
+                                "categorize",
+                                "edit_plan",
+                                "create_plan",
+                                "create_goal",
+                                "review"
+                              ]
+                            },
+                            "label": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
+                            },
+                            "objectId": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z0-9_-]{1,80}$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "fields": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "label",
+                            "objectId",
+                            "fields"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "evidenceKind": {
+                        "type": "string",
+                        "enum": [
+                          "transactions",
+                          "portfolio",
+                          "plans",
+                          "goals",
+                          "simulation"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "topic",
+                      "conclusion",
+                      "classification",
+                      "details",
+                      "nextStep",
+                      "clarification",
+                      "choices",
+                      "actions",
+                      "evidenceKind"
+                    ],
+                    "additionalProperties": false
+                  },
                   "id": {
                     "type": "string",
                     "pattern": "^[A-Za-z0-9_-]{1,80}$"
@@ -99728,7 +101857,12 @@
                   },
                   "mode": {
                     "type": "string",
-                    "const": "scripted_mock"
+                    "enum": [
+                      "scripted_mock",
+                      "deterministic",
+                      "local_model",
+                      "hosted_model"
+                    ]
                   },
                   "context": {
                     "type": "object",
@@ -100905,6 +103039,141 @@
                   {
                     "type": "object",
                     "properties": {
+                      "answer": {
+                        "type": "object",
+                        "properties": {
+                          "topic": {
+                            "type": "string"
+                          },
+                          "conclusion": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 500
+                          },
+                          "classification": {
+                            "type": "string",
+                            "enum": [
+                              "actual",
+                              "planned",
+                              "simulated",
+                              "unknown"
+                            ]
+                          },
+                          "details": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
+                            }
+                          },
+                          "nextStep": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 500
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "clarification": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 500
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "choices": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
+                            }
+                          },
+                          "actions": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "open_budget",
+                                    "categorize",
+                                    "edit_plan",
+                                    "create_plan",
+                                    "create_goal",
+                                    "review"
+                                  ]
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 500
+                                },
+                                "objectId": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z0-9_-]{1,80}$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "fields": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "label",
+                                "objectId",
+                                "fields"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "evidenceKind": {
+                            "type": "string",
+                            "enum": [
+                              "transactions",
+                              "portfolio",
+                              "plans",
+                              "goals",
+                              "simulation"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "topic",
+                          "conclusion",
+                          "classification",
+                          "details",
+                          "nextStep",
+                          "clarification",
+                          "choices",
+                          "actions",
+                          "evidenceKind"
+                        ],
+                        "additionalProperties": false
+                      },
                       "id": {
                         "type": "string",
                         "pattern": "^[A-Za-z0-9_-]{1,80}$"
@@ -100915,7 +103184,12 @@
                       },
                       "mode": {
                         "type": "string",
-                        "const": "scripted_mock"
+                        "enum": [
+                          "scripted_mock",
+                          "deterministic",
+                          "local_model",
+                          "hosted_model"
+                        ]
                       },
                       "context": {
                         "type": "object",
@@ -102052,6 +104326,141 @@
               {
                 "type": "object",
                 "properties": {
+                  "answer": {
+                    "type": "object",
+                    "properties": {
+                      "topic": {
+                        "type": "string"
+                      },
+                      "conclusion": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      },
+                      "classification": {
+                        "type": "string",
+                        "enum": [
+                          "actual",
+                          "planned",
+                          "simulated",
+                          "unknown"
+                        ]
+                      },
+                      "details": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        }
+                      },
+                      "nextStep": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 500
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "clarification": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 500
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "choices": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        }
+                      },
+                      "actions": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "open_budget",
+                                "categorize",
+                                "edit_plan",
+                                "create_plan",
+                                "create_goal",
+                                "review"
+                              ]
+                            },
+                            "label": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
+                            },
+                            "objectId": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z0-9_-]{1,80}$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "fields": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "label",
+                            "objectId",
+                            "fields"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "evidenceKind": {
+                        "type": "string",
+                        "enum": [
+                          "transactions",
+                          "portfolio",
+                          "plans",
+                          "goals",
+                          "simulation"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "topic",
+                      "conclusion",
+                      "classification",
+                      "details",
+                      "nextStep",
+                      "clarification",
+                      "choices",
+                      "actions",
+                      "evidenceKind"
+                    ],
+                    "additionalProperties": false
+                  },
                   "id": {
                     "type": "string",
                     "pattern": "^[A-Za-z0-9_-]{1,80}$"
@@ -102062,7 +104471,12 @@
                   },
                   "mode": {
                     "type": "string",
-                    "const": "scripted_mock"
+                    "enum": [
+                      "scripted_mock",
+                      "deterministic",
+                      "local_model",
+                      "hosted_model"
+                    ]
                   },
                   "context": {
                     "type": "object",
@@ -103280,6 +105694,141 @@
                   {
                     "type": "object",
                     "properties": {
+                      "answer": {
+                        "type": "object",
+                        "properties": {
+                          "topic": {
+                            "type": "string"
+                          },
+                          "conclusion": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 500
+                          },
+                          "classification": {
+                            "type": "string",
+                            "enum": [
+                              "actual",
+                              "planned",
+                              "simulated",
+                              "unknown"
+                            ]
+                          },
+                          "details": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
+                            }
+                          },
+                          "nextStep": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 500
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "clarification": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 500
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "choices": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
+                            }
+                          },
+                          "actions": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "open_budget",
+                                    "categorize",
+                                    "edit_plan",
+                                    "create_plan",
+                                    "create_goal",
+                                    "review"
+                                  ]
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 500
+                                },
+                                "objectId": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z0-9_-]{1,80}$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "fields": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "label",
+                                "objectId",
+                                "fields"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "evidenceKind": {
+                            "type": "string",
+                            "enum": [
+                              "transactions",
+                              "portfolio",
+                              "plans",
+                              "goals",
+                              "simulation"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "topic",
+                          "conclusion",
+                          "classification",
+                          "details",
+                          "nextStep",
+                          "clarification",
+                          "choices",
+                          "actions",
+                          "evidenceKind"
+                        ],
+                        "additionalProperties": false
+                      },
                       "id": {
                         "type": "string",
                         "pattern": "^[A-Za-z0-9_-]{1,80}$"
@@ -103290,7 +105839,12 @@
                       },
                       "mode": {
                         "type": "string",
-                        "const": "scripted_mock"
+                        "enum": [
+                          "scripted_mock",
+                          "deterministic",
+                          "local_model",
+                          "hosted_model"
+                        ]
                       },
                       "context": {
                         "type": "object",

@@ -43,7 +43,7 @@ export function plannedRows(s:Store,item:Store['plans'][number]){
  for(const event of s.events.filter(e=>e.plan===item.id&&eligible(e)&&e.date<=day(s.clock)&&e.account===item.account&&(item.kind!=='investment'||e.holding===item.holding)&&(e.kind===item.kind||item.kind==='expense'&&e.kind==='refund')&&e.date>=item.date&&e.date<=item.end)){
   // Refund follows the original expense's occurrence, even when received later.
   const original=event.kind==='refund'?s.events.find(e=>e.id===event.origin):undefined;
-  const row=rows.find(r=>r.date>=(original?.date??event.date))??rows.at(-1);
+  const row=[...rows].reverse().find(r=>r.date<=(original?.date??event.date));
   if(row)row.actual=D(row.actual).plus(D(event.amount).mul(event.reversal?-1:1).mul(event.kind==='refund'?-1:1)).toFixed(0);
  }
  return rows.map(row=>({...row,remaining:Decimal.max(0,D(row.amount).minus(row.actual)).toFixed(0),overspend:Decimal.max(0,D(row.actual).minus(row.amount)).toFixed(0)}));

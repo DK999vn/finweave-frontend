@@ -1,5 +1,25 @@
 [
   {
+    "operationId": "saveMonthlyBudget",
+    "kind": "mutation",
+    "scenarios": [
+      "success",
+      "validation",
+      "unauthenticated",
+      "forbidden",
+      "not_found",
+      "version_conflict",
+      "idempotency_conflict",
+      "rate_limited",
+      "timeout",
+      "offline",
+      "unavailable",
+      "cancelled"
+    ],
+    "additional": [],
+    "level": "Stateful mock handlers implemented in Step 5. Scenario list is not runtime coverage; executed cases and limits are in Step 5 validation."
+  },
+  {
     "operationId": "getPresentationSnapshot",
     "kind": "query",
     "scenarios": [

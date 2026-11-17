@@ -19,7 +19,7 @@ const needsPreview=new Set(['createHolding','updateHoldingQuantity','updateHoldi
 async function checkVersions(tx:Tx,w:string,versions:Record<string,number>) {
  for(const [id,version] of Object.entries(versions)) {
   let r:any;for(const t of ['accounts','holdings','event_heads','reviews']) {r=await tx.one(`SELECT version FROM fw_finance.${t} WHERE workspace_id=$1 AND id=$2`,[w,id]);if(r)break;}
-  if(!r)for(const t of ['plans','goals','links','allocations','forecasts']){r=await tx.one(`SELECT version FROM fw_business.${t} WHERE workspace_id=$1 AND id=$2`,[w,id]);if(r)break;}
+  if(!r)for(const t of ['budgets','plans','goals','links','allocations','forecasts']){r=await tx.one(`SELECT version FROM fw_business.${t} WHERE workspace_id=$1 AND id=$2`,[w,id]);if(r)break;}
   if(!r)fail('NOT_FOUND',404);if(r.version!==version)fail('VERSION_CONFLICT',409);
  }
 }
