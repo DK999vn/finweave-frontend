@@ -94,8 +94,12 @@ export async function applyFinance(tx:Tx,a:Actor,w:any,req:Envelope):Promise<{da
   const date=i.quantityDate??i.date;if(date<w.tracking_start)fail('VALIDATION');
   const q=quantity(op==='createHolding'?i.quantity.value:i.quantity,op==='createHolding'?i.quantity.unit:c.payload.unit,i.kind);
   if(i.existingId) {
-   const h=await checked('holdings',i.existingId);if(h.payload.catalogId!==c.id||h.payload.kind!==i.kind)fail('UNIT_INCOMPATIBLE');await move(h,{value:q,unit:c.payload.unit},date,'set',null,'Owner declaration');
-   await tx.query('UPDATE fw_finance.holdings SET payload=payload||$3::jsonb WHERE workspace_id=$1 AND id=$2',[w.id,h.id,{cost:i.cost===null?null:vnd(i.cost),costDate:i.cost===null?null:date,costQuantity:i.cost===null?null:{value:q,unit:c.payload.unit}}]);
+   const h=await checked('holdings',i.existingId);if(h.payload.kind!==i.kind||i.kind!=='gold'&&h.payload.catalogId!==c.id)fail('UNIT_INCOMPATIBLE');
+   if(i.kind==='gold'){
+    if(q!==await holdingQuantity(tx,w.id,h.id)||date!==h.payload.quantityDate)fail('UNIT_INCOMPATIBLE');
+    await tx.query('UPDATE fw_finance.holdings SET payload=payload||$3::jsonb WHERE workspace_id=$1 AND id=$2',[w.id,h.id,{catalogId:c.id,name:c.payload.name,product:c.payload.product,purity:c.payload.purity,profileConfirmedVersion:c.version}]);await touch('holdings',h);await history(tx,a,w.id,h.id,h.version+1,op,'Xác nhận loại vàng và thương hiệu');
+   }else await move(h,{value:q,unit:c.payload.unit},date,'set',null,'Owner declaration');
+   if(i.kind!=='gold')await tx.query('UPDATE fw_finance.holdings SET payload=payload||$3::jsonb WHERE workspace_id=$1 AND id=$2',[w.id,h.id,{cost:i.cost===null?null:vnd(i.cost),costDate:i.cost===null?null:date,costQuantity:i.cost===null?null:{value:q,unit:c.payload.unit}}]);
   } else {
    const id=token(),cost=op==='createHolding'?i.cost:i.cost===null?null:vnd(i.cost),p={name:op==='createHolding'?i.name:c.payload.name,kind:i.kind,quantityDate:date,market:c.payload.exchange??'VN',product:c.payload.product??null,purity:c.payload.purity??null,cost,costDate:cost?(i.costDate??date):null,costQuantity:cost?{value:q,unit:c.payload.unit}:null,archived:false,catalogId:c.id,profileConfirmedVersion:c.version};
    await tx.query('INSERT INTO fw_finance.holdings(workspace_id,id,payload) VALUES($1,$2,$3)',[w.id,id,p]);const mid=token();
@@ -169,7 +173,7 @@ export async function financeOperation(tx:Tx,config:Config,a:Actor,req:Envelope)
   return {data:{previewToken:id,operationId:i.operationId,workspaceVersion:w.version,expiresAt,before,after,warnings:businessMutations.includes(i.operationId)?['Plan/Goal changes preserve actual cash; referenced Plan/Goal versions identify the proposed changes.']:[],classification:businessMutations.includes(i.operationId)?'planned':'actual'},version:w.version};
  });
  if(op==='previewHolding')return await command(tx,config,a.identity.id,req,w.version,async()=>{
-  await checkVersions(tx,w.id,req.mutation!.expectedObjectVersions);const c=await catalog(tx,i.catalogId,i.kind);quantity(i.quantity,c.payload.unit,i.kind);if(i.date<w.tracking_start||i.kind==='gold'&&!i.profileConfirmed)fail('UNIT_INCOMPATIBLE');if(i.existingId){const h=await object(tx,w.id,'holdings',i.existingId);if(req.mutation!.expectedObjectVersions[h.id]!==h.version)fail('VERSION_CONFLICT',409);if(h.payload.catalogId!==c.id||h.payload.kind!==i.kind)fail('UNIT_INCOMPATIBLE');}
+  await checkVersions(tx,w.id,req.mutation!.expectedObjectVersions);const c=await catalog(tx,i.catalogId,i.kind);quantity(i.quantity,c.payload.unit,i.kind);if(i.date<w.tracking_start||i.kind==='gold'&&!i.profileConfirmed)fail('UNIT_INCOMPATIBLE');if(i.existingId){const h=await object(tx,w.id,'holdings',i.existingId);if(req.mutation!.expectedObjectVersions[h.id]!==h.version)fail('VERSION_CONFLICT',409);if(h.payload.kind!==i.kind||i.kind!=='gold'&&h.payload.catalogId!==c.id)fail('UNIT_INCOMPATIBLE');}
   decimal(i.quantity,true);
   await tx.query('SAVEPOINT holding_preview_effect');
   try {await applyFinance(tx,a,w,{...req,operationId:'confirmHolding'});await tx.query('SET CONSTRAINTS ALL IMMEDIATE');await snapshot(tx,{...w,version:w.version+1},a.now);}finally{await tx.query('ROLLBACK TO SAVEPOINT holding_preview_effect');await tx.query('RELEASE SAVEPOINT holding_preview_effect');}

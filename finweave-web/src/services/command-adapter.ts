@@ -15,7 +15,7 @@ export function commandOperation(c:Command,s:Store):{operation:OperationId;input
  case 'holding':operation='createHolding';input={name:d.name,kind:d.kind,quantity:{value:d.quantity,unit:d.unit},quantityDate:d.date,market:d.market,product:d.kind==='gold'?d.product:null,purity:d.kind==='gold'?d.purity:null,cost:d.cost?money(d.cost):null,costDate:d.cost?d.date:null};break;
  case 'quantity':operation='updateHoldingQuantity';input={id:d.id,quantity:{value:d.quantity,unit:d.unit},date:d.date,reason:why(d)};break;
  case 'cost':operation='updateHoldingCost';input={id:d.id,cost:d.cost?money(d.cost):null,date:d.date,reason:why(d)};break;
- case 'quote':operation='recordPriceQuote';input={holdingId:d.id,price:{value:d.price,currency:d.currency,per:d.unit},at:d.date===day(s.clock)?s.clock:d.date+'T17:00:00+07:00',sourceId:'MANUAL',fxVndPerUsd:d.fx||null,fxAt:d.fx?d.date+'T17:00:00+07:00':null,compatible:d.compatible!=='false'};break;
+ case 'quote':operation='recordPriceQuote';input={holdingId:d.id,price:{value:d.price,currency:d.currency,per:d.unit},at:d.at||(d.date===day(s.clock)?s.clock:d.date+'T17:00:00+07:00'),sourceId:'MANUAL',fxVndPerUsd:d.fx||null,fxAt:d.fx?d.date+'T17:00:00+07:00':null,compatible:d.compatible!=='false'};break;
  case 'event':operation='createEvent';input=event(d);break;
  case 'category':operation='updateCategory';input={id:d.id,category:d.category,reason:why(d)};break;
  case 'correct':operation=s.events.find(e=>e.id===d.id)?.posting==='posted'?'correctPostedEvent':'updateDraft';input={id:d.id,amount:money(d.amount),description:d.description||s.events.find(e=>e.id===d.id)?.description,reason:why(d)};break;

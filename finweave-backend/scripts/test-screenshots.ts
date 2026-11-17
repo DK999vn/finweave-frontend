@@ -69,6 +69,21 @@ try{
  assert.equal(Number((await cluster.admin.query('SELECT count(*) FROM fw_finance.event_heads')).rows[0].count),beforeLate);
  const validRows=lateInput.rows.filter((row:any)=>row.date>='2026-11-17');const savedValid=await call('saveScreenshot',{...lateInput,rows:validRows});assert.equal(savedValid.status,200);assert.equal(savedValid.body.data.saved.length,4);
  check('seven-row batch explains pre-opening dates without partial writes; selecting four valid rows succeeds');
+ {
+ const input={existingId:null,kind:'gold',catalogId:'manual-gold-9999',quantity:'6',date:'2026-11-17',cost:'88080000',profileConfirmed:true};
+ let p=await call('previewHolding',input);assert.equal(p.status,200,JSON.stringify(p.body));
+ let r=await call('confirmHolding',{...input,token:p.body.data.token,digest:p.body.data.digest});assert.equal(r.status,200,JSON.stringify(r.body));const id=r.body.data.id;
+ const row=(await cluster.admin.query('SELECT * FROM fw_finance.holdings WHERE workspace_id=$1 AND id=$2',[workspace,id])).rows[0];
+ const next={...input,existingId:id,catalogId:'gold-pnj-ring'};
+ let req=request('previewHolding',next);req.mutation!.expectedObjectVersions={[id]:row.version};p=await send(req);assert.equal(p.status,200,JSON.stringify(p.body));
+ req=request('confirmHolding',{...next,token:p.body.data.token,digest:p.body.data.digest});req.mutation!.expectedObjectVersions={[id]:row.version};r=await send(req);assert.equal(r.status,200,JSON.stringify(r.body));
+ const after=(await cluster.admin.query('SELECT * FROM fw_finance.holdings WHERE workspace_id=$1 AND id=$2',[workspace,id])).rows[0];assert.equal(after.payload.cost.value,'88080000');assert.equal(after.payload.catalogId,'gold-pnj-ring');
+ const moves=(await cluster.admin.query('SELECT quantity FROM fw_finance.holding_movements WHERE workspace_id=$1 AND holding_id=$2',[workspace,id])).rows;assert.equal(moves.length,1);assert.equal(Number(moves[0].quantity),6);
+ const qi={holdingId:id,price:{value:'13240000',currency:'VND',per:'chi'},at:'2026-11-17T02:46:33.000Z',sourceId:'manual-owner',fxVndPerUsd:null,fxAt:null,compatible:true};
+ p=await call('previewMutation',{operationId:'recordPriceQuote',input:qi,expectedWorkspaceVersion:version,expectedObjectVersions:{[id]:after.version}});assert.equal(p.status,200,JSON.stringify(p.body));req=request('recordPriceQuote',qi);req.mutation!.expectedObjectVersions={[id]:after.version};req.mutation!.previewToken=p.body.data.previewToken;r=await send(req);assert.equal(r.status,200,JSON.stringify(r.body));
+ const snapshot=await call('getPresentationSnapshot',{});assert.equal(snapshot.status,200,JSON.stringify(snapshot.body));const view=snapshot.body.data.data.holdings.find((h:any)=>h.id===id);assert.equal(view.catalogId,'gold-pnj-ring');assert.equal(view.quotes[0].price,'13240000');
+ check('gold profile selection preserves six chi, cost and quantity history; quote and presentation persist');
+ }
  passed=true;
  console.log('PASS '+groups.length+' screenshot integration groups');
 }finally{

@@ -1,3 +1,4 @@
+import {getPnjGold} from './gold-market.ts';
 import Fastify from 'fastify';
 import { Pool } from 'pg';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -156,6 +157,7 @@ export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(
     }
     return res.header('Content-Type','text/plain; version=0.0.4; charset=utf-8').send(lines.join('\n')+'\n');
   });
+  app.get('/v2/market/gold',async(req,res)=>{try{return await getPnjGold(String((req.query as any)?.zone??'00'));}catch{return res.code(503).send({message:'Chưa lấy được giá vàng PNJ. Thử lại hoặc nhập giá mua vào từ bảng giá chính thức.'});}});
   app.get('/v2/market/live',async(http)=>{
     const now=Date.now();
     const symsParam=String((http.query as any)?.symbols||'');
