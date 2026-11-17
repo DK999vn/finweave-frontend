@@ -1,6 +1,6 @@
 import {overview,metric,goalDTO,planForecast,dateAt,addDays} from '../engine/business.ts';
 export type AnswerAction={kind:'open_budget'|'categorize'|'edit_plan'|'create_plan'|'create_goal'|'review';label:string;objectId:string|null;fields:Record<string,string>};
-export type ShortAnswer={topic:string;conclusion:string;classification:'actual'|'planned'|'simulated'|'unknown';details:string[];nextStep:string|null;clarification:string|null;choices:string[];actions:AnswerAction[];evidenceKind:'transactions'|'portfolio'|'plans'|'goals'|'simulation'};
+export type ShortAnswer={narrative?:string;model?:string;modelStatus?:'available'|'unavailable'|'not_configured';topic:string;conclusion:string;classification:'actual'|'planned'|'simulated'|'unknown';details:string[];nextStep:string|null;clarification:string|null;choices:string[];actions:AnswerAction[];evidenceKind:'transactions'|'portfolio'|'plans'|'goals'|'simulation'};
 const fold=(s:string)=>s.normalize('NFD').replace(/\p{M}/gu,'').replace(/đ/g,'d').toLocaleLowerCase('vi');
 const money=(v:any)=>v===null||v===undefined?'Chưa xác định':new Intl.NumberFormat('vi-VN').format(BigInt(String(v)))+' ₫';
 export function questionAmount(text:string):string|null{const matches=[...text.matchAll(/(?:^|[^\d])((?:\d{1,3}(?:[.,]\d{3})+)|(?:\d+(?:[.,]\d+)?))\s*(triệu|trieu|tr|k|nghìn|nghin|ngàn|ngan|đồng|dong|vnd|₫|đ)(?=\s|$|[,.?!])/giu)];if(matches.length!==1)return null;const literal=matches[0][1],unit=fold(matches[0][2]);const factor=/^(trieu|tr)$/.test(unit)?1000000n:/^(k|nghin|ngan)$/.test(unit)?1000n:1n;

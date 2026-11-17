@@ -13,10 +13,10 @@
     "finweave-backend/src/runtime/business-contract.ts": "a9aed356332c62a861ba6230b0b8f8dd03588b96622df777411e216f9ecb5109",
     "finweave-backend/src/runtime/ops-contract.ts": "0bb317e01327b98e341d0407d1a0e0a4f98317c09824b90d8918db5eba159578",
     "finweave-backend/src/runtime/screenshot-contract.ts": "8ccaa89ce16103c06d20986175452d5174757b420c6abe2d116448db682c503f",
-    "finweave-backend/src/runtime/assistant-ux-contract.ts": "b3771d65a20af5dee58bc2748d2f49417a4a503efcbb426ec69ae2e9ee73c0fd",
+    "finweave-backend/src/runtime/assistant-ux-contract.ts": "1f2d61576e3628f453161d50ba36b445a49a5ea01874f0606f167e6836bcc2bf",
     "finweave-backend/src/runtime/budget-contract.ts": "e11b2f1036b23579c96e2541ce7e5e937d26b77295e916aefee0f030f53b3be6"
   },
-  "effectiveContractSha256": "e19b298a12e5d33f0d7963f734ef606a7d6c427a4c712ea14216fd324d7a7cd8",
+  "effectiveContractSha256": "4d69aaecf674481a0dbe36079220d7197cb70798d9b4ab740932aea57e101495",
   "dataProfile": "synthetic-local",
   "operations": [
     {

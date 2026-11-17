@@ -1,3 +1,4 @@
+import {privateText,type ConversationPacket,type ConversationReply} from './conversation-model.ts';
 import {buildShortAnswer,questionAmount} from './assistant-answer.ts';
 import type {Tx} from './uow.ts';
 import type {Config} from './config.ts';
@@ -21,7 +22,7 @@ const terminal=['completed','partial','failed','cancelled','draft_ready'];
 async function row(tx:Tx,w:string,table:string,id:string){if(!['conversations','messages','drafts','runs'].includes(table))throw Error('ASSISTANT_TABLE_PORT');const r=await tx.one(`SELECT * FROM fw_assistant.${table} WHERE workspace_id=$1 AND id=$2 FOR UPDATE`,[w,id]);if(!r)fail('NOT_FOUND',404);if(r.expires_at&&new Date(r.expires_at).getTime()<=await tx.now()&&r.payload.state!=='confirmed')fail('HISTORY_UNAVAILABLE',410);return r;}
 async function save(tx:Tx,w:string,table:string,p:any){await tx.query(`UPDATE fw_assistant.${table} SET payload=$3 WHERE workspace_id=$1 AND id=$2`,[w,p.id,p]);}
 export function newDraft(conversationId:string,body:any,baseVersion:number,now:number,id=token(),runId:string|null=null){return {id,runId,conversationId,version:0,baseVersion,state:'draft',body,revisions:[],createdAt:new Date(now).toISOString(),confirmedIds:[],preview:null};}
-export async function assistantOperation(tx:Tx,config:Config,a:Actor,req:Envelope):Promise<any> {
+export async function assistantOperation(tx:Tx,config:Config,a:Actor,req:Envelope,conversation?:PreparedConversation & {reply:ConversationReply}):Promise<any> {
  const w=await authorizeWorkspace(tx,a,req),op=req.operationId,i=req.input;
  if(op==='getToolResult'){const r=await tx.one('SELECT payload FROM fw_assistant.tool_snapshots WHERE workspace_id=$1 AND id=$2 AND expires_at>clock_timestamp()',[w.id,i.id]);if(!r)fail('HISTORY_UNAVAILABLE',410);return {data:r.payload,version:w.version};}
  if(op==='getAgentEvidence'){
@@ -45,7 +46,7 @@ export async function assistantOperation(tx:Tx,config:Config,a:Actor,req:Envelop
   const delivery=(data:any,version=w.version)=>({data,version});
   if(op==='createConversation'){const now=new Date(a.now).toISOString(),p={id:token(),version:0,title:screenText(i.title),createdAt:now,updatedAt:now,lastContext:null};if(!p.title)fail('VALIDATION');await tx.query('INSERT INTO fw_assistant.conversations VALUES($1,$2,$3)',[w.id,p.id,p]);return delivery(p);}
   if(op==='sendAssistantMessage'){
-   const c=(await row(tx,w.id,'conversations',i.conversationId)).payload,text=screenText(i.text),ctx=i.context;
+   const c=(await row(tx,w.id,'conversations',i.conversationId)).payload,text=screenText(i.text),ctx=i.context;if(conversation&&(conversation.workspaceVersion!==w.version||conversation.conversationVersion!==c.version))fail('STALE_PROPOSAL',409);
    if(!text)fail('VALIDATION');if(ctx.workspaceVersion!==w.version||ctx.query.snapshotVersion!==w.version||ctx.snapshotRefs.workspaceVersion!==w.version)fail('STALE_PROPOSAL',409);
    const f=await facts(tx,w);checkContext(f.payload,ctx.query);const snap=overview(f.payload,w.id,w.version,ctx.query,new Date(f.recorded_at).getTime());
    if(jcs(ctx.snapshotRefs)!==jcs(snap.snapshotRefs))fail('STALE_PROPOSAL',409);
@@ -59,8 +60,9 @@ export async function assistantOperation(tx:Tx,config:Config,a:Actor,req:Envelop
     const prefix=({budget:'Điều chỉnh ngân sách thành ',create_plan:'Lập kế hoạch chi ',goals:'Tạo mục tiêu '} as Record<string,string>)[previousAnswer.topic];if(prefix){const priorUser=await tx.one("SELECT payload FROM fw_assistant.messages WHERE workspace_id=$1 AND conversation_id=$2 AND payload->>'role'='user' AND expires_at>clock_timestamp() ORDER BY sequence DESC LIMIT 1",[w.id,c.id]);effective=(priorUser?.payload.text??prefix)+' '+text;explicitAmount=questionAmount(text)!;}
    }
    const {tool,metrics,answer,relatedTransactions,relatedTotal}=buildShortAnswer(effective,f.payload,snap,ctx,a.now,selectedSimulation,explicitAmount),toolResultId=token();
+   if(conversation){answer.modelStatus=conversation.reply.status;if(conversation.reply.text){answer.narrative=conversation.reply.text;answer.model=conversation.reply.model??'Gemini';}}
    const primary=metrics[0];const resultText=[answer.conclusion,primary?.value?primary.label+': '+fmtVnd(primary.value.value)+'.':'',answer.clarification??answer.nextStep??''].filter(Boolean).join(' ').slice(0,495);
-   const message={...p,id:replyId,role:'assistant',text:'Kết quả đọc từ dữ liệu đã chụp. Chi tiết số liệu và chất lượng nằm trong phần chỉ số bên dưới.',result:{id:toolResultId,messageId:replyId,mode:'deterministic',context:ctx,tool,text:resultText,answer,metrics,evidenceIds:[toolResultId],targets:[],stale:!!selectedSimulation&&selectedSimulation.baseWorkspaceVersion!==w.version,createdAt:now}};
+   const message={...p,id:replyId,role:'assistant',text:'Kết quả đọc từ dữ liệu đã chụp. Chi tiết số liệu và chất lượng nằm trong phần chỉ số bên dưới.',result:{id:toolResultId,messageId:replyId,mode:answer.narrative?'hosted_model':'deterministic',context:ctx,tool,text:resultText,answer,metrics,evidenceIds:[toolResultId],targets:[],stale:!!selectedSimulation&&selectedSimulation.baseWorkspaceVersion!==w.version,createdAt:now}};
    await tx.query('INSERT INTO fw_assistant.tool_snapshots(workspace_id,id,payload) VALUES($1,$2,$3)',[w.id,toolResultId,{id:toolResultId,snapshotVersion:w.version,classification:answer.classification,evidenceIds:snap.evidenceIds,result:snap,relatedTransactions,relatedTotal}]);
    await tx.query('INSERT INTO fw_assistant.messages(workspace_id,id,conversation_id,payload) VALUES($1,$2,$3,$4),($1,$5,$3,$6)',[w.id,id,c.id,p,replyId,message]);
    await save(tx,w.id,'conversations',{...c,version:c.version+1,updatedAt:now,lastContext:ctx});return delivery(message);
@@ -124,4 +126,22 @@ function fmtVnd(value:string|number|bigint|null|undefined){
  if(value===null||value===undefined)return 'Chưa xác định';
  try{return `${new Intl.NumberFormat('vi-VN',{maximumFractionDigits:0}).format(BigInt(value.toString()))} ₫`;}
  catch{return `${value} ₫`;}
+}
+
+export type PreparedConversation={packet:ConversationPacket;workspaceVersion:number;conversationVersion:number};
+export async function prepareConversation(tx:Tx,config:Config,a:Actor,req:Envelope):Promise<PreparedConversation|null>{
+ const w=await authorizeWorkspace(tx,a,req),i=req.input;
+ const old=await tx.one('SELECT result FROM fw_finance.commands WHERE subject_id=$1 AND workspace_id=$2 AND operation=$3 AND key=$4',[a.identity.id,w.id,req.operationId,req.mutation!.idempotencyKey]);if(old)return null;
+ const c=(await row(tx,w.id,'conversations',i.conversationId)).payload,text=screenText(i.text),ctx=i.context;
+ if(!text)fail('VALIDATION');if(ctx.workspaceVersion!==w.version||ctx.query.snapshotVersion!==w.version||ctx.snapshotRefs.workspaceVersion!==w.version)fail('STALE_PROPOSAL',409);
+ const f=await facts(tx,w);checkContext(f.payload,ctx.query);const snap=overview(f.payload,w.id,w.version,ctx.query,new Date(f.recorded_at).getTime());if(jcs(ctx.snapshotRefs)!==jcs(snap.snapshotRefs))fail('STALE_PROPOSAL',409);
+ if(ctx.selected){const key={account:'accounts',holding:'holdings',event:'events',review:'reviews',plan:'plans',goal:'goals'}[ctx.selected.type as string];if(key&&!f.payload[key].some((r:any)=>r.id===ctx.selected.id))fail('NOT_FOUND',404);}
+ const simulation=ctx.selected?.type==='simulation'?(await tx.one('SELECT payload FROM fw_business.simulations WHERE workspace_id=$1 AND id=$2',[w.id,ctx.selected.id]))?.payload:null;if(ctx.selected?.type==='simulation'&&!simulation)fail('NOT_FOUND',404);const basis=buildShortAnswer(text,f.payload,snap,ctx,a.now,simulation),factsList:ConversationPacket['facts']=[];
+ const add=(label:string,display:string,classification='actual')=>factsList.push({ref:'F'+factsList.length,label:privateText(label),display,classification});
+ add('Bắt đầu khoảng đang xem',ctx.query.period.start);add('Kết thúc khoảng đang xem (không gồm ngày này)',ctx.query.period.endExclusive);
+ if(ctx.query.accountIds.length){for(const metric of basis.metrics)if(metric.value)add(metric.label,fmtVnd(metric.value.value),metric.classification);for(const [label,m]of [['Tiền hiện có theo sổ',snap.cash],['Thu nhập trong kỳ',snap.income],['Chi ròng trong kỳ',snap.netExpense],['Tổng tài sản (nếu đủ dữ liệu)',snap.assets]] as any[])if(m.value)add(label,fmtVnd(m.value.value),m.classification);}
+ const proposed=questionAmount(text);if(proposed)add('Số tiền người dùng nêu, chưa phải thực tế',fmtVnd(proposed),'user-declared');
+ const month=new URL(ctx.route,'http://local').searchParams.get('budgetMonth')??ctx.query.period.start.slice(0,7);const budget=(f.payload.budgets??[]).find((b:any)=>b.payload.month===month&&b.payload.accountIds.every((id:string)=>ctx.query.accountIds.includes(id)));if(budget)for(const category of budget.payload.categories.slice(0,16))add('Ngân sách tháng cho '+category.category,fmtVnd(category.amount),'planned');
+ const recent=(await tx.query("SELECT payload FROM fw_assistant.messages WHERE workspace_id=$1 AND conversation_id=$2 AND expires_at>clock_timestamp() ORDER BY sequence DESC LIMIT 6",[w.id,c.id])).rows.reverse().map(r=>({role:r.payload.role,text:privateText(r.payload.result?.answer?.narrative??r.payload.result?.text??r.payload.text)}));
+ return {workspaceVersion:w.version,conversationVersion:c.version,packet:{question:privateText(text),history:recent,facts:factsList,screen:ctx.navigation,period:ctx.query.period.start+' / '+ctx.query.period.endExclusive,guidance:[basis.answer.conclusion,...basis.answer.details,basis.answer.nextStep??''].map(privateText)}};
 }

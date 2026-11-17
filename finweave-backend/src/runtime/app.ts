@@ -1,3 +1,4 @@
+import {geminiConversation,type ConversationModel} from './conversation-model.ts';
 import {goldQuote,marketCollector} from './market-data.ts';
 import Fastify from 'fastify';
 import { Pool } from 'pg';
@@ -23,7 +24,7 @@ import { businessOperations,businessOperation } from './business.ts';
 import { importOperations,importOperation } from './imports.ts';
 import { EngineInputError } from '../engine/exact.ts';
 import { businessRevision } from './business-contract.ts';
-import { assistantOperations,assistantOperation } from './assistant.ts';
+import { assistantOperations,assistantOperation,prepareConversation,type PreparedConversation } from './assistant.ts';
 import { opsBusinessOperations,opsBusinessOperation } from './ops-business.ts';
 import { opsRevision } from './ops-contract.ts';
 import { safeEvent,type SafeEvent } from './telemetry.ts';
@@ -37,7 +38,7 @@ userOperations.push(...sourceOperations);
 userOperations.push(...businessOperations,...importOperations);
 userOperations.push(...assistantOperations);
 userOperations.push(...screenshotOperations);
-export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(event:SafeEvent)=>void=()=>{},ports:{recognizeScreenshot?:ScreenshotRecognizer}={}) {
+export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(event:SafeEvent)=>void=()=>{},ports:{recognizeScreenshot?:ScreenshotRecognizer;converse?:ConversationModel}={}) {
   if(!['user','ops'].includes(config.profile))throw Error('WORKER_HAS_NO_PUBLIC_HTTP');
   const app=Fastify({logger:false,bodyLimit:256*1024,trustProxy:false,requestTimeout:30000});
   const httpRequestsTotal:Record<string,number>={};
@@ -278,6 +279,11 @@ export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(
         if(http.headers.origin!==config.origin)fail('FORBIDDEN',403);
       } else if(http.headers.origin!==undefined)fail('FORBIDDEN',403);
       const opsBusiness=config.profile==='ops'&&opsBusinessOperations.includes(op);
+      let conversation:(PreparedConversation & {reply:Awaited<ReturnType<ConversationModel>>})|undefined;
+      if(config.profile==='user'&&op==='sendAssistantMessage'&&(config.mode==='production'||ports.converse)){
+        const captured=await unitOfWork(pool,async tx=>{const actor=await identity.actor(tx,req,http);const prepared=await prepareConversation(tx,config,actor,req);if(!prepared)return null;const limited=await identity.rate(tx,'chat:'+actor.identity.id,20,60);if(limited)throw limited;return prepared;});
+        if(captured)conversation={...captured,reply:await (ports.converse??geminiConversation)(captured.packet)};
+      }
       let recognized:OcrResult|undefined;
       if(config.profile==='user'&&op==='scanScreenshot'){
         // Authorize and charge admission before external OCR, then reauthorize before persisting.
@@ -325,7 +331,7 @@ export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(
           else if(financeOperations.includes(op))delivery=await financeOperation(tx,config,actor,req);
           else if(businessOperations.includes(op))delivery=await businessOperation(tx,config,actor,req);
           else if(importOperations.includes(op))delivery=await importOperation(tx,config,actor,req);
-          else if(assistantOperations.includes(op))delivery=await assistantOperation(tx,config,actor,req);
+          else if(assistantOperations.includes(op))delivery=await assistantOperation(tx,config,actor,req,conversation);
           else if(sourceOperations.includes(op))delivery=await sourceOperation(tx,config,actor,req);
           else if(['createWorkspace','listWorkspaces','getWorkspace','listAccounts','getAccount','createAccount','archiveAccount','getCommandOutcome'].includes(op))delivery=await workspaceOperation(tx,config,actor,req);
           else delivery=await sessionOperation(tx,identity,actor,req,http);

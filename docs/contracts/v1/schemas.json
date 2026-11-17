@@ -12516,6 +12516,23 @@
         "answer": {
           "type": "object",
           "properties": {
+            "narrative": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            },
+            "model": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "modelStatus": {
+              "type": "string",
+              "enum": [
+                "available",
+                "unavailable",
+                "not_configured"
+              ]
+            },
             "topic": {
               "type": "string"
             },
@@ -13744,6 +13761,23 @@
                 "answer": {
                   "type": "object",
                   "properties": {
+                    "narrative": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000
+                    },
+                    "model": {
+                      "type": "string",
+                      "maxLength": 80
+                    },
+                    "modelStatus": {
+                      "type": "string",
+                      "enum": [
+                        "available",
+                        "unavailable",
+                        "not_configured"
+                      ]
+                    },
                     "topic": {
                       "type": "string"
                     },
@@ -76691,6 +76725,23 @@
                           "answer": {
                             "type": "object",
                             "properties": {
+                              "narrative": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 4000
+                              },
+                              "model": {
+                                "type": "string",
+                                "maxLength": 80
+                              },
+                              "modelStatus": {
+                                "type": "string",
+                                "enum": [
+                                  "available",
+                                  "unavailable",
+                                  "not_configured"
+                                ]
+                              },
                               "topic": {
                                 "type": "string"
                               },
@@ -78519,6 +78570,23 @@
                               "answer": {
                                 "type": "object",
                                 "properties": {
+                                  "narrative": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 4000
+                                  },
+                                  "model": {
+                                    "type": "string",
+                                    "maxLength": 80
+                                  },
+                                  "modelStatus": {
+                                    "type": "string",
+                                    "enum": [
+                                      "available",
+                                      "unavailable",
+                                      "not_configured"
+                                    ]
+                                  },
                                   "topic": {
                                     "type": "string"
                                   },
@@ -79885,6 +79953,23 @@
                       "answer": {
                         "type": "object",
                         "properties": {
+                          "narrative": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4000
+                          },
+                          "model": {
+                            "type": "string",
+                            "maxLength": 80
+                          },
+                          "modelStatus": {
+                            "type": "string",
+                            "enum": [
+                              "available",
+                              "unavailable",
+                              "not_configured"
+                            ]
+                          },
                           "topic": {
                             "type": "string"
                           },
@@ -81284,6 +81369,23 @@
                           "answer": {
                             "type": "object",
                             "properties": {
+                              "narrative": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 4000
+                              },
+                              "model": {
+                                "type": "string",
+                                "maxLength": 80
+                              },
+                              "modelStatus": {
+                                "type": "string",
+                                "enum": [
+                                  "available",
+                                  "unavailable",
+                                  "not_configured"
+                                ]
+                              },
                               "topic": {
                                 "type": "string"
                               },
@@ -83019,6 +83121,23 @@
                 "answer": {
                   "type": "object",
                   "properties": {
+                    "narrative": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000
+                    },
+                    "model": {
+                      "type": "string",
+                      "maxLength": 80
+                    },
+                    "modelStatus": {
+                      "type": "string",
+                      "enum": [
+                        "available",
+                        "unavailable",
+                        "not_configured"
+                      ]
+                    },
                     "topic": {
                       "type": "string"
                     },
@@ -84796,6 +84915,23 @@
                     "answer": {
                       "type": "object",
                       "properties": {
+                        "narrative": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4000
+                        },
+                        "model": {
+                          "type": "string",
+                          "maxLength": 80
+                        },
+                        "modelStatus": {
+                          "type": "string",
+                          "enum": [
+                            "available",
+                            "unavailable",
+                            "not_configured"
+                          ]
+                        },
                         "topic": {
                           "type": "string"
                         },
@@ -86083,6 +86219,23 @@
                 "answer": {
                   "type": "object",
                   "properties": {
+                    "narrative": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000
+                    },
+                    "model": {
+                      "type": "string",
+                      "maxLength": 80
+                    },
+                    "modelStatus": {
+                      "type": "string",
+                      "enum": [
+                        "available",
+                        "unavailable",
+                        "not_configured"
+                      ]
+                    },
                     "topic": {
                       "type": "string"
                     },
@@ -87410,6 +87563,23 @@
                     "answer": {
                       "type": "object",
                       "properties": {
+                        "narrative": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4000
+                        },
+                        "model": {
+                          "type": "string",
+                          "maxLength": 80
+                        },
+                        "modelStatus": {
+                          "type": "string",
+                          "enum": [
+                            "available",
+                            "unavailable",
+                            "not_configured"
+                          ]
+                        },
                         "topic": {
                           "type": "string"
                         },
@@ -88697,6 +88867,23 @@
                 "answer": {
                   "type": "object",
                   "properties": {
+                    "narrative": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000
+                    },
+                    "model": {
+                      "type": "string",
+                      "maxLength": 80
+                    },
+                    "modelStatus": {
+                      "type": "string",
+                      "enum": [
+                        "available",
+                        "unavailable",
+                        "not_configured"
+                      ]
+                    },
                     "topic": {
                       "type": "string"
                     },
@@ -90065,6 +90252,23 @@
                     "answer": {
                       "type": "object",
                       "properties": {
+                        "narrative": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4000
+                        },
+                        "model": {
+                          "type": "string",
+                          "maxLength": 80
+                        },
+                        "modelStatus": {
+                          "type": "string",
+                          "enum": [
+                            "available",
+                            "unavailable",
+                            "not_configured"
+                          ]
+                        },
                         "topic": {
                           "type": "string"
                         },
