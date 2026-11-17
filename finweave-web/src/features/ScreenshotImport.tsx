@@ -451,16 +451,13 @@ export function ScreenshotImport() {
     <section ref={containerRef} className="card stack screenshot-import" id="screenshot-import" aria-busy={busy}>
       <div className="card-head">
         <div>
-          <div className="eyebrow">SMART OCR & AUTO-TAGGING · NHẬN DIỆN ẢNH GIAO DỊCH</div>
-          <h2>Quét ảnh TPBank / ZaloPay, tự động gắn nhãn đối tác</h2>
-          <p className="small muted">
-            Đọc đa luồng bố cục 2 cột trên Windows OCR &amp; Gemini Vision fallback. Tự phát hiện đối tác (VD: NGUYEN DUY LONG) để áp dụng danh mục &amp; nhãn #Tag cho các lần quét sau.
-          </p>
+          <div className="eyebrow">QUÉT ẢNH GIAO DỊCH</div>
+          <h2>Nhập giao dịch từ ảnh</h2>
         </div>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           {ocrStatus && (
             <Badge tone={ocrStatus.available ? '' : 'warning'}>
-              {ocrStatus.available ? `OCR Thật Sẵn sàng (${ocrStatus.engines.length} engines)` : 'OCR Offline'}
+              {ocrStatus.available ? 'Sẵn sàng quét ảnh' : 'Chưa sẵn sàng quét ảnh'}
             </Badge>
           )}
           <Badge>{rules.length} quy tắc Auto-Tag</Badge>
