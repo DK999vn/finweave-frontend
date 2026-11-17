@@ -1,3 +1,4 @@
+import {buildShortAnswer,questionAmount} from './assistant-answer.ts';
 import type {Tx} from './uow.ts';
 import type {Config} from './config.ts';
 import type {Actor} from './identity.ts';
@@ -51,10 +52,16 @@ export async function assistantOperation(tx:Tx,config:Config,a:Actor,req:Envelop
    if(ctx.selected){const key={account:'accounts',holding:'holdings',event:'events',review:'reviews',plan:'plans',goal:'goals'}[ctx.selected.type as string];if(key&&!f.payload[key].some((r:any)=>r.id===ctx.selected.id))fail('NOT_FOUND',404);if(ctx.selected.type==='simulation')await tx.one('SELECT payload FROM fw_business.simulations WHERE workspace_id=$1 AND id=$2',[w.id,ctx.selected.id]).then(r=>{if(!r)fail('NOT_FOUND',404);});if(ctx.selected.type==='formula')fail('ACTION_NOT_ALLOWED');}
    const id=token(),now=new Date(a.now).toISOString(),p={id,conversationId:c.id,version:0,role:'user',text,context:ctx,state:'completed',result:null,errorCode:null,createdAt:now,processingKind:'single_tool',agentRunId:null,planningDraftId:null},replyId=token();
    const selectedSimulation=ctx.selected?.type==='simulation'?(await tx.one('SELECT payload FROM fw_business.simulations WHERE workspace_id=$1 AND id=$2',[w.id,ctx.selected.id]))?.payload:null;
-   const {tool,metrics}=assistantMetrics(f.payload,snap,ctx,a.now,selectedSimulation),toolResultId=token();
-   const resultText=buildAssistantReplyText(text,f.payload,snap,ctx,a.now,selectedSimulation);
-   const message={...p,id:replyId,role:'assistant',text:'Kết quả đọc từ dữ liệu đã chụp. Chi tiết số liệu và chất lượng nằm trong phần chỉ số bên dưới.',result:{id:toolResultId,messageId:replyId,mode:'deterministic',context:ctx,tool,text:resultText,metrics,evidenceIds:[toolResultId],targets:[],stale:!!selectedSimulation&&selectedSimulation.baseWorkspaceVersion!==w.version,createdAt:now}};
-   await tx.query('INSERT INTO fw_assistant.tool_snapshots(workspace_id,id,payload) VALUES($1,$2,$3)',[w.id,toolResultId,{id:toolResultId,snapshotVersion:w.version,classification:'actual',evidenceIds:snap.evidenceIds,result:snap}]);
+   let effective=text;let explicitAmount:string|undefined;
+   const prior=await tx.one("SELECT payload FROM fw_assistant.messages WHERE workspace_id=$1 AND conversation_id=$2 AND payload->>'role'='assistant' AND expires_at>clock_timestamp() ORDER BY sequence DESC LIMIT 1",[w.id,c.id]);
+   const previous=prior?.payload,previousAnswer=previous?.result?.answer;
+   if(previousAnswer?.clarification&&questionAmount(text)&&text.length<80&&jcs(previous.context.query.accountIds)===jcs(ctx.query.accountIds)&&jcs(previous.context.query.period)===jcs(ctx.query.period)&&jcs(previous.context.selected)===jcs(ctx.selected)){
+    const prefix=({budget:'Điều chỉnh ngân sách thành ',create_plan:'Lập kế hoạch chi ',goals:'Tạo mục tiêu '} as Record<string,string>)[previousAnswer.topic];if(prefix){const priorUser=await tx.one("SELECT payload FROM fw_assistant.messages WHERE workspace_id=$1 AND conversation_id=$2 AND payload->>'role'='user' AND expires_at>clock_timestamp() ORDER BY sequence DESC LIMIT 1",[w.id,c.id]);effective=(priorUser?.payload.text??prefix)+' '+text;explicitAmount=questionAmount(text)!;}
+   }
+   const {tool,metrics,answer,relatedTransactions,relatedTotal}=buildShortAnswer(effective,f.payload,snap,ctx,a.now,selectedSimulation,explicitAmount),toolResultId=token();
+   const primary=metrics[0];const resultText=[answer.conclusion,primary?.value?primary.label+': '+fmtVnd(primary.value.value)+'.':'',answer.clarification??answer.nextStep??''].filter(Boolean).join(' ').slice(0,495);
+   const message={...p,id:replyId,role:'assistant',text:'Kết quả đọc từ dữ liệu đã chụp. Chi tiết số liệu và chất lượng nằm trong phần chỉ số bên dưới.',result:{id:toolResultId,messageId:replyId,mode:'deterministic',context:ctx,tool,text:resultText,answer,metrics,evidenceIds:[toolResultId],targets:[],stale:!!selectedSimulation&&selectedSimulation.baseWorkspaceVersion!==w.version,createdAt:now}};
+   await tx.query('INSERT INTO fw_assistant.tool_snapshots(workspace_id,id,payload) VALUES($1,$2,$3)',[w.id,toolResultId,{id:toolResultId,snapshotVersion:w.version,classification:answer.classification,evidenceIds:snap.evidenceIds,result:snap,relatedTransactions,relatedTotal}]);
    await tx.query('INSERT INTO fw_assistant.messages(workspace_id,id,conversation_id,payload) VALUES($1,$2,$3,$4),($1,$5,$3,$6)',[w.id,id,c.id,p,replyId,message]);
    await save(tx,w.id,'conversations',{...c,version:c.version+1,updatedAt:now,lastContext:ctx});return delivery(message);
   }
@@ -117,40 +124,4 @@ function fmtVnd(value:string|number|bigint|null|undefined){
  if(value===null||value===undefined)return 'Chưa xác định';
  try{return `${new Intl.NumberFormat('vi-VN',{maximumFractionDigits:0}).format(BigInt(value.toString()))} ₫`;}
  catch{return `${value} ₫`;}
-}
-function buildAssistantReplyText(question:string,f:any,snap:any,ctx:any,now:number,selectedSimulation:any):string{
- const q=question.toLocaleLowerCase('vi');
- const cash=fmtVnd(snap.cash?.value?.value??null);
- const assets=snap.assets?.value?.value?fmtVnd(snap.assets.value.value):`${fmtVnd(snap.knownAssetSubtotal?.value??'0')} (phần đã định giá)`;
- const income=fmtVnd(snap.income?.value?.value??'0');
- const gross=fmtVnd(snap.grossExpense?.value?.value??'0');
- const refund=fmtVnd(snap.refunds?.value?.value??'0');
- const net=fmtVnd(snap.netExpense?.value?.value??'0');
- const periodLabel=`${ctx.query.period.start} → ${ctx.query.period.endExclusive}`;
- const accountSummary=snap.accounts.slice(0,4).map((a:any)=>`${a.name}: ${fmtVnd(a.balance?.value?.value??null)}`).join(', ');
- const sortedSpending=[...(snap.spending??[])].sort((a:any,b:any)=>Number(BigInt(b.net.value)-BigInt(a.net.value)));
- const topCat=sortedSpending[0];
- let reply='';
- if(selectedSimulation){
-  reply=`Mô phỏng kịch bản từ snapshot v${selectedSimulation.baseWorkspaceVersion}: tiền sau mô phỏng ${fmtVnd(selectedSimulation.cash?.value?.value??null)}, chi ròng ${fmtVnd(selectedSimulation.netExpense?.value?.value??null)}. Không làm thay đổi số dư thực tế.`;
- }else if(/mục tiêu|goal/.test(q)){
-  const activeGoals=(f.goals??[]).filter((g:any)=>g.payload?.status!=='archived');
-  if(!activeGoals.length){
-   reply=`Hiện chưa có mục tiêu tài chính nào đang hoạt động (tổng tiền khả dụng: ${cash}). Bạn có thể bấm "Cùng đặt mục tiêu" ngay bên dưới để trợ lý lập bản nháp theo thu chi thực tế.`;
-  }else{
-   const summary=activeGoals.slice(0,3).map((g:any)=>{const dto=goalDTO(f,g,now);return `${dto.name}: ${fmtVnd(dto.funded.value.value)}/${fmtVnd(dto.target.value)} (${dto.progressPercent}%)`;}).join('; ');
-   reply=`Đang có ${activeGoals.length} mục tiêu hoạt động: ${summary}. Tiền mặt khả dụng hiện tại là ${cash}.`;
-  }
- }else if(/kế hoạch|plan/.test(q)){
-  const forecast=planForecast(f,snap,dateAt(now),now);
-  const activePlans=(f.plans??[]).filter((p:any)=>!p.payload?.archived).length;
-  reply=`Có ${activePlans} khoản kế hoạch hiệu lực (${forecast.items.length} kỳ đến ${forecast.horizon}). Tiền hiện tại ${fmtVnd(forecast.actualCash?.value?.value??null)}; dự tính theo kế hoạch ${fmtVnd(forecast.forecastCash?.value?.value??null)}.`;
- }else if(/tiền đang|tiền hiện có|số dư|ở đâu|tài sản|holding|vàng|cổ phiếu/.test(q)){
-  reply=`Tổng tiền hiện có ${cash} trên ${snap.accounts.length} tài khoản${accountSummary?` (${accountSummary})`:''}. Tài sản định giá ${assets} với ${snap.holdings.length} holding đang theo dõi.`;
- }else if(/chi|tiêu|nhóm|danh mục|ăn uống/.test(q)){
-  reply=`Kỳ ${periodLabel}: thu nhập ${income}, chi gộp ${gross}, hoàn tiền ${refund}, chi ròng ${net}. ${topCat?`Nhóm chi lớn nhất là "${topCat.category}" (${fmtVnd(topCat.net.value)}).`:'Chưa ghi nhận khoản chi ròng trong kỳ.'}`;
- }else{
-  reply=`Kỳ ${periodLabel}: tiền mặt ${cash}${accountSummary?` (${accountSummary})`:''}, thu ${income}, chi ròng ${net}${topCat?`, nhóm chi đầu là "${topCat.category}" (${fmtVnd(topCat.net.value)})`:''}. Hiện có ${(f.goals??[]).filter((g:any)=>g.payload?.status==='active').length} mục tiêu và ${snap.holdings.length} tài sản.`;
- }
- return reply.slice(0,495);
 }

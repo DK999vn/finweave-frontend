@@ -9,12 +9,13 @@
   ],
   "source": {
     "docs/contracts/v2-t1-r5/openapi.json": "35ebbbabd8d6dbc6f19cc9a123c2c6c2df3e1d0a3046c16d795adc9ed8b81802",
-    "finweave-backend/src/runtime/contracts.ts": "d8c1b533f6764ea4d338905c7836b84fdb9f543a3aa3eeaf667f2740d05612c5",
+    "finweave-backend/src/runtime/contracts.ts": "3d5768a6843be914dd576b84def16835207380d6c98edab53feaa143f82d3acc",
     "finweave-backend/src/runtime/business-contract.ts": "a9aed356332c62a861ba6230b0b8f8dd03588b96622df777411e216f9ecb5109",
     "finweave-backend/src/runtime/ops-contract.ts": "0bb317e01327b98e341d0407d1a0e0a4f98317c09824b90d8918db5eba159578",
-    "finweave-backend/src/runtime/screenshot-contract.ts": "8ccaa89ce16103c06d20986175452d5174757b420c6abe2d116448db682c503f"
+    "finweave-backend/src/runtime/screenshot-contract.ts": "8ccaa89ce16103c06d20986175452d5174757b420c6abe2d116448db682c503f",
+    "finweave-backend/src/runtime/assistant-ux-contract.ts": "467025a5ce200a1a752d6d815cda7e28f292bb85799be27c47dc35fbeb08a142"
   },
-  "effectiveContractSha256": "f67b2c10b6cbdbd34c7300e812663eea673caca59e366fdc72fd2a57e4e2256b",
+  "effectiveContractSha256": "aaad2f98c52a74a25611335754604e32253ce7f40c7aef1d97c6ca1f374e1de0",
   "dataProfile": "synthetic-local",
   "operations": [
     {

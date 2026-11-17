@@ -1,3 +1,4 @@
+import {extendAssistantUxContract} from './assistant-ux-contract.ts';
 import { readFileSync } from 'node:fs';
 import { Ajv } from 'ajv';
 import formats from 'ajv-formats';
@@ -11,7 +12,7 @@ export const revision='FW-API-T1-D1J2-005';
 const contractBytes=readFileSync(new URL('../../../docs/contracts/v2-t1-r5/openapi.json',import.meta.url));
 const contractCrlf=Buffer.from(contractBytes.toString('utf8').replace(/\r?\n/g,'\r\n'),'utf8');
 if(createHash('sha256').update(contractBytes).digest('hex')!=='35ebbbabd8d6dbc6f19cc9a123c2c6c2df3e1d0a3046c16d795adc9ed8b81802'&&createHash('sha256').update(contractCrlf).digest('hex')!=='35ebbbabd8d6dbc6f19cc9a123c2c6c2df3e1d0a3046c16d795adc9ed8b81802')throw Error('API005_PIN_MISMATCH');
-export const contract=extendScreenshotContract(extendOpsContract(extendBusinessContract(JSON.parse(contractBytes.toString()))));
+export const contract=extendAssistantUxContract(extendScreenshotContract(extendOpsContract(extendBusinessContract(JSON.parse(contractBytes.toString())))));
 const ajv=new Ajv({strict:false,allErrors:true,coerceTypes:false,removeAdditional:false,useDefaults:false});
 (formats as unknown as (a: Ajv)=>void)(ajv);
 ajv.addSchema({$id:'api005',components:contract.components});

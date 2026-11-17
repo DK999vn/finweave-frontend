@@ -92,7 +92,7 @@ export function OperationalProvider({ children }: {
     const beginAgent = async (intent: 'goal' | 'plan' | 'investigation', goalId?: string) => { if (!store)
         return; chat.setEditingDraftId(null);if(!location.pathname.startsWith('/ai'))chat.setPanel(true); try {
         const conversationId = await chat.ensureConversation(intent === 'goal' ? 'Cùng lập mục tiêu' : intent === 'plan' ? 'Cùng lập kế hoạch' : 'Kiểm tra kế hoạch');
-        await execute('startAgentRun', { conversationId, intent, goalId: goalId ?? null, context: { route: location.pathname, scope: period.scope, snapshotVersion: store.version, periodStart: period.start, periodEnd: period.end }, settings });
+        await execute('startAgentRun', { conversationId, intent, goalId: goalId ?? null, context: { route: chat.origin.route, scope: chat.origin.period.scope, snapshotVersion: store.version, periodStart: chat.origin.period.start, periodEnd: chat.origin.period.end }, settings });
     }
     catch { /* The action error remains visible in the shared assistant. */ } };
     return <Context.Provider value={{ state: query.data, loading: query.isPending, error: query.error, busy, actionError, execute, refresh, beginAgent }}>{children}</Context.Provider>;

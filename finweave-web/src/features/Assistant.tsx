@@ -1,173 +1,46 @@
-import {AgentConversation} from './AgentPlanning';
-import {useOperational} from '../app/operational-context';
-import {Mascot} from '../components/Mascot';
-import {ChatMascot} from '../components/FloatingPet';
-export {Mascot} from '../components/Mascot';
-import {
-  AiChatWelcomeCards,
-  AiMessageEnhancement,
-  AiStudioHeaderBar,
-  AiStudioProvider,
-} from '../components/AiDecisionStudio';
-import {useId} from 'react';
+import {useId,useState,useRef,useEffect} from 'react';
 import {useNavigate} from 'react-router';
-import {Send,ShieldCheck,Square,ArrowUpRight} from 'lucide-react';
+import {Send,Square,ArrowUpRight} from 'lucide-react';
 import {useApp,MoneyValue,PrivateText} from '../app/context';
+import {useView} from '../app/view';
 import {Button,Badge,Empty} from '../components/ui';
 import {Subtabs} from './Home';
+import {AgentConversation} from './AgentPlanning';
+import {useOperational} from '../app/operational-context';
 import {useChat} from '../app/chat-provider';
 import type {ChatMessage as Message} from '../app/chat-provider';
+import {contextLabels} from '../services/assistant-context';
+import {assistantActionSpec} from '../services/assistant-actions';
+import {dataMode} from '../services/api';
+import {Mascot} from '../components/Mascot';
+import './assistant.css';
+export {Mascot} from '../components/Mascot';
 export {ChatProvider,useChat} from '../app/chat-provider';
-
-const SNAPSHOT_ECHO_PREFIX = 'Kết quả đọc từ dữ liệu đã chụp.';
-
-function normalizeChatInputForBackend(text: string): string {
-  const trimmed = text.trim();
-  if (!trimmed) return trimmed;
-  if (/\b(?:otp|password|bearer|api[_ -]?key|access[_ -]?token|refresh[_ -]?token)\b|-----BEGIN|https?:\/\//i.test(trimmed)) {
-    return trimmed;
-  }
-  return trimmed.replace(/\b(\d{7,12})\b/g, (digits) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.'));
-}
-
-interface DisplayTurn {
-  key: string;
-  question: string;
-  answer: Message;
-}
-
-function pairConversationTurns(messages: Message[]): DisplayTurn[] {
-  const turns: DisplayTurn[] = [];
-  for (let i = 0; i < messages.length; i++) {
-    const current = messages[i];
-    const next = messages[i + 1];
-    if (
-      !current.result &&
-      !current.error &&
-      !current.text &&
-      next &&
-      (next.result || next.error) &&
-      current.prompt &&
-      !current.prompt.startsWith(SNAPSHOT_ECHO_PREFIX)
-    ) {
-      turns.push({ key: next.id, question: current.prompt, answer: next });
-      i++;
-      continue;
-    }
-    turns.push({ key: current.id, question: current.prompt, answer: current });
-  }
-  return turns;
-}
-
-export function Assistant({compact=false}:{compact?:boolean}){
-  const{store,location,masked}=useApp();
-  const chat=useChat();
-  const op=useOperational();
-  const nav=useNavigate();
-  const id=useId();
-  const history=!compact&&location.pathname==='/ai/history';
-  const turns=pairConversationTurns(chat.messages);
-  const canEnhance=!compact&&!history&&(!store?.fault||store.fault==='none');
-
-  const sendUnified=(rawText:string)=>{
-    if(masked||!!chat.pending||op.busy)return;
-    const prepared=normalizeChatInputForBackend(rawText);
-    if(!prepared)return;
-    if(chat.editingDraftId){
-      const draft=op.state?.drafts.find(d=>d.id===chat.editingDraftId);
-      if(draft)void op.execute('reviseDraftByMessage',{id:draft.id,expectedVersion:draft.version,text:prepared}).then(()=>chat.setDraft('')).catch(()=>{});
-    }else{
-      chat.send(prepared);
-    }
-  };
-
-  const evidence=(m:Message)=>{
-    chat.setPanel(false);
-    const q=new URLSearchParams(m.url);
-    q.delete('selected');
-    nav((m.result?.tool==='getPortfolio'?'/home/assets':m.result?.tool==='getPlanForecast'?'/plan':m.result?.tool==='getGoalProgress'?'/plan/goals':m.result?.tool==='getSimulation'?'/plan/simulation':'/transactions')+'?'+q);
-  };
-
-  const content=<div className={`stack chat ${compact?'compact':''}`}>
-    {!compact&&<>
-      <div className="page-heading">
-        <div>
-          <div className="eyebrow">TRỢ LÝ AI · CÓ CĂN CỨ TRƯỚC KHI TRẢ LỜI</div>
-          <h1>{history?'Lịch sử giữ cả ngữ cảnh.':'Hỏi để hiểu tiền của bạn.'}</h1>
-        </div>
-      </div>
-      <Subtabs items={[{path:'/ai',label:'Trò chuyện'},{path:'/ai/history',label:'Lịch sử hội thoại'}]}/>
-    </>}
-    {!compact&&!history&&<AiStudioHeaderBar/>}
-    <ChatMascot active={compact||!chat.panel}/>
-    <div className="row">
-      <Button disabled={!!chat.pending} onClick={chat.newConversation}>Hội thoại mới</Button>
-      {chat.conversations.map(c=><Button key={c.id} disabled={!!chat.pending||masked} onClick={()=>chat.selectConversation(c.id)}><PrivateText>{c.title}</PrivateText></Button>)}
-      {chat.hasMoreConversations&&<Button disabled={chat.historyFetching||!!chat.pending||masked} onClick={chat.loadMoreConversations}>Tải thêm hội thoại</Button>}
-    </div>
-    {chat.hasMoreMessages&&<Button disabled={chat.historyFetching||!!chat.pending||masked} onClick={chat.loadMoreMessages}>Tải thêm tin nhắn</Button>}
-    {chat.historyError&&<div role="alert" className="notice error">{chat.historyError.message}<Button onClick={chat.refetchHistory}>Tải lại lịch sử</Button></div>}
-    {chat.historyLoading&&<p role="status">Đang tải lịch sử…</p>}
-    {!turns.length&&!chat.pending&&!op.state?.runs.some(r=>r.conversationId===chat.activeConversationId)
-      ? <div className="stack">
-          <Empty title={history?'Chưa có lịch sử':'Một con số, nhiều điều để hiểu'}/>
-          {!compact&&!history&&<AiChatWelcomeCards disabled={!!chat.pending||op.busy} onSelectPrompt={sendUnified}/>}
-        </div>
-      : <div className="messages">
-          {turns.map(({key,question,answer:m},idx)=><article className="message" key={key}>
-            <div className="user-message"><PrivateText replacement="Đã ẩn nội dung câu hỏi">{question}</PrivateText></div>
-            <div className="assistant-message">
-              <div className="message-mascot"><Mascot size={36} animated={false}/>Thần tài</div>
-              <div className="row between">
-                <Badge tone={m.error?'error':m.nav.startsWith('/plan')?'planned':''}>{m.error?'Chưa có kết quả':'Dữ liệu đã chụp · Có căn cứ'}</Badge>
-                <span className="meta muted">v{m.version} · {m.time.slice(0,10)}</span>
-              </div>
-              {(m.context!==chat.context||m.version!==store?.version)&&<p className="small" style={{color:'var(--color-warning)'}}>Kết quả ở context/snapshot cũ. Gửi câu hỏi mới để dùng dữ liệu hiện tại.</p>}
-              {m.error
-                ? <div className="notice error" role="alert">{m.error}<Button onClick={()=>chat.send(question)} disabled={!!chat.pending||masked} style={{marginTop:12}}>Thử lại với context hiện tại</Button></div>
-                : <>
-                    <p className="small" style={{marginTop:12}}><PrivateText replacement="Đã ẩn toàn bộ lời giải thích có thể chứa số tài chính">{m.text}</PrivateText></p>
-                    <div className="ai-metrics">{m.result?.metrics.map((r,i)=><div key={i}><span className="meta muted"><PrivateText replacement="Chỉ tiêu đã ẩn">{r.label}</PrivateText></span><strong><MoneyValue value={r.value}/></strong><span className="meta muted">{({actual:'Thực tế',planned:'Kế hoạch',simulated:'Mô phỏng',unknown:'Chưa biết'} as Record<string,string>)[r.classification]}</span></div>)}</div>
-                    {canEnhance&&<AiMessageEnhancement messageId={m.id} prompt={question} autoRun={idx===turns.length-1}/>}
-                    <details className="chart-table"><summary>ToolResult & bằng chứng</summary><p className="meta muted">{m.result?.tool} · {m.result?.id}</p><p className="meta muted">Time {m.time} · version {m.version} · period/scope lưu trong context</p><p className="small break"><PrivateText replacement="Đã ẩn bằng chứng có nội dung tài chính">{m.result?.evidence.join(' · ')||'Không có đối tượng phù hợp'}</PrivateText></p></details>
-                    <Button onClick={()=>evidence(m)}>Mở căn cứ <ArrowUpRight size={16}/></Button>
-                  </>}
-            </div>
-          </article>)}
-        </div>}
-    <AgentConversation/>
-    {chat.cancelError&&<div className="notice error" role="alert">{chat.cancelError}</div>}
-    {chat.pending&&<div className="notice info" role="status"><p>Đang đọc snapshot v{chat.pending.version} từ {chat.pending.nav}…</p><p className="meta muted">Context được giữ tại thời điểm gửi; đổi navigation không áp lại số mới vào câu trả lời này.</p><Button onClick={chat.cancel} style={{marginTop:8}}><Square size={14}/>Hủy phản hồi đang chờ</Button></div>}
-    {!history&&<>
-      <div className="op-actions">
-        <Button type="button" disabled={masked||op.busy} onClick={()=>void op.beginAgent('goal')}>Cùng đặt mục tiêu</Button>
-        <Button type="button" disabled={masked||op.busy} onClick={()=>void op.beginAgent('plan')}>Cùng lập kế hoạch</Button>
-      </div>
-      <div className="suggestions">{['Tiền đang ở đâu?','Nhóm chi nào lớn nhất?','Giải thích kế hoạch','Mục tiêu đang đủ tiền chưa?'].map(p=><button key={p} onClick={()=>chat.setDraft(p)} disabled={masked||!!chat.pending}>{p}</button>)}</div>
-      {chat.editingDraftId&&<div className="notice info small">Đang chỉnh bản nháp trong hội thoại này. Ví dụ: “góp 2.000.000 VND mỗi tháng”, “tháng 12/2026 không góp”.<Button onClick={()=>chat.setEditingDraftId(null)}>Trở về hỏi–đáp</Button></div>}
-      <form className="composer" onSubmit={e=>{e.preventDefault();sendUnified(chat.draft);}}>
-        <label className="sr-only" htmlFor={id}>Câu hỏi cho trợ lý</label>
-        <textarea
-          id={id}
-          rows={2}
-          maxLength={500}
-          placeholder={masked?'Nội dung đã ẩn. Bật hiển thị để hỏi.':'Hỏi bất cứ điều gì về tiền của bạn (VD: Có nên mua laptop 15 triệu? Nên phân bổ tiền nhàn rỗi vào đâu?)…'}
-          value={masked?'':chat.draft}
-          disabled={masked}
-          onChange={e=>chat.setDraft(e.target.value)}
-          onKeyDown={e=>{
-            if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){
-              e.preventDefault();
-              if(chat.draft.trim())sendUnified(chat.draft);
-            }
-          }}
-        />
-        <Button type="submit" variant="primary" className="icon-btn" aria-label="Gửi câu hỏi" disabled={!chat.draft.trim()||!!chat.pending||op.busy||masked}><Send size={18}/></Button>
-      </form>
-      <p className="meta muted"><ShieldCheck size={12}/> Trợ lý kết hợp dữ liệu sổ cái &amp; Gemini AI Gateway. Bạn cần xem thay đổi và xác nhận riêng trước khi áp dụng.</p>
-    </>}
-    {compact&&<Button onClick={()=>{chat.setPanel(false);nav('/ai'+location.search);}}>Mở hội thoại đầy đủ <ArrowUpRight size={16}/></Button>}
-  </div>;
-
-  return compact?content:<AiStudioProvider>{content}</AiStudioProvider>;
+const labels:Record<string,string>={actual:'Đã ghi nhận',planned:'Dự tính / kế hoạch',simulated:'Dự tính theo kịch bản',unknown:'Chưa đủ dữ liệu'};
+export function normalizeChatInputForBackend(text:string){const value=text.trim();if(/\b(?:otp|password|bearer|api[_ -]?key|access[_ -]?token|refresh[_ -]?token)\b|số điện thoại|sđt|số tài khoản|-----BEGIN|https?:\/\//i.test(value))return value;return value.replace(/\b(\d{6,12})\b/g,n=>n.replace(/\B(?=(\d{3})+(?!\d))/g,'.'));}
+export function pairConversationTurns(messages:Message[]){const turns:{key:string;question:string;answer:Message}[]=[];for(let i=0;i<messages.length;i++){const current=messages[i],next=messages[i+1];if(!current.result&&!current.error&&!current.text&&next&&(next.result||next.error)&&current.prompt&&!current.prompt.startsWith('Kết quả đọc từ dữ liệu đã chụp.')){turns.push({key:next.id,question:current.prompt,answer:next});i++;}else turns.push({key:current.id,question:current.prompt,answer:current});}return turns;}
+export function Assistant({compact=false}:{compact?:boolean}){const {store,location,masked,toast,setToast}=useApp(),chat=useChat(),op=useOperational(),view=useView(),navigate=useNavigate(),id=useId();const [actionError,setActionError]=useState('');const end=useRef<HTMLDivElement>(null);const history=location.pathname==='/ai/history';const turns=pairConversationTurns(chat.messages);const scope=store?contextLabels(chat.origin,store):null;
+ useEffect(()=>{setToast('');},[]);
+ useEffect(()=>{if(!history&&(chat.pending||chat.completedResponseId))end.current?.scrollIntoView({block:'nearest',behavior:'smooth'});},[chat.pending?.id,chat.completedResponseId,history]);
+ const send=(text:string)=>{if(masked||chat.pending||op.busy)return;const value=normalizeChatInputForBackend(text);if(!value)return;setActionError('');setToast('');if(chat.editingDraftId){const draft=op.state?.drafts.find(d=>d.id===chat.editingDraftId);if(draft)void op.execute('reviseDraftByMessage',{id:draft.id,expectedVersion:draft.version,text:value}).then(()=>chat.setDraft('')).catch(()=>{});}else chat.send(value);};
+ const source=(m:Message)=>{chat.setPanel(false);if(dataMode==='backend'&&m.result?.answer?.evidenceKind==='transactions'){navigate('/ai/evidence/'+m.result.id);return;}const kind=m.result?.answer?.evidenceKind??({getPortfolio:'portfolio',getPlanForecast:'plans',getGoalProgress:'goals',getSimulation:'simulation'} as Record<string,string>)[m.result?.tool??''];const path=kind==='portfolio'||m.result?.tool==='getPortfolio'?'/home/assets':kind==='plans'?'/plan/items':kind==='goals'?'/plan/goals':kind==='simulation'?'/plan/simulation':'/transactions';const q=new URLSearchParams(m.url);try{const saved=JSON.parse(m.context);q.set('start',saved.period.start);q.set('end',saved.period.end);q.set('scope',saved.period.scope.join(','));}catch{}navigate(path+'?'+q);};
+ const act=(proposal:NonNullable<NonNullable<Message['result']>['answer']>['actions'][number],m:Message)=>{if(!store||masked||chat.pending)return;setActionError('');if(proposal.kind==='review'){const q=new URLSearchParams(m.url);q.delete('selected');q.delete('search');q.set('category','Chưa phân loại');try{const saved=JSON.parse(m.context);q.set('start',saved.period.start);q.set('end',saved.period.end);q.set('scope',saved.period.scope.join(','));}catch{}chat.setPanel(false);navigate('/transactions?'+q+'#transaction-history');return;}try{const spec=assistantActionSpec(store,proposal);spec.onDone=()=>setToast(proposal.kind==='categorize'?'Đã cập nhật danh mục theo xác nhận của bạn.':'Đã lưu kế hoạch theo xác nhận của bạn.');chat.setPanel(false);view.setAction(spec);}catch(e){setActionError((e as Error).message);}};
+ const proposed=(kind:'create_plan'|'create_goal')=>{if(!store)return;try{chat.setPanel(false);const spec=assistantActionSpec(store,{kind,label:'',objectId:null,fields:chat.origin.period.scope.length===1?{account:chat.origin.period.scope[0]}:{}});spec.onDone=()=>setToast(kind==='create_goal'?'Đã lưu mục tiêu theo xác nhận của bạn.':'Đã lưu kế hoạch theo xác nhận của bạn.');view.setAction(spec);}catch(e){setActionError((e as Error).message);}};
+ return <div className={'stack chat assistant-ux '+(compact?'compact':'')}>{!compact&&<><div className="page-heading"><h1>{history?'Lịch sử hội thoại':'Trợ lý tài chính'}</h1><Button onClick={chat.newConversation} disabled={!!chat.pending||op.busy}>Hội thoại mới</Button></div><Subtabs items={[{path:'/ai',label:'Trò chuyện'},{path:'/ai/history',label:'Lịch sử'}]}/></>}
+ {!history&&store&&!store.accounts.length&&<p className="notice">Thêm tài khoản để trợ lý đọc được số liệu. <Button onClick={()=>{chat.setPanel(false);view.openAction('account');}}>Thêm tài khoản</Button></p>}{!history&&scope&&<div className="assistant-context" aria-label="Ngữ cảnh đang sử dụng"><span>{scope.period}</span><span><PrivateText>{scope.accounts}</PrivateText></span>{scope.selected&&<><span><PrivateText replacement="Đối tượng đã ẩn">Đang xem: {scope.selected}</PrivateText></span><Button variant="ghost" aria-label="Bỏ đối tượng đang chọn" disabled={!!chat.pending} onClick={chat.clearSelection}>Bỏ chọn</Button></>}</div>}
+ {(history||chat.conversations.length>0)&&<details className="assistant-history" open={history||undefined}><summary>Hội thoại đã lưu</summary><div className="row">{chat.conversations.map(c=><Button key={c.id} disabled={!!chat.pending||masked} onClick={()=>chat.selectConversation(c.id)}><PrivateText>{c.title}</PrivateText></Button>)}{chat.hasMoreConversations&&<Button disabled={chat.historyFetching} onClick={chat.loadMoreConversations}>Tải thêm</Button>}</div></details>}
+ {chat.hasMoreMessages&&<Button disabled={chat.historyFetching||!!chat.pending||masked} onClick={chat.loadMoreMessages}>Xem tin nhắn trước</Button>}{chat.historyError&&<div role="alert" className="notice error">Chưa tải được hội thoại. <Button onClick={chat.refetchHistory}>Thử lại</Button></div>}{chat.historyLoading&&<p role="status">Đang tải hội thoại…</p>}
+ {!turns.length&&!chat.pending&&<Empty title={history?'Chưa có hội thoại':'Bạn muốn hiểu điều gì về tiền của mình?'}/>}
+ <div className="messages">{turns.map(({key,question,answer:m})=>{const answer=m.result?.answer,classification=answer?.classification??m.result?.metrics[0]?.classification??'actual',metrics=m.result?.metrics??[];return <article className="message" key={key}><div className="user-message"><PrivateText replacement="Câu hỏi đã ẩn">{question}</PrivateText></div><div className="assistant-message"><div className="row between"><span className="row"><Mascot size={26} animated={false}/>FinWeave</span><Badge tone={m.error?'error':classification==='unknown'?'warning':classification==='actual'?'':'planned'}>{m.error?'Chưa trả lời được':labels[classification]}</Badge></div>{m.version!==store?.version&&<p className="meta muted">Dữ liệu đã thay đổi từ lúc trả lời. Đề xuất sẽ được kiểm tra lại trước khi áp dụng.</p>}
+ {m.error?<div className="notice error" role="alert">{m.error}<Button disabled={!!chat.pending||masked} onClick={()=>send(question)}>Thử lại với dữ liệu hiện tại</Button></div>:<><p className="assistant-conclusion"><PrivateText replacement="Câu trả lời đã ẩn">{answer?.conclusion||m.text||'Chưa có nội dung trả lời.'}</PrivateText></p><div className="ai-metrics">{metrics.slice(0,answer?2:3).map((r,i)=><div key={i}><span className="meta muted"><PrivateText>{r.label}</PrivateText></span><strong><MoneyValue value={r.value}/></strong><span className="meta muted">{labels[r.classification]||'Chưa xác định'}</span></div>)}</div>
+ {answer?.nextStep&&<p className="small assistant-next"><PrivateText>{answer.nextStep}</PrivateText></p>}{answer?.clarification&&<div className="assistant-question"><p><strong><PrivateText>{answer.clarification}</PrivateText></strong></p>{answer.choices.length>0&&<div className="suggestions">{answer.choices.map(choice=><button key={choice} disabled={masked||!!chat.pending||op.busy} onClick={()=>send(choice)}><PrivateText>{choice}</PrivateText></button>)}</div>}</div>}
+ <div className="row assistant-actions">{answer?.actions.map((a,i)=><Button key={i} variant={i===0?'primary':'default'} disabled={masked||!!chat.pending||op.busy} onClick={()=>act(a,m)}><PrivateText>{a.label}</PrivateText></Button>)}{m.result&&<Button disabled={masked} onClick={()=>source(m)}>{answer?.evidenceKind==='portfolio'||m.result.tool==='getPortfolio'?'Xem tài sản liên quan':answer?.evidenceKind==='plans'||answer?.evidenceKind==='goals'||answer?.evidenceKind==='simulation'||['getPlanForecast','getGoalProgress','getSimulation'].includes(m.result.tool)?'Xem kế hoạch liên quan':'Xem giao dịch liên quan'}<ArrowUpRight size={15}/></Button>}</div>
+ {(answer?.details.length||metrics.length>2)&&<details className="assistant-details"><summary>Xem chi tiết</summary>{answer?.details.map((text,i)=><p className="small" key={i}><PrivateText>{text}</PrivateText></p>)}{metrics.slice(2).map((r,i)=><p key={i}><PrivateText>{r.label}</PrivateText>: <MoneyValue value={r.value}/> · {labels[r.classification]}</p>)}<p className="meta muted">Dữ liệu được ghi nhận lúc {new Date(m.time).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})}.</p></details>}</>}
+ </div></article>;})}</div>
+ <AgentConversation/>{toast&&<div className="notice" role="status">{toast}<Button variant="ghost" onClick={()=>setToast('')}>Đóng</Button></div>}{actionError&&<div className="notice error" role="alert">{actionError}</div>}{op.actionError&&<div className="notice error" role="alert">{op.actionError}</div>}{chat.cancelError&&<div className="notice error" role="alert">{chat.cancelError}</div>}
+ {chat.pending&&<div className="notice info" role="status"><p>Đang đối chiếu câu hỏi với dữ liệu đã chọn…</p><Button onClick={chat.cancel}><Square size={14}/>Dừng</Button></div>}<div ref={end}/>
+ {!history&&<>{!turns.length&&<div className="suggestions">{['Số dư hiện tại của tôi','Nhóm chi nào lớn nhất?','Các khoản chưa phân loại'].map(text=><button key={text} disabled={masked||!!chat.pending||op.busy} onClick={()=>send(text)}>{text}</button>)}</div>}<details className="assistant-tools"><summary>Chuẩn bị kế hoạch hoặc mục tiêu</summary><div className="row"><Button disabled={masked||!!chat.pending||op.busy} onClick={()=>proposed('create_plan')}>Chuẩn bị kế hoạch</Button><Button disabled={masked||!!chat.pending||op.busy} onClick={()=>proposed('create_goal')}>Chuẩn bị mục tiêu</Button><Button disabled={masked||!!chat.pending||op.busy} onClick={()=>void op.beginAgent('goal')}>Cùng trợ lý lập lịch góp</Button></div></details>{chat.editingDraftId&&<p className="notice">Đang chỉnh bản nháp. <Button onClick={()=>chat.setEditingDraftId(null)}>Trở về hỏi đáp</Button></p>}
+ <form className="composer" onSubmit={e=>{e.preventDefault();send(chat.draft);}}><label className="sr-only" htmlFor={id}>Câu hỏi cho trợ lý</label><textarea id={id} rows={2} maxLength={500} placeholder={masked?'Bật hiển thị tài chính để hỏi.':'Ví dụ: Khoản này nên vào danh mục nào?'} disabled={masked} value={masked?'':chat.draft} onChange={e=>chat.setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();send(chat.draft);}}}/><Button type="submit" variant="primary" className="icon-btn" aria-label="Gửi câu hỏi" disabled={masked||!chat.draft.trim()||!!chat.pending||op.busy}><Send size={18}/></Button></form><p className="meta muted">Đề xuất chỉ được lưu sau khi bạn xem trước và xác nhận.</p></>}
+ {compact&&<Button onClick={()=>{chat.setPanel(false);navigate('/ai'+location.search);}}>Mở hội thoại đầy đủ<ArrowUpRight size={15}/></Button>}
+ </div>;
 }
