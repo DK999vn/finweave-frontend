@@ -37,6 +37,14 @@ export interface ScreenshotResult {
   duplicates: { index: number; eventId: string }[];
 }
 
+export function screenshotDateError(date:string,earliest:string,today:string):string|null{
+  if(!date)return null;
+  const display=(value:string)=>value.split('-').reverse().join('/');
+  if(date<earliest)return `Ngày ${display(date)} trước ngày bắt đầu ghi nhận ${display(earliest)} của tài khoản. Bỏ chọn giao dịch này để lưu các dòng còn lại, hoặc kiểm tra ngày bắt đầu và số dư đầu kỳ của tài khoản.`;
+  if(date>today)return `Ngày ${display(date)} sau ngày hiện tại ${display(today)}. Hãy kiểm tra lại ngày giao dịch.`;
+  return null;
+}
+
 export async function prepareScreenshot(file: File): Promise<{ mimeType: 'image/jpeg'; imageBase64: string }> {
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) {
     throw Error('Chọn ảnh PNG, JPG hoặc WebP tối đa 10 MB.');

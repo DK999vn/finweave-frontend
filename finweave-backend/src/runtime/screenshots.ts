@@ -8,7 +8,7 @@ import {object} from './finance-store.ts';
 import {applyFinance} from './finance.ts';
 import {command} from './replay.ts';
 import {token,sha,jcs} from './crypto.ts';
-import {fail} from './errors.ts';
+import {fail,ApiError} from './errors.ts';
 import {parseScreenshot} from './screenshot-parser.ts';
 import {recognizeScreenshot,decodeScreenshot,type OcrResult} from './screenshot-ocr.ts';
 import {bankIdentity,accountCompatible} from './screenshot-identity.ts';
@@ -28,6 +28,14 @@ export async function screenshotOperation(tx:Tx,config:Config,a:Actor,req:Envelo
   if(!scan)fail('NOT_FOUND',404);if(Date.parse(preview!.expires_at)<=await tx.now())fail('PREVIEW_EXPIRED',409);
   if(new Set(i.rows.map((r:any)=>r.index)).size!==i.rows.length)fail('SELECTION_INVALID');
   const account=await object(tx,w.id,'accounts',scan.accountId);if(account.payload.archived)fail('ACTION_NOT_ALLOWED');
+  const today=new Date(a.now+7*3600000).toISOString().slice(0,10);
+  const earliest=account.payload.openingDate>w.tracking_start?account.payload.openingDate:w.tracking_start;
+  const outside=i.rows.find((row:any)=>row.date<earliest||row.date>today);
+  if(outside){
+   const error=new ApiError('VALIDATION',400);
+   error.message=`Giao dịch ${outside.index+1} ngày ${outside.date} nằm ngoài thời gian ghi nhận của tài khoản (${earliest} đến ${today}). Bỏ chọn dòng này hoặc kiểm tra lại ngày bắt đầu và số dư đầu kỳ của tài khoản.`;
+   throw error;
+  }
   const saved:any[]=[],duplicates:any[]=[];let currentVersion=w.version;
   for(const row of i.rows){
    const original=scan.rows.find((r:any)=>r.index===row.index);if(!original)fail('SELECTION_INVALID');
@@ -43,7 +51,6 @@ export async function screenshotOperation(tx:Tx,config:Config,a:Actor,req:Envelo
     const bindings=(await tx.query("SELECT DISTINCT payload->'content'->'normalizedFields'->>'accountId' AS account_id,payload->'content'->'normalizedFields'->>'bank' AS bank FROM fw_business.evidence WHERE workspace_id=$1 AND payload->>'sourceId'='screenshot-owner' AND payload->'content'->'normalizedFields'->>'bankAccount'=$2",[w.id,row.bankAccount])).rows;
     for(const binding of bindings)if(binding.account_id!==account.id){if(binding.bank&&row.bank&&bankIdentity(binding.bank)===bankIdentity(row.bank))fail('SCREENSHOT_ACCOUNT_MISMATCH',409);if((!binding.bank||!row.bank)&&i.mode==='auto')fail('SCREENSHOT_REVIEW_REQUIRED',409);}
    }
-   const today=new Date(a.now+7*3600000).toISOString().slice(0,10);
    const event={kind:row.kind,amount:{value:row.amount,currency:'VND'},date:row.date,accountId:account.id,description:row.description,category:category||'Chưa phân loại',posting:'posted',reference:row.reference||null};
    if(!validator('createEventInput')(event)||event.date>today||event.date<w.tracking_start||event.date<account.payload.openingDate)fail('VALIDATION');
    // Scan identity makes retries and a resubmission after editing harmless. Reference and business fingerprint cover overlapping images/CSV/manual sources.

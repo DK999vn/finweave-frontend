@@ -19,7 +19,8 @@ async function call(op:string,input:any,w=workspace){return send(request(op,inpu
 let png=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),Buffer.alloc(32)]).toString('base64');
 const scan=async(accountId:string)=>{const res=await call('scanScreenshot',{accountId,mimeType:'image/png',imageBase64:png});assert.equal(res.status,200,JSON.stringify(res.body));return res.body.data;};
 const input=(s:any,mode='auto')=>({scanId:s.id,mode,rows:s.rows.map(({warnings,...r}:any)=>({...r,category:'Chưa phân loại'}))});
-async function addAccount(name:string){const values={name,kind:'bank',opening:{value:'100000',currency:'VND'},openingDate:'2026-01-01'},p=await call('previewMutation',{operationId:'createAccount',input:values,expectedWorkspaceVersion:version,expectedObjectVersions:{}}),r=request('createAccount',values);r.mutation!.previewToken=p.body.data.previewToken;const created=await send(r);assert.equal(created.status,200);return created.body.data.affectedIds[0];}
+async function addAccount(name:string,openingDate='2026-01-01'){const values={name,kind:'bank',opening:{value:'100000',currency:'VND'},openingDate},p=await call('previewMutation',{operationId:'createAccount',input:values,expectedWorkspaceVersion:version,expectedObjectVersions:{}}),r=request('createAccount',values);r.mutation!.previewToken=p.body.data.previewToken;const created=await send(r);assert.equal(created.status,200);return created.body.data.affectedIds[0];}
+let passed=false;
 try{
  const unauthorized=await call('scanScreenshot',{accountId:'none',mimeType:'image/png',imageBase64:png},'nonexistent');assert.equal(unauthorized.status,401);assert.equal(ocrCalls,0);check('unauthenticated request never reaches OCR');
  const password='Screenshot test password 2026!';
@@ -60,8 +61,17 @@ try{
  assert.equal((await call('saveScreenshot',{...input(similar,'reviewed'),confirmSimilar:true})).body.data.saved.length,2);check('reviewer can explicitly confirm that similar transactions are distinct without weakening automatic mode');
  const unseenAccount=await addAccount('Unseen bank');text='Bank: FutureBank\nAccount: 5556667770\nCredited: 35,000 VND\n2026-11-03 13:14:15\nReference: FUTURE-001';const unseen=await scan(unseenAccount);assert.equal(unseen.rows[0].warnings.length,0);assert.equal((await call('saveScreenshot',input(unseen))).status,200);check('a bank absent from the alias dictionary uses the same automatic save path');
  const cardAccount=await addAccount('Date card bank');text='17:06\n12/10/2026 • 04:33\nThời gian: 12/10/2026 04:33\nTài khoản: 8877665544\nGiao dịch: -10,011 VND\nSố dư hiện tại: 0 VND\nNội dung: Thanh toan thu nghiem';const card=await scan(cardAccount);assert.equal(card.rows[0].time,'04:33');assert.equal((await call('saveScreenshot',input(card))).status,200);check('date-card layout records movement rather than ending balance and ignores phone status time');
+ const lateAccount=await addAccount('Late opening date','2026-11-17');
+ text=Array.from({length:7},(_,index)=>notice('+1,000','LATE-'+index,'5566778899').replace('03/11/2026',index<4?'17/11/2026':'13/11/2026')).join('\n');
+ const lateScan=await scan(lateAccount),lateInput=input(lateScan,'reviewed');
+ const beforeLate=Number((await cluster.admin.query('SELECT count(*) FROM fw_finance.event_heads')).rows[0].count);
+ const rejected=await call('saveScreenshot',lateInput);assert.equal(rejected.status,400);assert(rejected.body.message.includes('2026-11-17'));
+ assert.equal(Number((await cluster.admin.query('SELECT count(*) FROM fw_finance.event_heads')).rows[0].count),beforeLate);
+ const validRows=lateInput.rows.filter((row:any)=>row.date>='2026-11-17');const savedValid=await call('saveScreenshot',{...lateInput,rows:validRows});assert.equal(savedValid.status,200);assert.equal(savedValid.body.data.saved.length,4);
+ check('seven-row batch explains pre-opening dates without partial writes; selecting four valid rows succeeds');
+ passed=true;
  console.log('PASS '+groups.length+' screenshot integration groups');
 }finally{
  await app.close();await pool.end();await cluster.stop();
- const dir='../docs/execution/evidence/screenshots-2026-11-03';await mkdir(dir,{recursive:true});await writeFile(dir+'/'+Date.now()+'.json',JSON.stringify({groups,scope:'synthetic HTTP/PostgreSQL; OCR injected; real OCR verified separately',passed:groups.length===22},null,2));
+ const dir='../docs/execution/evidence/screenshots-2026-11-03';await mkdir(dir,{recursive:true});await writeFile(dir+'/'+Date.now()+'.json',JSON.stringify({groups,scope:'synthetic HTTP/PostgreSQL; OCR injected; real OCR verified separately',passed},null,2));
 }

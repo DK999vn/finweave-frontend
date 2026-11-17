@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Camera, Upload, CheckCircle2, Sparkles, Tag, BookmarkPlus, Trash2, RotateCcw, Wand2, ScanLine, FileImage } from 'lucide-react';
+import { Link } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { useGSAP } from '@gsap/react';
 import gsap from 'gsap';
@@ -8,7 +9,7 @@ import { useView } from '../app/view';
 import { Button, Badge } from '../components/ui';
 import { dataMode } from '../services/api';
 import { day } from '../domain/selectors';
-import { scanScreenshot, saveScreenshot, saveInput, fetchLocalOcrStatus, type ScreenshotScan, type ScreenshotRow, type ScreenshotResult } from '../services/screenshots';
+import { scanScreenshot, saveScreenshot, saveInput, screenshotDateError, fetchLocalOcrStatus, type ScreenshotScan, type ScreenshotRow, type ScreenshotResult } from '../services/screenshots';
 import { loadAiConfig } from '../services/ai-advisor';
 import {
   CATEGORY_OPTIONS,
@@ -29,6 +30,7 @@ gsap.registerPlugin(useGSAP);
 
 const errorText = (error: unknown) => {
   const code = (error as any)?.code;
+  if(code==='VALIDATION'&&(error as Error).message!==code)return (error as Error).message;
   const messages: Record<string, string> = {
     OCR_UNAVAILABLE: 'Bộ đọc ảnh OCR (Windows OCR / Tesseract / Gemini Vision) chưa sẵn sàng. Hãy chạy ứng dụng qua npm run dev hoặc cấu hình Tesseract/GEMINI_API_KEY trên server.',
     SCREENSHOT_POSSIBLE_DUPLICATE: 'Có giao dịch tương tự nhưng ảnh không có mã tham chiếu để xác định trùng. Hãy đối chiếu trước khi xác nhận thêm mới.',
@@ -74,6 +76,8 @@ export function ScreenshotImport() {
   const [account, setAccount] = useState('');
   const [auto, setAuto] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [activity, setActivity] = useState<'idle'|'scanning'|'saving'>('idle');
+  const feedbackRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
   const [scan, setScan] = useState<ScreenshotScan | null>(null);
   const [rows, setRows] = useState<ScreenshotRow[]>([]);
@@ -187,13 +191,21 @@ export function ScreenshotImport() {
     setConfirmSimilar(false);
     setError('');
     setBusy(false);
+    setActivity('idle');
   }, [generation]);
 
   useEffect(() => {
     if (!accounts.some((a) => a.id === account)) setAccount(accounts[0]?.id || '');
   }, [account, accounts]);
 
+  useEffect(() => {
+    if(error||result){feedbackRef.current?.scrollIntoView({block:'nearest'});feedbackRef.current?.focus({preventScroll:true});}
+  },[error,result]);
+
   if (!store) return null;
+  const scanAccount=accounts.find(a=>a.id===(scan?.accountId||account));
+  const earliestDate=scanAccount?.date&&scanAccount.date>store.tracking?scanAccount.date:store.tracking;
+  const today=day(store.clock);
 
   const reset = () => {
     ticket.current++;
@@ -208,6 +220,7 @@ export function ScreenshotImport() {
     setPossibleDuplicate(false);
     setConfirmSimilar(false);
     setRuleNotice('');
+    setActivity('idle');
   };
 
   const refresh = () => client.invalidateQueries({ queryKey: ['fw'] });
@@ -228,6 +241,7 @@ export function ScreenshotImport() {
     pending.current = null;
     setResult(saved);
     setError('');
+    setToast(`Đã lưu ${saved.saved.length} giao dịch, bỏ qua ${saved.duplicates.length} dòng trùng.`);
     await refresh().catch(() => setError('Đã lưu giao dịch. Chưa tải được số liệu mới, hãy tải lại dữ liệu.'));
   };
 
@@ -314,6 +328,7 @@ export function ScreenshotImport() {
     const currentTicket = ticket.current;
     lock.current = true;
     setBusy(true);
+    setActivity('scanning');
     const c = new AbortController();
     controller.current = c;
     try {
@@ -332,6 +347,7 @@ export function ScreenshotImport() {
       setRows(enriched);
       setSelected(enriched.map((r) => r.index));
       if (auto && enriched.every((r) => !r.warnings.length && r.kind !== 'unknown')) {
+        setActivity('saving');
         await persist(value, enriched, 'auto', c.signal);
       }
     } catch (e) {
@@ -339,7 +355,7 @@ export function ScreenshotImport() {
     } finally {
       if (ticket.current === currentTicket) {
         lock.current = false;
-        if (alive.current) setBusy(false);
+        if (alive.current) {setBusy(false);setActivity('idle');}
       }
     }
   };
@@ -361,18 +377,28 @@ export function ScreenshotImport() {
 
   const save = async () => {
     if (!scan || lock.current) return;
+    const chosen=rows.filter(r=>selected.includes(r.index));
+    const invalid=chosen.find(r=>screenshotDateError(r.date,earliestDate,today));
+    if(invalid){
+      setError('Giao dịch '+(invalid.index+1)+': '+screenshotDateError(invalid.date,earliestDate,today));
+      return;
+    }
+    const currentTicket=ticket.current;
     lock.current = true;
     setBusy(true);
     setError('');
+    setActivity('saving');
     const c = new AbortController();
     controller.current = c;
     try {
       await persist(scan, rows.filter((r) => selected.includes(r.index)), 'reviewed', c.signal);
     } catch (e) {
-      if (!c.signal.aborted && alive.current) await recover(e);
+      if (alive.current && ticket.current===currentTicket) await recover(e);
     } finally {
-      lock.current = false;
-      if (alive.current) setBusy(false);
+      if(ticket.current===currentTicket){
+        lock.current=false;
+        if(alive.current){setBusy(false);setActivity('idle');}
+      }
     }
   };
 
@@ -592,7 +618,7 @@ export function ScreenshotImport() {
           />
 
 
-          {busy && (
+          {busy && activity==='scanning' && (
             <div role="status" className="ocr-hud-stage stack">
               <div className="ocr-hud-columns">
                 {image && (
@@ -627,17 +653,9 @@ export function ScreenshotImport() {
             </div>
           )}
 
-          {error && <div role="alert" className="notice error">{error}</div>}
+          {error && !scan && <div ref={feedbackRef} tabIndex={-1} role="alert" className="notice error">{error}</div>}
           {ruleNotice && <div role="status" className="notice info">{ruleNotice}</div>}
 
-          {result && (
-            <div className="notice screenshot-success" role="status">
-              <CheckCircle2 size={20} />
-              <span>
-                Đã lưu <strong>{result.saved.length}</strong> giao dịch vào sổ cái (bỏ qua {result.duplicates.length} giao dịch trùng) và cập nhật số dư tài khoản.
-              </span>
-            </div>
-          )}
 
           {scan && (
             <div className="screenshot-columns">
@@ -660,11 +678,14 @@ export function ScreenshotImport() {
               <div className="stack">
                 <div className="row between">
                   <h3>{rows.length} giao dịch tìm thấy</h3>
-                  <Badge tone={result ? '' : 'warning'}>{result ? 'Đã ghi sổ' : `Đã tự gắn nhãn ${matchedCount}/${rows.length}`}</Badge>
+                  <Badge tone={result ? '' : 'warning'}>{result ? `Đã lưu ${result.saved.length}/${rows.length}` : `Đã tự gắn nhãn ${matchedCount}/${rows.length}`}</Badge>
                 </div>
 
                 {rows.map((r, n) => {
                   const cp = r.counterparty || extractCounterparty(r.description);
+                  const dateError=screenshotDateError(r.date,earliestDate,today);
+                  const rowSaved=result?.saved.some(item=>item.index===r.index);
+                  const rowDuplicate=result?.duplicates.some(item=>item.index===r.index);
                   return (
                     <article className="screenshot-row stack" key={r.index}>
                       <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
@@ -711,6 +732,7 @@ export function ScreenshotImport() {
                         {r.bank || accounts.find((a) => a.id === scan.accountId)?.name || 'Tài khoản'} · TK {r.bankAccount || 'ẩn'} · {r.time || 'date-only'}
                         {cp ? ` · Đối tác: ${cp}` : ''}
                       </p>
+                      {result&&<Badge tone={rowSaved?'':rowDuplicate?'warning':'unknown'}>{rowSaved?'Đã lưu':rowDuplicate?'Giao dịch trùng đã bỏ qua':'Chưa chọn lưu'}</Badge>}
 
                       {!!r.warnings.length && !result && (
                         <ul className="small screenshot-warnings">
@@ -720,6 +742,7 @@ export function ScreenshotImport() {
                         </ul>
                       )}
 
+                      {!result&&dateError&&<p className="notice error">{dateError}</p>}
                       <fieldset disabled={busy || !!result || uncertain} className="screenshot-fields">
                         <legend className="sr-only">Thông tin giao dịch {n + 1}</legend>
                         <div className="field">
@@ -780,6 +803,20 @@ export function ScreenshotImport() {
                   );
                 })}
 
+                {(activity==='saving'||error||result)&&(
+                  <div ref={feedbackRef} tabIndex={-1} className={error?'notice error':'notice screenshot-success'} role={error?'alert':'status'} aria-live="polite">
+                    {activity==='saving'&&<span>Đang lưu {selected.length} giao dịch vào sổ cái…</span>}
+                    {error&&<p>{error}</p>}
+                    {result&&(
+                      <>
+                        <CheckCircle2 size={20}/>
+                        <p>Đã lưu <strong>{result.saved.length}</strong> giao dịch. Bỏ qua {result.duplicates.length} dòng trùng.</p>
+                        <Link className="btn" to="/transactions">Xem giao dịch đã ghi</Link>
+                        <Button onClick={reset}>Quét ảnh khác</Button>
+                      </>
+                    )}
+                  </div>
+                )}
                 {!result && (
                   <>
                     <p className="small muted">
@@ -808,7 +845,7 @@ export function ScreenshotImport() {
                           .some((r) => r.kind === 'unknown' || !r.amount || !r.date || !r.description || r.warnings.some((w) => w.startsWith('BLOCKED:')))
                       }
                     >
-                      {uncertain ? 'Thử lại yêu cầu lưu' : `Xác nhận và lưu ${selected.length} giao dịch`}
+                      {activity==='saving' ? `Đang lưu ${selected.length} giao dịch…` : uncertain ? 'Thử lại yêu cầu lưu' : `Xác nhận và lưu ${selected.length} giao dịch`}
                     </Button>
                   </>
                 )}

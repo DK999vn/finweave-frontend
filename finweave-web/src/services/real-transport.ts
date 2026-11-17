@@ -27,7 +27,7 @@ export async function realCall(operation:string,input:unknown,options:RealOption
  validateWire(operation+'Request',request);
  const captured=epoch,c=new AbortController(),abort=()=>c.abort();inflight.add(c);
  if(options.signal?.aborted)c.abort();else options.signal?.addEventListener('abort',abort,{once:true});
- let timeout=false;const timer=setTimeout(()=>{timeout=true;c.abort();},operation==='scanScreenshot'?65000:20000);
+ let timeout=false;const timer=setTimeout(()=>{timeout=true;c.abort();},['scanScreenshot','saveScreenshot'].includes(operation)?65000:20000);
  try{
   const native=profile==='user'&&!!(window as any).Capacitor?.isNativePlatform?.();
   let response:Response;
