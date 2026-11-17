@@ -256,6 +256,11 @@ export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(
     return payload;
   });
   app.setErrorHandler((error,request,res)=>{
+    if((request.body as any)?.operationId==='sendAssistantMessage'){
+      const internal=error as any,code=String(internal.code??'');
+      const frames=String(internal.stack??'').split('\n').slice(1,4).map(line=>line.match(/([a-zA-Z0-9_-]+\.ts:\d+:\d+)/)?.[1]??'runtime');
+      console.error(JSON.stringify({safeCode:'CHAT_REQUEST_FAILED',requestId:/^[A-Za-z0-9_-]{1,80}$/.test(String((request.body as any)?.requestId??''))?(request.body as any).requestId:'invalid_request',stage:(request as any).fwChatStage??'validation',kind:internal.name,code:/^[A-Z0-9_]{1,80}$/.test(code)?code:null,responseContract:String(internal.message??'').startsWith('RESPONSE_CONTRACT:'),frames}));
+    }
     const e=error instanceof ApiError?error:error instanceof EngineInputError?new ApiError('VALIDATION',400):new ApiError((error as any).code==='FST_ERR_CTP_BODY_TOO_LARGE'?'PAYLOAD_TOO_LARGE':(error as any).statusCode===415?'UNSUPPORTED_MEDIA_TYPE':(error as any).statusCode===400?'BAD_REQUEST':'SERVICE_UNAVAILABLE',(error as any).statusCode===413?413:(error as any).statusCode===415?415:(error as any).statusCode===400?400:503);
     if((request.body as any)?.operationId==='opsGetCommandOutcome'&&e.status===503)e.outcome='unknown';
     const requestId=(request.body as any)?.requestId;
@@ -281,7 +286,9 @@ export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(
       const opsBusiness=config.profile==='ops'&&opsBusinessOperations.includes(op);
       let conversation:(PreparedConversation & {reply:Awaited<ReturnType<ConversationModel>>})|undefined;
       if(config.profile==='user'&&op==='sendAssistantMessage'&&(config.mode==='production'||ports.converse)){
+        (http as any).fwChatStage='admission';
         const captured=await unitOfWork(pool,async tx=>{const actor=await identity.actor(tx,req,http);const prepared=await prepareConversation(tx,config,actor,req);if(!prepared)return null;const limited=await identity.rate(tx,'chat:'+actor.identity.id,20,60);if(limited)throw limited;return prepared;});
+        (http as any).fwChatStage='model';
         if(captured)conversation={...captured,reply:await (ports.converse??geminiConversation)(captured.packet)};
       }
       let recognized:OcrResult|undefined;
@@ -298,6 +305,7 @@ export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(
         if(admission instanceof ApiError)throw admission;
         recognized=await (ports.recognizeScreenshot??recognizeScreenshot)(admission);
       }
+      if(op==='sendAssistantMessage')(http as any).fwChatStage='persist';
       const result=await unitOfWork(opsBusiness?businessPool!:pool,async tx=>{
         // Share lock serializes maintenance with admission through COMMIT.
         // Denial/reset/revoke workflows remain available; backup/witness/erase are host ports.

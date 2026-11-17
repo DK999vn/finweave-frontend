@@ -1,3 +1,4 @@
+import {assertResponseRevision} from './response-revision';
 import Ajv from 'ajv';
 import formats from 'ajv-formats';
 import pin from '../contracts/api005.generated.json';
@@ -39,7 +40,7 @@ export async function realCall(operation:string,input:unknown,options:RealOption
    response=await fetch((base??'')+routeFor(operation),{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-FW-Contract-Revision':API_REVISION,'X-FW-Client':'web',...(request.mutation&&csrf?{'X-FW-CSRF':decodeURIComponent(csrf)}:{})},body:JSON.stringify(request),signal:c.signal});
   }
   if(captured!==epoch||c.signal.aborted)throw new ApiError('Phản hồi thuộc phiên cũ đã bị loại.','CANCELLED');
-  if(response.headers.get('X-FW-Contract-Revision')!==API_REVISION)throw new ApiError('Backend không khớp API005.','UPDATE_REQUIRED',502);
+  assertResponseRevision(response,API_REVISION,!!request.mutation);
   let body:any;try{body=await response.json();}catch{throw new ApiError('Phản hồi không hợp lệ; chưa biết kết quả.','OUTCOME_UNKNOWN',502,true,[],null,'unknown');}
   if(body.requestId!==requestId)throw new ApiError('Request ID phản hồi không khớp.','CONTRACT_INVALID',502);
   if(!response.ok){validateWire('Error',body);if(profile==='user'&&body.code==='UNAUTHENTICATED'&&!['signIn','registerIdentity','verifyIdentityChallenge','verifyNativeIdentityChallenge','requestPasswordReset','resetIdentityPassword','signOut'].includes(operation))window.dispatchEvent(new Event('fw:session-expired'));throw new ApiError(body.message,body.code,response.status,body.retryable,body.fieldErrors,body.retryAfterSeconds,body.outcome,body.resultRef??null);}
