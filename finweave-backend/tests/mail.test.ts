@@ -1,8 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sendEmail } from '../src/runtime/mail.ts';
+import { sendEmail, EmailDeliveryError } from '../src/runtime/mail.ts';
 
 const mail = {email:'owner@example.test',challengeId:'challenge-1',code:'123456'};
+test('testing-domain rejection has an actionable message without leaking the provider account address',async()=>{
+  const fetcher:typeof fetch=async()=>new Response(JSON.stringify({message:'You can only send testing emails to your own email address (private@example.test). Please verify a domain.'}),{status:403});
+  await assert.rejects(sendEmail(mail,{apiKey:'test',from:'test@resend.dev',origin:'https://example.test',fetch:fetcher}),(error:unknown)=>{
+    assert(error instanceof EmailDeliveryError);
+    assert.equal(error.reason,'restricted_recipient');
+    assert.match(error.message,/miền thử nghiệm Resend/);
+    assert.equal(error.message.includes('private@example.test'),false);
+    return true;
+  });
+});
 test('delivery requires configuration and propagates rejected and failed requests',async()=>{
   await assert.rejects(sendEmail(mail,{origin:'https://example.test'}),{code:'SERVICE_UNAVAILABLE'});
   for(const fetcher of [async()=>new Response('{}',{status:403}),async()=>{throw Error('network');}]){

@@ -286,7 +286,7 @@ export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(
     const e=error instanceof ApiError?error:error instanceof EngineInputError?new ApiError('VALIDATION',400):new ApiError((error as any).code==='FST_ERR_CTP_BODY_TOO_LARGE'?'PAYLOAD_TOO_LARGE':(error as any).statusCode===415?'UNSUPPORTED_MEDIA_TYPE':(error as any).statusCode===400?'BAD_REQUEST':'SERVICE_UNAVAILABLE',(error as any).statusCode===413?413:(error as any).statusCode===415?415:(error as any).statusCode===400?400:503);
     if((request.body as any)?.operationId==='opsGetCommandOutcome'&&e.status===503)e.outcome='unknown';
     const requestId=(request.body as any)?.requestId;
-    const body={contractVersion:'2.0.0',requestId:typeof requestId==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(requestId)?requestId:'invalid_request',workspaceVersion:null,code:e.code,message:e.code,retryable:e.status===503||e.status===429,retryAfterSeconds:e.status===429?60:null,fieldErrors:[],outcome:e.outcome,...(e.resultRef?{resultRef:e.resultRef}:{})};
+    const body={contractVersion:'2.0.0',requestId:typeof requestId==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(requestId)?requestId:'invalid_request',workspaceVersion:null,code:e.code,message:e.message,retryable:e.status===503||e.status===429,retryAfterSeconds:e.status===429?60:null,fieldErrors:[],outcome:e.outcome,...(e.resultRef?{resultRef:e.resultRef}:{})};
     if(e.itemErrors)Object.assign(body,{itemErrors:e.itemErrors});
     if(!validator('Error')(body))throw Error('INVALID_ERROR_ENVELOPE');
     res.code(e.status).send(body);
