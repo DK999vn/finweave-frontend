@@ -1,6 +1,6 @@
 export const onRequest: PagesFunction<{ UPSTREAM_BACKEND_URL?: string }> = async (context) => {
   const url = new URL(context.request.url);
-  const upstream = context.env.UPSTREAM_BACKEND_URL || 'https://supported-video-ireland-christ.trycloudflare.com';
+  const upstream = context.env.UPSTREAM_BACKEND_URL || 'https://paper-retired-valve-swing.trycloudflare.com';
   const targetUrl = new URL(url.pathname + url.search, upstream);
 
   const proxyHeaders = new Headers(context.request.headers);
