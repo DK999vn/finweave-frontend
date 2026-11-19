@@ -1,6 +1,5 @@
 import gateway, { type Env } from './worker-gateway';
 
-declare const __FW_UPSTREAM__: string;
 type PagesEnv = Env & { ASSETS: { fetch(request: Request): Promise<Response> } };
 const STATIC_SECURITY_HEADERS: Record<string, string> = {
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
@@ -21,7 +20,7 @@ export default {
       });
     }
     if (path.startsWith('/v2/') || path === '/health') {
-      return gateway.fetch(request, { ...env, UPSTREAM_BACKEND_URL: env.UPSTREAM_BACKEND_URL || __FW_UPSTREAM__ });
+      return gateway.fetch(request, env);
     }
     const response = await env.ASSETS.fetch(request);
     const headers = new Headers(response.headers);
