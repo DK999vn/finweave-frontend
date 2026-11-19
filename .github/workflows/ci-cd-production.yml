@@ -45,10 +45,19 @@ jobs:
           "$RUNNER_TEMP/gitleaks" git --redact=100 --no-banner --log-opts="$log_opts"
 
       - name: Run Semgrep static analysis
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          docker run --rm --volume "$GITHUB_WORKSPACE:/src:ro" --workdir /src \
+          set -euo pipefail
+          baseline=()
+          if [[ $BASE_SHA =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            baseline=(--baseline-commit "$BASE_SHA")
+          fi
+          docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp \
+            --volume "$GITHUB_WORKSPACE:/src" --workdir /src \
             semgrep/semgrep:1.180.0@sha256:529ee8a277ec8adc5b534d7c74eea0a47e9de21d62852b6ba7ac6ba9566845c3 \
-            semgrep scan --config p/default --severity ERROR --error \
+            semgrep scan --config p/default --severity ERROR --error "${baseline[@]}" \
             --metrics=off --disable-version-check finweave-backend/src finweave-web/src finweave-web/admin infra/cloudflare
 
       - name: Setup Node.js 24.22.1
