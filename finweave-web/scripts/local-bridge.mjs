@@ -538,9 +538,11 @@ export async function recognizeLocalScreenshot({ accountId, mimeType, imageBase6
     if ((!finalText.trim() || parseScreenshot(finalText).length === 0) && activeGeminiKey) {
       for (const model of ['gemini-3.1-flash-lite-preview', 'gemini-3-flash-preview', 'gemini-3.8-flash', 'gemini-2.5-flash']) {
         try {
-          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(activeGeminiKey)}`, {
+
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': activeGeminiKey },
             body: JSON.stringify({
               contents: [{
                 role: 'user',
@@ -566,34 +568,34 @@ export async function recognizeLocalScreenshot({ accountId, mimeType, imageBase6
           }
           continue;
         } catch {
-          // Ignore upstream error and try next model
-          continue;
-        }
+        // Ignore upstream error and try next model
+        continue;
       }
     }
+  }
 
     const rows = parseScreenshot(finalText, {
-      startDate: startDate || '2026-01-01',
-      endDate: endDate || '2026-11-30',
-    }).map((r) => ({ ...r, warnings: [...extraWarnings, ...r.warnings] }));
-    const imageDigest = createHash('sha256').update(bytes).digest('hex');
-    return {
-      id: 'LOCAL-SCAN-' + randomUUID().slice(0, 8).toUpperCase(),
-      accountId: String(accountId || 'bank'),
-      engine: engineName,
-      language: languageName,
-      imageDigest,
-      rawText: finalText,
-      expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
-      rows,
-    };
-  } finally {
-    activeOcr--;
-    if (dir) await rm(dir, { recursive: true, force: true });
-  }
+    startDate: startDate || '2026-01-01',
+    endDate: endDate || '2026-11-30',
+  }).map((r) => ({ ...r, warnings: [...extraWarnings, ...r.warnings] }));
+  const imageDigest = createHash('sha256').update(bytes).digest('hex');
+  return {
+    id: 'LOCAL-SCAN-' + randomUUID().slice(0, 8).toUpperCase(),
+    accountId: String(accountId || 'bank'),
+    engine: engineName,
+    language: languageName,
+    imageDigest,
+    rawText: finalText,
+    expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+    rows,
+  };
+} finally {
+  activeOcr--;
+  if (dir) await rm(dir, { recursive: true, force: true });
+}
 }
 
-export async function fetchLiveMarketSnapshot(){const r=await fetch('http://127.0.0.1:4310/v2/market/live',{signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error('Không có dữ liệu giá thật từ backend.');return r.json();}
+export async function fetchLiveMarketSnapshot() { const r = await fetch('http://127.0.0.1:4310/v2/market/live', { signal: AbortSignal.timeout(12000) }); if (!r.ok) throw Error('Không có dữ liệu giá thật từ backend.'); return r.json(); }
 
 function readJsonBody(req) {
   return new Promise((resolveBody, rejectBody) => {
@@ -624,6 +626,14 @@ function readJsonBody(req) {
 }
 
 export async function handleLocalBridgeRequest(req, res) {
+  const remote = req.socket?.remoteAddress || '';
+  const isLoopback = !remote || remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
+  if (!isLoopback && process.env.FW_ALLOW_LAN_BRIDGE !== '1') {
+    res.statusCode = 403;
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.end(JSON.stringify({ code: 'FORBIDDEN', message: 'Local bridge is restricted to loopback.' }));
+    return true;
+  }
   const fullUrl = new URL(req.url || '/', 'http://localhost');
   const url = fullUrl.pathname;
   if (url === '/__local/ocr-status' && req.method === 'GET') {
@@ -748,9 +758,10 @@ export async function handleLocalBridgeRequest(req, res) {
       if (key && question) {
         for (const model of ['gemini-3.1-flash-lite-preview', 'gemini-3-flash-preview', 'gemini-3.8-flash', 'gemini-2.5-flash']) {
           try {
-            const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`, {
+
+            const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
               body: JSON.stringify({
                 contents: [{ role: 'user', parts: [{ text: `Bạn là Cố vấn Tài chính Cá nhân FinWeave. Chỉ dùng số liệu dưới đây, trả lời súc tích tiếng Việt.\n\nDỮ LIỆU SỔ SÁCH:\n${groundedContext}\n\nCÂU HỎI:\n${question}` }] }],
                 generationConfig: { temperature: 0.25, maxOutputTokens: 700 },
@@ -769,40 +780,40 @@ export async function handleLocalBridgeRequest(req, res) {
             }
             continue;
           } catch {
-            continue;
-          }
+          continue;
         }
       }
+    }
       res.statusCode = 200;
-      res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      res.end(JSON.stringify({ available: false, message: 'Server GEMINI_API_KEY not configured' }));
-    } catch {
-      res.statusCode = 502;
-      res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      res.end(JSON.stringify({ available: false }));
-    }
-    return true;
-  }
-  if (url === '/__local/latest-otp' && req.method === 'GET') {
-    const candidates = [localLatestOtpPath];
-    try {
-      const runtimeState = JSON.parse(await readFile(resolve(here, '../../finweave-backend/.local/runtime-state.json'), 'utf8'));
-      if (runtimeState?.dir) candidates.unshift(resolve(runtimeState.dir, 'mail/latest-otp.json'));
-    } catch {}
-    for (const candidate of candidates) {
-      try {
-        const raw = await readFile(candidate, 'utf8');
-        const parsed = JSON.parse(raw);
-        res.statusCode = 200;
-        res.setHeader('Content-Type', 'application/json; charset=utf-8');
-        res.end(JSON.stringify({ available: true, email: parsed.email, code: parsed.code, challengeId: parsed.challengeId, createdAt: parsed.createdAt }));
-        return true;
-      } catch {}
-    }
-    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.end(JSON.stringify({ available: false, message: 'Server GEMINI_API_KEY not configured' }));
+  } catch {
+    res.statusCode = 502;
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.end(JSON.stringify({ available: false }));
-    return true;
   }
-  return false;
+  return true;
+}
+if (url === '/__local/latest-otp' && req.method === 'GET') {
+  const candidates = [localLatestOtpPath];
+  try {
+    const runtimeState = JSON.parse(await readFile(resolve(here, '../../finweave-backend/.local/runtime-state.json'), 'utf8'));
+    if (runtimeState?.dir) candidates.unshift(resolve(runtimeState.dir, 'mail/latest-otp.json'));
+  } catch { }
+  for (const candidate of candidates) {
+    try {
+      const raw = await readFile(candidate, 'utf8');
+      const parsed = JSON.parse(raw);
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify({ available: true, email: parsed.email, code: parsed.code, challengeId: parsed.challengeId, createdAt: parsed.createdAt }));
+      return true;
+    } catch { }
+  }
+  res.statusCode = 200;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.end(JSON.stringify({ available: false }));
+  return true;
+}
+return false;
 }

@@ -2,9 +2,17 @@ import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { ApiError } from './errors.ts';
 export class Tx {
   private client:PoolClient;
+  private cachedState: QueryResultRow | undefined;
   constructor(client: PoolClient) { this.client=client; }
-  query<T extends QueryResultRow = QueryResultRow>(sql: string, values: unknown[] = []) { return this.client.query<T>(sql,values); }
-  async one(sql: string, values: unknown[] = []) { return (await this.query(sql,values)).rows[0]; }
+  query<T extends QueryResultRow = QueryResultRow>(sql: string, values: unknown[] = []) { if (/UPDATE\s+fw_control\.state/i.test(sql)) this.cachedState = undefined; return this.client.query<T>(sql,values); }
+  async one(sql: string, values: unknown[] = []) {
+    if (sql === 'SELECT * FROM fw_control.read_state()' && values.length === 0) {
+      if (this.cachedState !== undefined) return this.cachedState;
+      this.cachedState = (await this.query(sql, values)).rows[0];
+      return this.cachedState;
+    }
+    return (await this.query(sql,values)).rows[0];
+  }
   async lock(scope: string) { await this.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[scope]); }
   async context(subject: string, workspace: string|null) { await this.query("SELECT set_config('fw.subject',$1,true),set_config('fw.workspace',$2,true)",[subject,workspace??'']); }
   async now(): Promise<number> { return Number((await this.one('SELECT extract(epoch FROM clock_timestamp())*1000 AS now'))!.now); }

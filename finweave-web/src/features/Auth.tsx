@@ -22,8 +22,11 @@ import { BrandLogo } from '../components/BrandLogo';
 import { identityServices, identityOptions, setApiSession, getApiSession, dataMode } from '../services/api';
 import { nativeCollector, nativeShellAvailable } from '../native/collector';
 import { clearPresentationDrafts } from '../services/presentation';
+import { clearAiPrivateData } from '../services/ai-advisor';
+import { clearTagRulesLocalCache } from '../domain/tag-rules';
 import { realCall, selectWorkspace, invalidateTransport } from '../services/real-transport';
 import { getSavedRealAccount, LAST_EMAIL_STORAGE_KEY } from '../services/mock-auth';
+import { authenticateWithPasskey, registerPasskey } from '../services/passkey';
 import './auth.css';
 
 gsap.registerPlugin(useGSAP);
@@ -127,6 +130,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         sessionStorage.removeItem(sessionKey);
         sessionStorage.removeItem('fw:forecast:v2');
         sessionStorage.removeItem('fw:gold-profile');
+        clearAiPrivateData();
+        clearTagRulesLocalCache();
         client.clear();
         selectWorkspace(null);
       }
@@ -202,6 +207,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await client.cancelQueries();
     client.clear();
     clearPresentationDrafts();
+    clearAiPrivateData();
+    clearTagRulesLocalCache();
     sessionStorage.removeItem('fw:forecast:v2');
     sessionStorage.removeItem('fw:gold-profile');
     sessionStorage.removeItem('fw:synthetic-challenge');
@@ -514,23 +521,59 @@ function AuthScreen() {
       setPasskeyNote('Thiết bị chưa liên kết Passkey. Vui lòng đăng nhập bằng Email & mã xác thực 2 bước (123456 ở chế độ Local Vault).');
       return;
     }
-    if (typeof window === 'undefined' || !('PublicKeyCredential' in window) || !navigator.credentials?.get) {
-      setPasskeyNote('Trình duyệt hoặc thiết bị hiện tại chưa hỗ trợ WebAuthn Passkey. Vui lòng đăng nhập bằng email & OTP.');
+    if (!email.trim()) {
+      setPasskeyNote('Nhập địa chỉ email của bạn ở phía trên trước khi đăng nhập bằng Passkey.');
       return;
     }
+    setPasskeyNote('');
     try {
-      const challenge = new Uint8Array(32);
-      crypto.getRandomValues(challenge);
-      await navigator.credentials.get({
-        publicKey: {
-          challenge,
-          timeout: 20000,
-          userVerification: 'preferred',
-        },
-      });
-      setPasskeyNote('Thiết bị chưa liên kết Passkey với máy chủ. Hãy đăng nhập email + OTP lần đầu.');
-    } catch {
-      setPasskeyNote('Chưa tìm thấy Passkey khả dụng hoặc thao tác đã bị hủy. Vui lòng đăng nhập bằng email & OTP.');
+      const response = await authenticateWithPasskey(email.trim());
+      const identity: MockIdentity = {
+        ...response.profile,
+        sessionId: response.session.sessionId,
+        expiresAt: Date.parse(response.session.expiresAt),
+        deviceId: response.session.deviceId,
+        role: 'owner' as const,
+        synthetic: response.synthetic,
+      };
+      setUser(identity);
+      const target = (loc.state as { returnTo?: string } | null)?.returnTo;
+      const allowed = [
+        '/home',
+        '/home/reports',
+        '/home/assets',
+        '/transactions',
+        '/transactions/flow',
+        '/transactions/transfers',
+        '/transactions/refunds',
+        '/plan',
+        '/plan/items',
+        '/plan/investments',
+        '/plan/goals',
+        '/plan/simulation',
+        '/data',
+        '/data/review',
+        '/ai',
+        '/ai/history',
+        '/design',
+      ];
+      nav(target && allowed.includes(target.split('?')[0]) ? target : '/home', { replace: true });
+    } catch (ex: any) {
+      if (ex?.status === 404 || ex?.code === 'NOT_FOUND') {
+        setPasskeyNote('Tài khoản này chưa liên kết Passkey trên máy chủ. Hãy đăng nhập bằng email + OTP rồi nhấn "Liên kết Passkey thiết bị này".');
+      } else {
+        setPasskeyNote(ex?.message || 'Chưa xác thực được Passkey. Vui lòng đăng nhập bằng email & OTP.');
+      }
+    }
+  };
+
+  const handleEnrollPasskey = async () => {
+    setPasskeyNote('');
+    try {
+      const res = await registerPasskey();
+      setPasskeyNote(`Đã liên kết Passkey chống phishing (${res.count} khóa hoạt động).`);
+    } catch (ex: any) {
+      setPasskeyNote(ex?.message || 'Không liên kết được Passkey trên trình duyệt này.');
     }
   };
 
@@ -899,17 +942,21 @@ function AuthScreen() {
             </div>
 
             {screen === 'login' && (
-              <>
-                <Button type="button" className="auth-passkey" onClick={() => void handlePasskey()}>
-                  <Fingerprint size={22} aria-hidden="true" />
-                  Đăng nhập bằng passkey
-                </Button>
-                {passkeyNote && (
-                  <p className="auth-passkey-note" role="status">
-                    {passkeyNote}
-                  </p>
-                )}
-              </>
+              <Button type="button" className="auth-passkey" onClick={() => void handlePasskey()}>
+                <Fingerprint size={22} aria-hidden="true" />
+                Đăng nhập bằng passkey
+              </Button>
+            )}
+            {!mock && user && (
+              <Button type="button" className="auth-passkey" onClick={() => void handleEnrollPasskey()}>
+                <Fingerprint size={22} aria-hidden="true" />
+                Liên kết Passkey thiết bị này
+              </Button>
+            )}
+            {passkeyNote && (screen === 'login' || (!mock && !!user)) && (
+              <p className="auth-passkey-note" role="status">
+                {passkeyNote}
+              </p>
             )}
           </div>
         </section>

@@ -1,75 +1,78 @@
-import {geminiConversation,type ConversationModel} from './conversation-model.ts';
-import {goldQuote,marketCollector} from './market-data.ts';
+import { geminiConversation, type ConversationModel } from './conversation-model.ts';
+import { goldQuote, marketCollector } from './market-data.ts';
 import Fastify from 'fastify';
 import { Pool } from 'pg';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import type { Config } from './config.ts';
-import { parse,reply,contract,revision,validator } from './contracts.ts';
-import { Identity } from './identity.ts';
-import { hashPassword } from './crypto.ts';
+import { parse, reply, contract, revision, validator, type Envelope } from './contracts.ts';
+
+import { Identity, sessionCookies } from './identity.ts';
+import { digest, hashPassword, open, seal } from './crypto.ts';
+import { issueWebAuthnChallengeDb, consumeWebAuthnChallengeDb, loadPasskeys, savePasskeys, syntheticCredentialId, verifyWebAuthnRegistration, verifyWebAuthnAssertion } from './webauthn.ts';
 import { unitOfWork } from './uow.ts';
-import { ApiError,fail } from './errors.ts';
-import { workspaceOperation,authorizeWorkspace } from './workspace.ts';
+import { ApiError, fail } from './errors.ts';
+import { workspaceOperation, authorizeWorkspace } from './workspace.ts';
 import { object } from './finance-store.ts';
-import { decodeScreenshot,recognizeScreenshot,type OcrResult } from './screenshot-ocr.ts';
-import { deviceOperation,renewCollector } from './devices.ts';
+import { decodeScreenshot, recognizeScreenshot, type OcrResult } from './screenshot-ocr.ts';
+import { deviceOperation, renewCollector } from './devices.ts';
 import { opsOperation } from './ops.ts';
-import { sessionOperation,redeemRecovery } from './sessions.ts';
+import { sessionOperation, redeemRecovery } from './sessions.ts';
 import type { Delivery } from './replay.ts';
-import { financeOperations,financeOperation } from './finance.ts';
-import { sourceOperations,sourceOperation,collectorOperation } from './sources.ts';
-import { businessOperations,businessOperation } from './business.ts';
-import { importOperations,importOperation } from './imports.ts';
+import { financeOperations, financeOperation } from './finance.ts';
+import { sourceOperations, sourceOperation, collectorOperation } from './sources.ts';
+import { businessOperations, businessOperation } from './business.ts';
+import { importOperations, importOperation } from './imports.ts';
 import { EngineInputError } from '../engine/exact.ts';
 import { businessRevision } from './business-contract.ts';
-import { assistantOperations,assistantOperation,prepareConversation,type PreparedConversation } from './assistant.ts';
-import { opsBusinessOperations,opsBusinessOperation } from './ops-business.ts';
+import { assistantOperations, assistantOperation, prepareConversation, type PreparedConversation } from './assistant.ts';
+import { opsBusinessOperations, opsBusinessOperation } from './ops-business.ts';
 import { opsRevision } from './ops-contract.ts';
-import { safeEvent,type SafeEvent } from './telemetry.ts';
+import { safeEvent, type SafeEvent } from './telemetry.ts';
 import { screenshotOperations } from './screenshot-contract.ts';
-import { screenshotOperation,type ScreenshotRecognizer } from './screenshots.ts';
+import { screenshotOperation, type ScreenshotRecognizer } from './screenshots.ts';
 export interface MailSink { send(mail: NonNullable<Delivery['mail']>): Promise<void>; }
-export const userOperations=['registerIdentity','signIn','verifyIdentityChallenge','verifyNativeIdentityChallenge','requestPasswordReset','resetIdentityPassword','getSession','listSessions','signOut','revokeSession','renewSession','renewNativeSession','requestOwnerReauthentication','verifyOwnerReauthentication','rotateOwnerRecoveryCodes','redeemOwnerRecoveryCode','listWorkspaces','createWorkspace','getWorkspace','listAccounts','getAccount','createAccount','archiveAccount','getCommandOutcome','requestDeviceEnrollment','registerDevice','listDevices','revokeDevice','requestCollectorCredentialChallenge','issueCollectorCredential','renewCollectorCredential'];
-export const opsOperations=['adminSignIn','adminSignOut','adminReauthenticate',...opsBusinessOperations];
+export const userOperations = ['registerIdentity', 'signIn', 'verifyIdentityChallenge', 'verifyNativeIdentityChallenge', 'requestPasswordReset', 'resetIdentityPassword', 'getSession', 'listSessions', 'signOut', 'revokeSession', 'renewSession', 'renewNativeSession', 'requestOwnerReauthentication', 'verifyOwnerReauthentication', 'rotateOwnerRecoveryCodes', 'redeemOwnerRecoveryCode', 'listWorkspaces', 'createWorkspace', 'getWorkspace', 'listAccounts', 'getAccount', 'createAccount', 'archiveAccount', 'getCommandOutcome', 'requestDeviceEnrollment', 'registerDevice', 'listDevices', 'revokeDevice', 'requestCollectorCredentialChallenge', 'issueCollectorCredential', 'renewCollectorCredential'];
+export const opsOperations = ['adminSignIn', 'adminSignOut', 'adminReauthenticate', ...opsBusinessOperations];
 userOperations.push(...financeOperations);
 userOperations.push(...sourceOperations);
-userOperations.push(...businessOperations,...importOperations);
+userOperations.push(...businessOperations, ...importOperations);
 userOperations.push(...assistantOperations);
 userOperations.push(...screenshotOperations);
-export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(event:SafeEvent)=>void=()=>{},ports:{recognizeScreenshot?:ScreenshotRecognizer;converse?:ConversationModel}={}) {
-  if(!['user','ops'].includes(config.profile))throw Error('WORKER_HAS_NO_PUBLIC_HTTP');
-  const app=Fastify({logger:false,bodyLimit:256*1024,trustProxy:false,requestTimeout:30000});
-  const httpRequestsTotal:Record<string,number>={};
-  app.addHook('onResponse',async(_req,res)=>{
-    const ev=safeEvent(config.profile,res.statusCode,res.elapsedTime);
-    const key=`${ev.profile}|${ev.statusClass}|${ev.latencyBucket}`;
-    httpRequestsTotal[key]=(httpRequestsTotal[key]??0)+1;
+export async function buildApp(config: Config, pool: Pool, mail: MailSink, telemetry: (event: SafeEvent) => void = () => { }, ports: { recognizeScreenshot?: ScreenshotRecognizer; converse?: ConversationModel } = {}) {
+  if (!['user', 'ops'].includes(config.profile)) throw Error('WORKER_HAS_NO_PUBLIC_HTTP');
+  const app = Fastify({ logger: false, bodyLimit: 256 * 1024, trustProxy: false, requestTimeout: 30000 });
+  const httpRequestsTotal: Record<string, number> = {};
+  app.addHook('onResponse', async (_req, res) => {
+    const ev = safeEvent(config.profile, res.statusCode, res.elapsedTime);
+    const key = `${ev.profile}|${ev.statusClass}|${ev.latencyBucket}`;
+    httpRequestsTotal[key] = (httpRequestsTotal[key] ?? 0) + 1;
     telemetry(ev);
   });
-  let businessPool:Pool|undefined;
-  if(config.profile==='ops') {
-    if(!config.opsBusinessDatabaseUrl)throw Error('OPS_BUSINESS_POOL_REQUIRED');
-    businessPool=new Pool({connectionString:config.opsBusinessDatabaseUrl,max:4,connectionTimeoutMillis:5000});
-    businessPool.on('error',()=>telemetry(safeEvent('ops',503,0)));
+  let businessPool: Pool | undefined;
+  if (config.profile === 'ops') {
+    if (!config.opsBusinessDatabaseUrl) throw Error('OPS_BUSINESS_POOL_REQUIRED');
+    businessPool = new Pool({ connectionString: config.opsBusinessDatabaseUrl, max: 4, connectionTimeoutMillis: 5000 });
+    businessPool.on('error', () => telemetry(safeEvent('ops', 503, 0)));
     try {
-      const authRole=(await pool.query(`SELECT r.rolsuper,r.rolbypassrls,r.rolcreaterole,r.rolcreatedb,r.rolreplication,pg_has_role(current_user,'fw_runtime_ops','member') AS member,pg_has_role(current_user,'fw_runtime_user','member') AS owner,pg_has_role(current_user,'fw_runtime_ops_business','member') AS business FROM pg_roles r WHERE rolname=current_user`)).rows[0];
-      if(!authRole?.member||authRole.rolsuper||authRole.rolbypassrls||authRole.rolcreaterole||authRole.rolcreatedb||authRole.rolreplication||authRole.owner||authRole.business)throw Error('OPS_AUTH_CAPABILITY_MISMATCH');
-      const role=(await businessPool.query(`SELECT r.rolsuper,r.rolbypassrls,r.rolcreaterole,r.rolcreatedb,r.rolreplication,pg_has_role(current_user,'fw_runtime_ops_business','member') AS member,pg_has_role(current_user,'fw_runtime_ops','member') AS auth,pg_has_role(current_user,'fw_runtime_user','member') AS owner FROM pg_roles r WHERE rolname=current_user`)).rows[0];
-      if(!role?.member||role.rolsuper||role.rolbypassrls||role.rolcreaterole||role.rolcreatedb||role.rolreplication||role.auth||role.owner)throw Error('OPS_BUSINESS_CAPABILITY_MISMATCH');
-      for(const candidate of [pool,businessPool]) {
-        const extra=(await candidate.query(`SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname IN('fw_runtime_ingestion','fw_runtime_market','fw_runtime_forecast','fw_runtime_agent','fw_runtime_retention') AND pg_has_role(current_user,oid,'member')) AS worker,has_schema_privilege(current_user,'fw_finance','USAGE') AS finance,has_schema_privilege(current_user,'fw_ops','CREATE') AS ddl`)).rows[0];
-        if(extra.worker||extra.finance||extra.ddl)throw Error('OPS_EXTRA_CAPABILITY_DENIED');
+      const authRole = (await pool.query(`SELECT r.rolsuper,r.rolbypassrls,r.rolcreaterole,r.rolcreatedb,r.rolreplication,pg_has_role(current_user,'fw_runtime_ops','member') AS member,pg_has_role(current_user,'fw_runtime_user','member') AS owner,pg_has_role(current_user,'fw_runtime_ops_business','member') AS business FROM pg_roles r WHERE rolname=current_user`)).rows[0];
+      if (!authRole?.member || authRole.rolsuper || authRole.rolbypassrls || authRole.rolcreaterole || authRole.rolcreatedb || authRole.rolreplication || authRole.owner || authRole.business) throw Error('OPS_AUTH_CAPABILITY_MISMATCH');
+      const role = (await businessPool.query(`SELECT r.rolsuper,r.rolbypassrls,r.rolcreaterole,r.rolcreatedb,r.rolreplication,pg_has_role(current_user,'fw_runtime_ops_business','member') AS member,pg_has_role(current_user,'fw_runtime_ops','member') AS auth,pg_has_role(current_user,'fw_runtime_user','member') AS owner FROM pg_roles r WHERE rolname=current_user`)).rows[0];
+      if (!role?.member || role.rolsuper || role.rolbypassrls || role.rolcreaterole || role.rolcreatedb || role.rolreplication || role.auth || role.owner) throw Error('OPS_BUSINESS_CAPABILITY_MISMATCH');
+      for (const candidate of [pool, businessPool]) {
+        const extra = (await candidate.query(`SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname IN('fw_runtime_ingestion','fw_runtime_market','fw_runtime_forecast','fw_runtime_agent','fw_runtime_retention') AND pg_has_role(current_user,oid,'member')) AS worker,has_schema_privilege(current_user,'fw_finance','USAGE') AS finance,has_schema_privilege(current_user,'fw_ops','CREATE') AS ddl`)).rows[0];
+        if (extra.worker || extra.finance || extra.ddl) throw Error('OPS_EXTRA_CAPABILITY_DENIED');
       }
-    }catch(e){await businessPool.end();throw e;}
-    app.addHook('onClose',async()=>{await businessPool!.end();});
+    } catch (e) { await businessPool.end(); throw e; }
+    app.addHook('onClose', async () => { await businessPool!.end(); });
   }
-  const prices=marketCollector();let marketTimer:ReturnType<typeof setInterval>|undefined;
-  if(config.mode==='production'&&config.profile==='user'){app.addHook('onReady',async()=>{void prices.refresh();marketTimer=setInterval(()=>{void prices.refresh();},30000);marketTimer.unref();});app.addHook('onClose',async()=>{if(marketTimer)clearInterval(marketTimer);});}
+  const prices = marketCollector(); let marketTimer: ReturnType<typeof setInterval> | undefined;
+  if (config.mode === 'production' && config.profile === 'user') { app.addHook('onReady', async () => { void prices.refresh(); marketTimer = setInterval(() => { void prices.refresh(); }, 30000); marketTimer.unref(); }); app.addHook('onClose', async () => { if (marketTimer) clearInterval(marketTimer); }); }
   let cachedOpsMeta: { at: number; data: any } | null = null;
   const runtimeStateDir = process.env.FW_SECRET_FILE ? dirname(process.env.FW_SECRET_FILE) : tmpdir();
-  const tagRulesFile = resolve(runtimeStateDir, 'tag-rules.json');
+  const dummy = await hashPassword('Synthetic dummy password only!'), identity = new Identity(config, dummy);
+  const endpointEnvelope = (mutation: boolean): Envelope => ({ contractVersion: '2.0.0', requestId: 'endpoint-auth', operationId: 'getSession', workspaceId: null, input: {}, mutation: mutation ? { idempotencyKey: 'endpoint-auth', expectedWorkspaceVersion: null, expectedObjectVersions: {}, previewToken: null } : null });
   app.options('*', async (req, res) => {
     if (req.headers.origin === config.origin) {
       res.header('Access-Control-Allow-Origin', config.origin)
@@ -79,11 +82,11 @@ export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(
     }
     return res.code(204).send();
   });
-  app.get('/health',async()=>{try {const r=await pool.query('SELECT * FROM fw_control.read_state()');return {healthy:!r.rows[0].locked&&!r.rows[0].maintenance};}catch{return {healthy:false};}});
-  app.get('/metrics',async(_req,res)=>{
-    let dbHealthy=0;
-    try{const r=await pool.query('SELECT * FROM fw_control.read_state()');dbHealthy=!r.rows[0].locked&&!r.rows[0].maintenance?1:0;}catch{dbHealthy=0;}
-    const lines=[
+  app.get('/health', async () => { try { const r = await pool.query('SELECT * FROM fw_control.read_state()'); return { healthy: !r.rows[0].locked && !r.rows[0].maintenance }; } catch { return { healthy: false }; } });
+  app.get('/metrics', async (_req, res) => {
+    let dbHealthy = 0;
+    try { const r = await pool.query('SELECT * FROM fw_control.read_state()'); dbHealthy = !r.rows[0].locked && !r.rows[0].maintenance ? 1 : 0; } catch { dbHealthy = 0; }
+    const lines = [
       '# HELP finweave_up FinWeave backend process availability (1 = up)',
       '# TYPE finweave_up gauge',
       'finweave_up 1',
@@ -99,8 +102,8 @@ export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(
       '# HELP finweave_http_requests_total Total HTTP responses grouped by profile, status_class, and latency_bucket',
       '# TYPE finweave_http_requests_total counter',
     ];
-    for(const [key,count] of Object.entries(httpRequestsTotal)){
-      const [profile,statusClass,latencyBucket]=key.split('|');
+    for (const [key, count] of Object.entries(httpRequestsTotal)) {
+      const [profile, statusClass, latencyBucket] = key.split('|');
       lines.push(`finweave_http_requests_total{profile="${profile}",status_class="${statusClass}",latency_bucket="${latencyBucket}"} ${count}`);
     }
     if (config.profile === 'ops') {
@@ -111,7 +114,7 @@ export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(
           const r = await (businessPool ?? pool).query('SELECT fw_ops.metadata() AS data');
           metaData = r.rows[0]?.data;
           if (metaData) cachedOpsMeta = { at: now, data: metaData };
-        } catch {}
+        } catch { }
       }
       if (metaData) {
         const jobCounts: Record<string, number> = {};
@@ -157,12 +160,30 @@ export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(
         }
       }
     }
-    return res.header('Content-Type','text/plain; version=0.0.4; charset=utf-8').send(lines.join('\n')+'\n');
+    return res.header('Content-Type', 'text/plain; version=0.0.4; charset=utf-8').send(lines.join('\n') + '\n');
   });
-  app.get('/v2/market/gold',async(req,res)=>{const q=req.query as any;try{return await goldQuote(String(q?.brand??'PNJ'),String(q?.product??'ring'),String(q?.zone??'00'));}catch{return res.code(503).send({message:'Chưa lấy được bảng giá chính thức cho sản phẩm này.'});}});
-  app.get('/v2/market/stock',async(req,res)=>{const symbol=String((req.query as any)?.symbol??'').toUpperCase();if(!/^[A-Z0-9]{3,5}$/.test(symbol))return res.code(400).send({message:'Mã cổ phiếu không hợp lệ.'});try{const {stockQuotes}=await import('./market-data.ts');const quote=(await stockQuotes([symbol]))[0];if(!quote)return res.code(404).send({message:'Chưa có báo giá mã này.'});return quote;}catch{return res.code(503).send({message:'Chưa lấy được dữ liệu VNDIRECT.'});}});
-  app.get('/v2/market/live',async()=>prices.refresh());
-  app.get('/v2/tag-rules', async () => {
+  app.get('/v2/market/gold', async (req, res) => { const q = req.query as any; try { return await goldQuote(String(q?.brand ?? 'PNJ'), String(q?.product ?? 'ring'), String(q?.zone ?? '00')); } catch { return res.code(503).send({ message: 'Chưa lấy được bảng giá chính thức cho sản phẩm này.' }); } });
+  app.get('/v2/market/stock', async (req, res) => { const symbol = String((req.query as any)?.symbol ?? '').toUpperCase(); if (!/^[A-Z0-9]{3,5}$/.test(symbol)) return res.code(400).send({ message: 'Mã cổ phiếu không hợp lệ.' }); try { const { stockQuotes } = await import('./market-data.ts'); const quote = (await stockQuotes([symbol]))[0]; if (!quote) return res.code(404).send({ message: 'Chưa có báo giá mã này.' }); return quote; } catch { return res.code(503).send({ message: 'Chưa lấy được dữ liệu VNDIRECT.' }); } });
+  app.get('/v2/market/live', async () => prices.refresh());
+  app.get('/v2/tag-rules', async (http) => {
+    if (config.profile !== 'user' || (http.headers.origin !== undefined && http.headers.origin !== config.origin)) fail('FORBIDDEN', 403);
+    const { actor, sealed } = await unitOfWork(pool, async tx => {
+      const a = await identity.actor(tx, endpointEnvelope(false), http);
+      const row = await tx.one(
+        "SELECT body FROM fw_auth.replays WHERE scope=$1 AND operation='tag_rules' AND key='v1'",
+        ['tag-rules:' + a.identity.id],
+      );
+      return { actor: a, sealed: typeof row?.body === 'string' ? row.body : null };
+    });
+    if (sealed) {
+      try {
+        const parsed = open<unknown[]>(config.replayKey, sealed, 'tag-rules:' + actor.identity.id);
+        return { rules: Array.isArray(parsed) ? parsed : [] };
+      } catch {
+        // Fallback to local file below if sealed replay envelope is unreadable
+      }
+    }
+    const tagRulesFile = resolve(runtimeStateDir, `tag-rules-${actor.identity.id}.json`);
     try {
       const raw = await readFile(tagRulesFile, 'utf8');
       const parsed = JSON.parse(raw);
@@ -172,11 +193,23 @@ export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(
     }
   });
   app.put('/v2/tag-rules', async (http) => {
-    if (http.headers.origin && http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
-    const body = http.body as { rules?: unknown[] };
-    const rules = Array.isArray(body?.rules) ? body.rules.slice(0, 200) : [];
+    if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    const { actor, rules } = await unitOfWork(pool, async tx => {
+      const a = await identity.actor(tx, endpointEnvelope(true), http);
+      const body = http.body as { rules?: unknown[] };
+      if (!Array.isArray(body?.rules)) fail('BAD_REQUEST', 400);
+      const nextRules = body.rules.slice(0, 200);
+      const sealed = seal(config.replayKey, nextRules, 'tag-rules:' + a.identity.id);
+      const dig = digest(config.pepper, 'tag-rules', sealed);
+      await tx.query(
+        "INSERT INTO fw_auth.replays(scope,operation,key,digest,body,expires_at) VALUES($1,'tag_rules','v1',$2,$3,'9999-12-31T23:59:59.000Z') ON CONFLICT(scope,operation,key) DO UPDATE SET digest=excluded.digest,body=excluded.body,expires_at=excluded.expires_at",
+        ['tag-rules:' + a.identity.id, dig, sealed],
+      );
+      return { actor: a, rules: nextRules };
+    });
     await mkdir(runtimeStateDir, { recursive: true });
-    await writeFile(tagRulesFile, JSON.stringify(rules, null, 2));
+    const tagRulesFile = resolve(runtimeStateDir, `tag-rules-${actor.identity.id}.json`);
+    await writeFile(tagRulesFile, JSON.stringify(rules, null, 2), { mode: 0o600 });
     return { saved: true, count: rules.length };
   });
   const geminiModels = ['gemini-3.1-flash-lite-preview', 'gemini-3-flash-preview', 'gemini-3.8-flash', 'gemini-2.5-flash'] as const;
@@ -186,13 +219,14 @@ export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(
       .filter((part) => part !== 'preview')
       .map((part) => (part === 'gemini' ? 'Gemini' : part === 'flash' ? 'Flash' : part === 'lite' ? 'Lite' : part === 'latest' ? 'Latest' : part))
       .join(' ');
-  const isAllowedOrigin = (reqOrigin: string | undefined) => {
-    if (!reqOrigin || reqOrigin === config.origin) return true;
-    const isLoopback = (value: string) => /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(value);
-    return isLoopback(config.origin) && isLoopback(reqOrigin);
-  };
   app.post('/v2/ai/chat', async (http, res) => {
-    if (!isAllowedOrigin(http.headers.origin)) fail('FORBIDDEN', 403);
+    if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    await unitOfWork(pool, async tx => {
+      const actor = await identity.actor(tx, endpointEnvelope(true), http);
+      const limited = await identity.rate(tx, 'ai-proxy:' + actor.identity.id, 10, 60);
+      if (limited) throw limited;
+      return actor.identity.id;
+    });
     const body = http.body as { question?: string; groundedContext?: string };
     const question = String(body?.question || '').trim().slice(0, 2000);
     const groundedContext = String(body?.groundedContext || '').trim().slice(0, 6000);
@@ -205,9 +239,9 @@ export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(
     let allTimedOut = true;
     for (const model of geminiModels) {
       try {
-        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`, {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
           body: JSON.stringify({
             contents: [{ role: 'user', parts: [{ text: prompt }] }],
             generationConfig: { temperature: 0.25, maxOutputTokens: 700 },
@@ -239,6 +273,100 @@ export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(
     }
     return res.code(allTimedOut ? 504 : 502).send({ available: false, upstreamStatus: lastStatus, message: lastError });
   });
+  app.post('/v2/webauthn/register/options', async (http) => {
+    if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    return unitOfWork(pool, async tx => {
+      const actor = await identity.actor(tx, endpointEnvelope(true), http);
+      const limited = await identity.rate(tx, 'webauthn-reg:' + actor.identity.id, 10, 900);
+      if (limited) throw limited;
+      const existing = await loadPasskeys(tx, runtimeStateDir, config.replayKey, config.profile, actor.identity.id, actor.identity.epoch);
+      const issued = await issueWebAuthnChallengeDb(tx, config.pepper, 'register', actor.identity.id, actor.identity.epoch, false);
+      return {
+        challengeId: issued.challengeId,
+        challenge: issued.challenge,
+        rp: { name: 'FinWeave', id: new URL(config.origin).hostname },
+        user: { id: actor.identity.id, email: actor.identity.email, name: actor.identity.name },
+        pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+        timeout: 60000,
+        authenticatorSelection: { userVerification: 'required', residentKey: 'preferred' },
+        excludeCredentials: existing.map(r => ({ type: 'public-key', id: r.credentialId })),
+      };
+    });
+  });
+  app.post('/v2/webauthn/register/verify', async (http) => {
+    if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    const body = (http.body ?? {}) as Record<string, unknown>;
+    return unitOfWork(pool, async tx => {
+      const actor = await identity.actor(tx, endpointEnvelope(true), http);
+      const pending = await consumeWebAuthnChallengeDb(tx, body.challengeId, 'register');
+      if (pending.synthetic || pending.subjectId !== actor.identity.id || pending.epoch !== actor.identity.epoch) {
+        fail('CHALLENGE_INVALID', 401);
+      }
+      const record = verifyWebAuthnRegistration(body, pending.challenge, config.origin, actor.identity.epoch);
+      const existing = await loadPasskeys(tx, runtimeStateDir, config.replayKey, config.profile, actor.identity.id, actor.identity.epoch);
+      const updated = [...existing.filter(r => r.credentialId !== record.credentialId), record];
+      await savePasskeys(tx, runtimeStateDir, config.replayKey, config.pepper, config.profile, actor.identity.id, actor.identity.epoch, updated);
+      return { registered: true, credentialId: record.credentialId, count: updated.length };
+    });
+  });
+  app.post('/v2/webauthn/authenticate/options', async (http) => {
+    if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    const body = (http.body ?? {}) as { email?: unknown };
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    if (!/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(email)) fail('BAD_REQUEST', 400);
+    return unitOfWork(pool, async tx => {
+      await identity.control(tx);
+      const limited = await identity.rate(tx, 'webauthn-auth:' + email, 10, 900);
+      if (limited) throw limited;
+      const row = await tx.one('SELECT id, epoch, state FROM fw_auth.identities WHERE email=$1', [email]);
+      const records = row && row.state === 'active'
+        ? await loadPasskeys(tx, runtimeStateDir, config.replayKey, config.profile, row.id, row.epoch)
+        : [];
+      const synthetic = !row || row.state !== 'active' || records.length === 0;
+      const issued = await issueWebAuthnChallengeDb(
+        tx,
+        config.pepper,
+        'authenticate',
+        synthetic ? null : row.id,
+        synthetic ? 0 : row.epoch,
+        synthetic,
+      );
+      return {
+        challengeId: issued.challengeId,
+        challenge: issued.challenge,
+        rpId: new URL(config.origin).hostname,
+        allowCredentials: synthetic
+          ? [{ type: 'public-key', id: syntheticCredentialId(config.pepper, email) }]
+          : records.map(r => ({ type: 'public-key', id: r.credentialId })),
+        timeout: 60000,
+        userVerification: 'required',
+      };
+    });
+  });
+  app.post('/v2/webauthn/authenticate/verify', async (http, res) => {
+    if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    const body = (http.body ?? {}) as Record<string, unknown>;
+    const delivery = await unitOfWork(pool, async tx => {
+      const recovery = await identity.control(tx);
+      const prefix = http.ip.includes('.') ? http.ip.split('.').slice(0, 3).join('.') : http.ip.split(':').slice(0, 4).join(':');
+      const limited = await identity.rate(tx, 'ip:' + prefix, 30);
+      if (limited) throw limited;
+      const pending = await consumeWebAuthnChallengeDb(tx, body.challengeId, 'authenticate');
+      if (pending.synthetic || !pending.subjectId) fail('CHALLENGE_INVALID', 401);
+      const row = await tx.one('SELECT * FROM fw_auth.identities WHERE id=$1 FOR UPDATE', [pending.subjectId]);
+      if (!row || row.state !== 'active' || row.epoch !== pending.epoch) fail('CHALLENGE_INVALID', 401);
+      const records = await loadPasskeys(tx, runtimeStateDir, config.replayKey, config.profile, row.id, row.epoch);
+      const idx = records.findIndex(r => r.credentialId === body.credentialId);
+      if (idx < 0) fail('CHALLENGE_INVALID', 401);
+      const target = records[idx]!;
+      const newSignCount = verifyWebAuthnAssertion(body, pending.challenge, config.origin, target);
+      const updated = records.map((r, i) => (i === idx ? { ...r, signCount: newSignCount } : r));
+      await savePasskeys(tx, runtimeStateDir, config.replayKey, config.pepper, config.profile, row.id, row.epoch, updated);
+      return await identity.issue(tx, row, recovery, null);
+    });
+    if (delivery.cookies) res.header('Set-Cookie', delivery.cookies);
+    return delivery.data;
+  });
   app.get('/v2/dev/latest-otp', async (_http, res) => {
     if (config.mode === 'production' || !config.local) return res.code(404).send({ available: false });
     try {
@@ -249,113 +377,115 @@ export async function buildApp(config:Config,pool:Pool,mail:MailSink,telemetry:(
       return res.code(200).send({ available: false });
     }
   });
-  const dummy=await hashPassword('Synthetic dummy password only!'),identity=new Identity(config,dummy);
-  app.addHook('onSend',async(req,res,payload)=>{
-    res.header('Cache-Control','no-store').header('X-FW-Contract-Revision',revision).header('X-FW-Business-Revision',businessRevision).header('X-FW-Assistant-Revision','FW-ASSISTANT-002').header('X-FW-Ops-Revision',opsRevision);
-    if(req.headers.origin===config.origin){res.header('Access-Control-Allow-Origin',config.origin).header('Access-Control-Allow-Credentials','true').header('Vary','Origin');}
+  app.addHook('onSend', async (req, res, payload) => {
+    res.header('Cache-Control', 'no-store').header('X-FW-Contract-Revision', revision).header('X-FW-Business-Revision', businessRevision).header('X-FW-Assistant-Revision', 'FW-ASSISTANT-002').header('X-FW-Ops-Revision', opsRevision);
+    if (req.headers.origin === config.origin) { res.header('Access-Control-Allow-Origin', config.origin).header('Access-Control-Allow-Credentials', 'true').header('Vary', 'Origin'); }
     return payload;
   });
-  app.setErrorHandler((error,request,res)=>{
-    if((request.body as any)?.operationId==='sendAssistantMessage'){
-      const internal=error as any,code=String(internal.code??'');
-      const frames=String(internal.stack??'').split('\n').slice(1,4).map(line=>line.match(/([a-zA-Z0-9_-]+\.ts:\d+:\d+)/)?.[1]??'runtime');
-      console.error(JSON.stringify({safeCode:'CHAT_REQUEST_FAILED',requestId:/^[A-Za-z0-9_-]{1,80}$/.test(String((request.body as any)?.requestId??''))?(request.body as any).requestId:'invalid_request',stage:(request as any).fwChatStage??'validation',kind:internal.name,code:/^[A-Z0-9_]{1,80}$/.test(code)?code:null,responseContract:String(internal.message??'').startsWith('RESPONSE_CONTRACT:'),frames}));
+  app.setErrorHandler((error, request, res) => {
+    if ((request.body as any)?.operationId === 'sendAssistantMessage') {
+      const internal = error as any, code = String(internal.code ?? '');
+      const frames = String(internal.stack ?? '').split('\n').slice(1, 4).map(line => line.match(/([a-zA-Z0-9_-]+\.ts:\d+:\d+)/)?.[1] ?? 'runtime');
+      console.error(JSON.stringify({ safeCode: 'CHAT_REQUEST_FAILED', requestId: /^[A-Za-z0-9_-]{1,80}$/.test(String((request.body as any)?.requestId ?? '')) ? (request.body as any).requestId : 'invalid_request', stage: (request as any).fwChatStage ?? 'validation', kind: internal.name, code: /^[A-Z0-9_]{1,80}$/.test(code) ? code : null, responseContract: String(internal.message ?? '').startsWith('RESPONSE_CONTRACT:'), frames }));
     }
-    const e=error instanceof ApiError?error:error instanceof EngineInputError?new ApiError('VALIDATION',400):new ApiError((error as any).code==='FST_ERR_CTP_BODY_TOO_LARGE'?'PAYLOAD_TOO_LARGE':(error as any).statusCode===415?'UNSUPPORTED_MEDIA_TYPE':(error as any).statusCode===400?'BAD_REQUEST':'SERVICE_UNAVAILABLE',(error as any).statusCode===413?413:(error as any).statusCode===415?415:(error as any).statusCode===400?400:503);
-    if((request.body as any)?.operationId==='opsGetCommandOutcome'&&e.status===503)e.outcome='unknown';
-    const requestId=(request.body as any)?.requestId;
-    const body={contractVersion:'2.0.0',requestId:typeof requestId==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(requestId)?requestId:'invalid_request',workspaceVersion:null,code:e.code,message:e.message,retryable:e.status===503||e.status===429,retryAfterSeconds:e.status===429?60:null,fieldErrors:[],outcome:e.outcome,...(e.resultRef?{resultRef:e.resultRef}:{})};
-    if(e.itemErrors)Object.assign(body,{itemErrors:e.itemErrors});
-    if(!validator('Error')(body))throw Error('INVALID_ERROR_ENVELOPE');
+    const e = error instanceof ApiError ? error : error instanceof EngineInputError ? new ApiError('VALIDATION', 400) : new ApiError((error as any).code === 'FST_ERR_CTP_BODY_TOO_LARGE' ? 'PAYLOAD_TOO_LARGE' : (error as any).statusCode === 415 ? 'UNSUPPORTED_MEDIA_TYPE' : (error as any).statusCode === 400 ? 'BAD_REQUEST' : 'SERVICE_UNAVAILABLE', (error as any).statusCode === 413 ? 413 : (error as any).statusCode === 415 ? 415 : (error as any).statusCode === 400 ? 400 : 503);
+    if ((request.body as any)?.operationId === 'opsGetCommandOutcome' && e.status === 503) e.outcome = 'unknown';
+    const requestId = (request.body as any)?.requestId;
+    const body = { contractVersion: '2.0.0', requestId: typeof requestId === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(requestId) ? requestId : 'invalid_request', workspaceVersion: null, code: e.code, message: e.message, retryable: e.status === 503 || e.status === 429, retryAfterSeconds: e.status === 429 ? 60 : null, fieldErrors: [], outcome: e.outcome, ...(e.resultRef ? { resultRef: e.resultRef } : {}) };
+    if (e.itemErrors) Object.assign(body, { itemErrors: e.itemErrors });
+    if (!validator('Error')(body)) throw Error('INVALID_ERROR_ENVELOPE');
+    if (['signOut', 'adminSignOut'].includes((request.body as any)?.operationId) && e.status === 401) {
+      res.header('Set-Cookie', sessionCookies('', '', (request.body as any)?.operationId === 'adminSignOut', config.origin.startsWith('https://')));
+    }
     res.code(e.status).send(body);
   });
-  app.setNotFoundHandler(()=>{fail('NOT_FOUND',404);});
-  for(const op of config.profile==='user'?userOperations:opsOperations) {
-    const path=Object.entries(contract.paths).find(([,value]:any)=>value.post?.operationId===op)?.[0];
-    if(!path)throw Error('MISSING_OPERATION:'+op);
-    app.post(path,async(http,res)=>{
-      if(http.headers['x-fw-contract-revision']!==revision)fail('CONTRACT_VERSION_UNSUPPORTED',400);
-      if(!String(http.headers['content-type']).startsWith('application/json'))fail('UNSUPPORTED_MEDIA_TYPE',415);
-      const req=parse(op,http.body);
-      const browser=!!http.headers.cookie||http.headers['x-fw-client']==='web'||config.profile==='ops'||['verifyIdentityChallenge','requestPasswordReset','resetIdentityPassword','redeemOwnerRecoveryCode'].includes(op);
-      if(op==='verifyNativeIdentityChallenge'&&http.headers['x-fw-client']!=='android')fail('BAD_REQUEST');
-      if(['registerIdentity','signIn','verifyIdentityChallenge','verifyNativeIdentityChallenge'].includes(op)&&http.headers.authorization)fail('UNAUTHENTICATED',401);
-      if(browser) {
-        if(http.headers.origin!==config.origin)fail('FORBIDDEN',403);
-      } else if(http.headers.origin!==undefined)fail('FORBIDDEN',403);
-      const opsBusiness=config.profile==='ops'&&opsBusinessOperations.includes(op);
-      let conversation:(PreparedConversation & {reply:Awaited<ReturnType<ConversationModel>>})|undefined;
-      if(config.profile==='user'&&op==='sendAssistantMessage'&&(config.mode==='production'||ports.converse)){
-        (http as any).fwChatStage='admission';
-        const captured=await unitOfWork(pool,async tx=>{const actor=await identity.actor(tx,req,http);const prepared=await prepareConversation(tx,config,actor,req);if(!prepared)return null;const limited=await identity.rate(tx,'chat:'+actor.identity.id,20,60);if(limited)throw limited;return prepared;});
-        (http as any).fwChatStage='model';
-        if(captured)conversation={...captured,reply:await (ports.converse??geminiConversation)(captured.packet)};
+  app.setNotFoundHandler(() => { fail('NOT_FOUND', 404); });
+  for (const op of config.profile === 'user' ? userOperations : opsOperations) {
+    const path = Object.entries(contract.paths).find(([, value]: any) => value.post?.operationId === op)?.[0];
+    if (!path) throw Error('MISSING_OPERATION:' + op);
+    app.post(path, async (http, res) => {
+      if (http.headers['x-fw-contract-revision'] !== revision) fail('CONTRACT_VERSION_UNSUPPORTED', 400);
+      if (!String(http.headers['content-type']).startsWith('application/json')) fail('UNSUPPORTED_MEDIA_TYPE', 415);
+      const req = parse(op, http.body);
+      const browser = !!http.headers.cookie || http.headers['x-fw-client'] === 'web' || config.profile === 'ops' || ['verifyIdentityChallenge', 'requestPasswordReset', 'resetIdentityPassword', 'redeemOwnerRecoveryCode'].includes(op);
+      if (op === 'verifyNativeIdentityChallenge' && http.headers['x-fw-client'] !== 'android') fail('BAD_REQUEST');
+      if (['registerIdentity', 'signIn', 'verifyIdentityChallenge', 'verifyNativeIdentityChallenge'].includes(op) && http.headers.authorization) fail('UNAUTHENTICATED', 401);
+      if (browser) {
+        if (http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+      } else if (http.headers.origin !== undefined) fail('FORBIDDEN', 403);
+      const opsBusiness = config.profile === 'ops' && opsBusinessOperations.includes(op);
+      let conversation: (PreparedConversation & { reply: Awaited<ReturnType<ConversationModel>> }) | undefined;
+      if (config.profile === 'user' && op === 'sendAssistantMessage' && (config.mode === 'production' || ports.converse)) {
+        (http as any).fwChatStage = 'admission';
+        const captured = await unitOfWork(pool, async tx => { const actor = await identity.actor(tx, req, http); const prepared = await prepareConversation(tx, config, actor, req); if (!prepared) return null; const limited = await identity.rate(tx, 'chat:' + actor.identity.id, 20, 60); if (limited) throw limited; return prepared; });
+        (http as any).fwChatStage = 'model';
+        if (captured) conversation = { ...captured, reply: await (ports.converse ?? geminiConversation)(captured.packet) };
       }
-      let recognized:OcrResult|undefined;
-      if(config.profile==='user'&&op==='scanScreenshot'){
+      let recognized: OcrResult | undefined;
+      if (config.profile === 'user' && op === 'scanScreenshot') {
         // Authorize and charge admission before external OCR, then reauthorize before persisting.
-        const admission=await unitOfWork(pool,async tx=>{
-          const actor=await identity.actor(tx,req,http);
-          const w=await authorizeWorkspace(tx,actor,req);
-          const account=await object(tx,w.id,'accounts',req.input.accountId);
-          if(account.payload.archived)fail('ACTION_NOT_ALLOWED');
-          const limited=await identity.rate(tx,'screenshot:'+actor.identity.id,30,900);
-          return limited??decodeScreenshot(req.input.imageBase64,req.input.mimeType);
+        const admission = await unitOfWork(pool, async tx => {
+          const actor = await identity.actor(tx, req, http);
+          const w = await authorizeWorkspace(tx, actor, req);
+          const account = await object(tx, w.id, 'accounts', req.input.accountId);
+          if (account.payload.archived) fail('ACTION_NOT_ALLOWED');
+          const limited = await identity.rate(tx, 'screenshot:' + actor.identity.id, 30, 900);
+          return limited ?? decodeScreenshot(req.input.imageBase64, req.input.mimeType);
         });
-        if(admission instanceof ApiError)throw admission;
-        recognized=await (ports.recognizeScreenshot??recognizeScreenshot)(admission);
+        if (admission instanceof ApiError) throw admission;
+        recognized = await (ports.recognizeScreenshot ?? recognizeScreenshot)(admission);
       }
-      if(op==='sendAssistantMessage')(http as any).fwChatStage='persist';
-      const result=await unitOfWork(opsBusiness?businessPool!:pool,async tx=>{
+      if (op === 'sendAssistantMessage') (http as any).fwChatStage = 'persist';
+      const result = await unitOfWork(opsBusiness ? businessPool! : pool, async tx => {
         // Share lock serializes maintenance with admission through COMMIT.
         // Denial/reset/revoke workflows remain available; backup/witness/erase are host ports.
         {
-          const control=await tx.one('SELECT * FROM fw_control.read_state()');
-          const denial=['signOut','revokeSession','revokeDevice','adminSignOut','requestPasswordReset','resetIdentityPassword','redeemOwnerRecoveryCode'];
-          if(control!.maintenance&&req.mutation&&!denial.includes(op))fail('SERVICE_UNAVAILABLE',503);
+          const control = await tx.one('SELECT * FROM fw_control.read_state()');
+          const denial = ['signOut', 'revokeSession', 'revokeDevice', 'adminSignOut', 'requestPasswordReset', 'resetIdentityPassword', 'redeemOwnerRecoveryCode'];
+          if (control!.maintenance && req.mutation && !denial.includes(op)) fail('SERVICE_UNAVAILABLE', 503);
         }
-        let delivery:Delivery|ApiError;
-        if(config.profile==='user'&&['registerIdentity','signIn','verifyIdentityChallenge','verifyNativeIdentityChallenge','requestPasswordReset','resetIdentityPassword','redeemOwnerRecoveryCode'].includes(op)) {
-          const prefix=http.ip.includes('.')?http.ip.split('.').slice(0,3).join('.'):http.ip.split(':').slice(0,4).join(':');
-          const limited=await identity.rate(tx,'ip:'+prefix,30);if(limited)return limited;
+        let delivery: Delivery | ApiError;
+        if (config.profile === 'user' && ['registerIdentity', 'signIn', 'verifyIdentityChallenge', 'verifyNativeIdentityChallenge', 'requestPasswordReset', 'resetIdentityPassword', 'redeemOwnerRecoveryCode'].includes(op)) {
+          const prefix = http.ip.includes('.') ? http.ip.split('.').slice(0, 3).join('.') : http.ip.split(':').slice(0, 4).join(':');
+          const limited = await identity.rate(tx, 'ip:' + prefix, 30); if (limited) return limited;
         }
-        if(opsBusiness)delivery=await opsBusinessOperation(tx,config,req,http);
-        else if(config.profile==='ops')delivery=await opsOperation(tx,config,req,http,dummy);
-        else if(['registerIdentity','signIn'].includes(op))delivery=await identity.start(tx,req,http);
-        else if(['verifyIdentityChallenge','verifyNativeIdentityChallenge'].includes(op))delivery=await identity.verify(tx,req,http);
-        else if(op==='requestPasswordReset')delivery=await identity.resetRequest(tx,req);
-        else if(op==='resetIdentityPassword')delivery=await identity.reset(tx,req);
-        else if(op==='renewNativeSession')delivery=await identity.renew(tx,req,http);
-        else if(op==='renewCollectorCredential')delivery=await renewCollector(tx,identity,req,http);
-        else if(['ingestNotifications','reconcileReceipts'].includes(op))delivery=await collectorOperation(tx,identity,req,http);
-        else if(op==='redeemOwnerRecoveryCode')delivery=await redeemRecovery(tx,identity,req);
+        if (opsBusiness) delivery = await opsBusinessOperation(tx, config, req, http);
+        else if (config.profile === 'ops') delivery = await opsOperation(tx, config, req, http, dummy);
+        else if (['registerIdentity', 'signIn'].includes(op)) delivery = await identity.start(tx, req, http);
+        else if (['verifyIdentityChallenge', 'verifyNativeIdentityChallenge'].includes(op)) delivery = await identity.verify(tx, req, http);
+        else if (op === 'requestPasswordReset') delivery = await identity.resetRequest(tx, req);
+        else if (op === 'resetIdentityPassword') delivery = await identity.reset(tx, req);
+        else if (op === 'renewNativeSession') delivery = await identity.renew(tx, req, http);
+        else if (op === 'renewCollectorCredential') delivery = await renewCollector(tx, identity, req, http);
+        else if (['ingestNotifications', 'reconcileReceipts'].includes(op)) delivery = await collectorOperation(tx, identity, req, http);
+        else if (op === 'redeemOwnerRecoveryCode') delivery = await redeemRecovery(tx, identity, req);
         else {
-          const actor=await identity.actor(tx,req,http);
-          if(['requestOwnerReauthentication','verifyOwnerReauthentication'].includes(op))delivery=await identity.reauth(tx,req,actor);
-          else if(['requestDeviceEnrollment','registerDevice','listDevices','revokeDevice','requestCollectorCredentialChallenge','issueCollectorCredential'].includes(op))delivery=await deviceOperation(tx,identity,actor,req);
-          else if(screenshotOperations.includes(op)){
-            delivery=await screenshotOperation(tx,config,actor,req,recognized?async()=>recognized!:ports.recognizeScreenshot);
+          const actor = await identity.actor(tx, req, http);
+          if (['requestOwnerReauthentication', 'verifyOwnerReauthentication'].includes(op)) delivery = await identity.reauth(tx, req, actor);
+          else if (['requestDeviceEnrollment', 'registerDevice', 'listDevices', 'revokeDevice', 'requestCollectorCredentialChallenge', 'issueCollectorCredential'].includes(op)) delivery = await deviceOperation(tx, identity, actor, req);
+          else if (screenshotOperations.includes(op)) {
+            delivery = await screenshotOperation(tx, config, actor, req, recognized ? async () => recognized! : ports.recognizeScreenshot);
           }
-          else if(financeOperations.includes(op))delivery=await financeOperation(tx,config,actor,req);
-          else if(businessOperations.includes(op))delivery=await businessOperation(tx,config,actor,req);
-          else if(importOperations.includes(op))delivery=await importOperation(tx,config,actor,req);
-          else if(assistantOperations.includes(op))delivery=await assistantOperation(tx,config,actor,req,conversation);
-          else if(sourceOperations.includes(op))delivery=await sourceOperation(tx,config,actor,req);
-          else if(['createWorkspace','listWorkspaces','getWorkspace','listAccounts','getAccount','createAccount','archiveAccount','getCommandOutcome'].includes(op))delivery=await workspaceOperation(tx,config,actor,req);
-          else delivery=await sessionOperation(tx,identity,actor,req,http);
-          if(!(delivery instanceof ApiError)&&req.mutation&&actor.session.kind==='web'&&!['renewSession','signOut'].includes(op)) {
-            await tx.query("UPDATE fw_auth.sessions SET idle_at=least(absolute_at,clock_timestamp()+interval '30 minutes'),expires_at=least(absolute_at,clock_timestamp()+interval '30 minutes') WHERE id=$1 AND NOT revoked",[actor.session.id]);
+          else if (financeOperations.includes(op)) delivery = await financeOperation(tx, config, actor, req);
+          else if (businessOperations.includes(op)) delivery = await businessOperation(tx, config, actor, req);
+          else if (importOperations.includes(op)) delivery = await importOperation(tx, config, actor, req);
+          else if (assistantOperations.includes(op)) delivery = await assistantOperation(tx, config, actor, req, conversation);
+          else if (sourceOperations.includes(op)) delivery = await sourceOperation(tx, config, actor, req);
+          else if (['createWorkspace', 'listWorkspaces', 'getWorkspace', 'listAccounts', 'getAccount', 'createAccount', 'archiveAccount', 'getCommandOutcome'].includes(op)) delivery = await workspaceOperation(tx, config, actor, req);
+          else delivery = await sessionOperation(tx, identity, actor, req, http);
+          if (!(delivery instanceof ApiError) && req.mutation && actor.session.kind === 'web' && !['renewSession', 'signOut'].includes(op)) {
+            await tx.query("UPDATE fw_auth.sessions SET idle_at=least(absolute_at,clock_timestamp()+interval '30 minutes'),expires_at=least(absolute_at,clock_timestamp()+interval '30 minutes') WHERE id=$1 AND NOT revoked", [actor.session.id]);
           }
         }
-        if(delivery instanceof ApiError)return delivery;
+        if (delivery instanceof ApiError) return delivery;
         // Validate response BEFORE commit, so serializer/schema failures never hide a committed effect.
-        return {...delivery,body:reply(op,req,delivery.data,delivery.version??null)};
-      },opsBusiness);
-      if(result instanceof ApiError)throw result;
-      if(result.mail)await mail.send(result.mail); // Send after commit. A retry reuses the encrypted delivery and provider key.
-      if(result.cookies)res.header('Set-Cookie',result.cookies);
-      if(['ingestNotifications','startForecastRun','confirmImport'].includes(op))res.code(202);
-      if(op==='opsConfirmAction')res.code(202);
+        return { ...delivery, body: reply(op, req, delivery.data, delivery.version ?? null) };
+      }, opsBusiness);
+      if (result instanceof ApiError) throw result;
+      if (result.mail) await mail.send(result.mail); // Send after commit. A retry reuses the encrypted delivery and provider key.
+      if (result.cookies) res.header('Set-Cookie', result.cookies);
+      if (['ingestNotifications', 'startForecastRun', 'confirmImport'].includes(op)) res.code(202);
+      if (op === 'opsConfirmAction') res.code(202);
       return result.body;
     });
   }

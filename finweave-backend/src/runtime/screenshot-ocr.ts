@@ -36,9 +36,9 @@ async function recognizeWithGeminiVision(bytes:Buffer):Promise<OcrResult|null> {
  const model=process.env.GEMINI_OCR_MODEL?.trim()||'gemini-2.5-flash';
  const mimeType=detectImageMime(bytes);
  try{
-  const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,{
+  const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{
    method:'POST',
-   headers:{'Content-Type':'application/json'},
+   headers:{'Content-Type':'application/json','x-goog-api-key':key},
    body:JSON.stringify({
     contents:[{parts:[
      {text:'Trích xuất nguyên văn toàn bộ chữ, số tiền, ngày giờ, tên ngân hàng, tài khoản nguồn/đích và nội dung chuyển khoản từ ảnh chụp màn hình ngân hàng/ví điện tử này. Giữ mỗi giao dịch trên các dòng rõ ràng, không thêm giải thích.'},

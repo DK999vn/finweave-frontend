@@ -236,10 +236,11 @@ export function saveTagRules(rules: TagRule[]): void {
     // Ignore storage quota errors cleanly
   }
   if (canSyncTagRulesOverHttp()) {
+    const csrf = typeof document === 'undefined' ? undefined : document.cookie.split('; ').find((part) => part.startsWith('fw_test_csrf='))?.slice('fw_test_csrf='.length);
     void fetch(tagRulesEndpoint(), {
       method: 'PUT',
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(csrf ? { 'X-FW-CSRF': decodeURIComponent(csrf) } : {}) },
       body: JSON.stringify({ rules }),
       signal: AbortSignal.timeout(3000),
     }).catch(() => {});
@@ -250,6 +251,12 @@ export function resetDefaultTagRules(): TagRule[] {
   const fresh = structuredClone(DEFAULT_TAG_RULES);
   saveTagRules(fresh);
   return fresh;
+}
+
+export function clearTagRulesLocalCache(): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(STORAGE_KEY);
+  } catch {}
 }
 
 export function matchTagRule(
