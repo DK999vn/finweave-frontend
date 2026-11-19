@@ -1,5 +1,7 @@
 // Grafana Alloy Configuration for FinWeave ($0 Grafana Cloud Free Tier)
 // Collects Docker container logs from FinWeave services and forwards to Grafana Cloud Loki.
+// Scrapes Prometheus /metrics from finweave-backend over the Compose service network.
+// Application logs are pushed directly by finweave-backend to Grafana Cloud Loki without requiring docker.sock.
 
 discovery.docker "finweave_containers" {
   host = "unix:///var/run/docker.sock"
@@ -45,7 +47,7 @@ loki.write "grafana_cloud" {
 
 prometheus.scrape "finweave_backend" {
   targets = [{
-    __address__ = "127.0.0.1:4310",
+    __address__ = "finweave-backend:4310",
     app         = "finweave",
   }]
   metrics_path    = "/metrics"

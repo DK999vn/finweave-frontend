@@ -36,7 +36,19 @@ const SECURITY_HEADERS: Record<string, string> = {
 function corsHeaders(req: Request, env: Env): Record<string, string> {
   const origin = req.headers.get('Origin');
   const allowed = env.ALLOWED_ORIGIN || 'https://finweave.pages.dev';
-  const isAllowed = origin && (origin === allowed || origin.endsWith('.pages.dev') || origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:'));
+  let isAllowed = false;
+  if (origin) {
+    try {
+      const parsed = new URL(origin);
+      const configured = new URL(allowed).origin;
+      isAllowed = parsed.origin === configured;
+      if (!isAllowed && env.APP_ENV === 'development') {
+        isAllowed = parsed.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(parsed.hostname);
+      }
+    } catch {
+      isAllowed = false;
+    }
+  }
   if (!isAllowed) return {};
   return {
     'Access-Control-Allow-Origin': origin,
@@ -84,7 +96,7 @@ function buildFallbackMarketSnapshot(now: number) {
   return {
     asOf: new Date(now).toISOString(),
     mode: 'edge-fallback',
-    source: 'Cloudflare Edge Spot XAU + VN30 Feed',
+    source: 'Synthetic fallback — not a live market quote',
     fxUsdVnd: usdVnd,
     gold: {
       xauUsd: Number(xauUsd.toFixed(2)),
@@ -158,6 +170,7 @@ async function handleEdgeMarket(req: Request, env: Env): Promise<Response> {
     payload = {
       ...base,
       mode,
+      source:mode==='edge-fallback'?'Synthetic fallback — not a live market quote':'CoinGecko reference for gold/FX; stock values are synthetic',
       fxUsdVnd: Math.round(usdVnd),
       gold: {
         ...base.gold,
@@ -202,32 +215,6 @@ export default {
       return handleEdgeMarket(request, env);
     }
 
-    if (url.pathname === '/v2/tag-rules' && !env.UPSTREAM_BACKEND_URL && env.FINWEAVE_D1) {
-      await ensureD1Schema(env.FINWEAVE_D1);
-      if (request.method === 'GET') {
-        const row = await env.FINWEAVE_D1.prepare('SELECT value FROM edge_kv WHERE key = ?1')
-          .bind('tag-rules:default')
-          .first<{ value: string }>();
-        return new Response(JSON.stringify({ rules: row ? JSON.parse(row.value) : null }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json; charset=utf-8', ...SECURITY_HEADERS, ...corsHeaders(request, env) },
-        });
-      }
-      if (request.method === 'PUT') {
-        const body: any = await request.json().catch(() => ({}));
-        const rules = Array.isArray(body?.rules) ? body.rules.slice(0, 200) : [];
-        await env.FINWEAVE_D1.prepare(
-          'INSERT INTO edge_kv (key, value, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at',
-        )
-          .bind('tag-rules:default', JSON.stringify(rules), Date.now())
-          .run();
-        return new Response(JSON.stringify({ saved: true, count: rules.length }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json; charset=utf-8', ...SECURITY_HEADERS, ...corsHeaders(request, env) },
-        });
-      }
-    }
-
     if (!env.UPSTREAM_BACKEND_URL) {
       return new Response(
         JSON.stringify({
@@ -244,7 +231,6 @@ export default {
 
     const targetUrl = new URL(url.pathname + url.search, env.UPSTREAM_BACKEND_URL);
     const proxyHeaders = new Headers(request.headers);
-    proxyHeaders.set('Origin', 'http://127.0.0.1:4310');
     const proxyReq = new Request(targetUrl.toString(), {
       method: request.method,
       headers: proxyHeaders,

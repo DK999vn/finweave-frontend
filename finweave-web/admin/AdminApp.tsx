@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback, lazy, Suspense } from 'react';
 import { NavLink, Navigate, useLocation } from 'react-router';
 import { Activity, Users, Database, Workflow, ShieldAlert, Bot, RefreshCw, LogOut, ShieldCheck } from 'lucide-react';
 import { Button, Modal } from '../src/components/ui';
@@ -8,11 +8,11 @@ import { label, time, type JobItem } from './labels';
 import type { AdminSessionDTO, OpsState, OpsActionInput, OpsPreviewDTO } from './contracts';
 
 import { OverviewPage } from './pages/OverviewPage';
-import { AiEnginePage } from './pages/AiEnginePage';
-import { SourcesPage } from './pages/SourcesPage';
-import { JobsPage } from './pages/JobsPage';
-import { AccountsPage } from './pages/AccountsPage';
-import { AuditPage } from './pages/AuditPage';
+const AiEnginePage = lazy(() => import('./pages/AiEnginePage').then((m) => ({ default: m.AiEnginePage })));
+const SourcesPage = lazy(() => import('./pages/SourcesPage').then((m) => ({ default: m.SourcesPage })));
+const JobsPage = lazy(() => import('./pages/JobsPage').then((m) => ({ default: m.JobsPage })));
+const AccountsPage = lazy(() => import('./pages/AccountsPage').then((m) => ({ default: m.AccountsPage })));
+const AuditPage = lazy(() => import('./pages/AuditPage').then((m) => ({ default: m.AuditPage })));
 
 const pages = [
   { path: 'overview', label: 'Tổng quan & Giám sát', icon: Activity },
@@ -369,7 +369,7 @@ export function AdminApp() {
           {!state ? (
             <p role="status">Đang tải dữ liệu vận hành…</p>
           ) : (
-            <>
+            <Suspense fallback={<p role="status">Đang tải phân hệ…</p>}>
               {currentPath === 'overview' && (
                 <OverviewPage
                   state={state}
@@ -419,7 +419,7 @@ export function AdminApp() {
               {!pages.some(p => p.path === currentPath) && (
                 <Navigate to="/admin/overview" replace />
               )}
-            </>
+            </Suspense>
           )}
         </main>
       </div>

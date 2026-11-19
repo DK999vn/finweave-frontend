@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Step 2 Provisioner: Apply FinWeave PostgreSQL migrations, grant fw_runtime_user,
- * seed starter identity, and write .local/docker-user-secret.json + .env.
+ * Step 2 Provisioner: Apply FinWeave PostgreSQL migrations, create a least-privilege
+ * runtime login, and write .local/docker-user-secret.json + .env.
  *
  * Usage:
  *   node tools/setup-step2-cloud.mjs --db "postgresql://..." [--origin "https://finweave.pages.dev"] [--gemini-key "AIza..."] [--resend-key "re_..."]
@@ -12,7 +12,6 @@ import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { migrateRuntime } from '../finweave-backend/src/runtime/migrate.ts';
-import { hashPassword, token } from '../finweave-backend/src/runtime/crypto.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const backendDir = resolve(root, 'finweave-backend');
@@ -78,29 +77,31 @@ try {
   const changed = await migrateRuntime(pool);
   console.log(changed ? 'Applied FinWeave SQL migrations (001 -> 012).' : 'PostgreSQL migrations already up to date.');
 
-  await pool.query('GRANT fw_runtime_user, fw_runtime_ops, fw_runtime_ingestion, fw_runtime_market, fw_runtime_forecast, fw_runtime_agent, fw_runtime_retention TO CURRENT_USER');
+  const runtimeRole='fw_neon_user';
+  const runtimePassword=randomBytes(32).toString('hex');
+  await pool.query(`DO $role$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='${runtimeRole}') THEN
+      ALTER ROLE ${runtimeRole} WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION PASSWORD '${runtimePassword}';
+    ELSE
+      CREATE ROLE ${runtimeRole} LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION PASSWORD '${runtimePassword}';
+    END IF;
+  END $role$`);
+  await pool.query('REVOKE fw_runtime_ops,fw_runtime_ingestion,fw_runtime_market,fw_runtime_forecast,fw_runtime_agent,fw_runtime_retention FROM fw_neon_user');
+  await pool.query('GRANT fw_runtime_user TO fw_neon_user');
   const state = (await pool.query('SELECT epoch, locked, maintenance FROM fw_control.state')).rows[0];
   const recoveryEpoch = Number(state?.epoch ?? 0);
-
-  const existing = await pool.query('SELECT id FROM fw_auth.identities WHERE email = $1', ['real.owner@example.com']);
-  if (existing.rowCount === 0) {
-    await pool.query(
-      "INSERT INTO fw_auth.identities(id, email, name, password, state) VALUES($1, 'real.owner@example.com', 'Nguyen Van A', $2, 'active')",
-      [token(), await hashPassword('StrongPass!2026')],
-    );
-    console.log('Seeded starter owner identity: real.owner@example.com (active).');
-  } else {
-    console.log('Starter owner identity already present: real.owner@example.com.');
-  }
 
   const outDir = resolve(root, '.local');
   const secretPath = resolve(outDir, 'docker-user-secret.json');
   const envPath = resolve(root, '.env');
   await mkdir(outDir, { recursive: true });
 
+  const runtimeDbUrl=new URL(normalizedDbUrl);
+  runtimeDbUrl.username=runtimeRole;
+  runtimeDbUrl.password=runtimePassword;
   const secretObj = {
     profile: 'user',
-    databaseUrl: normalizedDbUrl,
+    databaseUrl: runtimeDbUrl.toString(),
     origin,
     pepper: randomBytes(32).toString('base64url'),
     replayKey: randomBytes(32).toString('base64url'),
@@ -132,7 +133,7 @@ try {
   await chmod(envPath, 0o600).catch(() => {});
 
   console.log('Step 2 provisioning complete:');
-  console.log(' - PostgreSQL migrations & fw_runtime_user role verified (epoch=' + recoveryEpoch + ')');
+  console.log(' - PostgreSQL migrations applied; fw_neon_user is limited to fw_runtime_user (epoch=' + recoveryEpoch + ')');
   console.log(' - Wrote secret file:', secretPath);
   console.log(' - Wrote env file:', envPath);
   console.log(' - Origin configured:', origin);

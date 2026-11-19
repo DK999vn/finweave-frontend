@@ -17,7 +17,8 @@ export async function sessionOperation(tx:Tx,id:Identity,a:Actor,req:Envelope,ht
     case 'signOut': {
       if(req.input.sessionId!==a.session.id)fail('FORBIDDEN',403);
       await tx.query('UPDATE fw_auth.sessions SET revoked=true WHERE id=$1',[a.session.id]);
-      return {data:{signedOut:true,synthetic:true},...(!a.bearer?{cookies:sessionCookies('','')}:{})};
+      const secure=id.config.origin.startsWith('https://');
+      return {data:{signedOut:true,synthetic:true},...(!a.bearer?{cookies:sessionCookies('','',false,secure)}:{})};
     }
     case 'revokeSession': {
       const s=await tx.one('SELECT * FROM fw_auth.sessions WHERE id=$1 AND subject_id=$2 FOR UPDATE',[req.input.id,a.identity.id]);
@@ -31,7 +32,7 @@ export async function sessionOperation(tx:Tx,id:Identity,a:Actor,req:Envelope,ht
         const access=token(),csrf=token();
         await tx.query("INSERT INTO fw_auth.browser_rotations(digest,session_id,csrf_digest,key,expires_at) VALUES($1,$2,$3,$4,clock_timestamp()+interval '5 minutes')",[hash,a.session.id,a.session.csrf_digest,req.mutation!.idempotencyKey]);
         await tx.query('UPDATE fw_auth.sessions SET secret_digest=$1,csrf_digest=$2 WHERE id=$3',[id.d('session',access),id.d('csrf',csrf),a.session.id]);
-        return {data:{session:await id.projection(tx,a),profile:{email:a.identity.email,name:a.identity.name},synthetic:true},cookies:sessionCookies(access,csrf)};
+        return {data:{session:await id.projection(tx,a),profile:{email:a.identity.email,name:a.identity.name},synthetic:true},cookies:sessionCookies(access,csrf,false,id.config.origin.startsWith('https://'))};
       });
     }
     case 'rotateOwnerRecoveryCodes': {

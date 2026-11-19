@@ -160,17 +160,17 @@ export class Identity {
     if(r!.epoch!==i!.epoch||new Date(r!.expires_at).getTime()<=await tx.now()||i!.state==='erased')fail('RESET_INVALID',401);
     return authReplay(tx,this.config,scope,req,async()=>{
     if(password(req.input.password)!==password(req.input.passwordConfirmation))fail('PASSWORD_MISMATCH');
-    const phc=await hashPassword(req.input.password), epoch=i!.epoch+1;
+    const phc=await hashPassword(req.input.password), epoch=i!.epoch+1, prod=this.config.mode==='production', nextState=prod?'active':'blocked';
     await tx.context(i!.id,null);
-    await tx.query("UPDATE fw_auth.identities SET password=$1,epoch=$2,state='blocked' WHERE id=$3",[phc,epoch,i!.id]);
+    await tx.query('UPDATE fw_auth.identities SET password=$1,epoch=$2,state=$3 WHERE id=$4',[phc,epoch,nextState,i!.id]);
     await tx.query('UPDATE fw_auth.sessions SET revoked=true WHERE subject_id=$1',[i!.id]);
     await tx.query('UPDATE fw_auth.devices SET revoked=true,epoch=epoch+1 WHERE subject_id=$1',[i!.id]);
     await tx.query('UPDATE fw_auth.challenges SET consumed=true WHERE subject_id=$1',[i!.id]);
     await tx.query('UPDATE fw_auth.resets SET consumed=true WHERE subject_id=$1',[i!.id]);
     await tx.query('UPDATE fw_auth.recovery_codes SET consumed=true WHERE subject_id=$1',[i!.id]);
-    await blockOwnedWorkspaces(tx,i!.id,true);
-    await tx.query("INSERT INTO fw_control.denies(id,subject_id,epoch,kind) VALUES($1,$2,$3,'reset')",[token(),i!.id,epoch]);
-    return {data:{message:'Password reset committed; identity remains blocked until deny checkpoint is anchored.',synthetic:true}};
+    await blockOwnedWorkspaces(tx,i!.id,!prod);
+    await tx.query("INSERT INTO fw_control.denies(id,subject_id,epoch,kind,anchored) VALUES($1,$2,$3,'reset',$4)",[token(),i!.id,epoch,prod]);
+    return {data:{message:prod?'Password reset committed; all prior sessions revoked.':'Password reset committed; identity remains blocked until deny checkpoint is anchored.',synthetic:!prod}};
     });
   }
   fresh(a:Actor) { if(!a.session.reauth_at||new Date(a.session.reauth_at).getTime()<a.now-300000)fail('REAUTH_REQUIRED',401); }
@@ -193,4 +193,4 @@ export class Identity {
   }
 }
 export function cookieMap(header?:string) { const result:Record<string,string>={}; for(const pair of (header??'').split(';')) { const [key,...rest]=pair.trim().split('='); if(key&&key in result) fail('UNAUTHENTICATED',401); if(key) result[key]=rest.join('='); } return result; }
-export function sessionCookies(access:string,csrf:string,admin=false,secure=false) { const name=admin?'fw_test_admin':'fw_test'; const suffix=secure?'; Secure':''; const sameSite=secure?'; SameSite=None':'; SameSite=Lax'; const maxAge=access===''?'; Max-Age=0':''; return [`${name}_session=${access}; HttpOnly${sameSite}; Path=/${suffix}${maxAge}`,`${name}_csrf=${csrf}${sameSite}; Path=/${suffix}${maxAge}`]; }
+export function sessionCookies(access:string,csrf:string,admin:boolean,secure:boolean) { const name=admin?'fw_test_admin':'fw_test'; const suffix=secure?'; Secure':''; const sameSite=secure?'; SameSite=None':'; SameSite=Lax'; const maxAge=access===''?'; Max-Age=0':''; return [`${name}_session=${access}; HttpOnly${sameSite}; Path=/${suffix}${maxAge}`,`${name}_csrf=${csrf}${sameSite}; Path=/${suffix}${maxAge}`]; }

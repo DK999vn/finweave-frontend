@@ -14,9 +14,12 @@ export function useReducedMotion(){
 
 /** Remove only the neutral, light backdrop connected to the video frame edges.
  * Enclosed highlights stay intact. The original PNG remains the loading/error fallback. */
+const MASCOT_FRAME_SIZE=192;
+const scratchVisited=new Uint8Array(MASCOT_FRAME_SIZE*MASCOT_FRAME_SIZE);
+const scratchQueue=new Int32Array(MASCOT_FRAME_SIZE*MASCOT_FRAME_SIZE);
 function clearVideoBackdrop(context:CanvasRenderingContext2D,size:number){
  const frame=context.getImageData(0,0,size,size),pixels=frame.data;
- const visited=new Uint8Array(size*size),queue=new Int32Array(size*size);let read=0,write=0;
+ const visited=size===MASCOT_FRAME_SIZE?(scratchVisited.fill(0),scratchVisited):new Uint8Array(size*size),queue=size===MASCOT_FRAME_SIZE?scratchQueue:new Int32Array(size*size);let read=0,write=0;
  const visit=(index:number)=>{if(visited[index])return;visited[index]=1;const p=index*4;const low=Math.min(pixels[p],pixels[p+1],pixels[p+2]),high=Math.max(pixels[p],pixels[p+1],pixels[p+2]);if(low<212||high-low>28)return;queue[write++]=index;};
  for(let n=0;n<size;n++){visit(n);visit((size-1)*size+n);visit(n*size);visit(n*size+size-1);}
  while(read<write){const index=queue[read++];pixels[index*4+3]=0;const x=index%size;if(x>0)visit(index-1);if(x<size-1)visit(index+1);if(index>=size)visit(index-size);if(index<size*(size-1))visit(index+size);}

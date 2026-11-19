@@ -2,12 +2,12 @@
 /**
  * Setup Real Admin / Operations for FinWeave on Neon PostgreSQL:
  * 1. Creates dedicated restricted roles fw_neon_ops and fw_neon_ops_business in Neon DB.
- * 2. Seeds fw_ops.identities with admin@finweave.test and valid TOTP seed.
+ * 2. Seeds fw_ops.identities with an operator-provided email and random password/TOTP seed.
  * 3. Writes finweave/.local/docker-ops-secret.json with separate auth and business pools.
  * 4. Writes finweave-web/admin/.env.local (VITE_ADMIN_DATA_MODE=backend).
  */
 import { randomBytes } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync, chmodSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -15,14 +15,22 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const backendDir = resolve(root, 'finweave-backend');
 const { Pool } = createRequire(resolve(backendDir, 'package.json'))('pg');
-const { hashPassword, seal, token, totp } = await import(pathToFileURL(resolve(backendDir, 'src/runtime/crypto.ts')).href);
+const { hashPassword, seal, token } = await import(pathToFileURL(resolve(backendDir, 'src/runtime/crypto.ts')).href);
 
-const userSecretPath = resolve(root, '.local', 'docker-user-secret.json');
+const rotateMode = process.argv.includes('--rotate') || process.env.FW_OPS_ROTATE === '1';
+const credentialsPath = resolve(root, '.local', 'admin-credentials.json');
+if (existsSync(credentialsPath) && !rotateMode) {
+  throw new Error('Admin credential file already exists; pass --rotate or FW_OPS_ROTATE=1 to rotate credentials.');
+}
 const opsSecretPath = resolve(root, '.local', 'docker-ops-secret.json');
 const adminEnvPath = resolve(root, 'finweave-web', 'admin', '.env.local');
 
-const userSecret = JSON.parse(readFileSync(userSecretPath, 'utf8'));
-const adminDbUrl = userSecret.databaseUrl;
+const adminEmail = process.env.FW_OPS_ADMIN_EMAIL?.trim().toLowerCase();
+if (!adminEmail || !/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(adminEmail) || adminEmail.endsWith('.test')) {
+  throw new Error('Set FW_OPS_ADMIN_EMAIL to a real operator email before provisioning.');
+}
+const adminDbUrl = process.env.FW_PROVISIONER_DATABASE_URL?.trim();
+if (!adminDbUrl) throw new Error('Set FW_PROVISIONER_DATABASE_URL to a separate privileged provisioning connection; runtime credentials cannot provision roles.');
 const adminPool = new Pool({ connectionString: adminDbUrl, max: 2 });
 
 const opsPass = randomBytes(16).toString('hex');
@@ -78,26 +86,35 @@ try {
   console.log('2. Wrote ops secret:', opsSecretPath);
 
   // 3. Seed Real Admin Identity
-  const adminEmail = 'admin@finweave.test';
-  const adminPass = 'AdminPass!2026RealOps';
-  const adminSeed = Buffer.from('finweave-ops-real-totp-seed-2026-key');
-  const adminId = token();
+  const adminPass = randomBytes(32).toString('base64url');
+  const adminSeed = randomBytes(32);
+  await adminPool.query("UPDATE fw_ops.sessions SET revoked = true WHERE subject_id IN (SELECT id FROM fw_ops.identities WHERE email LIKE '%.local' OR email LIKE '%.test')");
+  await adminPool.query("UPDATE fw_ops.identities SET active = false, epoch = epoch + 1 WHERE email LIKE '%.local' OR email LIKE '%.test'");
 
-  await adminPool.query('DELETE FROM fw_ops.identities WHERE email = $1', [adminEmail]);
-  await adminPool.query(
-    'INSERT INTO fw_ops.identities(id, email, password, seed, active) VALUES($1, $2, $3, $4, true)',
-    [
-      adminId,
-      adminEmail,
-      await hashPassword(adminPass),
-      seal(factorKey, adminSeed.toString('base64url'), 'totp:' + adminId),
-    ]
-  );
-  console.log('3. Seeded real admin in Neon DB:');
-  console.log(`   Email:    ${adminEmail}`);
-  console.log(`   Password: ${adminPass}`);
-  const currentStep = Math.floor(Date.now() / 30000);
-  console.log(`   Current TOTP MFA Code: ${totp(adminSeed, currentStep)}`);
+  let adminId = token();
+  const priorAdmin = await adminPool.query('SELECT id FROM fw_ops.identities WHERE email=$1', [adminEmail]);
+  if (priorAdmin.rowCount && !rotateMode) {
+    throw new Error('Operator identity already exists; pass --rotate or FW_OPS_ROTATE=1 to rotate credentials and revoke active sessions.');
+  }
+  const hashedPass = await hashPassword(adminPass);
+  if (priorAdmin.rowCount && rotateMode) {
+    adminId = priorAdmin.rows[0].id;
+    const sealedSeed = seal(factorKey, adminSeed.toString('base64url'), 'totp:' + adminId);
+    await adminPool.query(
+      'UPDATE fw_ops.identities SET password = $2, seed = $3, active = true, epoch = epoch + 1, last_step = 0 WHERE id = $1',
+      [adminId, hashedPass, sealedSeed],
+    );
+    await adminPool.query('UPDATE fw_ops.sessions SET revoked = true WHERE subject_id = $1', [adminId]);
+    console.log('3. Rotated existing admin identity in Neon DB and revoked prior sessions.');
+  } else {
+    const sealedSeed = seal(factorKey, adminSeed.toString('base64url'), 'totp:' + adminId);
+    await adminPool.query(
+      'INSERT INTO fw_ops.identities(id, email, password, seed, active) VALUES($1, $2, $3, $4, true)',
+      [adminId, adminEmail, hashedPass, sealedSeed],
+    );
+    console.log('3. Seeded real admin in Neon DB:');
+    console.log('   Admin identity created with a randomly generated password and TOTP seed.');
+  }
 
   // 4. Save admin credentials file
   const credsPath = resolve(root, '.local', 'admin-credentials.json');
@@ -113,8 +130,9 @@ try {
       null,
       2
     ) + '\n',
-    { mode: 0o600 }
+    { mode: 0o600, flag: rotateMode ? 'w' : 'wx' }
   );
+  chmodSync(credsPath, 0o600);
   console.log('4. Wrote admin credentials to:', credsPath);
 
   // 5. Write admin environment variable

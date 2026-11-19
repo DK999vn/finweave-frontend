@@ -191,6 +191,13 @@ export function resetAiSystemTelemetry(): void {
   } catch {}
 }
 
+export function clearAiPrivateData(): void {
+  resetAiSystemTelemetry();
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(AI_CONFIG_KEY);
+  } catch {}
+}
+
 /** Redacts bank accounts, phone numbers, card numbers & citizen IDs before any external LLM prompt leaves device. */
 export function redactFinancialPII(text: string): { sanitized: string; redactedCount: number; redactedTypes: string[] } {
   let sanitized = text;
@@ -695,10 +702,11 @@ export async function askHybridAiAdvisor(
     const apiBase = (typeof import.meta !== 'undefined' ? (import.meta as any).env?.VITE_API_URL : '') || '';
     const dataMode = (typeof import.meta !== 'undefined' ? (import.meta as any).env?.VITE_DATA_MODE : '') || 'synthetic_mock';
     const proxyUrl = dataMode === 'backend' ? `${apiBase}/v2/ai/chat` : '/__local/ai-chat';
+    const csrf = typeof document === 'undefined' ? undefined : document.cookie.split('; ').find((part) => part.startsWith('fw_test_csrf='))?.slice('fw_test_csrf='.length);
     const res = await fetch(proxyUrl, {
       method: 'POST',
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(dataMode === 'backend' && csrf ? { 'X-FW-CSRF': decodeURIComponent(csrf) } : {}) },
       body: JSON.stringify({ question: safeQuestion, groundedContext }),
       signal: AbortSignal.timeout(25000),
     });
@@ -713,11 +721,11 @@ export async function askHybridAiAdvisor(
   const callDirectGemini = async (apiKey: string) => {
     const prompt = `Bạn là Cố vấn Tài chính Cá nhân FinWeave. Chỉ sử dụng số liệu được cung cấp dưới đây (không bịa số), trả lời súc tích bằng tiếng Việt theo 3 phần: (1) Chẩn đoán nhanh bằng số liệu thực, (2) Phân tích rủi ro/cơ hội, (3) Khuyến nghị hành động cụ thể.\n\nDỮ LIỆU SỔ SÁCH (ĐÃ ẨN PII):\n${groundedContext}\n\nCÂU HỎI NGƯỜI DÙNG:\n${safeQuestion}`;
     for (const model of GEMINI_MODELS) {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
       try {
         const res = await fetch(endpoint, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
           body: JSON.stringify({
             contents: [{ role: 'user', parts: [{ text: prompt }] }],
             generationConfig: { temperature: 0.25, maxOutputTokens: 700 },
