@@ -266,3 +266,38 @@ Quartile phụ thuộc năm, hệ thống xếp hạng và ngành phân loại; 
 - Worker/Pages lấy `UPSTREAM_BACKEND_URL` từ môi trường khi chạy. Bản build Pages bỏ URL quick tunnel trong cấu hình Git. Cấu hình URL HTTPS ổn định thuộc giai đoạn triển khai.
 - Lần quét Semgrep toàn bộ mã ứng dụng trên GitHub báo bốn cảnh báo mức `ERROR` tại các tệp ngoài diff: `agent-provider.ts`, `crypto.ts` và `operations-backup.ts`. Các cảnh báo này còn chờ triage. Gate trên PR và push `main` dùng commit gốc của sự kiện để chặn cảnh báo mới. Chạy thủ công vẫn quét toàn bộ mã ứng dụng.
 - WebAuthn options trả cùng mã trạng thái cho email hợp lệ, nhưng số lượng và độ dài của `allowCredentials` vẫn có thể khác giữa danh sách thật và danh sách tổng hợp. Cần nghiệm thu khả năng chống dò tài khoản trước khi phát hành.
+
+## Giai đoạn D — Kết luận rà soát ZAP baseline ngày 21/11/2026
+
+Phạm vi là các URL công khai được phát hiện trên [FinWeave Staging](https://finweave-staging.pages.dev/). Baseline dùng bộ quét thụ động của ZAP và giữ nguyên các quy tắc cảnh báo. [Tài liệu ZAP Baseline Scan](https://www.zaproxy.org/docs/docker/baseline-scan/)
+
+ZAP 2.17.0 đã duyệt 13 URL và ghi nhận **62 PASS, 0 FAIL, 6 nhóm WARN**. Mã thoát 2 tương ứng với kết quả có cảnh báo. Báo cáo gốc nằm tại `.local/phase-d-staging/zap-baseline-step2.json`.
+
+| Nhóm cảnh báo | Kết luận rà soát |
+| --- | --- |
+| `10015` — Rà soát Cache-Control | HTML công khai dùng `max-age=0, must-revalidate`. `robots.txt` dùng `no-store`. Các giá trị phù hợp với mục đích của từng phản hồi. |
+| `10027` — Đoạn mã bị nhận diện là chú thích đáng ngờ | Đối chiếu bundle đã build cho thấy URL Ungap nằm trong thông báo về polyfill, còn `observerAdded` và `query` thuộc đối tượng sự kiện của thư viện. Bằng chứng được chỉ ra không chứa bí mật hay truy vấn cơ sở dữ liệu. [Quy tắc ZAP 10027](https://www.zaproxy.org/docs/alerts/10027/) |
+| `10038` — CSP chưa enforce | Finding vẫn mở. Staging đang gửi `Content-Security-Policy-Report-Only`. Báo cáo thử đã tới D1 và Chrome đã qua lượt thử enforce ở ba trang. Chờ thêm thời gian quan sát trước khi bật chính thức. |
+| `10049` — Khả năng lưu phản hồi vào cache | Các tài nguyên tĩnh có hash dùng cache dài, HTML và bootstrap cần xác thực lại, còn metadata crawler dùng `no-store`. Phép thử hai phiên QA xác minh riêng các phản hồi API có `no-store` và quyền đọc workspace được kiểm tra theo phiên. |
+| `10109` — Ứng dụng web có JavaScript | Cảnh báo mô tả trang React tải mô-đun từ HTML. Phạm vi dò URL công khai của baseline có giới hạn đối với các màn hình được dựng bằng JavaScript và các luồng có xác thực. |
+| `90004` — Cách ly tài nguyên và cửa sổ chéo nguồn | Các cảnh báo COEP, COOP và CORP là hạng mục tăng cường còn mở. Cần nghiệm thu tương thích trình duyệt trước khi áp chính sách cách ly cho toàn bộ giao diện. [Quy tắc ZAP 90004](https://www.zaproxy.org/docs/alerts/90004/) |
+
+### Quyết định chuyển sang chuẩn bị Giai đoạn E
+
+Chủ dự án bỏ ZAP active scan khỏi checklist Giai đoạn D ngày 21/11/2026. Hồ sơ giữ báo cáo baseline thụ động và kết luận của từng cảnh báo. CSP tiếp tục được quan sát ở chế độ `Report-Only` trên staging.
+
+| Phạm vi nghiệm thu đăng nhập | Kết quả trên staging với dữ liệu QA |
+| --- | --- |
+| Quyền truy cập trước OTP | API workspace trả `401` khi chưa có phiên. Mật khẩu đúng chỉ cấp challenge OTP và chưa tạo cookie phiên. API vẫn trả `401` trong lúc chờ OTP. |
+| Cache và cách ly tài khoản | API có `no-store`. Đọc hợp lệ đi qua CDN với trạng thái `DYNAMIC` hoặc `BYPASS`. Phiên B bị từ chối khi yêu cầu workspace của A. |
+| Cookie và đăng xuất | Cookie phiên sau OTP có `Secure`, `HttpOnly` và `SameSite`. Cookie đã dùng trước logout nhận `401` khi gọi lại API. |
+| OTP đăng nhập | Mã có hiệu lực tối đa 60 giây. Mã đã dùng bị từ chối khi gửi lại. Lượt nghiệm thu trước đó xác nhận challenge bị khóa sau năm lần nhập sai. |
+
+Kết quả kiểm tra lại được lưu trong `.local/phase-d-staging/pre-e-login-check.log`. Kiểm thử hồi quy theo phạm vi này cũng đạt 8 bài Worker và 12 bài backend.
+
+### Chuẩn bị phát hành ở Giai đoạn E
+
+- Tại thời điểm rà soát, checkout đang ở `8624649` và còn thay đổi chưa commit. Cloudflare liệt kê `33043837-ec48-4861-8009-c9cb2f482f50` là bản production gần nhất của project `finweave`. Đối chiếu lại bản đang phục vụ trước khi chọn điểm rollback chính thức.
+- Chốt commit ứng viên chứa các bản sửa và hồ sơ nghiệm thu. Xác nhận CI build, kiểm tra bảo mật và kiểm thử bắt buộc đều đạt trên chính commit đó.
+- Ghi bản triển khai frontend có thể khôi phục cùng trạng thái backend và cơ sở dữ liệu trước khi phát hành. Kiểm tra tương thích nếu release có migration.
+- Dừng phát hành nếu API trả dữ liệu trước OTP, API phiên bị cache hoặc trả dữ liệu chéo tài khoản, hay cookie cũ vẫn truy cập được sau đăng xuất. Đối chiếu lại các tiêu chí trên bản ứng viên ở staging trước khi phát hành.

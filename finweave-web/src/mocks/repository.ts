@@ -94,8 +94,8 @@ export class MockRepository {
   if(!(name in identityOperations))this.fail('NOT_FOUND','Không có identity operation.',404);
   const options=z.strictObject({contractVersion:z.literal(CONTRACT_VERSION),requestId:schemas.Id,idempotencyKey:schemas.Id,input:z.unknown()}).parse(raw);const i=identityOperations[name].input.parse(options.input) as any;const signature=canonical({name,input:i});const key=name+':'+options.idempotencyKey;const prior=this.identityKeys.get(key);if(prior){if(prior.payload!==signature)this.fail('IDEMPOTENCY_CONFLICT','Yêu cầu xác thực dùng cùng key cho nội dung khác.',409);return structuredClone(prior.value);}let result:any;
   try {switch(name){
-   case 'signIn':result=this.auth.signIn(i.email,i.password);result.expiresAt=new Date(Date.now()+300000).toISOString();break;
-   case 'registerIdentity':if(!i.syntheticAcknowledgement)this.fail('PASSWORD_POLICY','Vui lòng xác nhận khởi tạo không gian tài chính.');result=this.auth.register(i.name,i.email,i.password,i.passwordConfirmation,canPersistBrowserVault());result.expiresAt=new Date(Date.now()+300000).toISOString();break;
+   case 'signIn':result=this.auth.signIn(i.email,i.password);break;
+   case 'registerIdentity':if(!i.syntheticAcknowledgement)this.fail('PASSWORD_POLICY','Vui lòng xác nhận khởi tạo không gian tài chính.');result=this.auth.register(i.name,i.email,i.password,i.passwordConfirmation,canPersistBrowserVault());break;
    case 'verifyIdentityChallenge':if(i.challengeId!=='DEMO-CHALLENGE')this.fail('CHALLENGE_INVALID','Chưa có yêu cầu xác thực phù hợp.');const user=this.auth.verify(i.code);const session:DTO<'Session'>={sessionId:uid('SESSION'),subjectId:'OWNER-DEMO',deviceId:'DEVICE-DEMO',workspaceIds:['W-DEMO'],role:'owner',expiresAt:new Date(user.expiresAt).toISOString(),synthetic:true};this.sessions.set(session.sessionId,session);result={session,profile:{email:user.email,name:user.name},synthetic:true};break;
    case 'requestPasswordReset':result=this.auth.requestReset(i.email,canPersistBrowserVault());break;
    case 'resetIdentityPassword':result=this.auth.resetPassword(i.resetToken,i.password,i.passwordConfirmation);break;

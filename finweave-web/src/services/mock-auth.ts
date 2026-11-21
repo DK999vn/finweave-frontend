@@ -81,8 +81,8 @@ export class MockAuthService {
   const account=this.accounts.get(normalized);
   if(!account||password!==account.password)throw new Error('Email hoặc mật khẩu chưa đúng.');
   saveLastEmail(normalized);
-  this.pending={email:normalized,name:account.name,password:null,expiresAt:Date.now()+5*60*1000};
-  return {state:'challenge',challengeId:'DEMO-CHALLENGE',synthetic:true as const};
+  this.pending={email:normalized,name:account.name,password:null,expiresAt:Date.now()+60_000};
+  return {state:'challenge',challengeId:'DEMO-CHALLENGE',expiresAt:new Date(this.pending.expiresAt).toISOString(),synthetic:true as const};
  }
  register(name:string,email:string,password:string,confirm:string,allowRealEmail=false) {
   const normalized=email.trim();
@@ -92,12 +92,12 @@ export class MockAuthService {
   if(password!==confirm)throw new Error('Mật khẩu nhập lại chưa khớp.');
   if(this.accounts.has(normalized))throw new Error('Email này đã tồn tại. Dùng đăng nhập hoặc email khác.');
   saveLastEmail(normalized);
-  this.pending={email:normalized,name:name.trim(),password,expiresAt:Date.now()+5*60*1000};
-  return {state:'challenge',challengeId:'DEMO-CHALLENGE',synthetic:true as const};
+  this.pending={email:normalized,name:name.trim(),password,expiresAt:Date.now()+60_000};
+  return {state:'challenge',challengeId:'DEMO-CHALLENGE',expiresAt:new Date(this.pending.expiresAt).toISOString(),synthetic:true as const};
  }
  verify(code:string,now=Date.now()):MockIdentity {
   if(!this.pending)throw new Error('Chưa có yêu cầu xác thực. Mở đăng nhập hoặc đăng ký trước.');
-  if(now>this.pending.expiresAt){this.pending=null;throw new Error('Mã xác thực đã hết hạn. Mở đăng nhập hoặc đăng ký để nhận mã mới.');}
+  if(now>=this.pending.expiresAt){this.pending=null;throw new Error('Mã xác thực đã hết hạn. Mở đăng nhập hoặc đăng ký để nhận mã mới.');}
   if(code!==DEMO_CODE)throw new Error('Mã xác thực chưa đúng. Dùng 123456.');
   saveLastEmail(this.pending.email);
   if(this.pending.password){this.accounts.set(this.pending.email,{name:this.pending.name,password:this.pending.password});this.saveAccounts();}

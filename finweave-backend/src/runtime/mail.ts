@@ -14,7 +14,7 @@ export function emailContent(mail:NonNullable<Delivery['mail']>,origin:string){
   return {
     subject:mail.code?'Mã xác thực FinWeave':'Đặt lại mật khẩu FinWeave',
     text:mail.code
-      ?`Mã xác thực FinWeave của bạn là ${mail.code}. Mã có hiệu lực trong 5 phút.`
+      ?`Mã xác thực FinWeave của bạn là ${mail.code}. Mã có hiệu lực trong 1 phút.`
       :`Đặt lại mật khẩu FinWeave tại ${origin}/auth/reset?token=${encodeURIComponent(mail.resetToken||'')}`,
   };
 }

@@ -1,8 +1,28 @@
 import {useEffect,useRef,useState} from 'react';
 import type {CSSProperties} from 'react';
 import './mascot.css';
+import idlePoster from '../assets/optimized/mascot/mascot_idle.webp';
+import thinkingPoster from '../assets/optimized/mascot/mascot_thinking.webp';
+import wavePoster from '../assets/optimized/mascot/mascot_wave.webp';
+import celebratePoster from '../assets/optimized/mascot/mascot_celebrate.webp';
+import idleVideo from '../assets/optimized/mascot/mascot_idle.mp4';
+import thinkingVideo from '../assets/optimized/mascot/mascot_thinking.mp4';
+import waveVideo from '../assets/optimized/mascot/mascot_wave.mp4';
+import celebrateVideo from '../assets/optimized/mascot/mascot_celebrate.mp4';
 
 export type MascotState='idle'|'thinking'|'wave'|'celebrate';
+const posters: Record<MascotState, string> = {
+ idle: idlePoster,
+ thinking: thinkingPoster,
+ wave: wavePoster,
+ celebrate: celebratePoster,
+};
+const videos: Record<MascotState, string> = {
+ idle: idleVideo,
+ thinking: thinkingVideo,
+ wave: waveVideo,
+ celebrate: celebrateVideo,
+};
 const rates:Record<MascotState,number>={idle:.75,thinking:.85,wave:1.4,celebrate:1.25};
 const oneShotEnds:Partial<Record<MascotState,number>>={wave:5.6,celebrate:8};
 
@@ -13,7 +33,7 @@ export function useReducedMotion(){
 }
 
 /** Remove only the neutral, light backdrop connected to the video frame edges.
- * Enclosed highlights stay intact. The original PNG remains the loading/error fallback. */
+ * Enclosed highlights stay intact. The poster stays visible while the video loads or if it fails. */
 const MASCOT_FRAME_SIZE=192;
 const scratchVisited=new Uint8Array(MASCOT_FRAME_SIZE*MASCOT_FRAME_SIZE);
 const scratchQueue=new Int32Array(MASCOT_FRAME_SIZE*MASCOT_FRAME_SIZE);
@@ -31,9 +51,9 @@ export function Mascot({state='idle',size=60,animated=true,cycle=0,onEnd}:{state
  const [ready,setReady]=useState(false);const onEndRef=useRef(onEnd);onEndRef.current=onEnd;
  useEffect(()=>{
   setReady(false);if(!animated||reduced)return;
-  const video=document.createElement('video');video.muted=true;video.playsInline=true;video.preload='auto';video.loop=state==='idle'||state==='thinking';video.playbackRate=rates[state];video.src=`/mascot/mascot_${state}.mp4`;
+  const video=document.createElement('video');video.muted=true;video.playsInline=true;video.preload='none';video.loop=state==='idle'||state==='thinking';video.playbackRate=rates[state];
   const surface=canvas.current,context=surface?.getContext('2d',{willReadFrequently:true});if(!context)return;
-  let disposed=false,inView=true,ended=false,timer:number|undefined,lastFrame=-1;
+  let disposed=false,inView=false,ended=false,timer:number|undefined,lastFrame=-1;
   const finish=()=>{if(ended||disposed)return;ended=true;video.pause();onEndRef.current?.();};
   const frame=()=>{
    if(disposed||ended)return;
@@ -48,6 +68,7 @@ export function Mascot({state='idle',size=60,animated=true,cycle=0,onEnd}:{state
   const sync=()=>{
    if(disposed||ended)return;
    if(document.hidden||!inView){video.pause();if(timer!==undefined)clearTimeout(timer);timer=undefined;return;}
+   if(!video.hasAttribute('src'))video.src=videos[state];
    void video.play().then(()=>{if(disposed||ended)return;if(timer!==undefined)clearTimeout(timer);frame();}).catch(()=>{if(!disposed){setReady(false);if(!video.loop)finish();}});
   };
   const fail=()=>{setReady(false);if(!video.loop)finish();};
@@ -55,5 +76,5 @@ export function Mascot({state='idle',size=60,animated=true,cycle=0,onEnd}:{state
   const observer=new IntersectionObserver(entries=>{inView=entries[0]?.isIntersecting??false;sync();});if(root.current)observer.observe(root.current);
   return()=>{disposed=true;if(timer!==undefined)clearTimeout(timer);observer.disconnect();document.removeEventListener('visibilitychange',sync);video.removeEventListener('error',fail);video.removeEventListener('ended',finish);video.pause();video.removeAttribute('src');video.load();};
  },[state,cycle,animated,reduced]);
- return <div ref={root} className="mascot-visual" data-mascot-state={state} data-animated={animated&&!reduced} data-video-ready={ready} style={{'--mascot-size':`${size}px`} as CSSProperties} aria-hidden="true"><img className={ready?'mascot-poster is-playing':'mascot-poster'} src={`/mascot/mascot_${state}.png`} alt="" draggable={false}/><canvas ref={canvas} className={ready?'mascot-canvas is-playing':'mascot-canvas'} width={192} height={192}/></div>;
+ return <div ref={root} className="mascot-visual" data-mascot-state={state} data-animated={animated&&!reduced} data-video-ready={ready} style={{'--mascot-size':`${size}px`} as CSSProperties} aria-hidden="true"><img className={ready?'mascot-poster is-playing':'mascot-poster'} src={posters[state]} alt="" draggable={false}/><canvas ref={canvas} className={ready?'mascot-canvas is-playing':'mascot-canvas'} width={192} height={192}/></div>;
 }

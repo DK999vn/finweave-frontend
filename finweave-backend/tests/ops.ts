@@ -160,6 +160,29 @@ export async function runOpsTests(admin:Pool,configs:Record<Profile,Config>) {
   await admin.query('UPDATE fw_ops.identities SET active=false WHERE id=$1',[id]);assert.equal((await call('opsStatus')).response.statusCode,401);await admin.query('UPDATE fw_ops.identities SET active=true WHERE id=$1',[id]);
   assert.equal((await call('adminSignOut')).response.statusCode,200);assert.equal((await call('opsStatus')).response.statusCode,401);
   pass('Pagination cannot cross resources or changed snapshots; inactive/revoked sessions fail closed');
+  // Confirm a rotation through the HTTP listener with credentials confined to this fixture.
+  const rotationId=token(),rotationSeed=randomBytes(20),rotationPassword='Staging rotation fixture password!';
+  const rotationEmail='rotated@ops.test';
+  await admin.query('UPDATE fw_ops.identities SET active=false WHERE id=$1',[id]);
+  await admin.query('INSERT INTO fw_ops.identities(id,email,password,seed) VALUES($1,$2,$3,$4)',[
+    rotationId,rotationEmail,await hashPassword(rotationPassword),
+    seal(configs.ops.factorKey!,rotationSeed.toString('base64url'),'totp:'+rotationId),
+  ]);
+  const opsUrl=await app.listen({host:'127.0.0.1',port:0});
+  const signInOverHttp=(email:string,secret:string,factor:Buffer)=>fetch(opsUrl+path('adminSignIn'),{
+    method:'POST',
+    headers:{origin:configs.ops.origin,'content-type':'application/json','x-fw-contract-revision':revision},
+    body:JSON.stringify(envelope('adminSignIn',{email,password:secret,mfaCode:totp(factor,Math.floor(Date.now()/30000))})),
+    signal:AbortSignal.timeout(5000),
+  });
+  const legacy=await signInOverHttp('operator@ops.test',password,seed);
+  assert.equal(legacy.status,401);
+  await legacy.body?.cancel();
+  const replacement=await signInOverHttp(rotationEmail,rotationPassword,rotationSeed);
+  assert.equal(replacement.status,200);
+  assert(replacement.headers.getSetCookie().some(value=>value.startsWith('fw_test_admin_session=')));
+  await replacement.body?.cancel();
+  pass('Admin rotation over HTTP: legacy login rejected and replacement TOTP login succeeded');
    const metricsRes = await app.inject({ method: 'GET', url: '/metrics' });
    assert.equal(metricsRes.statusCode, 200);
    assert.match(metricsRes.body, /finweave_up 1/);

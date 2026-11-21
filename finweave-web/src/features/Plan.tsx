@@ -11,7 +11,7 @@ import {action} from '../app/actions';
 import {D,fmtDate,accountAvailable,eligible,quantityLabel} from '../domain/selectors';
 import {cleanAssetName,forecastPlans,investmentEstimate,projectGoal,planningBudget,addDays} from '../domain/planning';
 import type {PlanItem} from '../domain/model';
-import {Subtabs} from './Home';
+import { Subtabs } from '../components/Subtabs';
 import {Button,Badge,Empty} from '../components/ui';
 import {CollapsibleCard} from '../components/CollapsibleCard';
 import {ForecastView,GoalProjectionView,SimulationResult} from '../components/PlanningResults';

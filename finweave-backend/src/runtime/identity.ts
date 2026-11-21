@@ -9,6 +9,7 @@ import { ApiError, fail } from './errors.ts';
 import { authReplay } from './replay.ts';
 import type { Delivery } from './replay.ts';
 import { ownedWorkspaceIds,blockOwnedWorkspaces } from './workspace.ts';
+const EMAIL_OTP_TTL_MS = 60_000;
 export interface Actor { identity:any; session:any; now:number; recovery:number; bearer:string|null; }
 export class Identity {
   config:Config; private dummy:string;
@@ -72,7 +73,7 @@ export class Identity {
     return {data,authority:{kind:'owner',id},...(!key?{cookies:sessionCookies(access,csrf,false,secure)}:{})};
   }
   async challenge(tx:Tx,identity:any,purpose:string,key:string|null,session:any=null):Promise<Delivery> {
-    const id=token(), nonce=token(), code=String(randomInt(1000000)).padStart(6,'0'), expires=new Date((await tx.now())+300000).toISOString();
+    const id=token(), nonce=token(), code=String(randomInt(1000000)).padStart(6,'0'), expires=new Date((await tx.now())+EMAIL_OTP_TTL_MS).toISOString();
     await tx.query('INSERT INTO fw_auth.challenges(id,subject_id,purpose,nonce,code_digest,public_key,session_id,epoch,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[id,identity?.id??null,purpose,nonce,this.d('otp:'+id,code),key,session?.id??null,identity?.epoch??0,expires]);
     const synthetic = this.config.mode !== 'production';
     return {data:purpose==='reauth'?{challengeId:id,expiresAt:expires,nonce,channel:'email'}:{challengeId:id,state:'challenge',expiresAt:expires,synthetic,nonce,channel:'email'},...(identity?{mail:{email:identity.email,challengeId:id,code}}:{})};

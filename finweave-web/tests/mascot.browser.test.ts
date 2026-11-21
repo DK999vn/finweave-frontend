@@ -70,10 +70,12 @@ test('PET-03 drag and keyboard movement stay on screen, minimise and motion pref
  expect((await new AxeBuilder({page}).include('.floating-pet').analyze()).violations).toEqual([]);
 });
 
-test('PET-04 reduced motion uses the supplied PNG, pet stays clear of dialogs and logout',async({page})=>{
+test('PET-04 reduced motion uses the static poster, pet stays clear of dialogs and logout',async({page})=>{
  await page.emulateMedia({reducedMotion:'reduce'});
  await expect(page.locator('.pet-character .mascot-visual')).toHaveAttribute('data-animated','false');
- await expect(page.locator('.pet-character img')).toHaveAttribute('src','/mascot/mascot_idle.png');
+ const poster=page.locator('.pet-character img');
+ await expect(poster).toHaveAttribute('src',/mascot_idle(?:-[\w-]+)?\.webp$/);
+ await expect.poll(()=>poster.evaluate(image=>(image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
  await page.getByRole('button',{name:'Ghi giao dịch',exact:true}).click();
  await expect(page.locator('.floating-pet')).toHaveCount(0);
  await page.getByRole('button',{name:'Đóng',exact:true}).click();

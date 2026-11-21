@@ -4,7 +4,7 @@ import {useApp,MoneyValue,PrivateText} from '../app/context';
 import {useView} from '../app/view';
 import {Button,Modal,Badge,Empty} from '../components/ui';
 import {MoneyInput} from '../components/MoneyInput';
-import {Subtabs} from './Home';
+import { Subtabs } from '../components/Subtabs';
 import {monthlyBudget,monthBounds} from '../domain/monthly-budget';
 import {D,sum,day} from '../domain/selectors';
 import type {MonthlyBudget as Budget,Store,Command} from '../domain/model';

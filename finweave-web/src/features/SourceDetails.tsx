@@ -5,7 +5,7 @@ import { useOperational } from '../app/operational-context';
 import { Button, Badge, Empty } from '../components/ui';
 import {LiveMarketTicker as PriceRefresh} from '../components/LiveMarketTicker';
 import { Receipts, dataTabs } from './Devices';
-import { Subtabs } from './Home';
+import { Subtabs } from '../components/Subtabs';
 import { useView } from '../app/view';
 import type { ActionSpec } from '../components/ActionForm';
 

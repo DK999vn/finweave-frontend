@@ -4,7 +4,7 @@ import {Send,Square,ArrowUpRight} from 'lucide-react';
 import {useApp,MoneyValue,PrivateText} from '../app/context';
 import {useView} from '../app/view';
 import {Button,Badge,Empty} from '../components/ui';
-import {Subtabs} from './Home';
+import { Subtabs } from '../components/Subtabs';
 import {AgentConversation} from './AgentPlanning';
 import {useOperational} from '../app/operational-context';
 import {useChat} from '../app/chat-provider';

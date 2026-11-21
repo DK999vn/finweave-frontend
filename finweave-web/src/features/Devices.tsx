@@ -5,7 +5,7 @@ import { Smartphone, ShieldCheck, RefreshCw, ArrowRight, Wifi, CheckCircle2 } fr
 import { useApp, PrivateText } from '../app/context';
 import { useOperational } from '../app/operational-context';
 import { Button, Badge, Modal, Empty } from '../components/ui';
-import { Subtabs } from './Home';
+import { Subtabs } from '../components/Subtabs';
 import { collectorAvailable, collectorStatus, nativeCollector, nativeShellAvailable } from '../native/collector';
 import type { CollectorStatus } from '../native/collector';
 import { demoSources } from '../native/demo-sources';

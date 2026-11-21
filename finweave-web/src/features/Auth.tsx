@@ -27,6 +27,7 @@ import { clearTagRulesLocalCache } from '../domain/tag-rules';
 import { realCall, selectWorkspace, invalidateTransport } from '../services/real-transport';
 import { getSavedRealAccount, LAST_EMAIL_STORAGE_KEY } from '../services/mock-auth';
 import { authenticateWithPasskey, registerPasskey } from '../services/passkey';
+import heroVault from './assets/hero-vault.webp';
 import './auth.css';
 
 gsap.registerPlugin(useGSAP);
@@ -650,7 +651,10 @@ function AuthScreen() {
 
           <div className="auth-hero-showcase fw-hover-lift">
             <img
-              src="/brand/hero-vault.png"
+              src={heroVault}
+              width={1000}
+              height={558}
+              fetchPriority="high"
               alt="FinWeave Glassmorphic Wealth Vault 3D Illustration"
               className="auth-visual-art"
             />
@@ -816,7 +820,7 @@ function AuthScreen() {
                         aria-describedby={error ? 'auth-error' : undefined}
                       />
                     </div>
-                    {!mock && <p className="meta muted" role="status">Mã đã được gửi tới {email || 'email bạn vừa nhập'}. Kiểm tra cả thư mục Spam. Mã có hiệu lực 5 phút.</p>}
+                    {!mock && <p className="meta muted" role="status">Mã đã được gửi tới {email || 'email bạn vừa nhập'}. Kiểm tra cả thư mục Spam. Mã có hiệu lực 1 phút.</p>}
                     {!mock && <Link className="auth-fill" to="/auth/login" onClick={() => {attempts.current.clear();sessionStorage.removeItem('fw:synthetic-challenge');}}>Đăng nhập lại để nhận mã mới</Link>}
                   </div>
                 )}
