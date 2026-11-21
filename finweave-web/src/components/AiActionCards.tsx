@@ -206,6 +206,7 @@ export function AiGoalRoadmapCard({
   masked,
   busy,
   executed,
+  error,
   onCreatePlanAndAim,
   onOpenSheet,
 }: {
@@ -213,6 +214,7 @@ export function AiGoalRoadmapCard({
   masked?: boolean;
   busy?: boolean;
   executed?: boolean;
+  error?: string;
   onCreatePlanAndAim: () => void;
   onOpenSheet: () => void;
 }) {
@@ -271,6 +273,13 @@ export function AiGoalRoadmapCard({
           </li>
         ))}
       </ul>
+
+      {error && (
+        <div className="row small" style={{ color: '#c24139', gap: 6 }}>
+          <AlertTriangle size={14} />
+          <span>{error}</span>
+        </div>
+      )}
 
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         <Button variant="primary" disabled={busy || executed} onClick={onCreatePlanAndAim}>

@@ -745,8 +745,12 @@ export function evaluateWorkbookFormulas(wb: PlanAimWorkbook): EvaluatedWorkbook
 }
 
 function parseMoneyFromQuestion(q: string, keywordRegex?: RegExp): number | null {
-  const source = keywordRegex ? q.match(keywordRegex)?.[1] ?? '' : q;
-  const candidates = source || q;
+  let candidates = q;
+  if (keywordRegex) {
+    const match = q.match(keywordRegex);
+    if (!match?.[1]) return null;
+    candidates = match[1];
+  }
   const matches = [
     ...candidates.matchAll(
       /(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*(tỷ|ty|triệu|trieu|tr|k|nghìn|nghin|ngàn|ngan|đ|vnd|đồng|dong)(?=\s|$|[,.?!])/giu,
@@ -1110,32 +1114,37 @@ export function computeGoalRoadmapAndWorkbook(
 
   const primaryAccId =
     factsOrStore?.accounts?.find((a: any) => !(a.payload?.archived ?? a.archived))?.id ?? '';
-  const startIso = startDate.toISOString().slice(0, 10);
+  const tomorrowDate = new Date(startDate.getTime() + 86_400_000);
+  const startIso = tomorrowDate.toISOString().slice(0, 10);
+  const safeDueDate =
+    roadmap.dueDate > startIso
+      ? roadmap.dueDate
+      : new Date(tomorrowDate.getTime() + 35 * 86_400_000).toISOString().slice(0, 10);
   const toolDraft = {
     goalInput: {
-      name: roadmap.goalName,
+      name: roadmap.goalName.trim().slice(0, 80),
       target: { value: String(roadmap.targetVnd), currency: 'VND' },
-      due: roadmap.dueDate,
+      due: safeDueDate,
       priority: 1,
       contributionSchedule: primaryAccId
         ? {
             amount: { value: String(roadmap.requiredMonthlySavingVnd), currency: 'VND' },
             accountId: primaryAccId,
             start: startIso,
-            dayOfMonth: Math.min(28, Math.max(1, startDate.getUTCDate())),
+            dayOfMonth: Math.min(28, Math.max(1, tomorrowDate.getUTCDate())),
             skipMonths: [],
           }
         : null,
     },
     planItemInput: {
-      name: `Góp ${roadmap.goalName}`,
+      name: `Góp ${roadmap.goalName}`.trim().slice(0, 80),
       kind: 'expense',
       amount: { value: String(roadmap.requiredMonthlySavingVnd), currency: 'VND' },
       accountId: primaryAccId,
       start: startIso,
-      end: roadmap.dueDate,
+      end: safeDueDate,
       recurrence: 'monthly',
-      dayOfMonth: Math.min(28, Math.max(1, startDate.getUTCDate())),
+      dayOfMonth: Math.min(28, Math.max(1, tomorrowDate.getUTCDate())),
       category: 'Tiết kiệm mục tiêu',
       holdingId: null,
     },

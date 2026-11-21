@@ -999,17 +999,25 @@ export async function executeConfirmedToolCall(params: {
     const rawPlan = (args.planItemInput ?? {}) as Record<string, any>;
     const clockIso = new Date(aNow(actor)).toISOString();
     const today = clockIso.slice(0, 10);
-    const minStart = today < w.tracking_start ? w.tracking_start : today;
-    const rawDue = typeof rawGoal.due === 'string' && rawGoal.due >= minStart ? rawGoal.due : '2030-12-31';
-    const clampedDue = rawDue < w.tracking_start ? w.tracking_start : rawDue;
+    const tomorrowDate = new Date(Date.parse(today + 'T00:00:00Z') + 86_400_000);
+    const tomorrow = tomorrowDate.toISOString().slice(0, 10);
+    const minStart = tomorrow < w.tracking_start ? w.tracking_start : tomorrow;
     const rawSchedStart =
       typeof rawGoal.contributionSchedule?.start === 'string'
-        ? rawGoal.contributionSchedule.start
+        ? rawGoal.contributionSchedule.start.slice(0, 10)
         : minStart;
-    const schedStart = rawSchedStart < w.tracking_start ? w.tracking_start : rawSchedStart > clampedDue ? clampedDue : rawSchedStart;
+    const schedStart = rawSchedStart > today && rawSchedStart >= minStart ? rawSchedStart : minStart;
+    const rawPlanStart =
+      typeof rawPlan.start === 'string' ? rawPlan.start.slice(0, 10) : minStart;
+    const planStart = rawPlanStart > today && rawPlanStart >= minStart ? rawPlanStart : minStart;
+    const minDueFloor = new Date(Date.parse(planStart + 'T00:00:00Z') + 35 * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    const rawDue = typeof rawGoal.due === 'string' ? rawGoal.due.slice(0, 10) : '2030-12-31';
+    const clampedDue = rawDue > planStart && rawDue > schedStart ? rawDue : minDueFloor;
 
     const goalPayload = {
-      name: String(rawGoal.name || 'Mục tiêu tài chính AI').slice(0, 120),
+      name: String(rawGoal.name || 'Mục tiêu tài chính AI').trim().slice(0, 80) || 'Mục tiêu tài chính AI',
       target: rawGoal.target ?? { value: '500000000', currency: 'VND' },
       due: clampedDue,
       priority: 1,
@@ -1023,7 +1031,7 @@ export async function executeConfirmedToolCall(params: {
             amount: rawPlan.amount ?? { value: '5000000', currency: 'VND' },
             accountId: acc.id,
             start: schedStart,
-            dayOfMonth: Math.min(28, Math.max(1, new Date(clockIso).getUTCDate())),
+            dayOfMonth: Math.min(28, Math.max(1, tomorrowDate.getUTCDate())),
             skipMonths: [],
           },
     };
@@ -1033,13 +1041,11 @@ export async function executeConfirmedToolCall(params: {
     const fAfterGoal = (await facts(tx, wAfterGoal)).payload;
     const versionsAfterGoal = allVersions(fAfterGoal);
 
-    const planStart =
-      typeof rawPlan.start === 'string' && rawPlan.start >= w.tracking_start ? rawPlan.start : minStart;
-    const planEnd =
-      typeof rawPlan.end === 'string' && rawPlan.end >= planStart ? rawPlan.end : clampedDue >= planStart ? clampedDue : planStart;
+    const rawEnd = typeof rawPlan.end === 'string' ? rawPlan.end.slice(0, 10) : clampedDue;
+    const planEnd = rawEnd > planStart ? rawEnd : clampedDue;
     const planKind = rawPlan.kind === 'income' || rawPlan.kind === 'investment' ? rawPlan.kind : 'expense';
     const planPayload = {
-      name: String(rawPlan.name || `Góp ${goalPayload.name}`).slice(0, 120),
+      name: String(rawPlan.name || `Góp ${goalPayload.name}`).trim().slice(0, 80) || `Góp ${goalPayload.name}`.slice(0, 80),
       kind: planKind,
       amount: rawPlan.amount ?? goalPayload.contributionSchedule.amount,
       accountId: rawPlan.accountId || acc.id,
@@ -1047,7 +1053,7 @@ export async function executeConfirmedToolCall(params: {
       end: planEnd,
       recurrence: rawPlan.recurrence === 'once' ? 'once' : 'monthly',
       dayOfMonth: Math.min(28, Math.max(1, Number(rawPlan.dayOfMonth) || 15)),
-      category: String(rawPlan.category || 'Tiết kiệm mục tiêu'),
+      category: String(rawPlan.category || 'Tiết kiệm mục tiêu').trim().slice(0, 80) || 'Tiết kiệm mục tiêu',
       holdingId: null,
     };
     const planDelivery = await applyBusiness(

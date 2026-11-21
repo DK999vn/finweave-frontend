@@ -362,9 +362,9 @@ export function deleteTagRule(rules: TagRule[], id: string): TagRule[] {
 export function formatDescriptionWithTag(description: string, customTag?: string): string {
   const clean = description.replace(/^\[#[^\]]+\]\s*/g, '').trim();
   const tag = (customTag || '').trim();
-  if (!tag) return clean.slice(0, 80);
+  if (!tag) return clean.slice(0, 80).trim();
   const full = `[#${tag}] ${clean}`;
-  return full.slice(0, 80);
+  return full.slice(0, 80).trim();
 }
 
 export function extractTagFromDescription(description: string): string | null {

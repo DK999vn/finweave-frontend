@@ -616,6 +616,14 @@ export async function askAiAgent(params: {
   };
 }
 
+function cleanText(v: unknown, fallback: string, max = 80): string {
+  return String(v ?? '').trim().slice(0, max).trim() || fallback;
+}
+
+function nextDayIso(isoDay: string): string {
+  return new Date(Date.parse(isoDay + 'T00:00:00Z') + 86_400_000).toISOString().slice(0, 10);
+}
+
 export async function confirmAiToolCall(params: {
   mode: 'backend' | 'synthetic_mock';
   workspaceId: string | null;
@@ -649,6 +657,9 @@ export async function confirmAiToolCall(params: {
   const activeAcc = store.accounts.find((a) => !a.archived) ?? store.accounts[0];
 
   if (proposal.name === 'add_transaction') {
+    const rawDate = String(editedArgs.date || today).slice(0, 10);
+    const txDate = rawDate >= store.tracking && rawDate <= today ? rawDate : today;
+    const ref = cleanText(editedArgs.reference, '', 80);
     await perform({
       kind: 'event',
       key,
@@ -657,11 +668,11 @@ export async function confirmAiToolCall(params: {
         kind: String(editedArgs.kind || 'expense'),
         account: String(editedArgs.accountId || activeAcc?.id || 'bank'),
         amount: String(Math.max(1, Math.round(Number(editedArgs.amountVnd || 50000)))),
-        date: String(editedArgs.date || today),
-        description: String(editedArgs.description || 'Giao dịch qua AI'),
-        category: String(editedArgs.category || 'Khác'),
+        date: txDate,
+        description: cleanText(editedArgs.description, 'Giao dịch qua AI', 80),
+        category: cleanText(editedArgs.category, 'Khác', 80),
         posting: 'posted',
-        ...(editedArgs.reference ? { reference: String(editedArgs.reference) } : {}),
+        ...(ref ? { reference: ref } : {}),
       },
     });
     return { executed: true, toolName: proposal.name };
@@ -671,7 +682,8 @@ export async function confirmAiToolCall(params: {
     const ev = store.events.find((e) => e.id === String(editedArgs.eventId || ''));
     if (!ev) throw new Error('Không tìm thấy giao dịch trong sổ cái.');
     const nextAmt = String(Math.max(1, Math.round(Number(editedArgs.amountVnd ?? ev.amount))));
-    const nextDesc = String(editedArgs.description ?? ev.description);
+    const nextDesc = cleanText(editedArgs.description ?? ev.description, ev.description, 80);
+    const nextReason = cleanText(editedArgs.reason, 'Điều chỉnh qua AI', 240);
     if (nextAmt !== ev.amount || nextDesc !== ev.description) {
       await perform({
         kind: 'correct',
@@ -681,7 +693,7 @@ export async function confirmAiToolCall(params: {
           id: ev.id,
           amount: nextAmt,
           description: nextDesc,
-          reason: String(editedArgs.reason || 'Điều chỉnh qua AI'),
+          reason: nextReason,
         },
       });
     } else if (editedArgs.category) {
@@ -691,8 +703,8 @@ export async function confirmAiToolCall(params: {
         version: store.version,
         data: {
           id: ev.id,
-          category: String(editedArgs.category),
-          reason: String(editedArgs.reason || 'Phân loại qua AI'),
+          category: cleanText(editedArgs.category, 'Khác', 80),
+          reason: cleanText(editedArgs.reason, 'Phân loại qua AI', 240),
         },
       });
     }
@@ -702,6 +714,7 @@ export async function confirmAiToolCall(params: {
   if (proposal.name === 'delete_transaction') {
     const ev = store.events.find((e) => e.id === String(editedArgs.eventId || ''));
     if (!ev) throw new Error('Không tìm thấy giao dịch để hủy.');
+    const cancelReason = cleanText(editedArgs.reason, 'Hủy giao dịch qua AI Agent', 240);
     if (ev.posting === 'posted' && ev.kind === 'expense') {
       await perform({
         kind: 'event',
@@ -713,8 +726,8 @@ export async function confirmAiToolCall(params: {
           origin: ev.id,
           amount: ev.amount,
           date: today,
-          description: `[HOÀN TÁC/HỦY] ${ev.description}`,
-          category: ev.category,
+          description: cleanText(`[HOÀN TÁC/HỦY] ${ev.description}`, 'Hoàn tác giao dịch qua AI', 80),
+          category: cleanText(ev.category, 'Khác', 80),
           posting: 'posted',
         },
       });
@@ -728,8 +741,8 @@ export async function confirmAiToolCall(params: {
           account: ev.account,
           amount: ev.amount,
           date: today,
-          description: `[HOÀN TÁC/HỦY] ${ev.description}`,
-          category: ev.category,
+          description: cleanText(`[HOÀN TÁC/HỦY] ${ev.description}`, 'Hoàn tác giao dịch qua AI', 80),
+          category: cleanText(ev.category, 'Khác', 80),
           posting: 'posted',
         },
       });
@@ -741,8 +754,8 @@ export async function confirmAiToolCall(params: {
         data: {
           id: ev.id,
           amount: ev.amount,
-          description: `[ĐÃ HỦY] ${ev.description}`,
-          reason: String(editedArgs.reason || 'Hủy bản nháp qua AI'),
+          description: cleanText(`[ĐÃ HỦY] ${ev.description}`, 'Hủy bản nháp qua AI', 80),
+          reason: cancelReason,
         },
       });
     }
@@ -751,7 +764,7 @@ export async function confirmAiToolCall(params: {
 
   if (proposal.name === 'create_budget') {
     const month = String(editedArgs.month || today.slice(0, 7));
-    const category = String(editedArgs.category || 'Ăn uống');
+    const category = cleanText(editedArgs.category, 'Ăn uống', 80);
     const amount = String(Math.max(10000, Math.round(Number(editedArgs.amountVnd || 3000000))));
     const existing = store.monthlyBudgets?.find((b) => b.month === month);
     const cats = [...(existing?.categories ?? [])];
@@ -779,15 +792,27 @@ export async function confirmAiToolCall(params: {
     const rawGoal = (editedArgs.goalInput ?? {}) as Record<string, any>;
     const rawPlan = (editedArgs.planItemInput ?? {}) as Record<string, any>;
     const sched = rawGoal.contributionSchedule;
-    const due = String(rawGoal.due || '2030-12-31');
-    const clampedDue = due < store.tracking ? store.tracking : due;
+    const tomorrow = nextDayIso(today);
+    const minStart = tomorrow >= store.tracking ? tomorrow : store.tracking;
+    const rawSchedStart = typeof sched?.start === 'string' ? sched.start.slice(0, 10) : '';
+    const contributionStart =
+      rawSchedStart > today && rawSchedStart >= store.tracking ? rawSchedStart : minStart;
+    const rawPlanStart = typeof rawPlan.start === 'string' ? rawPlan.start.slice(0, 10) : '';
+    const pStart = rawPlanStart > today && rawPlanStart >= store.tracking ? rawPlanStart : minStart;
+    const minDueFloor = new Date(Date.parse(pStart + 'T00:00:00Z') + 35 * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    const rawDue = typeof rawGoal.due === 'string' ? rawGoal.due.slice(0, 10) : '2030-12-31';
+    const clampedDue =
+      rawDue > pStart && rawDue > contributionStart ? rawDue : minDueFloor;
+    const goalName = cleanText(rawGoal.name, 'Mục tiêu tài chính AI', 80);
 
-    await perform({
+    const afterGoal = (await perform({
       kind: 'goal',
       key: crypto.randomUUID(),
       version: store.version,
       data: {
-        name: String(rawGoal.name || 'Mục tiêu tài chính AI'),
+        name: goalName,
         target: String(rawGoal.target?.value || '500000000'),
         due: clampedDue,
         priority: String(rawGoal.priority ?? 1),
@@ -795,37 +820,36 @@ export async function confirmAiToolCall(params: {
           ? {
               contribution: String(sched.amount?.value || '5000000'),
               contributionAccount: String(sched.accountId || activeAcc?.id || 'bank'),
-              contributionStart: String(sched.start >= store.tracking ? sched.start : store.tracking),
-              contributionDay: String(sched.dayOfMonth || 15),
+              contributionStart,
+              contributionDay: String(Math.min(28, Math.max(1, Number(sched.dayOfMonth || 15)))),
             }
           : {}),
-        reason: 'Tạo Aim qua AI Assistant',
+        reason: 'Tạo Aim qua AI Assistant'.trim(),
       },
-    });
+    })) as { version?: number } | undefined;
 
-    const pStart = String(rawPlan.start >= store.tracking ? rawPlan.start : store.tracking);
     await perform({
       kind: 'plan',
       key: crypto.randomUUID(),
-      version: store.version + 1,
+      version: typeof afterGoal?.version === 'number' ? afterGoal.version : store.version + 1,
       data: {
-        name: String(rawPlan.name || `Góp ${rawGoal.name || 'Mục tiêu'}`),
+        name: cleanText(rawPlan.name, `Góp ${goalName}`, 80),
         kind: String(rawPlan.kind || 'expense'),
         amount: String(rawPlan.amount?.value || sched?.amount?.value || '5000000'),
         account: String(rawPlan.accountId || activeAcc?.id || 'bank'),
         date: pStart,
-        end: clampedDue >= pStart ? clampedDue : pStart,
+        end: clampedDue > pStart ? clampedDue : minDueFloor,
         recurrence: String(rawPlan.recurrence || 'monthly'),
-        day: String(rawPlan.dayOfMonth || 15),
-        category: String(rawPlan.category || 'Khác'),
-        reason: 'Tạo Plan định kỳ qua AI Assistant',
+        day: String(Math.min(28, Math.max(1, Number(rawPlan.dayOfMonth || 15)))),
+        category: cleanText(rawPlan.category, 'Khác', 80),
+        reason: 'Tạo Plan định kỳ qua AI Assistant'.trim(),
       },
     });
 
     if (editedArgs.workbook) {
       await savePlanAimWorkbook({
-        mode: 'synthetic_mock',
-        workspaceId: null,
+        mode,
+        workspaceId,
         workbook: editedArgs.workbook as PlanAimWorkbook,
       });
     }
@@ -849,17 +873,20 @@ export async function scanReceiptToToolProposals(params: {
   const rules = loadTagRules();
   const accName = store.accounts.find((a) => a.id === accountId)?.name ?? 'Tài khoản';
 
+  const clockDay = (store.clock || new Date().toISOString()).slice(0, 10);
   const proposals: ToolCallProposal[] = scan.rows
     .filter((r) => r.amount && Number(r.amount) > 0)
     .slice(0, 10)
     .map((r, idx) => {
       const matched = matchTagRule(r.description, r.kind, rules);
       const kind = r.kind === 'income' ? 'income' : 'expense';
-      const category = matched.rule?.category ?? (kind === 'income' ? 'Thu nhập' : guessCategory(r.description, 'expense'));
-      const description = matched.rule?.customTag
+      const category = cleanText(matched.rule?.category ?? (kind === 'income' ? 'Thu nhập' : guessCategory(r.description, 'expense')), 'Khác', 80);
+      const rawDesc = matched.rule?.customTag
         ? formatDescriptionWithTag(r.description, matched.rule.customTag)
         : r.description;
+      const description = cleanText(rawDesc, 'Giao dịch OCR', 80);
       const amountVnd = Number(r.amount);
+      const txDate = r.date && r.date >= store.tracking && r.date <= clockDay ? r.date : clockDay;
       return {
         id: `ocr-${Date.now()}-${idx}`,
         name: 'add_transaction',
@@ -872,8 +899,8 @@ export async function scanReceiptToToolProposals(params: {
           amountVnd,
           category,
           description,
-          date: r.date && r.date >= store.tracking ? r.date : (store.clock || new Date().toISOString()).slice(0, 10),
-          reference: r.reference || undefined,
+          date: txDate,
+          reference: r.reference ? cleanText(r.reference, '', 80) : undefined,
         },
         impactPreview: [
           { label: 'Engine OCR', value: scan.engine, tone: 'info' },
