@@ -1,3 +1,4 @@
+import aiQuantVisual from '../assets/optimized/brand/ai-quant-visual.webp';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   AlertTriangle,
@@ -237,7 +238,7 @@ export function AiStudioHeaderBar() {
           <div className="ai-gateway-architecture fw-hub-diagram">
             <div className="ai-gateway-head row between">
               <div className="row" style={{ gap: 10 }}>
-                <img src="/brand/ai-quant-visual.png" alt="" className="ai-quant-thumb" />
+                <img src={aiQuantVisual} alt="" className="ai-quant-thumb" />
                 <div>
                   <strong className="small" style={{ display: 'block' }}>
                     FinWeave Production AI Gateway · LLMOps &amp; Zero-Trust Guardrails

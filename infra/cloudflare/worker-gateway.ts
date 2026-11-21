@@ -27,6 +27,7 @@ export interface Env {
 }
 
 const SECURITY_HEADERS: Record<string, string> = {
+  'Cache-Control': 'no-store',
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
@@ -35,19 +36,18 @@ const SECURITY_HEADERS: Record<string, string> = {
 
 function corsHeaders(req: Request, env: Env): Record<string, string> {
   const origin = req.headers.get('Origin');
+  if (!origin) return {};
   const allowed = env.ALLOWED_ORIGIN || 'https://finweave.pages.dev';
   let isAllowed = false;
-  if (origin) {
-    try {
-      const parsed = new URL(origin);
-      const configured = new URL(allowed).origin;
-      isAllowed = parsed.origin === configured;
-      if (!isAllowed && env.APP_ENV === 'development') {
-        isAllowed = parsed.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(parsed.hostname);
-      }
-    } catch {
-      isAllowed = false;
+  try {
+    const parsed = new URL(origin);
+    const configured = new URL(allowed).origin;
+    isAllowed = parsed.origin === configured;
+    if (!isAllowed && env.APP_ENV === 'development') {
+      isAllowed = parsed.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(parsed.hostname);
     }
+  } catch {
+    return {};
   }
   if (!isAllowed) return {};
   return {
@@ -114,7 +114,6 @@ async function handleEdgeMarket(req: Request, env: Env): Promise<Response> {
   const now = Date.now();
   const headers = {
     'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'public, max-age=15',
     ...SECURITY_HEADERS,
     ...corsHeaders(req, env),
   };

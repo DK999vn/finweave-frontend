@@ -52,18 +52,20 @@ export async function prepareScreenshot(file: File): Promise<{ mimeType: 'image/
   const bitmap = await createImageBitmap(file);
   try {
     if (bitmap.width * bitmap.height > 24000000) throw Error('Ảnh quá lớn. Hãy cắt vùng chứa giao dịch.');
-    const scale = Math.min(1, 2400 / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(bitmap.width * scale);
-    canvas.height = Math.round(bitmap.height * scale);
-    const context = canvas.getContext('2d');
-    if (!context) throw Error('Không mở được ảnh.');
-    context.fillStyle = '#fff';
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    for (const quality of [0.92, 0.85, 0.75, 0.65, 0.55]) {
-      const imageBase64 = canvas.toDataURL('image/jpeg', quality).split(',')[1];
-      if (imageBase64.length <= 218452) return { mimeType: 'image/jpeg', imageBase64 };
+    for (const maxSide of [2400, 1800, 1440, 1200, 960]) {
+      const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext('2d');
+      if (!context) throw Error('Không mở được ảnh.');
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      for (const quality of [0.9, 0.82, 0.72, 0.62, 0.52, 0.42]) {
+        const imageBase64 = canvas.toDataURL('image/jpeg', quality).split(',')[1];
+        if (imageBase64.length <= 218452) return { mimeType: 'image/jpeg', imageBase64 };
+      }
     }
     throw Error('Ảnh có quá nhiều nội dung. Hãy cắt ảnh nhỏ hơn để giữ chữ rõ.');
   } finally {

@@ -2,7 +2,7 @@ import { Link } from 'react-router';
 import { Smartphone, RefreshCw, FileUp, Coins, ArrowLeftRight } from 'lucide-react';
 import { useApp, PrivateText } from '../app/context';
 import { Badge } from '../components/ui';
-import { Subtabs } from './Home';
+import { Subtabs } from '../components/Subtabs';
 import { dataTabs, Receipts, CoverageStrip } from './Devices';
 import { ScreenshotImport } from './ScreenshotImport';
 import { ImportWizard } from './ImportWizard';

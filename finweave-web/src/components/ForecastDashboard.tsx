@@ -9,7 +9,7 @@ import {useForecast} from '../app/forecast-context';
 import {useApp,MoneyValue,PrivateText} from '../app/context';
 import {Button,Modal} from './ui';
 import {MoneyInput} from './MoneyInput';
-import {ForecastChart} from './ForecastChart';
+import {ForecastChart} from './LazyForecastChart';
 import type {ForecastPlot} from './ForecastChart';
 import './planning.css';
 

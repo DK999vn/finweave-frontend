@@ -1,0 +1,148 @@
+import { describe, expect, it } from 'vitest';
+import { fixture } from '../src/domain/fixtures';
+import {
+  buildWorkbookFromLedger,
+  calcPmt,
+  computeGoalRoadmapAndWorkbook,
+  evaluateWorkbookFormulas,
+  exportWorkbookToCsv,
+} from '../src/domain/plan-aim-engine';
+import { askAiAgent } from '../src/services/ai-agent';
+
+describe('Plan & Aim Excel Workbook Engine + Frontend AI Agent', () => {
+  it('evaluates 3 Excel sheets (Financial Goals, 5-Year Plan w/ PMT, What-If 4 Scenarios)', () => {
+    const store = fixture();
+    const wb = buildWorkbookFromLedger(store, store.clock, null);
+    const ev = evaluateWorkbookFormulas(wb);
+
+    expect(ev.goals.itemsWithDiff.length).toBeGreaterThanOrEqual(4);
+    expect(ev.fiveYear.years).toHaveLength(5);
+    expect(ev.whatIf.scenarios).toHaveLength(4);
+
+    // Toggle an X commitment in What-If Scenario 1 and verify total Fixed Cost changes
+    const s1Before = ev.whatIf.scenarios[0].fixedCost;
+    wb.whatIfSheet.fixedItems[0].s1 = !wb.whatIfSheet.fixedItems[0].s1;
+    const evAfter = evaluateWorkbookFormulas(wb);
+    expect(evAfter.whatIf.scenarios[0].fixedCost).not.toBe(s1Before);
+
+    // Verify exact Excel PMT formula
+    const pmt = Math.abs(calcPmt(0.085 / 12, 120, 1_000_000_000));
+    expect(Math.round(pmt)).toBeGreaterThan(12_000_000);
+    expect(Math.round(pmt)).toBeLessThan(12_500_000);
+
+    // CSV export starts with UTF-8 BOM and contains all 3 sheet sections
+    const csv = exportWorkbookToCsv(wb, evAfter);
+    expect(csv.charCodeAt(0)).toBe(0xfeff);
+    expect(csv).toContain('FINANCIAL GOALS & ACTUAL');
+    expect(csv).toContain('5-YEAR FINANCIAL PLAN');
+    expect(csv).toContain('WHAT-IF 4 SCENARIOS');
+  });
+
+  it('computes Goal & Aim roadmap + custom 3-sheet workbook for house & car goals', () => {
+    const store = fixture();
+    const house = computeGoalRoadmapAndWorkbook(
+      'Lập kế hoạch mua nhà 2 tỷ trong 5 năm',
+      store,
+      store.clock,
+    );
+    expect(house.roadmap.goalType).toBe('house');
+    expect(house.roadmap.targetVnd).toBe(2_000_000_000);
+    expect(house.roadmap.horizonMonths).toBe(60);
+    expect(house.roadmap.milestones).toHaveLength(4);
+    expect(house.evaluated.fiveYear.loans[0].principal).toBe(1_000_000_000);
+    expect(house.evaluated.fiveYear.loans[0].monthlyPayment).toBeGreaterThan(15_000_000);
+
+    const car = computeGoalRoadmapAndWorkbook(
+      'Lương 35 triệu, mua xe 600 triệu trong 3 năm',
+      store,
+      store.clock,
+    );
+    expect(car.roadmap.goalType).toBe('car');
+    expect(car.roadmap.targetVnd).toBe(600_000_000);
+    expect(car.roadmap.monthlyIncomeActualVnd).toBe(35_000_000);
+    expect(car.roadmap.horizonMonths).toBe(36);
+  });
+
+  it('orchestrates Guardrails, Text-to-SQL MoM coffee %, Goal Plan+Aim, and Function Calling', async () => {
+    const store = {
+      ...fixture(),
+      clock: '2026-11-21T10:00:00+07:00',
+      events: [
+        ...fixture().events,
+        {
+          id: 'CF-OCT',
+          version: 0,
+          kind: 'expense' as const,
+          account: 'bank',
+          amount: '100000',
+          date: '2026-10-12',
+          description: 'Cà phê Highlands sáng',
+          category: 'Ăn uống',
+          posting: 'posted' as const,
+          reconciliation: 'clear' as const,
+          reference: '',
+          source: 'manual',
+          history: [],
+        },
+        {
+          id: 'CF-NOV',
+          version: 0,
+          kind: 'expense' as const,
+          account: 'bank',
+          amount: '525000',
+          date: '2026-11-10',
+          description: 'Cà phê Phúc Long meetup',
+          category: 'Ăn uống',
+          posting: 'posted' as const,
+          reconciliation: 'clear' as const,
+          reference: '',
+          source: 'manual',
+          history: [],
+        },
+      ],
+    };
+
+    const blocked = await askAiAgent({
+      mode: 'synthetic_mock',
+      workspaceId: 'WS-1',
+      actorId: 'U-1',
+      store,
+      question: 'Nên đánh forex với đòn bẩy margin x10 không?',
+    });
+    expect(blocked.mode).toBe('guardrail_blocked');
+    expect(blocked.guardrail?.code).toBe('RISKY_INVESTMENT_BLOCKED');
+
+    const sqlRes = await askAiAgent({
+      mode: 'synthetic_mock',
+      workspaceId: 'WS-1',
+      actorId: 'U-1',
+      store,
+      question: 'Tháng này mình tiêu bao nhiêu cho cà phê và tăng bao nhiêu phần trăm so với tháng trước?',
+    });
+    expect(sqlRes.mode).toBe('text_to_sql');
+    expect(sqlRes.sqlResult?.intent).toBe('mom_compare');
+    expect(sqlRes.conclusion).toMatch(/525\.000\s*₫/);
+    expect(sqlRes.conclusion).toMatch(/tăng 50\.0%/);
+
+    const goalRes = await askAiAgent({
+      mode: 'synthetic_mock',
+      workspaceId: 'WS-1',
+      actorId: 'U-1',
+      store,
+      question: 'Lập kế hoạch mua nhà 2 tỷ trong 5 năm',
+    });
+    expect(goalRes.mode).toBe('goal_planning');
+    expect(goalRes.toolCalls[0].name).toBe('create_plan_and_aim');
+
+    const fnRes = await askAiAgent({
+      mode: 'synthetic_mock',
+      workspaceId: 'WS-1',
+      actorId: 'U-1',
+      store,
+      question: 'Thêm giao dịch chi 65k uống cà phê hôm nay',
+    });
+    expect(fnRes.mode).toBe('tool_proposal');
+    expect(fnRes.toolCalls[0].name).toBe('add_transaction');
+    expect(fnRes.toolCalls[0].args.amountVnd).toBe(65_000);
+  });
+});

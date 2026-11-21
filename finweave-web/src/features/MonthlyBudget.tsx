@@ -4,13 +4,13 @@ import {useApp,MoneyValue,PrivateText} from '../app/context';
 import {useView} from '../app/view';
 import {Button,Modal,Badge,Empty} from '../components/ui';
 import {MoneyInput} from '../components/MoneyInput';
-import {Subtabs} from './Home';
+import { Subtabs } from '../components/Subtabs';
 import {monthlyBudget,monthBounds} from '../domain/monthly-budget';
 import {D,sum,day} from '../domain/selectors';
 import type {MonthlyBudget as Budget,Store,Command} from '../domain/model';
 import {previewAction} from '../services/presentation';
 import './monthly-budget.css';
-export const planTabs=[{path:'/plan',label:'Ngân sách tháng'},{path:'/plan/items',label:'Lịch thu & thanh toán'},{path:'/plan/investments',label:'Đầu tư'},{path:'/plan/goals',label:'Mục tiêu'}];
+export const planTabs=[{path:'/plan',label:'Ngân sách tháng'},{path:'/plan/items',label:'Lịch thu & thanh toán'},{path:'/plan/investments',label:'Đầu tư'},{path:'/plan/goals',label:'Mục tiêu'},{path:'/plan/sheet',label:'Bảng tính Plan & Aim'}];
 const initialCategories=['Ăn uống','Đi lại','Nhà ở','Hóa đơn','Mua sắm','Sức khỏe','Giải trí','Khác'];
 export function BudgetEditor({store,month,existing,onClose}:{store:Store;month:string;existing?:Budget;onClose:()=>void}){
  const {perform,setToast,masked}=useApp();const active=store.accounts.filter(a=>!a.archived);

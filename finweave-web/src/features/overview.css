@@ -1,5 +1,5 @@
 .financial-summary .money-hero {
-  background: linear-gradient(90deg, #003f352b, transparent 75%), url('/overview/cash.png') center / cover no-repeat;
+  background: linear-gradient(90deg, #003f352b, transparent 75%), url('../assets/optimized/overview/cash.webp') center / cover no-repeat;
   background-color: #064d3f;
   border-color: #246959;
 }
@@ -9,7 +9,7 @@
 .financial-summary .hero-money { text-shadow: 0 1px 10px #00392f30; }
 
 .financial-summary .asset-hero {
-  background: linear-gradient(90deg, #ffffff80, #ffffff00 85%), url('/overview/assets.png') center bottom / cover no-repeat;
+  background: linear-gradient(90deg, #ffffff80, #ffffff00 85%), url('../assets/optimized/overview/assets.webp') center bottom / cover no-repeat;
   background-color: #f2f7ef;
   border-color: #d8e6da;
 }
@@ -31,10 +31,10 @@
 .financial-summary .metric-card .muted { color: #40594f; }
 .financial-summary .metric-card strong { color: #12261e; }
 .financial-summary .metric-card:hover { box-shadow: 0 3px 12px #17342d12; }
-.financial-summary .overview-income { --overview-background: url('/overview/income.png'); border-color: #d9e7d7; }
-.financial-summary .overview-gross-expense { --overview-background: url('/overview/gross-expense.png'); border-color: #eeded0; }
-.financial-summary .overview-refund { --overview-background: url('/overview/refund.png'); border-color: #d6e5f1; }
-.financial-summary .overview-net-expense { --overview-background: url('/overview/net-expense.png'); border-color: #eed8d8; }
+.financial-summary .overview-income { --overview-background: url('../assets/optimized/overview/income.webp'); border-color: #d9e7d7; }
+.financial-summary .overview-gross-expense { --overview-background: url('../assets/optimized/overview/gross-expense.webp'); border-color: #eeded0; }
+.financial-summary .overview-refund { --overview-background: url('../assets/optimized/overview/refund.webp'); border-color: #d6e5f1; }
+.financial-summary .overview-net-expense { --overview-background: url('../assets/optimized/overview/net-expense.webp'); border-color: #eed8d8; }
 
 .asset-background {
   background-color: #eef5ef;
@@ -52,11 +52,11 @@
   background-position: center;
   border-color: #799d87;
 }
-.asset-background-bank { --asset-background: url('/account-backgrounds/bank.png'); }
-.asset-background-wallet { --asset-background: url('/account-backgrounds/wallet.png'); }
-.asset-background-cash { --asset-background: url('/account-backgrounds/cash.png'); }
-.asset-background-stock { --asset-background: url('/account-backgrounds/stock.png'); }
-.asset-background-gold { --asset-background: url('/account-backgrounds/gold.png'); }
+.asset-background-bank { --asset-background: url('../assets/optimized/account-backgrounds/bank.webp'); }
+.asset-background-wallet { --asset-background: url('../assets/optimized/account-backgrounds/wallet.webp'); }
+.asset-background-cash { --asset-background: url('../assets/optimized/account-backgrounds/cash.webp'); }
+.asset-background-stock { --asset-background: url('../assets/optimized/account-backgrounds/stock.webp'); }
+.asset-background-gold { --asset-background: url('../assets/optimized/account-backgrounds/gold.webp'); }
 .asset-background { color: #102d20; min-height: 180px; }
 .asset-background strong, .asset-background .account-value { color: #102d20; font-weight: 700; }
 .asset-background .muted { color: #203e2d; font-weight: 500; }
@@ -98,10 +98,10 @@
 
 @media (max-width: 639px) {
   .financial-summary .money-hero {
-    background-image: linear-gradient(90deg, #003f3566, #003f351a), url('/overview/cash.png');
+    background-image: linear-gradient(90deg, #003f3566, #003f351a), url('../assets/optimized/overview/cash.webp');
   }
   .financial-summary .asset-hero {
-    background-image: linear-gradient(90deg, #ffffffb3, #ffffff26), url('/overview/assets.png');
+    background-image: linear-gradient(90deg, #ffffffb3, #ffffff26), url('../assets/optimized/overview/assets.webp');
   }
   .financial-summary .metric-card { min-height: 164px; }
 }

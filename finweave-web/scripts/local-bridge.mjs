@@ -11,6 +11,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const ocrScriptPath = resolve(here, '../../finweave-backend/scripts/recognize-screenshot.ps1');
 const localStateDir = resolve(here, '../../.local');
 const localTagRulesPath = resolve(localStateDir, 'tag-rules.json');
+const localPlanAimPath = resolve(localStateDir, 'plan-aim-workbook.json');
 const localLatestOtpPath = resolve(localStateDir, 'mail/latest-otp.json');
 const localVaultPath = resolve(localStateDir, 'vault-store.json');
 
@@ -369,10 +370,250 @@ function tryParseHistoryList(text, context) {
   });
 }
 
+const isHeaderChromeV2 = (line) => {
+  const n = fold(line).trim();
+  if (!n) return true;
+  if (/^\d{1,2}:\d{2}(?:\s+.*)?$/.test(n) && !/^\d{2}\/\d{2}\/\d{4}/.test(n) && n.length < 24) return true;
+  if (/^\d{4}(?:\s+\d{3,4}){1,4}(?:\s*[v▾▼])?$/.test(n)) return true;
+  if (/^(?:lich\s*s[uưd]|thong\s*tin\s*tai|q?\s*tim\s*(?:kiem|giao\s*dich)|loc\s*theo|\d+\s*giao\s*dich|thang\s*\d{1,2}\/\d{4}|tong\s*(?:thu|chi)|hien\s*so\s*du|lay\s*sao\s*ke|sao\s*ke)/.test(n)) return true;
+  if (/(?:uu\s*dai.*hoa\s*don|thanh\s*toan\s*ngay|nhap\s*ma.*giam|nuoczl|16\/11\s*-\s*20\/11|12h-13h|t[a5]t\s*c[a5]\s+nhan\s*tien|dien\s*tho[a5q]i.*hoa\s*don.*n[ae]p\s*tien|d[ao]n\s*t[eo]\s*100[.,]?000)/.test(n)) return true;
+  return false;
+};
+
+const isItemNoiseLineV2 = (line) => {
+  const n = fold(line).trim();
+  return !n || /^(?:sd\s*:|so\s*du|sd\s*(?:du\s*)?vi|sd\s*dur?\s*v[ilr]|vi\s*zalopay|vizalopay|thanh\s*cong|0|[oq0]\s*[oq0]?\/?|trang\s*chu.*lich.*(?:vietqr|ma\s*thanh\s*toan)|ma\s*thanh\s*toan.*tai\s*khoan)$/.test(n);
+};
+
+const stripOcrLineArtifactsV2 = (line) => line
+  .replace(/\bSD\s*:\s*(?:[\d.,Oo]+\s*)?(?:VND|VNĐ|₫|đ)?/gi, '')
+  .replace(/\bS[oö0d]\s*(?:d[uư]|dd|dur?)\s*(?:v[ií]|vi|vr|vl|lfvi)?\s*:?.*$/gi, '')
+  .replace(/\b(?:Vi\s*Zalopay|ViZalopay|Th[aå]nh\s*c[oö]ng)\b/gi, '')
+  .replace(/\bD[ao]n\s*t[eo]\s*100[.,]?000[dđ]?\b/gi, '')
+  .replace(/\b(?:[01]\d|2[0-3])[:.]?[0-5]\d(?::[0-5]\d)?\s*-\s*\d{2}\/\d{2}\/\d{4}\b/g, '')
+  .replace(/\bTrang\s*Ch[uü]\s+L[iị]ch(?:\s+S[uư])?.*$/gi, '')
+  .replace(/\s{2,}/g, ' ')
+  .trim();
+
+function cleanHistoryDescriptionV2(lines, amountTokens) {
+  let joined = lines.map(stripOcrLineArtifactsV2).filter(Boolean).join(' ');
+  for (const tok of amountTokens) if (tok) joined = joined.replace(tok, ' ');
+  joined = joined
+    .replace(/^[„"'`•·.,\s]+/, '')
+    .replace(/^(?:Q\s+)?T[il1]m\s+ki[eéèêế]m\b\s*/i, '')
+    .replace(/\bT[dớoöi]{1,3}:\s*/g, 'Tới: ')
+    .replace(/\bNh[aåä]n\s*ti[eé]n(?:\s*t[uưừ])?\s*/gi, 'Nhận tiền từ ')
+    .replace(/\bChuy[eé]n\s*ti[eé]n\/thanh\s*to[aå]n\s*d[eé]n\s*/gi, 'Chuyển tiền/thanh toán đến ')
+    .replace(/\bTRA\s*TWOC\b/gi, 'TRẢ TRƯỚC')
+    .replace(/\s*[„"'`•·.,]+$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return (joined || 'Biến động số dư từ ảnh').slice(0, 500);
+}
+
+function tryParseHistoryListV2(text, context) {
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const signedLines = lines.filter((l) => {
+    const mc = moneyCandidates(l).filter((c) => c.amount && (c.sign === '+' || c.sign === '-'));
+    return mc.length === 1;
+  });
+  if (signedLines.length < 2) return null;
+  if (signedLines.every((l) => new RegExp('^\\s*' + amountLabel + '\\s*[:=]', 'i').test(fold(l)))) return null;
+  if (signedLines.some((l) => new RegExp('^\\s*' + amountLabel + '\\s*[:=]', 'i').test(fold(l))) && lines.filter((l) => isStandaloneDateHeader(l) || /\b\d{2}:\d{2}\s*-\s*\d{2}\/\d{2}\/\d{4}\b/.test(l)).length === 0) return null;
+
+  const nAll = fold(text);
+  let headerBank = bankAliases.find(([, pat]) => pat.test(nAll))?.[0] ?? '';
+  if (!headerBank && /\b(?:3\s*thang\s*gan\s*nhat|la[vy]\s*sao\s*ke)\b/.test(nAll)) headerBank = 'TPBank';
+  let headerAccount = '';
+  for (const line of lines.slice(0, 8)) {
+    const acctMatch = line.match(/^\s*(\d{4}(?:\s+\d{3,4}){1,4})(?:\s*[v▾▼])?\s*$/i);
+    if (acctMatch) { headerAccount = acctMatch[1].replace(/\s+/g, ''); break; }
+    const explicitAcct = accountFrom(line).value;
+    if (explicitAcct) { headerAccount = explicitAcct; break; }
+  }
+  if (!headerBank && /\bchuyen\s*tien\s*qr\b/.test(nAll) && headerAccount.length === 11) headerBank = 'TPBank';
+
+  const blocks = [];
+  let currentSectionDate = null;
+  let firstSectionDate = null;
+  let current = null;
+  let pendingTitle = null;
+  let started = false;
+
+  for (let idx = 0; idx < lines.length; idx++) {
+    const line = lines[idx];
+    const headerDate = isStandaloneDateHeader(line);
+    if (headerDate) {
+      currentSectionDate = headerDate;
+      if (!firstSectionDate) firstSectionDate = headerDate;
+      pendingTitle = null;
+      continue;
+    }
+    const mc = moneyCandidates(line).filter((c) => c.amount && (c.sign === '+' || c.sign === '-'));
+    if (mc.length === 1) {
+      started = true;
+      const withoutAmt = stripOcrLineArtifactsV2(line.replace(mc[0].rawMatch, '')).replace(/^[„"'`•·.,\s]+|[„"'`•·.,\s]+$/g, '');
+      const itemLines = [];
+      if (!withoutAmt && pendingTitle) { itemLines.push(pendingTitle); pendingTitle = null; }
+      else if (pendingTitle && !current) { itemLines.push(pendingTitle); pendingTitle = null; }
+      itemLines.push(line);
+      current = { lines: itemLines, sectionDate: currentSectionDate, beforeFirstHeader: firstSectionDate === null };
+      blocks.push(current);
+      pendingTitle = null;
+      continue;
+    }
+    if (!started) {
+      if (!isHeaderChromeV2(line)) pendingTitle = line;
+      continue;
+    }
+    if (current) {
+      if (isItemNoiseLineV2(line)) {
+        const nextLine = lines[idx + 1];
+        const nextMc = nextLine ? moneyCandidates(nextLine).filter((c) => c.amount && (c.sign === '+' || c.sign === '-')) : [];
+        if (!nextMc.length && nextLine && !isStandaloneDateHeader(nextLine) && !isItemNoiseLineV2(nextLine) && !isHeaderChromeV2(nextLine)) {
+          const afterNext = lines[idx + 2];
+          const afterMc = afterNext ? moneyCandidates(afterNext).filter((c) => c.amount && (c.sign === '+' || c.sign === '-')) : [];
+          if (afterMc.length === 1 && !stripOcrLineArtifactsV2(afterNext.replace(afterMc[0].rawMatch, '')).replace(/[„"'`•·.,\s]/g, '')) {
+            pendingTitle = nextLine; idx++; continue;
+          }
+        }
+        continue;
+      }
+      current.lines.push(line);
+    }
+  }
+  if (blocks.length < 2) return null;
+
+  const inferredTopDate = firstSectionDate
+    ? (context?.endDate && validDate(context.endDate) && context.endDate > firstSectionDate && context.endDate <= addDays(firstSectionDate, 7) ? context.endDate : addDays(firstSectionDate, 1))
+    : '';
+
+  return blocks.slice(0, 20).map((b, index) => {
+    const blockText = b.lines.join('\n');
+    const n = fold(blockText);
+    const mc = moneyCandidates(blockText).filter((c) => c.amount && (c.sign === '+' || c.sign === '-'));
+    const candidate = mc[0];
+    const warnings = [];
+    const amount = candidate?.amount ?? '';
+    if (candidate?.repaired) warnings.push('Số tiền có ký tự OCR giống chữ O đã được chuẩn hóa; cần đối chiếu với ảnh.');
+    if (!amount) warnings.push('Chưa đọc được một số tiền giao dịch VND nguyên, dương.');
+    const kind = candidate?.sign === '+' ? 'income' : candidate?.sign === '-' ? 'expense' : 'unknown';
+    if (kind === 'unknown') warnings.push('Chưa xác định được tiền vào/ra.');
+
+    const dtMatch = blockText.match(/\b([01]\d|2[0-3])[:.]?([0-5]\d)(?::([0-5]\d))?\s*-\s*(\d{2})\/(\d{2})\/(\d{4})\b/);
+    const inlineDates = [...n.matchAll(/\b(?:(\d{4})[/.\-](\d{2})[/.\-](\d{2})|(\d{2})[/.\-](\d{2})[/.\-](\d{4}))\b/g)].map((m) => m[1] ? `${m[1]}-${m[2]}-${m[3]}` : `${m[6]}-${m[5]}-${m[4]}`).filter(validDate);
+    const date = (dtMatch && validDate(`${dtMatch[6]}-${dtMatch[5]}-${dtMatch[4]}`) ? `${dtMatch[6]}-${dtMatch[5]}-${dtMatch[4]}` : inlineDates[0]) ?? b.sectionDate ?? (b.beforeFirstHeader ? inferredTopDate : '');
+    if (!date) warnings.push('Ngày giao dịch thiếu, không hợp lệ hoặc có nhiều ngày.');
+
+    const timeMatch = blockText.match(/\b([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?\b/);
+    const time = dtMatch ? (dtMatch[3] ? `${dtMatch[1]}:${dtMatch[2]}:${dtMatch[3]}` : `${dtMatch[1]}:${dtMatch[2]}`) : (timeMatch ? timeMatch[0] : '');
+    const ref = referenceFrom(blockText);
+    const acct = accountFrom(blockText);
+    const bankAccount = acct.value || headerAccount;
+    const bank = headerBank || (bankAliases.find(([, pat]) => pat.test(n))?.[0] ?? '');
+    const description = cleanHistoryDescriptionV2(b.lines, mc.map((c) => c.rawMatch));
+    if (/that bai|khong thanh cong|failed|huy giao dich|cancelled/.test(n)) warnings.push('BLOCKED: Ảnh ghi nhận giao dịch thất bại hoặc bị hủy.');
+    if (/dang xu ly|cho xu ly|pending|hoan tien|refund/.test(n)) warnings.push('Trạng thái hoặc hoàn tiền cần kiểm tra riêng.');
+    return { index, amount, kind, date, time, description, reference: ref.reference, bankAccount, bank, warnings };
+  });
+}
+
+function repairReceiptDatesV2(input) {
+  return input
+    .replace(/\b(\d{2})\/(\d)\s+(\d)\/(\d{4})\b/g, '$1/$2$3/$4')
+    .replace(/\b(\d{2})\/(\d)\s*[lIt]{1,2}[t/]?(\d{4})\b/g, '$1/$21/$3')
+    .replace(/\b(\d{2})\/(\d{2})[1lIt](\d{4})\b/g, '$1/$2/$3')
+    .replace(/\b(\d{2})[1lIt](\d{2})\/(\d{4})\b/g, '$1/$2/$3');
+}
+
+function tryParseRetailReceiptV2(text, context) {
+  const repaired = repairReceiptDatesV2(text);
+  const n = fold(repaired);
+  const cues = [
+    /\b(?:sieu\s*t(?:hi|ill|h1)|fujimart|winmart|coopmart|co\.opmart|aeon|bach\s*hoa\s*xanh|circle\s*k|gs25|highlands|phuc\s*long)\b/,
+    /\b(?:phieu\s*tinh\s*tien|hoa\s*don(?:\s*gtgt|\s*ban\s*le)?|bien\s*lai)\b/,
+    /\b(?:t[68do0]ng\s*c[+oea][^\n]{0,6}ng|tong\s*thanh\s*toan|tong\s*tien)\b/,
+    /\bti[eio]n\s*kh[a5]ch\s*tr[a5]\b/,
+    /\b(?:hang\s*h[o06]a|dvt|thu\s*ngan|ky\s*hi[#e]u\s*h[do0])\b/,
+  ];
+  if (cues.filter((re) => re.test(n)).length < 2) return null;
+
+  const lines = repaired.split('\n').map((l) => l.trim()).filter(Boolean);
+  let merchant = 'Hóa đơn bán lẻ';
+  if (/fujimart|sieu\s*t(?:hi|ill|h1)\s*fujimart/.test(n)) merchant = 'Siêu thị FujiMart';
+  else if (/winmart/.test(n)) merchant = 'Siêu thị WinMart';
+  else if (/coopmart|co\.opmart/.test(n)) merchant = 'Siêu thị Co.opmart';
+  else if (/aeon/.test(n)) merchant = 'Siêu thị AEON';
+  else if (/bach\s*hoa\s*xanh/.test(n)) merchant = 'Bách Hóa Xanh';
+  else if (/circle\s*k/.test(n)) merchant = 'Circle K';
+
+  const totalAmounts = [];
+  for (let idx = 0; idx < lines.length; idx++) {
+    const nf = fold(lines[idx]);
+    const isTotalLine = /\b(?:t[68do0]ng\s*c[+oea\u00e0-\u00ff]{1,4}ng|tong\s*thanh\s*toan|tong\s*tien|ti[eio]n\s*kh[a5]ch\s*tr[a5])\b/.test(nf) || /^\+?\s*(?:vnpay|momo|zalopay|tien\s*mat|chuyen\s*khoan|card|the)\s*:/.test(nf);
+    if (!isTotalLine) continue;
+    const searchSlice = [lines[idx], lines[idx + 1] ?? ''].join(' ');
+    for (const m of searchSlice.matchAll(/\b(\d{1,3}(?:\s*[.,]\s*\d{3})+|\d{4,12})\b/g)) {
+      const parsed = parseVnd(m[1].replace(/\s+/g, '').replace(/[Oo]/g, '0'));
+      if (parsed && BigInt(parsed) >= 1000n) totalAmounts.push(parsed);
+    }
+  }
+  const amount = [...new Set(totalAmounts)][0] ?? '';
+  const warnings = [];
+  if (!amount) warnings.push('Chưa đọc được tổng tiền thanh toán trên hóa đơn.');
+
+  const labeledDates = [];
+  const allDates = [];
+  for (const line of lines) {
+    const isInv = /ngay\s*h[o06a]\s*d[o0]n|ngay\s*gd/.test(fold(line));
+    for (const m of line.matchAll(/\b(\d{2})[/.\-](\d{2})[/.\-](\d{4})\b/g)) {
+      const iso = `${m[3]}-${m[2]}-${m[1]}`;
+      if (!validDate(iso)) continue;
+      allDates.push(iso);
+      if (isInv) labeledDates.push(iso);
+    }
+  }
+  const uLab = [...new Set(labeledDates)];
+  const uAll = [...new Set(allDates)];
+  let date = uLab.length === 1 ? uLab[0] : '';
+  if (!date && context && validDate(context.startDate) && validDate(context.endDate)) {
+    const inR = uAll.filter((d) => d >= context.startDate && d <= context.endDate);
+    date = inR[0] ?? uLab[0] ?? '';
+  }
+  if (!date && uAll.length === 1) date = uAll[0];
+  if (!date && uAll.length > 1) date = uAll.filter((d) => d >= '2024-01-01')[0] ?? '';
+  if (!date) warnings.push('Ngày hóa đơn thiếu hoặc chưa xác nhận được.');
+
+  let time = '';
+  for (const line of lines) {
+    if (/ngay|gio|\d{2}\/\d{2}\/\d{4}/.test(fold(line))) {
+      const tm = line.match(/\b([01]\d|2[0-3]):([0-5]\d)\b/);
+      if (tm) { time = `${tm[1]}:${tm[2]}`; break; }
+    }
+  }
+  const gdMatch = repaired.match(/\bS[oố0]\s*(?:GD|HD)\s*[:.]?\s*([A-Z0-9-]{6,40})/i);
+  const kyMatch = repaired.match(/\bK[yý]\s*hi[#eệöê]u\s*H[DĐO0]\s*[:.]?\s*([A-Z0-9-]{4,24})/i);
+  const reference = (gdMatch?.[1] ?? kyMatch?.[1] ?? '').slice(0, 80);
+  const tender = /vnpay/.test(n) ? 'VnPay' : /momo/.test(n) ? 'MoMo' : /zalopay/.test(n) ? 'ZaloPay' : /tien\s*mat/.test(n) ? 'Tiền mặt' : '';
+  const itemNames = [];
+  for (const line of lines) {
+    const m = line.match(/^\d{5,7}\s+(.+)$/);
+    if (!m) continue;
+    const cleaned = m[1].replace(/_/g, ' ').replace(/\b\d+(?:\.\d{2})?\s*(?:CHA|HOP|CH|H|G|KG|CAI|GOI)\b.*$/i, '').replace(/\b\d{1,3}(?:[.,]\d{3})+\b.*$/, '').replace(/\bT\s*\d+\b/gi, '').replace(/\s+/g, ' ').trim();
+    if (cleaned.length >= 3) itemNames.push(cleaned);
+  }
+  const descParts = [merchant + (tender ? ` (${tender})` : '')];
+  if (itemNames.length) descParts.push(`${itemNames.length} món: ${itemNames.slice(0, 6).join(', ')}`);
+  else descParts.push('Hóa đơn mua sắm siêu thị');
+  return [{ index: 0, amount, kind: 'expense', date, time, description: descParts.join(' · ').slice(0, 500), reference, bankAccount: '', bank: '', warnings }];
+}
+
 export function parseScreenshot(rawText, context) {
   const clean = normalize(rawText);
-  const historyRows = tryParseHistoryList(clean, context);
+  const historyRows = tryParseHistoryListV2(clean, context);
   if (historyRows) return historyRows;
+  const receiptRows = tryParseRetailReceiptV2(clean, context);
+  if (receiptRows) return receiptRows;
 
   const blocks = splitNotifications(clean).slice(0, 20);
   let headerDate = '';
@@ -568,31 +809,31 @@ export async function recognizeLocalScreenshot({ accountId, mimeType, imageBase6
           }
           continue;
         } catch {
-        // Ignore upstream error and try next model
-        continue;
+          // Ignore upstream error and try next model
+          continue;
+        }
       }
     }
-  }
 
     const rows = parseScreenshot(finalText, {
-    startDate: startDate || '2026-01-01',
-    endDate: endDate || '2026-11-30',
-  }).map((r) => ({ ...r, warnings: [...extraWarnings, ...r.warnings] }));
-  const imageDigest = createHash('sha256').update(bytes).digest('hex');
-  return {
-    id: 'LOCAL-SCAN-' + randomUUID().slice(0, 8).toUpperCase(),
-    accountId: String(accountId || 'bank'),
-    engine: engineName,
-    language: languageName,
-    imageDigest,
-    rawText: finalText,
-    expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
-    rows,
-  };
-} finally {
-  activeOcr--;
-  if (dir) await rm(dir, { recursive: true, force: true });
-}
+      startDate: startDate || '2026-01-01',
+      endDate: endDate || '2026-11-30',
+    }).map((r) => ({ ...r, warnings: [...extraWarnings, ...r.warnings] }));
+    const imageDigest = createHash('sha256').update(bytes).digest('hex');
+    return {
+      id: 'LOCAL-SCAN-' + randomUUID().slice(0, 8).toUpperCase(),
+      accountId: String(accountId || 'bank'),
+      engine: engineName,
+      language: languageName,
+      imageDigest,
+      rawText: finalText,
+      expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+      rows,
+    };
+  } finally {
+    activeOcr--;
+    if (dir) await rm(dir, { recursive: true, force: true });
+  }
 }
 
 export async function fetchLiveMarketSnapshot() { const r = await fetch('http://127.0.0.1:4310/v2/market/live', { signal: AbortSignal.timeout(12000) }); if (!r.ok) throw Error('Không có dữ liệu giá thật từ backend.'); return r.json(); }
@@ -749,6 +990,80 @@ export async function handleLocalBridgeRequest(req, res) {
     }
     return true;
   }
+  if (url === '/__local/plan-aim' && req.method === 'GET') {
+    try {
+      const raw = await readFile(localPlanAimPath, 'utf8');
+      const parsed = JSON.parse(raw);
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify({ exists: true, workbook: parsed }));
+    } catch {
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify({ exists: false, workbook: null }));
+    }
+    return true;
+  }
+  if (url === '/__local/plan-aim' && req.method === 'PUT') {
+    try {
+      const body = await readJsonBody(req);
+      if (!body?.workbook || typeof body.workbook !== 'object') {
+        res.statusCode = 400;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify({ saved: false, message: 'Thiếu dữ liệu workbook.' }));
+        return true;
+      }
+      await mkdir(localStateDir, { recursive: true });
+      await writeFile(localPlanAimPath, JSON.stringify(body.workbook, null, 2));
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify({ saved: true, workbook: body.workbook }));
+    } catch (e) {
+      res.statusCode = 500;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify({ saved: false, message: e?.message || 'Lỗi lưu Plan & Aim workbook.' }));
+    }
+    return true;
+  }
+  if (url === '/__local/ai-agent' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const key = process.env.GEMINI_API_KEY?.trim();
+      if (!key || !body?.sanitizedQuestion) {
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify({ available: false }));
+        return true;
+      }
+      const model = process.env.GEMINI_CHAT_MODEL?.trim() || 'gemini-3.1-flash-lite-preview';
+      const upstream = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: 'Bạn là Trợ lý FinWeave tiếng Việt. Không tư vấn đầu tư mạo hiểm, margin, forex hay cam kết lợi nhuận. Chỉ dùng số liệu từ ngữ cảnh đã ẩn danh.' }] },
+          contents: [{ role: 'user', parts: [{ text: `${body.contextSummary || ''}\n\nCâu hỏi đã ẩn danh PII: ${body.sanitizedQuestion}` }] }],
+          generationConfig: { temperature: 0.2, maxOutputTokens: 450 },
+        }),
+        signal: AbortSignal.timeout(7000),
+      });
+      if (!upstream.ok) {
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify({ available: false }));
+        return true;
+      }
+      const json = await upstream.json();
+      const text = String(json?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify({ available: Boolean(text), model, text }));
+    } catch {
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify({ available: false }));
+    }
+    return true;
+  }
   if (url === '/__local/ai-chat' && req.method === 'POST') {
     try {
       const body = await readJsonBody(req);
@@ -780,40 +1095,40 @@ export async function handleLocalBridgeRequest(req, res) {
             }
             continue;
           } catch {
-          continue;
+            continue;
+          }
         }
       }
-    }
-      res.statusCode = 200;
-    res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.end(JSON.stringify({ available: false, message: 'Server GEMINI_API_KEY not configured' }));
-  } catch {
-    res.statusCode = 502;
-    res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.end(JSON.stringify({ available: false }));
-  }
-  return true;
-}
-if (url === '/__local/latest-otp' && req.method === 'GET') {
-  const candidates = [localLatestOtpPath];
-  try {
-    const runtimeState = JSON.parse(await readFile(resolve(here, '../../finweave-backend/.local/runtime-state.json'), 'utf8'));
-    if (runtimeState?.dir) candidates.unshift(resolve(runtimeState.dir, 'mail/latest-otp.json'));
-  } catch { }
-  for (const candidate of candidates) {
-    try {
-      const raw = await readFile(candidate, 'utf8');
-      const parsed = JSON.parse(raw);
       res.statusCode = 200;
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      res.end(JSON.stringify({ available: true, email: parsed.email, code: parsed.code, challengeId: parsed.challengeId, createdAt: parsed.createdAt }));
-      return true;
-    } catch { }
+      res.end(JSON.stringify({ available: false, message: 'Server GEMINI_API_KEY not configured' }));
+    } catch {
+      res.statusCode = 502;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify({ available: false }));
+    }
+    return true;
   }
-  res.statusCode = 200;
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.end(JSON.stringify({ available: false }));
-  return true;
-}
-return false;
+  if (url === '/__local/latest-otp' && req.method === 'GET') {
+    const candidates = [localLatestOtpPath];
+    try {
+      const runtimeState = JSON.parse(await readFile(resolve(here, '../../finweave-backend/.local/runtime-state.json'), 'utf8'));
+      if (runtimeState?.dir) candidates.unshift(resolve(runtimeState.dir, 'mail/latest-otp.json'));
+    } catch { }
+    for (const candidate of candidates) {
+      try {
+        const raw = await readFile(candidate, 'utf8');
+        const parsed = JSON.parse(raw);
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify({ available: true, email: parsed.email, code: parsed.code, challengeId: parsed.challengeId, createdAt: parsed.createdAt }));
+        return true;
+      } catch { }
+    }
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.end(JSON.stringify({ available: false }));
+    return true;
+  }
+  return false;
 }

@@ -9,7 +9,12 @@ import {parseScreenshot} from './screenshot-parser.ts';
 const run=promisify(execFile);let active=0;
 export interface OcrResult {text:string;language:string;engine:string;warnings?:string[]}
 export function selectOcrText(texts:string[]):{text:string;warnings:string[]} {
- const candidates=[...new Set(texts)].map(text=>{const rows=parseScreenshot(text),complete=rows.filter(r=>r.amount&&r.kind!=='unknown'&&r.date);return {text,rows,complete,score:complete.length*100-rows.reduce((s,r)=>s+r.warnings.length,0)};}).sort((a,b)=>b.score-a.score||b.text.length-a.text.length);
+ const ctx={startDate:'2020-01-01',endDate:'2030-12-31'};
+ const candidates=[...new Set(texts)].map(text=>{
+  const rows=parseScreenshot(text,ctx),complete=rows.filter(r=>r.amount&&r.kind!=='unknown'&&r.date);
+  const descBonus=rows.filter(r=>r.description&&r.description!=='Biến động số dư từ ảnh'&&!/^\d{4}\s*-/.test(r.description)).length*5;
+  return {text,rows,complete,score:complete.length*100+descBonus-rows.reduce((s,r)=>s+r.warnings.length*2,0)};
+ }).sort((a,b)=>b.score-a.score||b.text.length-a.text.length);
  const best=candidates[0],warnings:string[]=[];
  for(const other of candidates.slice(1)){if(!best.complete.length||!other.complete.length)continue;
   const sameRow=(r:typeof best.complete[number],p:typeof best.complete[number])=>r.amount===p.amount&&r.kind===p.kind&&r.date===p.date&&(!r.bankAccount||!p.bankAccount||r.bankAccount===p.bankAccount);
@@ -41,7 +46,7 @@ async function recognizeWithGeminiVision(bytes:Buffer):Promise<OcrResult|null> {
    headers:{'Content-Type':'application/json','x-goog-api-key':key},
    body:JSON.stringify({
     contents:[{parts:[
-     {text:'Trích xuất nguyên văn toàn bộ chữ, số tiền, ngày giờ, tên ngân hàng, tài khoản nguồn/đích và nội dung chuyển khoản từ ảnh chụp màn hình ngân hàng/ví điện tử này. Giữ mỗi giao dịch trên các dòng rõ ràng, không thêm giải thích.'},
+     {text:'Trích xuất nguyên văn toàn bộ chữ trên ảnh này (có thể là ảnh chụp màn hình ngân hàng/ví điện tử hoặc hóa đơn siêu thị/cửa hàng có thể bị xoay ngang). Nếu là hóa đơn bán lẻ, hãy ghi rõ tên siêu thị/cửa hàng, Ngày hóa đơn (DD/MM/YYYY), Giờ (HH:MM), Tổng cộng: <số tiền> VND, phương thức thanh toán, Số GD và danh sách mặt hàng. Nếu là lịch sử giao dịch, giữ mỗi giao dịch trên các dòng rõ ràng với dấu +/- số tiền VND, ngày giờ, tài khoản và nội dung. Không thêm giải thích.'},
      {inlineData:{mimeType,data:bytes.toString('base64')}},
     ]}],
     generationConfig:{temperature:0.1,maxOutputTokens:2048},

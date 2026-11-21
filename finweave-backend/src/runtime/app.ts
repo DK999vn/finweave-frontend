@@ -40,6 +40,21 @@ userOperations.push(...sourceOperations);
 userOperations.push(...businessOperations, ...importOperations);
 userOperations.push(...assistantOperations);
 userOperations.push(...screenshotOperations);
+import { ownedWorkspaceIds } from './workspace.ts';
+import { facts as loadWorkspaceFacts } from './business.ts';
+import {
+  executeConfirmedToolCall,
+  loadPlanAimWorkbookRecord,
+  runAiAgentOrchestrator,
+  savePlanAimWorkbookRecord,
+  type AiToolName,
+} from './ai-function-calling.ts';
+import {
+  buildWorkbookFromLedger,
+  evaluateWorkbookFormulas,
+  type PlanAimWorkbook,
+} from './ai-planning-engine.ts';
+
 export async function buildApp(config: Config, pool: Pool, mail: MailSink, telemetry: (event: SafeEvent) => void = () => { }, ports: { recognizeScreenshot?: ScreenshotRecognizer; converse?: ConversationModel } = {}) {
   if (!['user', 'ops'].includes(config.profile)) throw Error('WORKER_HAS_NO_PUBLIC_HTTP');
   const app = Fastify({ logger: false, bodyLimit: 256 * 1024, trustProxy: false, requestTimeout: 30000 });
@@ -272,6 +287,103 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       }
     }
     return res.code(allTimedOut ? 504 : 502).send({ available: false, upstreamStatus: lastStatus, message: lastError });
+  });
+  app.post('/v2/ai/agent', async (http) => {
+    if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    const body = (http.body ?? {}) as { workspaceId?: string; question?: string };
+    const question = typeof body?.question === 'string' ? body.question.trim() : '';
+    const requestedWs = typeof body?.workspaceId === 'string' ? body.workspaceId.trim() : '';
+    if (!question) fail('VALIDATION', 400);
+
+    return unitOfWork(pool, async (tx) => {
+      const actor = await identity.actor(tx, endpointEnvelope(true), http);
+      const limited = await identity.rate(tx, 'ai-agent:' + actor.identity.id, 30, 60);
+      if (limited) throw limited;
+      const wsId = requestedWs || (await ownedWorkspaceIds(tx, actor.identity.id))[0] || '';
+      if (!wsId) fail('NOT_FOUND', 404);
+      const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
+      await tx.context(actor.identity.id, w.id);
+      const factRow = await loadWorkspaceFacts(tx, w);
+      return runAiAgentOrchestrator({
+        tx,
+        workspaceId: w.id,
+        actorId: actor.identity.id,
+        clockIso: new Date(actor.now).toISOString(),
+        question,
+        factsPayload: factRow.payload,
+        sensitiveNames: [actor.identity.name, actor.identity.email],
+      });
+    });
+  });
+  app.post('/v2/ai/tool-execute', async (http) => {
+    if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    const body = (http.body ?? {}) as { workspaceId?: string; toolName?: string; args?: Record<string, unknown> };
+    const requestedWs = typeof body?.workspaceId === 'string' ? body.workspaceId.trim() : '';
+    const toolName = String(body?.toolName ?? '') as AiToolName;
+    const allowedTools: AiToolName[] = [
+      'add_transaction',
+      'update_transaction',
+      'delete_transaction',
+      'create_budget',
+      'create_plan_and_aim',
+    ];
+    if (!allowedTools.includes(toolName)) fail('VALIDATION', 400);
+
+    return unitOfWork(pool, async (tx) => {
+      const actor = await identity.actor(tx, endpointEnvelope(true), http);
+      const limited = await identity.rate(tx, 'ai-tool:' + actor.identity.id, 20, 60);
+      if (limited) throw limited;
+      const wsId = requestedWs || (await ownedWorkspaceIds(tx, actor.identity.id))[0] || '';
+      if (!wsId) fail('NOT_FOUND', 404);
+      const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
+      await tx.context(actor.identity.id, w.id);
+      return executeConfirmedToolCall({
+        tx,
+        config,
+        actor,
+        workspace: w,
+        runtimeStateDir,
+        toolName,
+        args: (body?.args ?? {}) as Record<string, unknown>,
+      });
+    });
+  });
+  app.get('/v2/plan-aim/workbook', async (http) => {
+    if (config.profile !== 'user' || (http.headers.origin !== undefined && http.headers.origin !== config.origin)) {
+      fail('FORBIDDEN', 403);
+    }
+    const query = (http.query ?? {}) as { workspaceId?: string };
+    return unitOfWork(pool, async (tx) => {
+      const actor = await identity.actor(tx, endpointEnvelope(false), http);
+      let wsId = typeof query?.workspaceId === 'string' ? query.workspaceId.trim() : '';
+      if (!wsId) {
+        const owned = await ownedWorkspaceIds(tx, actor.identity.id);
+        wsId = owned[0] ?? '';
+      }
+      if (!wsId) fail('NOT_FOUND', 404);
+      const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
+      await tx.context(actor.identity.id, w.id);
+      const loaded = await loadPlanAimWorkbookRecord(tx, config, runtimeStateDir, actor.identity.id, w.id);
+      const factRow = await loadWorkspaceFacts(tx, w);
+      const workbook = loaded ?? buildWorkbookFromLedger(factRow.payload, new Date(actor.now).toISOString(), null);
+      return { workbook, evaluated: evaluateWorkbookFormulas(workbook), persisted: Boolean(loaded) };
+    });
+  });
+  app.put('/v2/plan-aim/workbook', async (http) => {
+    if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    const body = (http.body ?? {}) as { workspaceId?: string; workbook?: PlanAimWorkbook };
+    const requestedWs = typeof body?.workspaceId === 'string' ? body.workspaceId.trim() : '';
+    const wb = body?.workbook;
+    if (!wb || !wb.goalsSheet || !wb.fiveYearSheet || !wb.whatIfSheet) fail('VALIDATION', 400);
+    return unitOfWork(pool, async (tx) => {
+      const actor = await identity.actor(tx, endpointEnvelope(true), http);
+      const wsId = requestedWs || (await ownedWorkspaceIds(tx, actor.identity.id))[0] || '';
+      if (!wsId) fail('NOT_FOUND', 404);
+      const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
+      await tx.context(actor.identity.id, w.id);
+      const saved = await savePlanAimWorkbookRecord(tx, config, runtimeStateDir, actor.identity.id, w.id, wb);
+      return { saved: true, workbook: saved, evaluated: evaluateWorkbookFormulas(saved) };
+    });
   });
   app.post('/v2/webauthn/register/options', async (http) => {
     if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);

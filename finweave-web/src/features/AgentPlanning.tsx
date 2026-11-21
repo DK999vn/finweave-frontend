@@ -13,7 +13,7 @@ import { addDays, cleanAssetName } from '../domain/planning';
 import { day, fmtDate, D } from '../domain/selectors';
 import { Button, Badge, Modal } from '../components/ui';
 import { MoneyInput } from '../components/MoneyInput';
-import { ForecastChart } from '../components/ForecastChart';
+import { ForecastChart } from '../components/LazyForecastChart';
 import './operational.css';
 export function AgentEntry({ goalId }: {
     goalId?: string;

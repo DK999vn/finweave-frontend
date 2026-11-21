@@ -11,7 +11,7 @@ import {action} from '../app/actions';
 import {D,fmtDate,accountAvailable,eligible,quantityLabel} from '../domain/selectors';
 import {cleanAssetName,forecastPlans,investmentEstimate,projectGoal,planningBudget,addDays} from '../domain/planning';
 import type {PlanItem} from '../domain/model';
-import {Subtabs} from './Home';
+import { Subtabs } from '../components/Subtabs';
 import {Button,Badge,Empty} from '../components/ui';
 import {CollapsibleCard} from '../components/CollapsibleCard';
 import {ForecastView,GoalProjectionView,SimulationResult} from '../components/PlanningResults';
@@ -19,6 +19,8 @@ import '../components/planning.css';
 
 const tabs=planTabs;
 const kindLabels={income:'Thu nhập',expense:'Chi tiêu',investment:'Đầu tư'};
+import { PlanAimSheet } from './PlanAimSheet';
+
 export function Plan(){
  const {store,period,location,masked,setFilter}=useApp();
  const {openAction,setAction}=useView();
@@ -27,6 +29,7 @@ export function Plan(){
  const [budgetEnd,setBudgetEnd]=useState(''),[reserve,setReserve]=useState('0');
  if(!store)return null;
  const section=location.pathname.split('/')[2]||'overview';
+ if(section==='sheet')return <PlanAimSheet/>;
  if(section==='overview'||section==='budget')return <MonthlyBudgetPage/>;
  if(section==='drafts')return <PlanningDraftPage/>;
  if(section==='simulation')return <Navigate replace to={'/plan/goals'+location.search}/>;
