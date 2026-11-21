@@ -96,7 +96,7 @@ jobs:
       - name: Run Backend Screenshot & Agent Runtime Tests
         working-directory: finweave-backend
         run: |
-          node --test --test-concurrency=1 tests/screenshot.test.ts tests/screenshot-banks.test.ts
+          node --test --test-concurrency=1 tests/screenshot.test.ts tests/screenshot-banks.test.ts tests/ai-suite.test.ts tests/assistant-answer.test.ts tests/conversation-model.test.ts
           node --test tests/agent-runtime.test.ts tests/mail.test.ts tests/gmail.test.ts tests/identity-start.test.ts tests/security-remediation.test.ts
 
       - name: Run Frontend TypeScript, Vitest & Vite Production Build

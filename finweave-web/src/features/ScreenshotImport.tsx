@@ -361,9 +361,14 @@ export function ScreenshotImport() {
     }
   };
 
-  const runSample = async (sample: 'tpbank' | 'zalopay') => {
-    const path = sample === 'tpbank' ? '/samples/tpbank-sample.jpg' : '/samples/zalopay-sample.jpg';
-    const preferredKind = sample === 'tpbank' ? 'bank' : 'wallet';
+  const runSample = async (sample: 'tpbank' | 'zalopay' | 'fujimart') => {
+    const path =
+      sample === 'tpbank'
+        ? '/samples/tpbank-sample.jpg'
+        : sample === 'zalopay'
+          ? '/samples/zalopay-sample.jpg'
+          : '/samples/fujimart-sample.jpg';
+    const preferredKind = sample === 'zalopay' ? 'wallet' : 'bank';
     const matchedAcc = accounts.find((a) => a.kind === preferredKind)?.id || accounts[0]?.id || 'bank';
     try {
       const resp = await fetch(path);
@@ -582,6 +587,9 @@ export function ScreenshotImport() {
                 </button>
                 <button type="button" className="chip" disabled={busy || !!scan || !accounts.length} onClick={() => void runSample('zalopay')}>
                   <Sparkles size={12} /> ZaloPay
+                </button>
+                <button type="button" className="chip" disabled={busy || !!scan || !accounts.length} onClick={() => void runSample('fujimart')}>
+                  <Sparkles size={12} /> Hóa đơn FujiMart
                 </button>
               </div>
             </div>
