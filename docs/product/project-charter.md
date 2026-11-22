@@ -1,40 +1,37 @@
-> Baseline v3 — 07/10/2026: nội dung dưới giữ phân tích/quy tắc lịch sử v2. Khi khác phạm vi, ưu tiên [PRD v3](prd.md), [Scope v3](scope.md), [SRS v3](../requirements/srs.md) và [Agent trong Plan/Goals](ai-agent-specification.md). Không dùng giới hạn web/mock/M2 dưới đây làm giới hạn sản phẩm mới; invariant nghiệp vụ và anti-Ops vẫn giữ trừ delta được ghi rõ.
+# FinWeave — Project Charter v4
 
-# FinWeave — Project Charter
+> **Cập nhật 21/11/2026 (Baseline v4):** Cập nhật điều lệ dự án theo kiến trúc **2 Web Portals (`https://finweave.pages.dev/` & `https://admin.finweave.pages.dev/`)**, 5 trụ cột trải nghiệm Chủ sở hữu tài chính và bỏ hoàn toàn nhánh Android Native Collector.
 
-Ngày 05/10/2026; baseline `scope-v2`. Chủ sản phẩm là người giao nhiệm vụ trong chat; chưa có danh tính pháp nhân, nhà tài trợ, nhóm vận hành hoặc ngân sách được chỉ định. Đây là charter làm việc, không tự tạo phê duyệt tổ chức.
+## 1. Mục tiêu Dự án & Phạm vi Sản phẩm
 
-## Mục tiêu và quyền
+FinWeave được xây dựng nhằm cung cấp một hệ thống quản lý tài chính cá nhân & hỗ trợ ra quyết định hoàn chỉnh trên nền tảng Web với chi phí hạ tầng tối ưu (`$0` / Free Tier):
+1. **User Web Portal (`https://finweave.pages.dev/`)**: Cung cấp 5 năng lực trọng tâm cho cá nhân (truy cập trên cả desktop và trình duyệt điện thoại):
+   - Quản lý **tiền hiện có** đa nguồn (tiền mặt, nhiều tài khoản ngân hàng, nhiều ví điện tử), ghi nhanh tiền mặt và kiểm đếm két sắt.
+   - Quản lý **danh mục tài sản** Cổ phiếu (VN30/HOSE/HNX) & Vàng (SJC/Nhẫn 9999) kèm định giá thị trường realtime.
+   - **Nhập liệu tự động bằng OCR** (hóa đơn siêu thị FujiMart, lịch sử ngân hàng TPBank, ví ZaloPay) kèm quy tắc gắn nhãn `#Tag` và nhập CSV.
+   - **Plan & Aim dạng bảng tính tương tác 3 Sheet kết hợp Excel/Google Sheet + 8 biểu đồ Dashboard ECharts**, cho phép Trợ lý AI khởi tạo sẵn và người dùng tự do chỉnh sửa trực tiếp từng ô.
+   - **Trợ lý Tài chính AI (Gemini Co-Pilot)**: Phỏng vấn Chain-of-Thought, Text-to-SQL chống ảo giác, Tìm kiếm thông tin mới nhất trên mạng có trích nguồn, Function Calling tạo Plan & Aim / giao dịch / ngân sách và Guardrails/ẩn danh PII.
+2. **Admin Ops Portal (`https://admin.finweave.pages.dev/`)**: Cung cấp cổng vận hành tách biệt trên Cloudflare Pages trỏ về backend Ops trên máy chủ của chủ hệ thống (`:4311`), bảo vệ bởi **TOTP MFA 6 số** và quy chuẩn **Zero-Trust Anti-Snooping**.
 
-Mục tiêu sản phẩm hiện chọn: chuẩn bị và tiến tới M1 cho bốn nhóm ngân hàng/ví, tiền mặt, cổ phiếu, vàng với thiết lập, thu thập/cập nhật, quản lý giao dịch, theo dõi và Review. Amendment quản trị v2.0: nhiệm vụ mới **hoàn thiện quản trị bước 1 → thực hiện đủ bước 2 → đánh giá gate rồi dừng**, theo D-12/D-19; scope-v2 có 28 REQ/AC, giữ nguyên 18 lõi và oracle.
+## 2. Các Mốc & Bàn giao (Deliverables & Gates)
 
-Quyền lần này: đọc workspace, tạo/sửa tài liệu, kiểm tra local bước 2. Chưa giao thực hiện bước 3, tích hợp thật, public deployment, billing hoặc mua dịch vụ. Phạm vi chi tiết và acceptance criteria nằm trong [Scope](scope.md); thay đổi lần này đưa Plan/Goals/Insights/AI vào phạm vi theo D-19.
-
-## Deliverables và gate
-
-| Mốc | Deliverables | Tiêu chí thoát |
+| Giai đoạn | Bàn giao chính | Tiêu chí Nghiệm thu |
 |---|---|---|
-| Bước 1 lần này | Vision, Problem, Value, Charter, Scope, Feasibility, Options, Cost, Assumptions/Constraints, Risks, Roadmap; thêm backlog và execution | Đủ artefact, bốn nhóm × năm chức năng, benefit/AC kiểm tra được, phần hoãn riêng, giả định/chi phí/rủi ro có nhãn; link/ID nhất quán |
-| Bước 2 hiện được giao | Stakeholder Needs, Context Model, Operational Scenarios, PRD, SRS FR/NFR, Use Cases, Business Rules Catalogue, Data Requirements, Glossary, RTM; register và review | 28 REQ/AC bao phủ; UC đủ trường; rules/data/scenarios/oracle nhất quán; evidence review; external review pending |
-| Bước 3 khi được giao | UX, prototype web tương tác local, review/demo guide/evidence | AC-01…28 kiểm tra được bằng mô phỏng, đủ desktop/mobile/keyboard; lỗi nghiêm trọng xử lý; báo đúng loại nghiên cứu |
+| **Tài liệu & Đặc tả (Bước 1–2 / Realignment v4)** | Bộ 17 tài liệu Use Cases & Nhóm A (đợt 1) và bộ tài liệu kiến trúc/UI/test Nhóm B (đợt 2). | Nhất quán 100% theo thứ tự ưu tiên: **Kim chỉ nam của Chủ sản phẩm → Codebase thực tế → Tài liệu chuẩn**. |
+| **Core Backend & Database (`finweave-backend`)** | Dual-profile Fastify (`:4310` User / `:4311` Ops), PostgreSQL 16 + RLS, `004_ledger_seals`, AI Text-to-SQL, Function Calling, OCR 3-Pass, Live Market, Backup AES-256-GCM + Cloudflare D1. | Pass toàn bộ unit/integration tests (`157/157+`), `verify:pins`, `tsc --noEmit`. |
+| **User & Admin Web (`finweave-web`)** | User SPA trên `https://finweave.pages.dev/` + Admin SPA trên `https://admin.finweave.pages.dev/`, `QuickCashModal`, `LiveMarketTicker`, `ScreenshotImport`, `PlanAimSheet`, `Assistant`. | Pass Vite production builds (User + Admin), Vitest (`182/182+`) và Playwright E2E trên trình duyệt thật (Desktop & Mobile). |
+| **Vận hành & Bảo mật Production** | CI/CD GitHub Actions (`Verify FinWeave`, `Production CI/CD & DevSecOps Gate`), Cloudflare Tunnel, Grafana Cloud Observability. | Toàn bộ security/secret hygiene scan và live Playwright verification đạt xanh trước khi đóng gói phát hành. |
 
-## Trách nhiệm
+## 3. Phân công Trách nhiệm & Ranh giới Quyền hạn
 
-| Vai trò | Trách nhiệm | Trạng thái |
+| Vai trò | Trách nhiệm | Ranh giới / Nguyên tắc |
 |---|---|---|
-| Chủ sản phẩm | Chọn mục tiêu/scope, phản hồi hồ sơ/prototype; quyết định chi phí, quyền dữ liệu và môi trường mới | User hiện tại |
-| Agent thực hiện | Phân tích, tạo artefact, tự rà soát, giữ nguồn và báo trạng thái có bằng chứng | Được giao bước 2; không reviewer độc lập |
-| Người tham gia đánh giá | Chạy tác vụ giả, phản hồi mức hiểu | Chưa có; không giả định đã tuyển |
-| Người phụ trách nguồn/security/Ops tương lai | Xác minh adapter/quyền/PoC/gate và vận hành | Chưa chỉ định; không có vai trò Ops trên prototype |
+| **Chủ sở hữu Sản phẩm (Product Owner / Infrastructure Host)** | Quyết định mục tiêu, duyệt tài liệu Nhóm A & Nhóm B, vận hành máy chủ chứa Backend User (`:4310`), Backend Ops (`:4311`) & PostgreSQL, nắm giữ API Key/Cloudflare Tunnel. | Nguồn sự thật cao nhất về phạm vi nghiệp vụ ("Rễ"). |
+| **Chủ sở hữu Tài chính Cá nhân (`Workspace Owner` — Actor C)** | Sử dụng User Web (`https://finweave.pages.dev/`) để quản lý tiền, tài sản, OCR, bảng tính Plan & Aim và xác nhận các đề xuất từ Trợ lý AI. | Toàn quyền trên dữ liệu thuộc workspace của mình; mọi hành động AI ghi sổ đều phải do người dùng bấm Xác nhận. |
+| **Quản trị viên Vận hành (`Application Admin` — `FW_PROFILE=ops`)** | Sử dụng Admin Ops Portal (`https://admin.finweave.pages.dev/`) qua TOTP MFA để giám sát Golden Signals, quản trị AI Kill-Switch/Quota, nguồn OCR/giá, jobs nền và audit sự cố. | Chỉ thấy metadata vận hành; **tuyệt đối không đọc được số dư, giao dịch, tên/email nhạy cảm hay lịch sử chat tài chính của user**. |
+| **Hệ thống AI / Kỹ thuật (BA & Engineering)** | Chuẩn hóa đặc tả, phát triển mã nguồn, viết và chạy kiểm thử tự động (Vitest, Backend Suite, Playwright E2E) để đảm bảo phần mềm thực sự chạy đúng trên môi trường sống. | Không giả lập kết quả pass; báo cáo chính xác dựa trên dữ liệu kiểm thử quan sát được. |
 
-Các owner “Agent” ở risk/backlog là trách nhiệm chuẩn bị/kiểm tra trong bước được giao; không tự gán người thật hoặc cam kết nguồn lực tương lai.
+## 4. Ràng buộc Cốt lõi
 
-## Ràng buộc, thay đổi và thành công
-
-Không deadline cụ thể hoặc ngân sách tiền xác nhận. Roadmap dựa trên gate, cost model là ước lượng sơ bộ. Dùng dữ liệu giả, tiếng Việt/VND/+07:00, responsive web local. Không sửa nguồn yêu cầu để làm scope tự phù hợp kết quả.
-
-Khi có thay đổi: ghi yêu cầu mới → đánh giá tác động tới scope/AC/backlog/phụ thuộc/chi phí → cập nhật decisions và baseline. Tài liệu mở rộng lần này đã được user yêu cầu; Plan/Goals/Assistant/Insights được chọn; Budget độc lập nâng cao và Alerts vẫn `out-of-scope`. Nếu chưa có user test, chỉ báo walkthrough và giới hạn chưa kiểm chứng nhu cầu. Bước 1 xong không đồng nghĩa M1 đạt.
-
-## Thay đổi scope-v2 — D-19 supersedes ranh giới module cũ
-
-Nhiệm vụ hiện tại được user giao: sửa hồ sơ bước 1–2 theo 5 navigation, không build bước 3. Goal/Plan/Insights/AI/mascot trong M1 synthetic; bổ sung 10 REQ/AC giữ 18 core thành 28 tổng. DoD: đủ 11 artefact bước 1 và 10 artefact bước 2 cập nhật, UC/BR/DR/SCN/NFR/RTM không mâu thuẫn; archive v1, version/register/gate mới; thực kiểm tra local. AG self-review, PO formal approval pending. Không tự triển khai public/mua dịch vụ/gọiLLM/real data; debt/Alerts/Budget advanced ngoài scope.
+- **Web-Only Delivery**: Không phát triển hoặc phân phối Android APK / iOS IPA; khả năng dùng trên điện thoại được đảm bảo hoàn toàn qua **Mobile Responsive Web Browser**.
+- **Độ chính xác Kế toán & Bảo mật**: Số tiền hạch toán dùng số nguyên (`exact.ts`), không sai số dấu phẩy động; mật khẩu/TOTP/HMAC/JWT tuân thủ chuẩn an toàn; CI chặn rò rỉ bí mật (`GEMINI_API_KEY`, DB credentials).

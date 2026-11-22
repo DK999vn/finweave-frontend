@@ -453,20 +453,18 @@ export function formatSqlQuerySummary(
     intent: 'cashflow_summary',
     sql: renderSqlWithPreviewParams(sql, params),
     params,
-    summary: `Dòng tiền tháng ${bounds.curMonth}: Thu nhập ${fmtVnd(inc)}, Chi ròng ${fmtVnd(netExp)} (Hoàn tiền ${fmtVnd(ref)}), Thặng dư ${netFlow >= 0 ? '+' : '-'}${fmtVnd(Math.abs(netFlow))}.`,
-    columns: ['Thu nhập', 'Chi gộp', 'Hoàn tiền', 'Chi ròng', 'Thặng dư'],
+    summary: `Dòng tiền ròng tháng ${bounds.curMonth}: Thu nhập ${fmtVnd(inc)}, Chi tiêu ${fmtVnd(netExp)}, Dòng tiền ròng ${netFlow >= 0 ? '+' : '-'}${fmtVnd(Math.abs(netFlow))}.`,
+    columns: ['Thu nhập', 'Chi tiêu', 'Dòng tiền ròng'],
     rows: [
       {
         'Thu nhập': fmtVnd(inc),
-        'Chi gộp': fmtVnd(exp),
-        'Hoàn tiền': fmtVnd(ref),
-        'Chi ròng': fmtVnd(netExp),
-        'Thặng dư': `${netFlow >= 0 ? '+' : '-'}${fmtVnd(Math.abs(netFlow))}`,
+        'Chi tiêu': fmtVnd(netExp),
+        'Dòng tiền ròng': `${netFlow >= 0 ? '+' : '-'}${fmtVnd(Math.abs(netFlow))}`,
       },
     ],
     metrics: [
       { label: `Thu nhập ${bounds.curMonth}`, value: fmtVnd(inc), tone: 'positive' },
-      { label: `Chi ròng ${bounds.curMonth}`, value: fmtVnd(netExp), tone: 'warning' },
+      { label: `Chi tiêu ${bounds.curMonth}`, value: fmtVnd(netExp), tone: 'warning' },
       { label: 'Tỷ lệ tiết kiệm', value: savingsRate, tone: netFlow >= 0 ? 'positive' : 'risk' },
     ],
     matchedTransactions: records

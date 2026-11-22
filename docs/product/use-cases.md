@@ -1,311 +1,534 @@
-> **03/11/2026 — Nhập giao dịch bằng ảnh:** phương thức nhập chính chuyển sang người dùng chọn/chụp ảnh, OCR tách từng giao dịch và tự lưu khi đủ thông tin; trường thiếu chờ kiểm tra. Notification Android là tùy chọn. [Yêu cầu và thiết kế hiện hành](screenshot-transaction-entry.md). Các mô tả collector bắt buộc bên dưới là lịch sử phương án trước thay đổi này.
-
-> Baseline v3 — 07/10/2026: nội dung dưới giữ phân tích/quy tắc lịch sử v2. Khi khác phạm vi, ưu tiên [PRD v3](prd.md), [Scope v3](scope.md), [SRS v3](../requirements/srs.md) và [Agent trong Plan/Goals](ai-agent-specification.md). Không dùng giới hạn web/mock/M2 dưới đây làm giới hạn sản phẩm mới; invariant nghiệp vụ và anti-Ops vẫn giữ trừ delta được ghi rõ.
-
-# FinWeave — Use Cases
-
-ID REQ-UC-001 · v2.0 · analysis-v2/scope-v2 · 05/10/2026 · in-review. Agent owner/self-review; PO pending external review. Nguồn [SRS](../requirements/srs.md), [Rules](business-rules.md), [Data](../data/data-requirements.md), [Scenarios](operational-scenarios.md). Mọi luồng M1 là mô phỏng synthetic, chưa chạy prototype. M2 yêu cầu request/API/mock; M3 quyền/transaction/ledger thật; hậu điều kiện hiện là đặc tả, không evidence persistence.
-
-## Convention và nhánh dùng chung
-
-Actor C = chủ workspace demo; actor N = nguồn fixture mô phỏng. Mỗi UC dưới áp dụng CF khi có read/mutation; các tham chiếu CF là phần của alternative/error flows của UC, không bỏ quanhánh riêng.
-
-- CF-01 validation: báo field lỗi bằng chữ, giữ input, không commit. Cancel trước xác nhận đóng/quay focus và không mutation; preview chưa commit. Nếu operation đã confirm đang chạy, không gọi Cancel là rollback; kiểm tra kết quả, cần chỉnh thì qua UC-TXN-02.
-- CF-02 processing/read error/offline/timeout: giữ filters/input, hiển thị state/retry; không thay lỗi bằng0/empty hoặc success. Timeout sau confirm chưa rõ kết quả: kiểm tra/retry cùng operation key, không confirm mới với key khác; rejected payload đổi dùng key mới sau re-preview.
-- CF-03 denied/revoked: dừng read/mutation mới, báo cần reconnect/phiên, không giả bypass; M1 chỉ scenario. Mất quyền nguồn khác quyền workspace, dữ liệu cũ giữ nhãn nguồn đã ngắt; quyền workspace revoked không tiếp tục đọc cache nhạy cảm ở M3.
-- CF-04 version conflict/double submit: không ghi đè response mới, giữ input/diff, reload/re-preview trước quyết định lại; confirmation resolved hoặc cùng payload/key trả kết quả cũ. Snapshot/source changes báo căn cứ đã đổi, không âm thầm apply preview cũ.
-
-## UC-SET-01 — Thiết lập mốc theo dõi
-
-Actor: C. Mục tiêu: biết kỳ/VND/phạm vi demo. Trigger: mở demo mới hoặc chọn sửa mốc. Precondition: dataset synthetic chọn rõ, C ở workspace demo; nếu đổi mốc sau có event phải preview tác động.
-
-Luồng chính: (1) C mở thiết lập; hệ thống hiện demo, currency VND/timezone +07 và kỳ OD-02. (2) C chọn mốc01/10/2026, hệ thống kiểm tra ngày và giải thích opening khác income. (3) C xác nhận, hệ thống lưu settings version và dẫn tới tài khoản/holdings. (4) C mở Tổng quan; hệ thống dùng cùng mốc/scope. Lần vào sau mở Tổng quan trực tiếp.
-
-Alternative/error flows: date invalid/future so clock → CF-01; đổi mốc có dữ liệu → preview, cancel giữ mốc cũ, không tạo opening lần2; chưa có account → empty có action thiết lập; missing balance không tổng0; CF-02/03/04 cho load/save. Review open không chặn Tổng quan.
-
-Business rules: BR-01/03/04/19/24. Dữ liệu liên quan: DR-01/02/14/15. Postcondition: settings version nhất quán, không money event mới chỉ vì mở lại. Truy vết: REQ-SET-01, AC-01, SCN-SET-01.
-
-## UC-BANK-01 — Tạo ngân hàng và ví
-
-Actor: C. Mục tiêu: theo dõi riêng bank/wallet. Trigger: chọn Thêm tài khoản tiền. Precondition: UC-SET-01 có mốc; không currency ngoài VND; workspace đúng.
-
-Luồng chính: (1) C chọn bank, nhập tên/opening20m/date; hệ thống hiện source self-declaration/demo statement. (2) Hệ thống validate và preview opening, không income. (3) C confirm; account+opening effect lưu cùng operation, thẻ có ngày/nguồn/version. (4) C lặp với wallet opening0; hệ thống hiển thị số0 đã khai báo, Tổng quan opening bank+wallet20m.
-
-Alternative/error flows: thiếu tên/date hoặc amount âm/ambiguous → CF-01; bỏ opening → lựa chọn “chưa có dữ liệu”, openingAmount=null, chưa báo tổng đầy đủ; same name không tự gộp account, nhắc kiểm tra; cancel không account; CF-02/03/04 cho confirm, double confirm không account/opening mới. Archive/toggle qua UC-DRILL-01, không xóa history.
-
-Business rules: BR-01/02/04/09/20. Dữ liệu liên quan: DR-02/07/08/14/15. Postcondition: bank và wallet có IDs riêng, opening đúng một lần; tổng không tăng bởi retry. Truy vết: REQ-BANK-01, AC-02, SCN-BANK-01.
-
-## UC-CASH-01 — Tạo ví tiền mặt
-
-Actor: C. Mục tiêu: bắt đầu theo dõi cash tự khai báo. Trigger: Thêm ví tiền mặt. Precondition: mốc/workspace demo đã có.
-
-Luồng chính: (1) C nhập tên/opening2m/date. (2) Hệ thống validate, preview cash self-declared và giải thích số tính khác kiểm đếm. (3) C confirm; hệ thống tạo cash/opening và nhãn tự khai báo. (4) C xem thẻ: calculated2m, counted “chưa kiểm đếm”.
-
-Alternative/error flows: thiếu opening → giữ unknown, bổ sung 2m sau re-preview; cash count 0 không thay opening vì là observation khác; amount âm/thiếu tên/date CF-01; cancel không đổi tổng; CF-02/03/04 khi save/read, retry không opening 2 lần. Kiểm đếm qua UC-CASH-02, không tự điều chỉnh ở UC này.
-
-Business rules: BR-01/02/04/14. Dữ liệu liên quan: DR-02/07/08/12/15. Postcondition: cash2m khi khai báo hợp lệ; count vẫn unknown, không chứng minh tiền thực. Truy vết: REQ-CASH-01, AC-03, SCN-CASH-01.
-
-## UC-STOCK-01 — Khai báo và Định giá Cổ phiếu Realtime
-
-Actor: C; N nguồn cấp giá Live Hybrid (`GET /v2/market/live` kết nối VNDirect fInfo + HOSE/HNX). Mục tiêu: theo dõi số lượng cổ phiếu sở hữu và tự động cập nhật định giá thị trường. Trigger: Thêm cổ phiếu hoặc bấm Đồng bộ giá. Precondition: workspace hoạt động, mã cổ phiếu thuộc danh mục thị trường Việt Nam (VN30 và các mã niêm yết).
-
-Luồng chính: (1) C nhập mã (ticker, ví dụ `FPT`, `VCB`, `HPG`) và số lượng sở hữu (quantity), giá vốn tùy chọn. (2) Hệ thống xác thực mã và hiển thị giá thị trường trực tiếp theo thời gian thực (ví dụ 136.400 VND/cổ phiếu). (3) C xác nhận; hệ thống ghi nhận holding và cập nhật biến động giá trị tài sản ròng. (4) Chi tiết hiển thị tổng giá trị thị trường, thời điểm cập nhật giá và nguồn trích dẫn dữ liệu.
-
-Alternative/error flows: mã không tồn tại → CF-01; nguồn giá ngoài giờ giao dịch → sử dụng giá đóng cửa phiên gần nhất kèm nhãn thời gian; mất kết nối feed giá → giữ nguyên định giá trước đó và hiển thị trạng thái cảnh báo, không gán về 0.
-
-Business rules: BR-02/15/18/19/22. Dữ liệu liên quan: DR-03/04/05/11/14. Postcondition: holding tự khai báo, valuation tính theo giá realtime; biến động giá không tạo bút toán income/expense ảo trong sổ cái tiền tệ. Truy vết: REQ-STOCK-01, AC-04, AC-34.
-
-## UC-GOLD-01 — Khai báo Vàng và Định giá Đa loại (SJC & Nhẫn 9999)
-
-Actor: C; N nguồn giá vàng quốc tế Spot XAU (CoinGecko) và tỷ giá quy đổi trong nước. Mục tiêu: định giá chính xác theo loại vàng (SJC, Nhẫn 9999) và chuyển đổi linh hoạt đơn vị (Chỉ / Lượng). Trigger: Thêm vàng hoặc chuyển đổi đơn vị hiển thị. Precondition: workspace hoạt động; luồng giá vàng hoạt động.
-
-Luồng chính: (1) C chọn loại vàng (Vàng miếng SJC hoặc Vàng nhẫn 9999) và nhập số lượng (chỉ hoặc lượng), ngày ghi nhận. (2) Hệ thống xác thực và hiển thị giá mua/bán thị trường trực tiếp theo thời gian thực (ví dụ ~8.800.000 VND/chỉ). (3) C xác nhận; hệ thống lưu trữ holding và tính tổng giá trị tài sản. (4) C chuyển đổi hiển thị giữa "Chỉ" và "Lượng"; hệ thống tự động quy đổi (1 Lượng = 10 Chỉ) mà không làm thay đổi giá trị kinh tế.
-
-Alternative/error flows: gián đoạn kết nối feed quốc tế → chuyển sang chế độ giá dự phòng thị trường nội địa kèm nhãn; đơn vị nhập âm hoặc thiếu loại vàng → CF-01.
-
-Business rules: BR-02/15/16/18/19. Dữ liệu liên quan: DR-03/04/05/10/11/14. Postcondition: định giá theo giá thị trường sống; chuyển đổi đơn vị hiển thị không tạo bút toán mới. Truy vết: REQ-GOLD-01, AC-05, AC-35.
-
-## UC-OCR-01 — Nhập giao dịch bằng ảnh chụp màn hình (Bank/Ví OCR 3-Pass)
-
-Actor: C. Mục tiêu: tự động trích xuất giao dịch từ ảnh chụp biên lai hoặc lịch sử biến động số dư ngân hàng/ví điện tử, giảm thiểu 90% thao tác gõ tay. Trigger: Chọn ảnh hoặc Chụp ảnh trong màn hình Giao dịch. Precondition: tài khoản ngân hàng/ví đã được tạo; ảnh định dạng JPEG/PNG/WebP dung lượng <= 10MB.
-
-Luồng chính: (1) C tải lên hoặc chụp ảnh biên lai/sao kê (hỗ trợ TPBank, Vietcombank, ZaloPay, MoMo, MBBank...). (2) Hệ thống thực thi bóc tách 3 lượt bố cục (Layout-aware OCR 3-pass), nhận diện ngày, số tiền, tên người nhận/gửi và nội dung chuyển khoản. (3) Hệ thống đối chiếu bộ quy tắc đối tác (`tag-rules.ts`): tự động điền danh mục và gán nhãn `#Tag` phù hợp. (4) Nếu ảnh đủ thông tin: hệ thống tự động ghi nhận bút toán kép (Auto-save) và thông báo thành công. (5) Nếu ảnh thiếu trường thông tin (ví dụ mờ ngày hoặc thiếu số tiền): hệ thống đưa vào hàng đợi Chờ duyệt (Review Queue) để C kiểm tra và bổ sung trước khi commit.
-
-Alternative/error flows: ảnh mờ hoặc không nhận dạng được chữ số → thông báo lỗi rõ ràng, giữ ảnh gốc để C nhập tay; giao dịch trùng lặp mã tham chiếu đã tồn tại trong sổ cái → cảnh báo deduplication, không ghi nhận 2 lần.
-
-Business rules: BR-01/02/09/10/21. Postcondition: giao dịch hợp lệ được ghi nhận vào sổ cái kép; ảnh và dữ liệu đọc tạm tuân thủ chính sách hủy sau 24h. Truy vết: REQ-INPUT-01, REQ-CAPTURE-01, AC-31, AC-32.
-
-## UC-CASH-QUICK — Ghi nhanh thu/chi tiền mặt & Kiểm đếm két sắt
-
-Actor: C. Mục tiêu: ghi nhận chi tiêu tiền mặt lẻ hàng ngày trong 5 giây và kiểm kê đối soát tiền mặt định kỳ theo từng mệnh giá tờ tiền. Trigger: Bấm nút Ghi nhanh tiền mặt hoặc Mở hộp thoại Kiểm đếm két sắt. Precondition: tài khoản tiền mặt (Ví tiền mặt) đã kích hoạt.
-
-Luồng chính:
-- **Nhánh Ghi nhanh (Quick Cash)**: (1) C chọn nhanh mệnh giá mẫu (`20k`, `50k`, `100k`, `200k`, `500k`, `1tr`), chọn Chi hoặc Thu. (2) C gõ nhãn nhanh (ví dụ `#an_trua`, `#cafe`) và bấm Xác nhận. (3) Hệ thống phát sinh ngay bút toán kép giảm ví tiền mặt và ghi nhận chi phí sinh hoạt tương ứng.
-- **Nhánh Kiểm đếm thực tế (Cash Count)**: (1) C đếm số tờ tiền mặt thực tế trong ví theo từng mệnh giá từ `500.000đ` xuống `10.000đ`. (2) Hệ thống tự động tính tổng tiền đếm được và so sánh với số dư sổ sách hiện hành. (3) Nếu khớp: xác nhận kiểm đếm thành công. Nếu lệch: hệ thống hiển thị khoản chênh lệch và tạo bản ghi Kiểm kê (Cash Reconciliation) minh bạch để C quyết định xử lý mà không tự ý bù trừ sai số.
-
-Alternative/error flows: C hủy hộp thoại trước khi bấm Lưu → không phát sinh bút toán; nhập số lượng tờ âm → CF-01.
-
-Business rules: BR-01/02/04/14. Postcondition: tiền mặt được đối soát chính xác tuyệt đối; mọi chênh lệch kiểm đếm đều được lưu vết kiểm toán. Truy vết: REQ-CASH-01, REQ-CASH-02, AC-03, AC-09.
-
-## UC-IMPORT-01 — Import sao kê CSV demo
-
-Actor: C; N file CSV fixture. Mục tiêu: xem trước và ghi phần được chọn một lần. Trigger: Nhập sao kê. Precondition: bank active, profile OD-03, file≤20rows synthetic, operation key và account/mapping rõ.
-
-Luồng chính: (1) C chọn file/account, map date/reference/debit/credit/description/currency; hệ thống giữ raw/parser/mapping. (2) Hệ thống validate, preview gốc/chuẩn hóa/row states và impact. (3) C chọn valid rows, xem số selected và excluded; ambiguous/missing/duplicate candidates chưa post. (4) C confirm; hệ thống mô phỏng atomic selected set, nối evidence/event, publish cases cho excluded actionable rows. (5) Hệ thống hiện job/result IDs/history, refresh Tổng quan và Review.
-
-Alternative/error flows: thiếu account/date/amount/currency,2cột dương, ambiguous separators → blocked với field error; missing reference cho phép valid nhưng dedupe không guess; missing category vẫn valid uncategorized; duplicate candidate vào Review, exact confirmed source evidence không event2; >20rows/unsupported file chặn trước preview; cancel trước confirm giữ tiền/case count cũ; CF-02 fail commit không partial, timeout sau confirm retry cùng key; CF-03 source revoked không confirm; CF-04 mapping/file/version đổi cần validate preview/key mới, payload khác cùng key conflict.
-
-Business rules: BR-01/02/03/09/10/11/12/21. Dữ liệu liên quan: DR-06…10/13/14/15. Postcondition: selected valid rows applied once hoặc không gì; excluded không money effects mới, case/history rõ; demo không parser thật. Truy vết: REQ-INPUT-01, AC-06, SCN-IMPORT-01/X10/X11.
-
-## UC-SOURCE-01 — Nguồn dữ liệu và cập nhật demo
-
-Actor: C; N notification/stock/gold/FX. Mục tiêu: biết capability/freshness/action. Trigger: mở Nguồn hoặc bấm Cập nhật/Kết nối/Ngắt. Precondition: một nguồn fixture, dummy credentials, không key thật.
-
-Luồng chính: (1) Hệ thống hiện loại dữ liệu nguồn, status/lastSuccess/lastAttempt. (2) C chọn connect dummy rồi refresh; hệ thống connecting/processing chưa success. (3) N trả notification record hoặc quote; hệ thống validate/match/provenance hoặc compatibility. (4) Hệ thống cập nhật event/evidence qua luồng phù hợp hoặc chỉ quote valuation, lastSuccess/time và snapshot liên quan. (5) C disconnect; source disconnected dừng future refresh, giữ lịch sử.
-
-Alternative/error flows: source error/timeout/offline CF-02, quote cũ giữ timestamp; permission_revoked CF-03 yêu cầu reconnect dummy; stale connection có nhãn dù connected; notification thiếu/trùng tạo Review, không holdings quantity; quote sai unit/purity/market vào quality case; cancel connect không source active; CF-04 response cũ/version mới không ghi đè, retry cùng record không thêm event.
-
-Business rules: BR-09/10/18/19/22. Dữ liệu liên quan: DR-06/07/09/10/11/13/14/15. Postcondition: chỉ capability được phép cập nhật, dữ liệu cũ không biến0, disconnected không delete history. Truy vết: REQ-INPUT-02, AC-07, SCN-SOURCE-01.
-
-## UC-MONEY-01 — Ghi thu/chi, chuyển, phí và refund
-
-Actor: C. Mục tiêu: tiền và thu–chi đúng loại. Trigger: chọn ghi sự kiện tiền. Precondition: account active cùng workspace/VND; đủ căn cứ theo loại, event date không vượt demo clock; không cần tất cả tài khoản có balance known để ghi movement.
-
-Luồng chính: (1) C chọn type/account(s), amount/date, category nếu thu/chi; transfer chọn from/to khác nhau; refund chọn purchase gốc. (2) Hệ thống validate và preview signed effects: income tăng tiền/income; expense giảm tiền/gross; transfer hai legs không income/gross; fee riêng; refund tăng tiền/refund kỳ nhận. (3) C confirm; hệ thống ghi group mô phỏng nhất quán cùng operation và evidence. (4) Detail hiển thị type, trạng thái riêng, lịch sử; snapshot refresh. Sequence DEMO-01…08 ở SCN-OVERVIEW-01.
-
-Alternative/error flows: amount≤0/missing date/account/type/same transfer endpoints → CF-01; chưa category vẫn expense hợp lệ; refund không original/evidence → unresolved_receipt + Review nếu đủ money fields, không gán income; multiple/over-refund → BR-07/08 case, pending giữ chưa post; transfer chỉ một phía đủ → clearing + Review, không fake destination; fee khác currency chặn; insufficient known balance báo cần kiểm tra, không auto lending (scope không nợ); pending chọn scenario không ảnh hưởng posted totals; cancel CF-01; CF-02/03/04 cho save/retry/conflict.
-
-Business rules: BR-01…09/12/13/19. Dữ liệu liên quan: DR-02/07/08/09/10/14/15. Postcondition: đúng một event/group type phù hợp hoặc pending/Review với giới hạn rõ; không đếm transfer là income/expense. Truy vết: REQ-MONEY-01, AC-08, SCN-MONEY-01/X03…06/X11.
-
-## UC-CASH-02 — Kiểm đếm và giải quyết lệch
-
-Actor: C. Mục tiêu: so tiền đếm với tiền tính mà không gán nguyên nhân giả. Trigger: Kiểm đếm tiền mặt. Precondition: cash active, same asOf/currency/book basis và calculated snapshot có version; missing opening cần bổ sung trước so absolute balance.
-
-Luồng chính: (1) C nhập counted2,8m/asOf tương ứng balance2,85m; hệ thống lưu observation self-declared. (2) Hệ thống hiện variance−50k, chưa post; C chọn kiểm tra căn cứ. (3) Nếu chưa rõ, C chọn adjustment_unknown, nhập reason; hệ thống preview cash2,8m, gross/net giữ nguyên, flow−50k. (4) C confirm; hệ thống linked adjustment/history, refresh snapshot; case resolved user_confirmed.
-
-Alternative/error flows: tìm khoản chi quên50k có căn cứ → mở UC-MONEY-01 expense, không thêm adjustment; counted0 hợp lệ; different time/type/currency hoặc unknown opening → không so, yêu cầu mốc/fields đúng; không reason CF-01; hủy resolution giữ money2,85m (observation đã lưu ở bước 1 có thể giữ), defer giữ case open; CF-02/03/04 save/count/resolve, balance thay đổi phải re-preview.
-
-Business rules: BR-02/04/14/21. Dữ liệu liên quan: DR-02/07/08/09/10/12/14/15. Postcondition: quan sát riêng; tiền chỉ đổi sau xác nhận event/adjustment, không automatic expense. Truy vết: REQ-CASH-02, AC-09, SCN-CASH-02/X07.
-
-## UC-HOLD-01 — Cập nhật lượng, giá và mua đủ căn cứ
-
-Actor: C; N quote demo. Mục tiêu: hiểu nguồn thay đổi valuation. Trigger: chỉnh quantity/refresh quote/ghi ví dụ purchase. Precondition: holding/identity có version, quote đúng unit; purchase có money account và evidence.
-
-Luồng chính: (1) C chọn cập nhật giá, hệ thống lấy fixture DEMO-A55k và gold8,2m/chỉ. (2) Hệ thống validate/time, preview valuation increase1,5m, tiền/thu–chi không đổi; C confirm. (3) Trong scenario khác sau reset, C sửa stock100→110, date/reason; hệ thống preview5→5,5m và lưu movement khai báo. (4) Trong purchase scenario riêng, C nhập mua10share×50k từ bank, evidence/date; hệ thống preview bank−500k/stock+500k linked, không chi sinh hoạt; C confirm.
-
-Alternative/error flows: thiếu date/reason/âm CF-01; quote stale/missing/incompatible/FXmissing giữ cũ có nhãn hoặc unknown, UC-REVIEW-02; quantity changed bằng quote không được phép; purchase thiếu money/evidence chỉ correction/declaration có nhãn, không tạo fake linked event; CF-02/03/04, cancel không quantity/quote/money mới; failed purchase không nửa cash/holding.
-
-Business rules: BR-02/13/15/16/17/18/19. Dữ liệu liên quan: DR-04/05/07/08/09/11/14/15. Postcondition: mỗi update history riêng, quantity/price dates độc lập; linked purchase không double-count assets. Truy vết: REQ-HOLD-01, AC-10, SCN-HOLD-01/X08/X09.
-
-## UC-TXN-01 — Tìm và xem căn cứ giao dịch
-
-Actor: C. Mục tiêu: tìm transaction theo phạm vi và trạng thái đúng nghĩa. Trigger: mở Giao dịch hoặc drill-down. Precondition: workspace demo, current period/scope/filter context; có thể dataset empty.
-
-Luồng chính: (1) C chọn kỳ/account/type/category/posting/reconciliation; hệ thống query một snapshot/version. (2) Hệ thống hiện results và pending riêng với label. (3) C mở DEMO-06; hệ thống detail money/date/account/event type/evidence/parser/history/các trục status. (4) C Back; hệ thống phục hồi filters/period/scroll ngữ cảnh phù hợp.
-
-Alternative/error flows: no results → empty có clear filter, không service error; source evidence missing → nhãn thiếu, không fabricate reference; archived account có explicit history view; CF-02 read error/timeout giữ context, retry; CF-03 denied không detail; CF-04 response cũ không overwrite filter mới, dữ liệu thay đổi nêu version; close detail không mutation. Pending70k không trộn posted totals.
-
-Business rules: BR-03/05/12/19/20. Dữ liệu liên quan: DR-06/07/08/09/14/15. Postcondition: read-only, mọi item đúng filter và căn cứ có link; không đổi money. Truy vết: REQ-TXN-01, AC-11, SCN-TXN-01/X02.
-
-## UC-TXN-02 — Sửa draft/category hoặc posted event
-
-Actor: C. Mục tiêu: sửa sai có dấu vết. Trigger: Sửa/Đổi nhóm/Điều chỉnh trong detail. Precondition: object same workspace active, version và original loaded; reason required nếu posted adjustment.
-
-Luồng chính: (1) C chọn nhánh draft/category/posted; hệ thống hiển thị fields và limitations. (2) C sửa draft amount hoặc category DEMO-08→Khác; hệ thống preview không đổi total tiền/gross với category-only. (3) Với posted cash150k→120k, C nhập reason; hệ thống preview original−150k/reversal+150k/replacement−120k, cash+30k. (4) C confirm; hệ thống apply versioned action, history/override và linked entries, snapshot refresh. (5) Reimport scenario giữ manual override.
-
-Alternative/error flows: draft missing/amount≤0 CF-01, draft save không post; thiếu reason chặn; loại sự kiện không đổi qua category, muốn sửa type cần preview adjustment phù hợp; original reversed rồi không đảo lần2, mở replacement; CF-02 timeout check/retry giữ key; CF-03 denied; CF-04 stale version showdiff/reload/re-preview, không lost update. Cancel trước confirm giữ money/category cũ.
-
-Business rules: BR-05/09/12/13/19. Dữ liệu liên quan: DR-06/07/08/09/10/14/15. Postcondition: draft không totals; category override giữ qua revision; posted correction có original+trace, chỉ delta30k một lần. Truy vết: REQ-TXN-02, AC-12, SCN-TXN-02/X01/X10/X11.
-
-## UC-OVERVIEW-01 — Xem tình hình tài chính
-
-Actor: C. Mục tiêu: thấy tiền/thu–chi/dòng tiền/tài sản cùng căn cứ. Trigger: mở Tổng quan hoặc hoàn tất mutation. Precondition: settings/scope/period; F-COMPLETE hoặc dataset chosen rõ; Review open không chặn.
-
-Luồng chính: (1) Hệ thống lấy snapshot cùng versions/asOf/scope. (2) Hiện cash31,1m, income10m, gross1,1m/refund0,2m/net0,9m, flow9,1m và assets76,1m tại quote baseline. (3) Breakdown Ăn uống400k/Mua hàng gross600k-refund200k/Chưa phân loại100k; chart/table cùng số. (4) C xem labels/time/source/quality và chọn drill-down UC-DRILL-01.
-
-Alternative/error flows: no accounts/events → empty có setup, không pretend measured0; missing opening/quote/FX → known subtotal + unknown components, không total đầy đủ/tỷ trọng fake; quote old giữ nhãn/time; pending riêng; CF-02 snapshot error/retry giữ kỳ không dùng old như fresh; CF-03 denied; CF-04 mutation invalidate/refetch chung card/chart/table. Mask qua UC-UX-01.
-
-Business rules: BR-03…08/17/18/19/23. Dữ liệu liên quan: DR-01/02/04/07/08/11/14/15. Postcondition: chỉ đọc snapshot, các chỉ số phân biệt và truy được inputs; chưa full net-worth. Truy vết: REQ-TRACK-01, AC-13, SCN-OVERVIEW-01.
-
-## UC-DRILL-01 — Drill-down, phạm vi và archive
-
-Actor: C. Mục tiêu: xem đóng góp và giữ ngữ cảnh. Trigger: click chart/category/asset hoặc toggle scope/archive. Precondition: snapshot có period/scope/version và filter criteria; archive account active không mutation pending.
-
-Luồng chính: (1) C click Ăn uống; hệ thống mở DEMO-04/05 cùng kỳ/account scope; click stock mở holding tương ứng. (2) C Back, hệ thống giữ kỳ/scope/filter. (3) C tắt wallet khỏi cash scope; hệ thống preview/refetch cash29,35m/flow7,35m, giải thích transfer2m ra phạm vi. (4) Scenario riêng C archive wallet sau preview; hệ thống bỏ scope mặc định, ngăn mutation mới, giữ history; C xem include-archive history vẫn thấy DEMO-02/05.
-
-Alternative/error flows: missing quote → known subtotal/detailunknown, không drill fake0; clicked snapshot stale → notice/new snapshot và giữ filter re-evaluated; archive khi mutationpending → chờ kết quả hoặc hủy trướccommit, không discard committed; cancel scope/archive preview không đổi; CF-02/03/04 cho read/update; crossworkspace/unknown refs denied, no link guessed.
-
-Business rules: BR-01/06/19/20. Dữ liệu liên quan: DR-02/04/07/11/14/15. Postcondition: same context chính xác, history intact; scope chỉ đổi totals theo ranh giới, không ledger effect. Truy vết: REQ-TRACK-02, AC-14, SCN-DRILL-01.
-
-## UC-REVIEW-01 — Kiểm tra dữ liệu tiền
-
-Actor: C. Mục tiêu: xử lý nghi vấn trước quyết định có tác động. Trigger: mở case thiếu/trùng/transfer/refund/category/pending/balance. Precondition: case/evidence version và snapshot được load; object cùng workspace, chưa resolved.
-
-Luồng chính: (1) Hệ thống hiện issue/evidence/căn cứ/missing fields/đề xuất. (2) C chọn action theo case; hệ thống preview before/after/delta. (3) C bổ sung evidence hoặc xác nhận/từ chối có reason. (4) Hệ thống apply case/version và money change nếu có, history rõ, refetch snapshot. (5) C quay lại Tổng quan, không buộc làm hết case.
-
-Alternative/error flows theo loại: duplicate DEMO-06 đủ criteria → link evidence delta0; same amount/day ambiguous → không tự gộp, reject/defer giữ nguyên. Transfer một phía → request nhận/evidence hoặc defer, không fake account đích; khi đủ ghép clearing không post lại phía nguồn. Refund chưa link → chọn purchase/evidence, reclassify receipt không cộng cash 2 lần; over-refund giữ pending cho tới căn cứ/decision, không cap số. Missing mandatory → bổ sung+validate trước post; category missing → assign category, posted gross giữ; pending lâu → review evidence, không auto posted theo thời gian; balance → UC-CASH-02 hoặc kiểm tra source cùng mốc, không auto expense. Cancel/defer không apply money; CF-02/03/04 read/confirm, case đã resolved trả decision cũ delta0, case version đổi cần preview mới.
-
-Business rules: BR-05…14/21. Dữ liệu liên quan: DR-06/07/08/09/10/12/14/15. Postcondition: resolved/deferred với đúng decision; căn cứ/history và delta khớp, user_confirmed không độc lập xác minh. Truy vết: REQ-REVIEW-01, AC-15, SCN-REVIEW-01/X03/X05/X06/X07/X11.
-
-## UC-REVIEW-02 — Kiểm tra holdings/giá/nguồn
-
-Actor: C; N quote/FX/source demo. Mục tiêu: phân biệt lượng cũ và giá thiếu/cũ/sai. Trigger: mở case quantity_stale/price_stale/missing/FX/incompatible/source. Precondition: holding/quote/source timestamps và case version, synthetic.
-
-Luồng chính: (1) Hệ thống nêu quantityAsOf, quoteAt, FXAt, sourceSuccess riêng và policy OD-02. (2) C xem thiếu/cũ/sai nào ảnh hưởng valuation; hệ thống preview phần known/unknown. (3) C chọn cập nhật quantity qua UC-HOLD-01 hoặc quote/source qua UC-SOURCE-01. (4) Hệ thống chỉ resolve nếu cause đã xử lý phù hợp; snapshot refresh, ghi evidence/decision.
-
-Alternative/error flows: user từ chối cập nhật/defer → giữ stale label, không đổi time để giả mới; xác nhận lượng lần nữa là self-declared mới, không verified ownership; missingFX không quote0; product/purity/unit/market sai không apply; source revoked cần reconnect, không user confirm bypass; CF-02/03/04; cancel no mutation/resolve. Không confidence/coverage% chưa đo.
-
-Business rules: BR-15/16/18/19/21/22. Dữ liệu liên quan: DR-03/04/05/06/10/11/14/15. Postcondition: quality thật theo dữ liệu mới hoặc chưa xử lý có nhãn; không false precision/realtime. Truy vết: REQ-REVIEW-02, AC-16, SCN-REVIEW-02/X09.
-
-## UC-UX-01 — Đọc và thao tác responsive/keyboard/privacy
-
-Actor: C. Mục tiêu: dùng đầy đủ giao diện tiếng Việt, kiểm soát lộ số trên màn hình. Trigger: thao tác desktop/mobile/bàn phím hoặc bật Ẩn số. Precondition: scenario demo có đủ card/chart/table/detail/form/Review; prototype sẽ xây bước 3.
-
-Luồng chính: (1) C điều hướng keyboard mở form/dialog, hệ thống focus đúng, labels/errors chữ. (2) C nhập/confirm hoặc cancel; hệ thống phản hồi và trả focus khi đóng. (3) C đọc chart bằng bảng tương đương. (4) C bật masking, hệ thống che card/chart/tooltip/table/detail/Review/accessibility values. (5) C đổi viewport; mọi action vẫn đọc/bấm được.
-
-Alternative/error flows: validation CF-01 không color-only; narrow viewport cho table scroll trong container không overflow page; animation reduced motion; data missing/stale nêu chữ, không dùng0; CF-02 loading/error/retry accessible và giữ input; CF-03 denied có explanation; CF-04 rapid navigation không flash dữ liệu cũ/unmasked. Cancel dialog không financial effect; masking toggle không sửa financial records.
-
-Business rules: BR-19/23/24. Dữ liệu liên quan: DR-14/15. Postcondition: tương đương chức năng/context ở các viewport, giá trị nhạy cảm che toàn bề mặt; masking không privacy backend. Truy vết: REQ-UX-01, AC-17, SCN-UX-01; NFR-02/03/09/11.
-
-## UC-DEMO-01 — Mở, chọn scenario và reset
-
-Actor: C. Mục tiêu: lặp tác vụ với dataset/clock rõ. Trigger: mở demo/chọn scenario/Reset. Precondition: hướng dẫn local có ở bước 3, only synthetic; state demo không real data, scenario specification sẵn.
-
-Luồng chính: (1) Hệ thống hiện nhãn dữ liệu/giá/ngày giả và fixture version. (2) C chọn F-BASE hoặc F-COMPLETE hay fixture nhánh; hệ thống ghi scenario/reset boundary. (3) C thực hiện tác vụ; edits/state trong demo được thể hiện nhất quán. (4) C Reset, xác nhận mất demo edits; hệ thống xóa state/filter/draft/operations rồi load fixture chọn rõ. (5) Hệ thống hiện opening hoặc completed expected theo lựa chọn, clock không theo ngày máy.
-
-Alternative/error flows: cancel Reset giữ edits; load/reset fail CF-02 không báo success, giữ state có nhãn hoặc retry reset; CF-04 reset đang chạy chặn double reset/mutation chưa resolve; import file/key thật không được yêu cầu/chấp nhận vào scenario. CF-03 không bypass quyền real workspace. F-EMPTY khác F-BASE, không reset một phần cases/quotes. Có Plan/Goals/AI scripted được gắn nhãn; không menu Alerts/Budget advanced hoạt động, no fake backend reload claim.
-
-Business rules: BR-01/09/23/24. Dữ liệu liên quan: DR-01…22. Postcondition: fixture/scenario/filter/versions reproducible, money đúng expected, history saureset là history của fixture chọn. Truy vết: REQ-DEMO-01, AC-18, SCN-DEMO-01.
-
-## UC-NAV-01 — Điều hướng năm khu vực và giữ ngữ cảnh
-
-Actor: C — chủ workspace demo. Mục tiêu: tìm đủ chức năng trong 5 navigation. Trigger: mở Home hoặc chuyển tab/detail. Precondition: session demo và context hợp lệ; không cần xử lý hết Review.
-
-Luồng chính: (1) C mở Home với các tab Tổng hợp, Báo cáo, Tài khoản & Tài sản. (2) C mở tài khoản/holding để xem hoặc cập nhật theo UC tương ứng. (3) C vào Dữ liệu để nhập nguồn hoặc kiểm tra case. (4) C chuyển Giao dịch, Plan, AI hoặc mở linh vật. (5) Back phục hồi kỳ, phạm vi, bộ lọc và đối tượng; settings nằm trong hồ sơ.
-
-Alternative/error flows: Route/object không tồn tại hoặc mất quyền: CF-03, không đoán đối tượng. Kỳ sai: CF-01. Read lỗi: CF-02 giữ route/filter. Response route cũ: CF-04. Cancel giữ dữ liệu; Escape trả focus. Plan tương lai có nhãn kế hoạch, không thay kỳ báo cáo actual.
-
-Business rules: BR-25/26/35/36. Dữ liệu liên quan: DR-15/16/22. Postcondition: đúng 5 navigation, các thao tác tài sản/Review vẫn đầy đủ, Back giữ context. Truy vết: REQ-NAV-01, AC-19, SCN-NAV-01.
-
-## UC-REPORT-01 — Xem Home và báo cáo theo kỳ
-
-Actor: C — chủ workspace demo. Mục tiêu: hiểu hoạt động trong kỳ và số dư tại thời điểm. Trigger: chọn tháng/quý/năm/custom trên Home. Precondition: trackingStart, clock và versions rõ; có thể thiếu giá lịch sử.
-
-Luồng chính: (1) C chọn khoảng ngày/phạm vi. (2) Hệ thống chuẩn hóa kỳ half-open +07 và as-of. (3) Hiện hai khối Tiền & Hoạt động / Tài sản & Cơ cấu cùng chart/table. (4) C xem thu–chi, dòng tiền, Insights, coverage và căn cứ. (5) Chọn 02–08/10: tiền as-of 08/10 là 31,2m; không dùng quote 31/10 cho ngày 08/10.
-
-Alternative/error flows: Ngày thiếu/start>end: CF-01; cancel giữ kỳ cũ. Kỳ trước trackingStart có nhãn unknown. Quý/năm chưa đủ có nhãn partial/future; không cộng các số dư tháng. Thiếu quantity/quote lịch sử: subtotal và total unknown; giá cũ hợp lệ có timestamp. CF-02/03/04 cho lỗi đọc, quyền và chuyển kỳ liên tiếp.
-
-Business rules: BR-03/18/19/26/36. Dữ liệu liên quan: DR-01/04/11/14/16. Postcondition: activity theo kỳ và balance/valuation as-of nhất quán, không ghi actual hoặc dùng giá tương lai. Truy vết: REQ-REPORT-01, AC-20, SCN-REPORT-01.
-
-## UC-INSIGHT-01 — Đọc insight và mở căn cứ
-
-Actor: C — chủ workspace demo. Mục tiêu: hiểu điểm đáng chú ý và hành động tiếp theo. Trigger: Home hiển thị insight hoặc C chọn một card. Precondition: snapshot có period/scope/version và evidence đủ cho nhận xét.
-
-Luồng chính: (1) Hệ thống lấy insight xác định: food400k hoặc uncategorized100k. (2) C đọc nhận xét, kỳ, quality và nhãn rule/scripted AI. (3) C chọn Xem căn cứ để mở giao dịch/đối tượng đúng bộ lọc. (4) Đổi kỳ/phạm vi khiến insight được tính lại theo snapshot mới.
-
-Alternative/error flows: Thiếu kỳ so sánh: không tạo trend% hoặc kết luận nguyên nhân. Dữ liệu thiếu: nêu giới hạn hoặc không phát insight. CF-02 cho tool/read failure; CF-03 cho mất quyền; CF-04 cho căn cứ đổi. Đóng card không tác động tài chính; không phát Alerts hoặc tự sửa Plan.
-
-Business rules: BR-19/27/34/36. Dữ liệu liên quan: DR-14/16/21/22. Postcondition: card/nhận xét có căn cứ hoặc giới hạn rõ, không ghi actual. Truy vết: REQ-INSIGHT-01, AC-21, SCN-INSIGHT-01.
-
-## UC-PLAN-01 — Lập và chỉnh kế hoạch tài chính
-
-Actor: C — chủ workspace demo. Mục tiêu: đặt dự kiến thu nhập/chi tiêu/đầu tư và xem forecast. Trigger: tạo Plan hoặc sửa version hiện tại. Precondition: baseline actual, currency/account/horizon và giả định rõ.
-
-Luồng chính: (1) C chọn 11/2026 từ F-COMPLETE. (2) Nhập thu5m/chi2m/đầu tư1m cùng ngày và recurrence nếu cần. (3) Xác nhận giả định giá cố định/liên kết holding. (4) Preview tiền33,1m/tài sản79,1m với nhãn planned rồi confirm. (5) Xem dashboard/timeline, sửa hoặc archive có history/version.
-
-Alternative/error flows: Amount≤0, thiếu account/date/horizon: CF-01. Thiếu balance: forecast partial. Recurrence chỉ tạo occurrences trong horizon, không trùng. Thiếu giá/liên kết đầu tư: forecast cash vẫn có, assets unknown. CF-02/03/04 cho lỗi lưu, quyền, version; cancel giữ draft; archive không posting. Thu tương lai không tài trợ goal actual.
-
-Business rules: BR-28/32/36. Dữ liệu liên quan: DR-14/17/20. Postcondition: Plan/version/schedule có giả định; actual ledger không đổi, forecast có điều kiện. Truy vết: REQ-PLAN-01, AC-22, SCN-PLAN-01.
-
-## UC-PLAN-02 — Ánh xạ thực tế và theo dõi chênh lệch
-
-Actor: C — chủ workspace demo. Mục tiêu: so actual với Plan và dự kiến còn lại. Trigger: mở Tracking hoặc chọn liên kết giao dịch. Precondition: Plan active/version và event cùng workspace/currency/period/type/account.
-
-Luồng chính: (1) C chọn item và event đủ điều kiện. (2) Preview actual/remaining/variance, kiểm tra trùng liên kết. (3) Confirm lưu link/history, không copy event. (4) Fixture actual thu4m/chi2,5m/đầu tư0,5m cho tiền32,1m. (5) Remaining thu1m/chi0/đầu tư0,5m cho forecast32,6m, overspend500k và gap−500k. Unlink có preview/history.
-
-Alternative/error flows: Pending/transfer không phải expense hoặc sai account/type/period: từ chối có lý do CF-01/03. Refund giảm expense ở kỳ nhận; reversal dùng signed effects. Một event không gắn hai items trong cùng planVersion. Revision làm actual đổi: tính lại tracking. CF-02/04 cho lỗi/version; cancel giữ links; balance thiếu thì forecast partial.
-
-Business rules: BR-05/07/29/36. Dữ liệu liên quan: DR-07/08/17/18. Postcondition: mapping unique và có history, remaining không đếm actual lần hai, ledger không đổi. Truy vết: REQ-PLAN-02, AC-23, SCN-PLAN-02.
-
-## UC-GOAL-01 — Tạo mục tiêu và phân bổ tiền
-
-Actor: C — chủ workspace demo. Mục tiêu: dành tiền hiện có cho target có hạn. Trigger: tạo/sửa goal, phân bổ hoặc release. Precondition: actual balance và tổng allocations cùng workspace/VND/version rõ.
-
-Luồng chính: (1) C tạo goal5m, hạn30/11, nguồn bank. (2) Phân bổ3m từ bank26,5m. (3) Preview available23,5m/progress60%/remaining2m, tiền31,1m/tài sản76,1m giữ nguyên. (4) Confirm lưu goal/allocation/version/history. (5) Sửa/release có preview; archive cần preview/confirm release allocations và giữ history, không nhận allocation mới. Release chỉ gỡ earmark.
-
-Alternative/error flows: Target≤0, thiếu hạn, allocation âm: CF-01. Goal2 phân bổ24m làm tổng27m>26,5m: chặn. Thu tương lai/stock valuation không là eligible cash. Balance unknown: draft không xác nhận capacity. CF-02/03/04 cho lỗi, quyền, stale balance; cancel không earmark. Funded đủ không tự chuyển tiền/mua tài sản.
-
-Business rules: BR-30/31/32. Dữ liệu liên quan: DR-02/19. Postcondition: goal và allocations có version, không tạo money movement/cashflow/tài sản. Truy vết: REQ-GOAL-01, AC-24, SCN-GOAL-01.
-
-## UC-GOAL-02 — Theo dõi tiến độ và hụt nguồn
-
-Actor: C — chủ workspace demo. Mục tiêu: biết funded progress sau actual thay đổi. Trigger: mở Goal Tracking hoặc actual balance đổi. Precondition: goal/allocations/actual snapshot có quality; không chặn actual đã xảy ra.
-
-Luồng chính: (1) Hệ thống tính funded từ các account. (2) Bank chi24m còn2,5m, allocation vẫn3m. (3) Hiện funded2,5m/progress50%, allocated60%, shortfall500k/remaining2,5m. (4) C xem thêm nguồn/release/chỉnh kế hoạch có preview. (5) Khi funded≥target, C có thể đánh dấu achieved; archive độc lập. Mọi thay đổi status có history.
-
-Alternative/error flows: Nhiều goal dùng cùng account thiếu tiền: pro-rata và stable allocation ID rounding, không cấp đủ cùng một khoản cash cho từng goal. Balance unknown: progress unknown. Contribution planned chưa nhận không funded. Funded<target không cho đánh dấu achieved. CF-02/03/04 cho read/quyền/version; cancel giữ earmark/status; hụt nguồn không tự xóa allocations.
-
-Business rules: BR-30/31/32/36. Dữ liệu liên quan: DR-02/07/19. Postcondition: funded/allocated/shortfall/lifecycle riêng; goal status không sinh actual money. Truy vết: REQ-GOAL-02, AC-25, SCN-GOAL-02/X14.
-
-## UC-SIM-01 — Mô phỏng đạt goal và thay đổi tài chính
-
-Actor: C — chủ workspace demo. Mục tiêu: so phương án có điều kiện trước hành động. Trigger: chọn Mô phỏng từ Plan/Goal hoặc AI read-only tool. Precondition: baseline/Plan/Goal versions được chụp, horizon/steps/giả định rõ.
-
-Luồng chính: (1) Goal5m có earmark3m; thêm hai đóng góp1m từ cash đã có trong scenario. (2) Đạt goal chỉ earmark, tiền31,1m/tài sản76,1m không đổi. (3) Mô phỏng mua tiêu dùng5m: tiền26,1m/tài sản71,1m; cumulative gross6,1m/net5,9m, future period riêng chi5m. (4) Scenario đầu tư1m theo giá cố định: tiền30,1m/tài sản76,1m. (5) So kết quả và lưu scenario, không commit actual.
-
-Alternative/error flows: Thiếu cash/horizon hoặc thứ tự ngày sai: CF-01. Thiếu quote/FX: partial valuation. Thu tương lai chỉ giả định. Versions đổi: CF-04 báo stale/recompute, không tự sửa scenario cũ. CF-02/03 cho tool lỗi/quyền; cancel không writes. Không tự thanh lý stock hoặc giả định chắc chắn giá tăng.
-
-Business rules: BR-28/30/31/32/36. Dữ liệu liên quan: DR-17/19/20. Postcondition: result có nhãn simulated/conditional/version/quality; actual và allocations giữ nguyên. Truy vết: REQ-SIM-01, AC-26, SCN-SIM-01.
-
-## UC-AI-01 — Hỏi–đáp có căn cứ và xem lịch sử
-
-Use case được kế thừa thành tính năng sản phẩm và hợp nhất vào [AI-SPEC-001§6](ai-agent-specification.md#6-hành-trình-hợp-nhất), UC-AI-01. Nguồn chi tiết hiện hành: AI-FR-001…007/009/019…021/023 và AI-NFR-001…006; REQ-AI-01/AC-27 giữ nguyên. Chat/read explanations/history/evidence vẫn cần có khi bổ sung Agent đa bước. Các fixture/demo oracle ở SCN-AI-01/X13 tiếp tục làm regression, không là spec runtime thật thứ hai.
-
-## UC-AI-02 — Chat qua linh vật ở mọi khu vực
-
-Use case được kế thừa và hợp nhất vào [AI-SPEC-001§6](ai-agent-specification.md#6-hành-trình-hợp-nhất), UC-AI-02. Nguồn chi tiết hiện hành: AI-FR-004…008/019 và AI-NFR-002/007; REQ-AI-02/AC-28 giữ nguyên. Linh vật/full chat/panel/history dùng chung conversation, context, masking và accessibility. Notes animation cụ thể là implementation references, không thay nguồn chức năng hợp nhất.
-
-## Use cases AI phát triển thêm
-
-UC-AI-03 (PG-01) tạo từ Goal; UC-AI-04 (PG-02) tạo từ Plan; UC-AI-05 (PG-03) điều chỉnh theo actual; UC-AI-06 (INV-01) điều tra; UC-AI-07 chuyển tiếp Q&A→Agent trong cùng hội thoại. Toàn bộ preconditions/flows/failure branches/requirements được duy trì tại [AI-SPEC-001](ai-agent-specification.md), tránh hai bộ đặc tả AI độc lập. Đây là documentation mới, chưa thực thi tests hợp nhất hoặc thay frontend.
-
+# FinWeave — Đặc tả Use Cases Hệ thống (v4.0)
+
+> **Mã tài liệu:** `REQ-UC-001` · **Phiên bản:** `v4.0` · **Ngày cập nhật:** `21/11/2026`
+> **Phạm vi & Kiến trúc Hiện hành:**
+> - **Bỏ hoàn toàn Android Native Collector / APK / `NotificationListenerService`:** FinWeave là **Responsive Web Application** phục vụ đồng thời trên trình duyệt máy tính và điện thoại.
+> - **User Web Portal (`https://finweave.pages.dev/` → Core User Backend `:4310`):** Phục vụ **Chủ sở hữu tài chính cá nhân (Workspace Owner — Actor C)** với 5 trụ cột: (1) Tiền hiện có đa nguồn & sổ cái kép, (2) Danh mục Tài sản Cổ phiếu/Vàng & thị giá realtime, (3) Nhập liệu tự động OCR 3-Pass (Hóa đơn FujiMart, Lịch sử TPBank, Ví ZaloPay) + `#Tag`, (4) Plan & Aim kết hợp Excel/Google Sheet 3 Sheet + 8 Biểu đồ ECharts, (5) Trợ lý AI Gemini (Phỏng vấn CoT, Text-to-SQL, Tìm kiếm Web mới nhất trích nguồn, Function Calling & Guardrails/PII).
+> - **Admin Ops Portal (`https://admin.finweave.pages.dev/` → Ops Backend `:4311`):** Phục vụ **Quản trị viên Vận hành (`FW_PROFILE=ops`)** qua TOTP MFA với 6 phân hệ giám sát/điều hành Zero-Trust Anti-Snooping.
+
+## Danh mục Tổng hợp 27 Use Cases (7 Phân hệ)
+
+| Phân hệ | Danh sách Use Case |
+|---|---|
+| **1. Xác thực, Bảo mật & Tài khoản Web** | `UC-01` (Đăng ký & OTP 2 lớp) · `UC-02` (Đăng nhập Email/Mật khẩu/OTP & Passkey WebAuthn) · `UC-03` (Khôi phục mật khẩu) · `UC-04` (Quản lý phiên, Hồ sơ & Chế độ ẩn thông tin tài chính) |
+| **2. Quản lý Tiền hiện có & Sổ cái Kép** | `UC-05` (`UC-SET-01`/`BANK-01`/`CASH-01` Thiết lập mốc & Khởi tạo nguồn tiền) · `UC-06` (`UC-MONEY-01` Ghi thu/chi, chuyển khoản 2 chân & mua đầu tư liên kết) · `UC-07` (`UC-CASH-QUICK`/`CASH-02` Ghi nhanh tiền mặt & Kiểm đếm két sắt) · `UC-08` (`UC-TXN-01`/`02` Tra cứu, đổi danh mục & Đảo/thay thế bút toán bất biến) · `UC-09` (`UC-OVERVIEW-01`/`REPORT-01`/`DRILL-01` Tổng quan Home 4 KPI, Báo cáo đa kỳ, Scope & Drill-down) |
+| **3. Tài sản Cổ phiếu/Vàng & Thị giá Realtime** | `UC-10` (`UC-STOCK-01` Cổ phiếu VN30/HOSE/HNX & VNDirect fInfo) · `UC-11` (`UC-GOLD-01` Vàng SJC/Nhẫn 9999 & Chỉ ↔ Lượng) · `UC-12` (`UC-HOLD-01` Cập nhật lượng, đồng bộ thị giá & Mua đầu tư liên kết) |
+| **4. Nhập liệu Tự động OCR, CSV & Review Queue** | `UC-13` (`UC-OCR-01` OCR 3-Pass Hóa đơn FujiMart, Lịch sử TPBank, Ví ZaloPay & `#Tag`) · `UC-14` (`UC-IMPORT-01` Nhập sao kê CSV) · `UC-15` (`UC-REVIEW-01`/`02` Hàng đợi đối soát dữ liệu & chất lượng giá) |
+| **5. Plan, Aim & Bảng tính Excel + Dashboard ECharts** | `UC-16` (`UC-PLAN-01`/`02` Ngân sách tháng, Kế hoạch định kỳ & Plan vs Actual) · `UC-17` (`UC-GOAL-01`/`02`/`SIM-01` Mục tiêu Aim, Phân bổ nguồn tiền, Shortfall & Mô phỏng) · `UC-18` (`UC-PLAN-SHEET` Bảng tính Excel 3 Sheet + 8 Biểu đồ ECharts đồng bộ với AI) |
+| **6. Trợ lý Tài chính AI (Gemini Co-Pilot)** | `UC-19` (`UC-AI-01`/`02`/`08` Hỏi đáp Text-to-SQL MoM `%` & Linh vật đa ngữ cảnh) · `UC-20` (`UC-AI-SEARCH` Tìm kiếm thông tin mới nhất trên mạng có trích nguồn) · `UC-21` (`UC-AI-03..07` Phỏng vấn CoT & Tạo trực tiếp Bảng tính Plan & Aim) · `UC-22` (`UC-AI-09`/`10` Function Calling CSDL & Quét OCR ngay trong Chat) · `UC-23` (`UC-AI-11` Bảo mật Guardrails & Ẩn danh PII) |
+| **7. Quản trị Vận hành Hệ thống (Admin Ops)** | `UC-24` (`OPS-01` Đăng nhập Quản trị TOTP MFA & Re-auth) · `UC-25` (`OPS-02` Golden Signals HUD & Kiểm toán toàn vẹn SHA-256) · `UC-26` (`OPS-03` Điều hành AI Engine Kill-Switch & Quota Cooldown) · `UC-27` (`OPS-04`/`05` Quản trị Nguồn, Tác vụ nền, Tài khoản Zero-Trust & Audit Log 2 bước) |
+
+---
+
+## Phân hệ 1: Xác thực, Bảo mật & Tài khoản Web
+
+### UC-01 — Đăng ký tài khoản & Xác thực OTP 2 lớp
+
+| Mục thông tin | Nội dung chi tiết |
+| :--- | :--- |
+| **Use Case ID** | UC-01 |
+| **Use Case Name** | Đăng ký tài khoản & Xác thực OTP 2 lớp |
+| **Description** | Cho phép người dùng mới tạo tài khoản trên nền tảng Web (`https://finweave.pages.dev/`) bằng Email, tên hiển thị, mật khẩu và xác thực mã OTP gửi qua Email để khởi tạo Workspace tài chính cá nhân cô lập. |
+| **Primary Actor** | Chủ sở hữu tài chính cá nhân (Workspace Owner — Actor C) |
+| **Secondary Actor** | Hệ thống Mail / OTP Gateway (External Provider — Resend / Dev OTP) |
+| **Pre-conditions** | 1. Người dùng truy cập `https://finweave.pages.dev/` từ trình duyệt máy tính hoặc điện thoại di động.<br>2. Email đăng ký chưa tồn tại trong bảng danh tính `fw_auth` của hệ thống. |
+| **Trigger** | Người dùng chọn chức năng "Đăng ký tài khoản" trên màn hình xác thực. |
+| **Basic Flow (Luồng chính)** | 1. Hệ thống hiển thị biểu mẫu đăng ký gồm: Tên hiển thị, Email cá nhân, Mật khẩu và Xác nhận mật khẩu.<br>2. Người dùng nhập đầy đủ thông tin hợp lệ và gửi yêu cầu (`registerIdentity`).<br>3. Hệ thống kiểm tra định dạng Email, độ mạnh mật khẩu, băm mật khẩu an toàn và sinh mã thử thách OTP 6 số có thời hạn hiệu lực, đồng thời gửi qua Mail Gateway.<br>4. Hệ thống chuyển sang màn hình nhập mã xác thực OTP.<br>5. Người dùng kiểm tra email, nhập mã OTP 6 số và bấm xác nhận (`verifyIdentityChallenge`).<br>6. Hệ thống đối chiếu mã OTP hợp lệ, kích hoạt tài khoản, tạo `Workspace` mặc định (đơn vị `VND`, múi giờ `Asia/Ho_Chi_Minh`) và cấp phiên đăng nhập ban đầu. |
+| **Alternative Flows (Luồng thay thế)** | **A1 - Yêu cầu gửi lại mã OTP (tại bước 5):**<br>• Người dùng không nhận được email sau thời gian chờ tối thiểu.<br>• Người dùng bấm "Gửi lại mã xác thực"; hệ thống vô hiệu hóa mã OTP cũ và phát hành mã mới qua Mail Gateway (tuân thủ giới hạn tốc độ rate-limit). |
+| **Exception Flows (Luồng ngoại lệ)** | **E1 - Email đã tồn tại hoặc mật khẩu không đạt chuẩn (tại bước 3):**<br>• Hệ thống từ chối tạo tài khoản, trả về thông báo lỗi cụ thể bằng tiếng Việt và giữ lại các trường hợp lệ để người dùng sửa.<br><br>**E2 - Mã OTP sai, hết hạn hoặc vượt số lần thử (tại bước 6):**<br>• Hệ thống từ chối kích hoạt, hiển thị số lần thử còn lại hoặc yêu cầu cấp mã mới.<br><br>**E3 - Lỗi gửi email từ Mail Gateway (tại bước 3):**<br>• Hệ thống ghi nhận lỗi dịch vụ và thông báo người dùng thử lại sau, không tạo tài khoản nửa vời. |
+| **Post-conditions** | **Thành công:** Tài khoản được kích hoạt trong `fw_auth`, một `Workspace` riêng biệt có RLS được khởi tạo và người dùng được điều hướng vào màn hình thiết lập ban đầu / Trang chủ.<br>**Thất bại:** Không có tài khoản hoặc Workspace nào được kích hoạt. |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-01: Mọi dữ liệu tài chính sau khi kích hoạt phải gắn chặt `workspace_id` của chủ sở hữu.<br>• BR-59: Hoàn tất hoàn toàn trên trình duyệt Web, không yêu cầu cài đặt APK. |
+| **Non-Functional Requirements** | • Mật khẩu không bao giờ lưu dạng rõ.<br>• API đăng ký và xác thực OTP áp dụng rate-limit chống dò mã tự động.<br>• Giao diện hiển thị tương thích cả Desktop (`1440px`) và Mobile Browser (`360px–390px`). |
+
+### UC-02 — Đăng nhập hệ thống bằng Email, Mật khẩu, OTP & Passkey WebAuthn
+
+| Mục thông tin | Nội dung chi tiết |
+| :--- | :--- |
+| **Use Case ID** | UC-02 |
+| **Use Case Name** | Đăng nhập hệ thống bằng Email, Mật khẩu, OTP & Passkey WebAuthn |
+| **Description** | Cho phép chủ sở hữu tài khoản xác thực danh tính trên User Web (`https://finweave.pages.dev/`) thông qua Email + Mật khẩu + OTP hoặc qua Passkey/Sinh trắc học WebAuthn của trình duyệt thiết bị. |
+| **Primary Actor** | Chủ sở hữu tài chính cá nhân (Workspace Owner — Actor C) |
+| **Secondary Actor** | Mail Gateway / Trình quản lý WebAuthn của trình duyệt & thiết bị |
+| **Pre-conditions** | 1. Người dùng đã có tài khoản được kích hoạt từ UC-01.<br>2. Trình duyệt hỗ trợ cookie phiên an toàn (và WebAuthn nếu đăng nhập bằng Passkey). |
+| **Trigger** | Người dùng mở `https://finweave.pages.dev/` khi chưa có phiên hợp lệ hoặc bị hết phiên. |
+| **Basic Flow (Luồng chính)** | 1. Hệ thống hiển thị biểu mẫu đăng nhập gồm Email, Mật khẩu và tùy chọn "Đăng nhập bằng Passkey".<br>2. Người dùng nhập Email và Mật khẩu rồi gửi yêu cầu (`signIn`).<br>3. Hệ thống xác thực thông tin đăng nhập, kiểm tra trạng thái khóa phiên và yêu cầu thử thách OTP 2 lớp nếu chính sách bảo mật yêu cầu.<br>4. Người dùng nhập mã OTP hợp lệ (`verifyIdentityChallenge`).<br>5. Hệ thống phát hành phiên làm việc có giới hạn thời gian và điều hướng người dùng về trang `Home` (hoặc trang đích đang chờ trước khi hết phiên). |
+| **Alternative Flows (Luồng thay thế)** | **A1 - Đăng nhập nhanh bằng Passkey / Sinh trắc học WebAuthn (tại bước 1–2):**<br>• Nếu người dùng đã đăng ký Passkey cho tài khoản trước đó, người dùng chọn "Đăng nhập bằng Passkey".<br>• Hệ thống gọi `/v2/webauthn/authenticate/options`, trình duyệt yêu cầu xác thực vân tay/FaceID/PIN thiết bị, sau đó gửi chữ ký mật mã về `/v2/webauthn/authenticate/verify` để mở phiên ngay mà không cần gõ mật khẩu. |
+| **Exception Flows (Luồng ngoại lệ)** | **E1 - Sai Email, Mật khẩu hoặc bị khóa tạm thời (tại bước 3):**<br>• Hệ thống từ chối truy cập với thông báo trung lập, tăng bộ đếm giới hạn tốc độ và không phát hành phiên.<br><br>**E2 - Xác thực Passkey bị hủy hoặc không khớp khóa công khai (tại A1):**<br>• Hệ thống giữ nguyên màn hình đăng nhập và cho phép người dùng chuyển sang đăng nhập bằng Email/Mật khẩu.<br><br>**E3 - Mất kết nối tới Core Backend (tại bước 3):**<br>• Hệ thống thông báo lỗi kết nối mạng và cho phép thử lại khi Tunnel/Backend sẵn sàng. |
+| **Post-conditions** | **Thành công:** Phiên làm việc gắn đúng `actor.identity.id` và `workspace_id` được thiết lập; bộ lọc `redirect allowlist` đảm bảo không chuyển hướng ra domain ngoài.<br>**Thất bại:** Quyền truy cập mọi API tài chính tiếp tục bị từ chối (`UNAUTHENTICATED`). |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-01: Phiên đăng nhập xác định ranh giới dữ liệu theo đúng `workspace_id` sở hữu.<br>• BR-59: Không phụ thuộc ứng dụng di động native; sinh trắc học thực thi chuẩn mở WebAuthn trên trình duyệt điện thoại và máy tính. |
+| **Non-Functional Requirements** | • Giao tiếp qua HTTPS / Cloudflare Zero-Trust Tunnel.<br>• Redirect sau đăng nhập kiểm tra qua allowlist nội bộ chống Open Redirect. |
+
+### UC-03 — Khôi phục & Đặt lại mật khẩu
+
+| Mục thông tin | Nội dung chi tiết |
+| :--- | :--- |
+| **Use Case ID** | UC-03 |
+| **Use Case Name** | Khôi phục & Đặt lại mật khẩu |
+| **Description** | Cho phép người dùng thiết lập lại mật khẩu mới khi quên mật khẩu bằng mã thử thách xác thực gửi qua Email đã đăng ký. |
+| **Primary Actor** | Chủ sở hữu tài chính cá nhân (Workspace Owner — Actor C) |
+| **Secondary Actor** | Hệ thống Mail / OTP Gateway |
+| **Pre-conditions** | 1. Người dùng đã đăng ký tài khoản hợp lệ với Email truy cập được.<br>2. Người dùng đang ở màn hình đăng nhập và chưa đăng nhập được. |
+| **Trigger** | Người dùng chọn liên kết "Quên mật khẩu". |
+| **Basic Flow (Luồng chính)** | 1. Hệ thống hiển thị biểu mẫu nhập Email tài khoản cần khôi phục.<br>2. Người dùng nhập Email và bấm gửi yêu cầu (`requestPasswordReset`).<br>3. Hệ thống phát hành mã khôi phục có thời hạn ngắn gửi tới Email đăng ký và chuyển sang bước nhập mã + mật khẩu mới.<br>4. Người dùng nhập mã khôi phục hợp lệ và mật khẩu mới (`resetIdentityPassword`).<br>5. Hệ thống xác thực mã, cập nhật mật khẩu băm mới, vô hiệu hóa các phiên đăng nhập cũ còn tồn đọng để đảm bảo an toàn và thông báo hoàn tất. |
+| **Alternative Flows (Luồng thay thế)** | **A1 - Hủy quy trình khôi phục (tại bước 2 hoặc 4):**<br>• Người dùng chọn quay lại màn hình đăng nhập; không có thay đổi mật khẩu hoặc phiên nào xảy ra. |
+| **Exception Flows (Luồng ngoại lệ)** | **E1 - Mã khôi phục sai, hết hạn hoặc mật khẩu mới không hợp lệ (tại bước 5):**<br>• Hệ thống từ chối cập nhật, giữ nguyên mật khẩu hiện tại và báo lỗi rõ ràng.<br><br>**E2 - Quá số lần gửi yêu cầu khôi phục (tại bước 3):**<br>• Hệ thống kích hoạt giới hạn tốc độ (`rate limit`) để chống spam Mail Gateway. |
+| **Post-conditions** | **Thành công:** Mật khẩu mới có hiệu lực ngay; toàn bộ phiên cũ bị thu hồi bắt buộc đăng nhập lại.<br>**Thất bại:** Mật khẩu và các phiên hiện hành giữ nguyên trạng thái trước đó. |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-01: Việc đặt lại mật khẩu không làm mất hoặc thay đổi dữ liệu sổ cái tài chính trong Workspace. |
+| **Non-Functional Requirements** | • Phản hồi yêu cầu khôi phục không làm lộ thông tin tài khoản tồn tại hay chưa cho tác nhân dò quét. |
+
+### UC-04 — Quản lý phiên đăng nhập, Thiết lập hồ sơ, Passkey & Chế độ ẩn thông tin tài chính
+
+| Mục thông tin | Nội dung chi tiết |
+| :--- | :--- |
+| **Use Case ID** | UC-04 |
+| **Use Case Name** | Quản lý phiên đăng nhập, Thiết lập hồ sơ, Passkey & Chế độ ẩn thông tin tài chính |
+| **Description** | Cho phép người dùng cập nhật tên hiển thị/email hồ sơ, đăng ký Passkey WebAuthn trên thiết bị mới, xem các phiên trình duyệt đang hoạt động, đăng xuất an toàn, chuyển giao diện Sáng/Tối và bật/tắt chế độ ẩn số liệu tài chính (`masked`) khi ở nơi công cộng. |
+| **Primary Actor** | Chủ sở hữu tài chính cá nhân (Workspace Owner — Actor C) |
+| **Secondary Actor** | Không có |
+| **Pre-conditions** | 1. Người dùng đã đăng nhập hợp lệ vào User Web Portal (`https://finweave.pages.dev/`). |
+| **Trigger** | Người dùng bấm vào nút hồ sơ / "Thiết lập tài khoản", nút chuyển Sáng/Tối hoặc nút "Ẩn thông tin tài chính" trên thanh tiêu đề. |
+| **Basic Flow (Luồng chính)** | 1. Người dùng mở hộp thoại Thiết lập Tài khoản & Sổ cái hoặc kích hoạt biểu tượng Ẩn số liệu.<br>2. Đối với cập nhật hồ sơ: người dùng chỉnh sửa tên hiển thị / email cá nhân và lưu lại.<br>3. Đối với bảo mật thiết bị: người dùng kiểm tra danh sách phiên/trình duyệt (`Devices.tsx`), chọn đăng ký thêm Passkey (`/v2/webauthn/register/options` → `verify`) hoặc thu hồi phiên lạ.<br>4. Đối với chế độ riêng tư: người dùng bật công tắc `masked`; hệ thống lập tức che toàn bộ số tiền, khối lượng tài sản, tooltip biểu đồ, tên đối tác nhạy cảm và nội dung chat tự do trên mọi màn hình.<br>5. Khi hoàn tất công việc, người dùng bấm "Đăng xuất"; hệ thống gọi `signOut`, xóa cache truy vấn nhạy cảm trên trình duyệt và chuyển về trang đăng nhập. |
+| **Alternative Flows (Luồng thay thế)** | **A1 - Tắt chế độ ẩn thông tin tài chính (tại bước 4):**<br>• Người dùng bấm lại nút công tắc; hệ thống khôi phục hiển thị toàn bộ con số tài chính từ state đang hoạt động mà không phát sinh ghi sổ.<br><br>**A2 - Chuyển đổi giao diện Sáng / Tối (tại bước 1):**<br>• Người dùng bật chế độ Dark/Light; hệ thống lưu tùy chọn vào bộ nhớ trình duyệt và đồng bộ lại bảng màu cho toàn bộ biểu đồ ECharts. |
+| **Exception Flows (Luồng ngoại lệ)** | **E1 - Phiên đăng nhập hết hạn khi đang thao tác (tại bước 2–5):**<br>• Hệ thống bắt lỗi `UNAUTHENTICATED`, xóa dữ liệu bộ nhớ tạm trên trình duyệt và yêu cầu đăng nhập lại. |
+| **Post-conditions** | **Thành công:** Thông tin hồ sơ/Passkey/tùy chọn hiển thị được áp dụng nhất quán; sau khi đăng xuất, mọi dữ liệu tài chính nhạy cảm trên trình duyệt được làm sạch.<br>**Thất bại:** Thiết lập giữ nguyên như trước khi thao tác. |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-23: Chế độ `masked` phải che cả số liệu lẫn văn bản truy cập trợ năng (`aria-label`) và nội dung tự do của AI.<br>• BR-59: Danh sách thiết bị phản ánh phiên trình duyệt Web hợp lệ, không yêu cầu liên kết Android Collector. |
+| **Non-Functional Requirements** | • Xóa sạch bộ nhớ Query Client khi đăng xuất để tránh lộ số dư cho người dùng chung máy tính. |
+
+---
+
+## Phân hệ 2: Quản lý Tiền hiện có & Sổ cái Kép
+
+### UC-05 — Thiết lập mốc theo dõi & Khởi tạo nguồn tiền (Tiền mặt, Đa Ngân hàng, Đa Ví)
+
+| Mục thông tin | Nội dung chi tiết |
+| :--- | :--- |
+| **Use Case ID** | UC-05 (UC-SET-01 / UC-BANK-01 / UC-CASH-01) |
+| **Use Case Name** | Thiết lập mốc theo dõi & Khởi tạo nguồn tiền (Tiền mặt, Đa Ngân hàng, Đa Ví) |
+| **Description** | Cho phép người dùng xác lập ngày bắt đầu theo dõi (`trackingStart`), đơn vị tiền tệ (`VND`), múi giờ (`+07:00`) và khai báo toàn bộ các nơi giữ tiền đang có tại một điểm chung: Tiền mặt, Tài khoản ngân hàng 1, Ngân hàng 2..., Ví điện tử 1, 2... cùng số dư đầu kỳ (`opening`). |
+| **Primary Actor** | Chủ sở hữu tài chính cá nhân (Workspace Owner — Actor C) |
+| **Secondary Actor** | Không có |
+| **Pre-conditions** | 1. Người dùng đã đăng nhập và sở hữu Workspace hợp lệ (UC-02). |
+| **Trigger** | Người dùng thiết lập Workspace lần đầu hoặc bấm "Thêm tài khoản tiền" / cập nhật mốc theo dõi trên trang `Home` hoặc phần `Thiết lập`. |
+| **Basic Flow (Luồng chính)** | 1. Người dùng kiểm tra hoặc chọn ngày bắt đầu theo dõi (`trackingStart`), xác nhận đơn vị chuẩn `VND` và múi giờ `Asia/Ho_Chi_Minh`.<br>2. Người dùng chọn "Thêm tài khoản", chọn loại nguồn tiền (`Tiền mặt`, `Ngân hàng` hoặc `Ví điện tử`), nhập tên gọi gợi nhớ (VD: `TPBank Chính`, `VCB Tiết kiệm`, `Ví ZaloPay`, `Tiền mặt trong ví`).<br>3. Người dùng nhập số dư mở đầu kỳ (`openingAmount >= 0`) hoặc chọn "Chưa có dữ liệu mở đầu" (`unknown`).<br>4. Hệ thống kiểm tra hợp lệ và hiển thị màn hình xem trước (Preview), ghi chú rõ vốn đầu kỳ **không phải thu nhập (`income`)** và riêng tiền mặt mang nhãn "tự khai báo (chưa kiểm đếm)".<br>5. Người dùng xác nhận; hệ thống ghi nguyên tử tài khoản mới và bút toán `opening` vào sổ cái kép `fw_finance` kèm dấu niêm phong SHA-256. |
+| **Alternative Flows (Luồng thay thế)** | **A1 - Thêm đồng thời nhiều tài khoản ngân hàng và ví điện tử (tại bước 2–5):**<br>• Người dùng lặp lại quy trình cho từng tài khoản (Ngân hàng 1, Ngân hàng 2, Ví 1...); mỗi tài khoản được cấp ID độc lập để phục vụ hạch toán riêng và lọc theo `Scope`.<br><br>**A2 - Bỏ trống số dư đầu kỳ và bổ sung sau (tại bước 3):**<br>• Người dùng chọn "Chưa có dữ liệu mở đầu"; hệ thống lưu `openingAmount = null`, giữ trạng thái `unknown` (không hiển thị 0) và cho phép ghi nhận giao dịch mới bình thường cho đến khi bổ sung số dư mở đầu qua bước preview. |
+| **Exception Flows (Luồng ngoại lệ)** | **E1 - Tên tài khoản trống, ngày mở đầu vượt quá thời gian hiện tại hoặc số dư âm (tại bước 4):**<br>• Hệ thống chặn lưu, báo lỗi chi tiết theo từng trường và giữ nguyên dữ liệu đã nhập.<br><br>**E2 - Bấm xác nhận nhiều lần hoặc mất phản hồi mạng khi lưu (tại bước 5):**<br>• Hệ thống dùng `idempotencyKey` để bảo đảm chỉ tạo đúng 1 tài khoản và ghi bút toán `opening` tối đa 1 lần, không nhân đôi số dư. |
+| **Post-conditions** | **Thành công:** Tài khoản mới xuất hiện trong danh sách nguồn tiền trên `Home`; tổng tiền hiện có cập nhật chính xác theo công thức $\text{Opening} + \text{Movements}$ mà không làm phình thu nhập.<br>**Thất bại:** Không tạo tài khoản hoặc bút toán `opening` nào. |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-01, BR-02: Tiền tệ `VND`, `opening >= 0`, `unknown != 0`.<br>• BR-04, BR-45: Bút toán `opening` chỉ ghi 1 lần và tuyệt đối không tính vào `income`. |
+| **Non-Functional Requirements** | • Giao dịch ghi CSDL qua `unitOfWork` ACID và khóa `004_ledger_seals`. |
+
+### UC-06 — Ghi nhận giao dịch Thu nhập, Chi tiêu, Chuyển khoản 2 chân & Mua đầu tư liên kết
+
+| Mục thông tin | Nội dung chi tiết |
+| :--- | :--- |
+| **Use Case ID** | UC-06 (UC-MONEY-01) |
+| **Use Case Name** | Ghi nhận giao dịch Thu nhập, Chi tiêu, Chuyển khoản 2 chân & Mua đầu tư liên kết |
+| **Description** | Cho phép người dùng ghi chép chuẩn xác mọi biến động tiền tệ vào sổ cái kép theo đúng bản chất kế toán: Thu nhập (`income`), Chi tiêu (`expense`), Chuyển khoản nội bộ giữa các tài khoản/ví (`transfer`) và Mua đầu tư liên kết tài sản (`investment`). Không phát sinh thao tác nhập "Phí riêng" hay "Hoàn tiền" trên giao diện. |
+| **Primary Actor** | Chủ sở hữu tài chính cá nhân (Workspace Owner — Actor C) |
+| **Secondary Actor** | Không có |
+| **Pre-conditions** | 1. Có ít nhất 1 tài khoản tiền ở trạng thái hoạt động (`active`, chưa `archived`) trong Workspace (hoặc 2 tài khoản khác nhau đối với chuyển khoản nội bộ; hoặc ít nhất 1 `Holding` khi ghi mua đầu tư). |
+| **Trigger** | Người dùng bấm nút "Ghi giao dịch" tại trang `Giao dịch` hoặc `Home`. |
+| **Basic Flow (Luồng chính)** | 1. Người dùng chọn loại giao dịch (`Chi tiêu`, `Thu nhập`, `Chuyển nội bộ`, hoặc `Mua đầu tư liên kết`).<br>2. Người dùng nhập số tiền (`> 0` VND), ngày phát sinh (`occurredAt`), tài khoản nguồn, danh mục (`Category`: Ăn uống, Mua sắm, Đi lại, Khác, Chưa phân loại) và mô tả/nhãn `#Tag`.<br>3. Với loại **Chuyển nội bộ**: chọn thêm tài khoản nhận khác tài khoản nguồn và trạng thái bằng chứng (`Đủ hai chân` / `Chỉ có chân đi → Review`); với loại **Mua đầu tư liên kết**: chọn tài sản Cổ phiếu/Vàng nhận và số lượng mua.<br>4. Hệ thống kiểm tra hợp lệ và hiển thị bản xem trước (Preview) tác động trước/sau lên `Tiền hiện có`, `Tổng tài sản`, `Thu nhập` và `Chi tiêu`: chuyển khoản tạo 2 chân cân bằng không làm đổi tổng tiền toàn workspace; mua đầu tư giảm tiền và tăng tài sản mà không tính vào Chi tiêu.<br>5. Người dùng xác nhận; hệ thống ghi nhóm bút toán cân bằng `Debit = Credit` và niêm phong `SHA-256`, đồng thời làm mới snapshot báo cáo. |
+| **Alternative Flows (Luồng thay thế)** | **A1 - Ghi nhận giao dịch ở trạng thái Chờ xử lý (`pending`) hoặc Bản nháp (`draft`) (tại bước 2):**<br>• Người dùng chọn đánh dấu `pending` hoặc lưu nháp; hệ thống lưu riêng và **chưa cộng/trừ vào số dư và tổng Thu nhập/Chi tiêu thực tế (`posted`)** cho tới khi đủ căn cứ.<br><br>**A2 - Chuyển khoản nội bộ mới có 1 phía bằng chứng (`oneLeg = true`) (tại bước 3–4):**<br>• Hệ thống hạch toán chân đi qua tài khoản trung gian `clearing` và tạo `ReviewCase` để người dùng đối chiếu nốt phía nhận sau, không tự tăng số dư tài khoản đích. |
+| **Exception Flows (Luồng ngoại lệ)** | **E1 - Số tiền $\le 0$, thiếu tài khoản, hoặc chọn trùng tài khoản nguồn và đích khi chuyển khoản (tại bước 4):**<br>• Hệ thống từ chối ghi sổ và hiển thị lỗi tại trường sai.<br><br>**E2 - Ghi nhận mua đầu tư nhưng chưa chọn tài sản nắm giữ hoặc số lượng $\le 0$ (tại bước 4):**<br>• Hệ thống chặn lưu và yêu cầu bổ sung tài sản hợp lệ.<br><br>**E3 - Xung đột phiên bản (`expectedVersion`) hoặc mất mạng khi xác nhận (tại bước 5):**<br>• Giữ `idempotencyKey` cho phép kiểm tra/thử lại an toàn mà không ghi 2 lần; báo tải lại nếu version tài khoản vừa bị phiên khác cập nhật. |
+| **Post-conditions** | **Thành công:** Bút toán kép cân bằng được ghi nhận vào `fw_finance.event_heads` và `committed_entry_groups`; số dư tài khoản và báo cáo kỳ cập nhật chính xác.<br>**Thất bại:** Không có bút toán nào được ghi sổ. |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-05, BR-06: Chuyển khoản nội bộ 2 chân giữ nguyên tổng tiền, không tính thu/chi.<br>• BR-17: Mua đầu tư liên kết chuyển hóa tiền sang tài sản, không tính vào Chi tiêu.<br>• BR-09: Đảm bảo idempotency theo operation key. |
+| **Non-Functional Requirements** | • Bảo toàn số nguyên VND bằng `exact.ts`, loại trừ 100% sai số dấu phẩy động. |
+
+### UC-07 — Ghi nhanh thu/chi tiền mặt & Kiểm đếm két sắt theo mệnh giá tờ tiền
+
+| Mục thông tin | Nội dung chi tiết |
+| :--- | :--- |
+| **Use Case ID** | UC-07 (UC-CASH-QUICK / UC-CASH-02) |
+| **Use Case Name** | Ghi nhanh thu/chi tiền mặt & Kiểm đếm két sắt theo mệnh giá tờ tiền |
+| **Description** | Cung cấp hộp thoại thao tác tốc độ cao (`QuickCashModal`) giúp ghi chi tiêu/thu tiền mặt hàng ngày trong 5 giây bằng nút mệnh giá sẵn (`20k`–`1tr`) và kiểm kê số tờ tiền mặt thực tế từ `500.000₫` xuống `10.000₫` để đối soát với số dư sổ sách. |
+| **Primary Actor** | Chủ sở hữu tài chính cá nhân (Workspace Owner — Actor C) |
+| **Secondary Actor** | Không có |
+| **Pre-conditions** | 1. Workspace có ít nhất 1 tài khoản loại Tiền mặt (`cash`) đang hoạt động. |
+| **Trigger** | Người dùng bấm nút "Ghi nhanh tiền mặt" hoặc chuyển sang tab "Kiểm đếm thực tế" từ `Home` hoặc `Giao dịch`. |
+| **Basic Flow (Luồng chính)** | 1. **Nhánh Ghi nhanh:** Người dùng mở hộp thoại `QuickCashModal`, chọn loại Chi/Thu, bấm chọn nhanh hoặc cộng dồn các mệnh giá (`20k`, `50k`, `100k`, `200k`, `500k`, `1tr`), chọn danh mục / gắn `#Tag` nhanh và bấm Lưu; hệ thống ghi ngay bút toán `posted` cập nhật ví tiền mặt.<br>2. **Nhánh Kiểm đếm két sắt:** Người dùng mở tab "Kiểm đếm thực tế", đếm và nhập số lượng tờ tiền thực tế trong ví/két sắt theo từng mệnh giá (`500k`, `200k`, `100k`, `50k`, `20k`, `10k`).<br>3. Hệ thống tự động nhân tổng tiền đếm được (`countedAmount`), khóa so sánh với số dư sổ sách (`bookAmount`) cùng mốc thời gian `asOf` và hiển thị chênh lệch $\text{Variance} = \text{Counted} - \text{Book}$.<br>4. Người dùng xác nhận lưu bản quan sát kiểm kê (`recordCashCount`).<br>5. Nếu khớp (`variance = 0`): hệ thống xác nhận kiểm đếm khớp 100%. Nếu có chênh lệch (`variance ≠ 0`): hệ thống tạo `ReviewCase` minh bạch để người dùng chọn bổ sung khoản chi quên (có căn cứ) hoặc ghi bút toán `adjustment_unknown` kèm lý do. |
+| **Alternative Flows (Luồng thay thế)** | **A1 - Xử lý chênh lệch bằng giao dịch chi quên (tại bước 5):**<br>• Người dùng nhớ ra khoản chi tiền mặt chưa ghi (VD mua đồ ăn vặt `50.000 ₫`) → chọn bổ sung giao dịch chi qua UC-06 thay vì dùng `adjustment_unknown`; báo cáo chi tiêu sinh hoạt phản ánh đúng khoản chi thật.<br><br>**A2 - Xử lý chênh lệch chưa rõ nguyên nhân (`adjustment_unknown`) (tại bước 5):**<br>• Người dùng nhập lý do chênh lệch, xem trước tác động (tiền mặt đổi về số đếm được, tổng chi tiêu sinh hoạt không bị bịa thêm) và bấm xác nhận. |
+| **Exception Flows (Luồng ngoại lệ)** | **E1 - Nhập số lượng tờ tiền âm hoặc hủy hộp thoại (tại bước 1–2):**<br>• Từ chối số lượng âm; nếu hủy trước khi xác nhận thì không lưu quan sát và không thay đổi số dư.<br><br>**E2 - Số dư đầu kỳ của ví tiền mặt đang là `unknown` (tại bước 3):**<br>• Hệ thống lưu bản đếm thực tế làm mốc tham chiếu nhưng thông báo chưa thể tính độ lệch cho tới khi bổ sung số dư mở đầu kỳ. |
+| **Post-conditions** | **Thành công:** Giao dịch tiền mặt nhanh hoặc bản quan sát kiểm đếm + điều chỉnh minh bạch được lưu vết kiểm toán đầy đủ.<br>**Thất bại:** Số dư ví tiền mặt giữ nguyên. |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-14: Kiểm đếm chỉ là quan sát (`BalanceObservation`), tuyệt đối không tự động biến chênh lệch thành "chi tiêu sinh hoạt".<br>• BR-02: Chỉ chấp nhận số lượng nguyên $\ge 0$. |
+| **Non-Functional Requirements** | • Giao diện nút bấm mệnh giá dễ chạm bằng một tay trên trình duyệt điện thoại di động. |
+
+### UC-08 — Tra cứu, lọc giao dịch, đổi danh mục & Điều chỉnh bút toán bất biến
+
+| Mục thông tin | Nội dung chi tiết |
+| :--- | :--- |
+| **Use Case ID** | UC-08 (UC-TXN-01 / UC-TXN-02) |
+| **Use Case Name** | Tra cứu, lọc giao dịch, đổi danh mục & Điều chỉnh bút toán bất biến |
+| **Description** | Cho phép người dùng tìm kiếm, lọc đa điều kiện trong sổ giao dịch, xem đầy đủ bằng chứng/lịch sử, cập nhật danh mục/#Tag (giữ nguyên qua các lần nhập liệu sau) và sửa số tiền/ngày của giao dịch đã ghi sổ bằng cơ chế **đảo ngược + thay thế bất biến**. |
+| **Primary Actor** | Chủ sở hữu tài chính cá nhân (Workspace Owner — Actor C) |
+| **Secondary Actor** | Không có |
+| **Pre-conditions** | 1. Người dùng đang truy cập phân hệ `Giao dịch` (`/transactions`) hoặc mở chi tiết từ drill-down. |
+| **Trigger** | Người dùng nhập từ khóa tìm kiếm, chọn bộ lọc, hoặc mở chi tiết 1 giao dịch để chỉnh sửa. |
+| **Basic Flow (Luồng chính)** | 1. Người dùng chọn điều kiện lọc theo kỳ, tài khoản, loại sự kiện, danh mục, trạng thái ghi sổ (`posted`/`pending`/`draft`) hoặc tìm theo từ khóa mô tả/`#Tag`.<br>2. Hệ thống hiển thị danh sách khớp bộ lọc (tách riêng giao dịch `pending`/`draft` khỏi tổng `posted`).<br>3. Người dùng mở chi tiết một giao dịch để xem toàn bộ thông tin: số tiền, ngày nghiệp vụ, tài khoản, bằng chứng OCR/CSV, lịch sử các phiên bản sửa và dấu trạng thái.<br>4. Nếu chỉ **đổi danh mục (`Category`) hoặc nhãn `#Tag`**: người dùng chọn danh mục mới và lưu; hệ thống ghi nhận `manual_override` mà không thay đổi tổng số dư hay tổng chi tiêu gộp.<br>5. Nếu **sửa số tiền/ngày/tài khoản của bút toán đã `posted`**: người dùng nhập giá trị mới + **lý do bắt buộc**; hệ thống hiển thị Preview cặp **bút toán đảo ngược (`reversal` triệt tiêu gốc)** + **bút toán thay thế (`replacement`)** và chênh lệch dòng tiền; khi người dùng xác nhận (`correctPostedEvent`), hệ thống ghi nguyên tử cả cặp và niêm phong SHA-256 mới. |
+| **Alternative Flows (Luồng thay thế)** | **A1 - Chỉnh sửa giao dịch còn ở trạng thái `draft` (tại bước 4–5):**<br>• Vì chưa ghi sổ chính thức, hệ thống cho phép cập nhật trực tiếp thông tin bản nháp có kiểm tra `version` trước khi quyết định ghi sổ (`post`).<br><br>**A2 - Quay lại từ chi tiết (tại bước 3):**<br>• Đóng hộp thoại chi tiết hoặc bấm Back; giữ nguyên mọi bộ lọc tìm kiếm và vị trí trang trước đó. |
+| **Exception Flows (Luồng ngoại lệ)** | **E1 - Sửa giao dịch `posted` nhưng để trống lý do, nhập số tiền $\le 0$ hoặc chọn giao dịch đã bị đảo trước đó (tại bước 5):**<br>• Hệ thống chặn thực thi, báo rõ không được đảo ngược hai lần trên cùng một gốc đã đảo.<br><br>**E2 - Xung đột phiên bản (`VERSION_CONFLICT`) (tại bước 5):**<br>• Giao dịch vừa được chỉnh ở phiên khác → hệ thống yêu cầu tải lại chi tiết và xem Preview mới trước khi xác nhận. |
+| **Post-conditions** | **Thành công:** Dữ liệu mới hiển thị nhất quán; bản gốc vẫn lưu vĩnh viễn kèm liên kết tới bút toán đảo và thay thế; `manual_override` danh mục được bảo vệ không bị ghi đè khi import lại.<br>**Thất bại:** Lịch sử và số dư sổ cái giữ nguyên. |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-12: Đổi danh mục không đổi tổng tiền, và `manual_override` thắng đề xuất tự động sau này.<br>• BR-13, BR-46: Tuyệt đối không xóa/sửa đè thô bút toán đã niêm phong (`SHA-256`). |
+| **Non-Functional Requirements** | • Thao tác lọc và tải chi tiết trên danh sách thông thường phản hồi tức thì, đồng bộ query URL. |
+
+### UC-09 — Xem Tổng quan tiền hiện có, Báo cáo đa kỳ, Lọc Scope & Drill-down căn cứ
+
+| Mục thông tin | Nội dung chi tiết |
+| :--- | :--- |
+| **Use Case ID** | UC-09 (UC-OVERVIEW-01 / UC-REPORT-01 / UC-DRILL-01) |
+| **Use Case Name** | Xem Tổng quan tiền hiện có, Báo cáo đa kỳ, Lọc Scope & Drill-down căn cứ |
+| **Description** | Cho phép người dùng nhìn thấy tức thì tổng số tiền hiện có qua tất cả tài khoản/ví/tiền mặt tại một nơi trên `Home`, đọc báo cáo thu–chi–dòng tiền theo Tháng/Quý/Năm/Khoảng tùy chọn, bật/tắt tài khoản trong phạm vi (`Scope`), lưu trữ (`Archive`) tài khoản cũ và drill-down xuống giao dịch gốc mà vẫn giữ nguyên ngữ cảnh. |
+| **Primary Actor** | Chủ sở hữu tài chính cá nhân (Workspace Owner — Actor C) |
+| **Secondary Actor** | Không có |
+| **Pre-conditions** | 1. Người dùng đã đăng nhập và có dữ liệu thiết lập mốc theo dõi (UC-05). |
+| **Trigger** | Người dùng mở tab `Home`, đổi kỳ báo cáo, mở bộ chọn `Scope`, hoặc bấm vào một nhóm chi/thẻ tài khoản trên biểu đồ. |
+| **Basic Flow (Luồng chính)** | 1. Hệ thống tải `ReportSnapshot` thống nhất theo kỳ, phạm vi `Scope` hiện tại và đồng bộ dữ liệu thị giá từ `/v2/market/live`.<br>2. Hiển thị hai thẻ chính (**Tiền hiện có** và **Tổng tài sản**) cùng 4 ô KPI tổng hợp trên `Home`: **Thu nhập** (Tổng thu trong kỳ), **Chi tiêu** (Tổng chi tiêu trong kỳ), **Hiệu suất đầu tư** (Lãi/Lỗ và `%` biến động danh mục Cổ phiếu & Vàng so với giá vốn lấy từ thị giá `/v2/market/live`), và **Dòng tiền ròng** ($\text{Tổng thu nhập} - \text{Tổng chi tiêu}$ trong kỳ).<br>3. Hiển thị các khối biểu đồ Dòng tiền, Thu nhập / Chi tiêu, Cơ cấu tài sản, Số dư từng tài khoản và Top Insights giải thích biến động.<br>4. Người dùng thay đổi kỳ báo cáo (Tháng / Quý / Năm / Khoảng ngày tùy chọn `[start, end)` `+07:00`) hoặc bật/tắt danh sách tài khoản trong `Scope`; toàn bộ thẻ, 4 ô KPI, bảng và biểu đồ tính lại đồng bộ theo đúng snapshot mới.<br>5. Người dùng bấm vào ô KPI/danh mục chi tiêu để drill-down sang `Giao dịch` (hoặc bấm **Hiệu suất đầu tư** sang `Tài khoản & Tài sản`), khi bấm Back thì quay về đúng ngữ cảnh cũ. |
+| **Alternative Flows (Luồng thay thế)** | **A1 - Lưu trữ (`Archive`) một tài khoản không còn dùng (tại bước 4):**<br>• Người dùng chọn lưu trữ tài khoản (sau khi kiểm tra không còn giao dịch `pending` dang dở); hệ thống bỏ tài khoản khỏi `Scope` mặc định và chặn ghi mới, nhưng giữ toàn bộ lịch sử để xem lại khi bật tùy chọn bao gồm tài khoản đã lưu trữ (`include-archive`).<br><br>**A2 - Xuất hiện thành phần thiếu số dư mở đầu hoặc thiếu báo giá (tại bước 2–3):**<br>• Hệ thống hiển thị tổng thành phần đã biết (`knownSubtotal`) kèm danh sách phần `unknown` rõ ràng, không bao giờ tự cộng phần thiếu thành `0`. |
+| **Exception Flows (Luồng ngoại lệ)** | **E1 - Chọn khoảng ngày tùy chọn không hợp lệ (`ngày cuối < ngày đầu`) hoặc trước ngày bắt đầu theo dõi (tại bước 4):**<br>• Hệ thống chặn truy vấn, hiển thị lỗi ngày hoặc gắn nhãn `unknown`/`partial coverage` cho phần chưa theo dõi.<br><br>**E2 - Mất kết nối khi tải snapshot mới (tại bước 1 hoặc 4):**<br>• Giữ dữ liệu lần tải gần nhất kèm thông báo trạng thái và nút "Tải lại dữ liệu", không giả lập kết quả mới. |
+| **Post-conditions** | **Thành công:** Người dùng nắm rõ tiền hiện có ở từng nơi, hiểu nguyên nhân biến động qua drill-down và kiểm soát phạm vi báo cáo chính xác.<br>**Thất bại:** Giữ nguyên ngữ cảnh xem gần nhất hợp lệ. |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-19, BR-20: Mọi card, bảng và chart trong cùng khung nhìn đọc cùng 1 snapshot version; thay đổi `Scope` hoặc `Archive` không làm biến đổi bút toán lịch sử.<br>• BR-26: Kỳ báo cáo theo nửa khoảng `[start, end) +07:00`; báo cáo quý/năm chưa trọn vẹn phải gắn nhãn `partial`. |
+| **Non-Functional Requirements** | • Snapshot nhất quán giữa mọi thành phần UI, hỗ trợ bảng dữ liệu thay thế cho biểu đồ (Accessibility). |
+
+---
+
+## Phân hệ 3: Quản lý Danh mục Tài sản & Định giá Thị trường Realtime
+
+### UC-10 — Khai báo danh mục Cổ phiếu & Định giá thị trường Realtime (VNDirect fInfo)
+
+| Mục thông tin | Nội dung chi tiết |
+| :--- | :--- |
+| **Use Case ID** | UC-10 (UC-STOCK-01) |
+| **Use Case Name** | Khai báo danh mục Cổ phiếu & Định giá thị trường Realtime (VNDirect fInfo) |
+| **Description** | Cho phép người dùng khai báo cổ phiếu đang nắm giữ trên các sàn Việt Nam (VN30, HOSE, HNX, UPCOM) và tự động định giá thị trường theo giá sống từ nguồn VNDirect fInfo (`/v2/market/live`, `/v2/market/stock`). |
+| **Primary Actor** | Chủ sở hữu tài chính cá nhân (Workspace Owner — Actor C) |
+| **Secondary Actor** | Nguồn giá thị trường VNDirect fInfo (External Provider — Actor N) |
+| **Pre-conditions** | 1. Workspace đang hoạt động (UC-02). |
+| **Trigger** | Người dùng mở tab `Tài khoản & Tài sản` dưới `Home` và chọn "Thêm cổ phiếu" hoặc bấm đồng bộ bảng giá thị trường. |
+| **Basic Flow (Luồng chính)** | 1. Người dùng nhập hoặc chọn mã cổ phiếu (`ticker`, VD `FPT`, `VCB`, `HPG`, `SSI`...), sàn giao dịch (`HOSE`/`HNX`/`UPCOM`), số lượng cổ phiếu đang giữ (`quantity >= 0`), ngày ghi nhận số lượng và giá vốn trung bình (tùy chọn).<br>2. Hệ thống xác thực mã trên danh mục chứng khoán và truy vấn giá thị trường mới nhất qua `GET /v2/market/stock` hoặc feed `/v2/market/live` (cache 30s).<br>3. Hệ thống hiển thị bản xem trước gồm số lượng, thị giá hiện tại, tổng giá trị thị trường, lãi/lỗ tạm tính (nếu có giá vốn) kèm dấu thời gian cập nhật giá và nguồn trích dẫn.<br>4. Người dùng xác nhận; hệ thống lưu `Holding` và cập nhật tổng giá trị danh mục tài sản trên `Home`. |
+| **Alternative Flows (Luồng thay thế)** | **A1 - Không nhập giá vốn ban đầu (tại bước 1):**<br>• Người dùng bỏ trống giá vốn (`costBasis = null`); hệ thống vẫn định giá tổng giá trị thị trường hiện tại bình thường và đánh dấu phần lãi/lỗ chưa thực hiện là `unknown` (không tự giả giá vốn `0`).<br><br>**A2 - Truy cập ngoài giờ giao dịch chứng khoán (tại bước 2):**<br>• Hệ thống sử dụng giá đóng cửa phiên gần nhất do VNDirect fInfo cung cấp kèm nhãn thời điểm phiên rõ ràng. |
+| **Exception Flows (Luồng ngoại lệ)** | **E1 - Mã cổ phiếu không hợp lệ, thiếu sàn hoặc số lượng âm (tại bước 2):**<br>• Hệ thống từ chối lưu và thông báo lỗi hợp lệ trường dữ liệu.<br><br>**E2 - Mất kết nối tới nguồn VNDirect fInfo hoặc quá hạn `> 24h` (tại bước 2):**<br>• Hệ thống giữ nguyên giá trị gần nhất kèm cảnh báo `stale` / `unavailable`, tuyệt đối không đặt giá cổ phiếu về `0`. |
+| **Post-conditions** | **Thành công:** Tài sản cổ phiếu được lưu với số lượng và nguồn giá độc lập; tổng tài sản theo dõi cập nhật theo thị giá sống.<br>**Thất bại:** Không tạo holding mới hoặc giữ trạng thái trước đó. |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-15, BR-40: Mã + Sàn định danh cổ phiếu; thiếu giá vốn không giả lãi/lỗ.<br>• BR-17: Thay đổi giá cổ phiếu không tạo bút toán thu nhập hay dòng tiền mặt. |
+| **Non-Functional Requirements** | • Edge cache 30 giây trên `/v2/market/live` giúp giảm tải và đáp ứng nhanh truy vấn đồng thời. |
+
+### UC-11 — Khai báo danh mục Vàng (SJC, Nhẫn 9999), Quy đổi Chỉ ↔ Lượng & Định giá Realtime
+
+| Mục thông tin | Nội dung chi tiết |
+| :--- | :--- |
+| **Use Case ID** | UC-11 (UC-GOLD-01) |
+| **Use Case Name** | Khai báo danh mục Vàng (SJC, Nhẫn 9999), Quy đổi Chỉ ↔ Lượng & Định giá Realtime |
+| **Description** | Cho phép người dùng khai báo tài sản vàng (Vàng miếng SJC, Vàng nhẫn 9999...) theo đơn vị Chỉ hoặc Lượng, tự động quy đổi chuẩn xác (`1 Lượng = 10 Chỉ`) và định giá theo thị trường từ nguồn Spot XAU CoinGecko / tỷ giá quy đổi và bảng giá vàng trong nước (`/v2/market/live`, `/v2/market/gold`). |
+| **Primary Actor** | Chủ sở hữu tài chính cá nhân (Workspace Owner — Actor C) |
+| **Secondary Actor** | Nguồn giá Vàng & Tỷ giá (CoinGecko Spot XAU, PNJ/SJC — Actor N) |
+| **Pre-conditions** | 1. Workspace đang hoạt động (UC-02). |
+| **Trigger** | Người dùng chọn "Thêm vàng" trong `Tài khoản & Tài sản` hoặc chuyển đổi đơn vị hiển thị giữa `Chỉ` và `Lượng`. |
+| **Basic Flow (Luồng chính)** | 1. Người dùng chọn hồ sơ loại vàng (`Vàng miếng SJC` hoặc `Vàng nhẫn 9999`), thương hiệu/nguồn tham chiếu, chọn đơn vị nhập (`Chỉ` hoặc `Lượng`), nhập số lượng (`>= 0`) và ngày khai báo.<br>2. Hệ thống lấy báo giá vàng mới nhất và tỷ giá quy đổi (nếu tính từ Spot XAU/USD sang VND) thông qua `/v2/market/live` / `/v2/market/gold`.<br>3. Hệ thống quy đổi chuẩn về đơn vị gốc (`Chỉ`), làm tròn giá trị từng holding tới `1 VND` (`round-half-up`) và hiển thị Preview đầy đủ: loại vàng, nguồn giá, thời điểm báo giá, giá trị thị trường.<br>4. Người dùng xác nhận lưu; hệ thống cập nhật danh mục vàng và cho phép chuyển đổi qua lại hiển thị `Chỉ ↔ Lượng` mà giữ nguyên giá trị kinh tế. |
+| **Alternative Flows (Luồng thay thế)** | **A1 - Chuyển đổi đơn vị hiển thị giữa Chỉ và Lượng (tại bước 4):**<br>• Người dùng bấm đổi hiển thị từ `5 chỉ` sang `0,5 lượng` (hoặc ngược lại); hệ thống tính toán theo hệ số `1 Lượng = 10 Chỉ`, giá trị quy đổi VND vẫn giữ nguyên tuyệt đối và không phát sinh giao dịch mới.<br><br>**A2 - Sử dụng nguồn giá quy đổi từ CoinGecko Spot XAU khi feed nội địa gián đoạn (tại bước 2):**<br>• Hệ thống dùng cấu hình Live Hybrid quy đổi Spot XAU × tỷ giá hiện hành kèm nhãn nguồn minh bạch trên giao diện. |
+| **Exception Flows (Luồng ngoại lệ)** | **E1 - Thiếu tỷ giá FX hoặc thiếu báo giá vàng hợp lệ (tại bước 2–3):**<br>• Thành phần định giá vàng chuyển sang `unknown` (loại khỏi tổng đầy đủ chứ không gán `0`) và mở cảnh báo ở Review Quality.<br><br>**E2 - Nhập sai loại vàng hoặc số lượng âm (tại bước 3):**<br>• Hệ thống từ chối lưu và thông báo trường không hợp lệ. |
+| **Post-conditions** | **Thành công:** Tài sản vàng được lưu với hồ sơ định danh, đơn vị gốc và giá thị trường minh bạch.<br>**Thất bại:** Không lưu thay đổi holding. |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-16: `1 Lượng = 10 Chỉ`; giá đã niêm yết cho vàng 9999 không nhân chiết khấu độ tinh khiết lần thứ hai.<br>• BR-02: Định giá làm tròn `round-half-up` tại từng tài sản trước khi cộng tổng. |
+| **Non-Functional Requirements** | • Cập nhật bảng giá tự động định kỳ qua `MarketAutoSync` mà không làm gián đoạn thao tác nhập liệu. |
+
+### UC-12 — Cập nhật số lượng, đồng bộ thị giá vào Tài sản & Ghi nhận mua đầu tư liên kết
+
+| Mục thông tin | Nội dung chi tiết |
+| :--- | :--- |
+| **Use Case ID** | UC-12 (UC-HOLD-01) |
+| **Use Case Name** | Cập nhật số lượng, đồng bộ thị giá vào Tài sản & Ghi nhận mua đầu tư liên kết |
+| **Description** | Cho phép người dùng cập nhật biến động số lượng nắm giữ (khai báo bổ sung/điều chỉnh có lý do), đồng bộ thị giá sống từ `LiveMarketTicker` vào danh mục sở hữu và ghi nhận giao dịch mua thêm cổ phiếu/vàng có trích tiền thật từ tài khoản ngân hàng/ví. |
+| **Primary Actor** | Chủ sở hữu tài chính cá nhân (Workspace Owner — Actor C) |
+| **Secondary Actor** | Nguồn giá Thị trường (Actor N) |
+| **Pre-conditions** | 1. Đã có `Holding` tồn tại hoặc tài khoản tiền đủ thông tin cho giao dịch mua đầu tư. |
+| **Trigger** | Người dùng bấm "Đồng bộ vào Tài sản" trên `LiveMarketTicker`, sửa số lượng holding, hoặc chọn "Ghi nhận mua đầu tư". |
+| **Basic Flow (Luồng chính)** | 1. **Đồng bộ giá thị trường:** Khi thị giá biến động, người dùng (hoặc tự động nền) đồng bộ báo giá mới nhất vào từng holding; tổng giá trị tài sản thay đổi tương ứng nhưng số lượng cổ/vàng, số dư tiền mặt và báo cáo thu–chi giữ nguyên.<br>2. **Điều chỉnh số lượng khai báo:** Người dùng nhập số lượng mới, ngày hiệu lực và lý do; hệ thống ghi `HoldingMovement` lịch sử trước/sau mà không tự tạo chi tiêu giả.<br>3. **Mua đầu tư liên kết dòng tiền:** Người dùng chọn tài sản, số lượng mua thêm, đơn giá và tài khoản tiền thanh toán (Ngân hàng/Ví); hệ thống xem trước tác động kép (Tiền giảm, Tài sản tăng tương ứng, không tính vào Chi tiêu sinh hoạt) và ghi nguyên tử cả `FinancialEvent` (`investment_purchase`) lẫn `HoldingMovement` khi người dùng xác nhận. |
+| **Alternative Flows (Luồng thay thế)** | **A1 - Hủy trước khi xác nhận (tại bước 2–3):**<br>• Đóng form; không phát sinh biến động tiền tệ hay lịch sử `HoldingMovement`. |
+| **Exception Flows (Luồng ngoại lệ)** | **E1 - Ghi nhận mua đầu tư nhưng thiếu tài khoản tiền hoặc thiếu chứng từ liên kết (tại bước 3):**<br>• Hệ thống từ chối tạo giao dịch mua liên kết, hướng dẫn người dùng chỉ ghi điều chỉnh khai báo số lượng hoặc bổ sung thông tin tài khoản.<br><br>**E2 - Lỗi ghi nguyên tử khi mua đầu tư (tại bước 3):**<br>• Rollback toàn bộ `unitOfWork`, tuyệt đối không để tiền đã trừ mà số lượng tài sản chưa tăng. |
+| **Post-conditions** | **Thành công:** Lịch sử biến động tài sản (`HoldingMovement`) và bút toán đầu tư liên kết được bảo toàn; không cộng trùng tiền đầu tư thành chi tiêu sinh hoạt.<br>**Thất bại:** Dữ liệu giữ nguyên snapshot cũ. |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-15, BR-17: Mua đầu tư chuyển hóa tài sản từ tiền sang cổ phiếu/vàng, không phải chi tiêu tiêu dùng và không đếm trùng. |
+| **Non-Functional Requirements** | • Giao dịch mua đầu tư và cập nhật holding thực thi trong một PostgreSQL `unitOfWork` duy nhất. |
+
+---
+
+## Phân hệ 4: Nhập liệu Tự động OCR, CSV & Đối soát Dữ liệu
+
+### UC-13 — Tự động nhập giao dịch bằng OCR Đa phương thức 3-Pass (FujiMart, TPBank, ZaloPay) & Gắn nhãn `#Tag`
+
+| Mục thông tin | Nội dung chi tiết |
+| :--- | :--- |
+| **Use Case ID** | UC-13 (UC-OCR-01) |
+| **Use Case Name** | Tự động nhập giao dịch bằng OCR Đa phương thức 3-Pass (FujiMart, TPBank, ZaloPay) & Gắn nhãn `#Tag` |
+| **Description** | Cho phép người dùng tải lên hoặc chụp trực tiếp từ trình duyệt (PC hoặc điện thoại) ảnh hóa đơn siêu thị (như **FujiMart**), ảnh lịch sử giao dịch ngân hàng (như **TPBank, VCB, MB**) hoặc ảnh ví điện tử (như **ZaloPay, MoMo**) để hệ thống bóc tách 3 lượt theo bố cục `(Y_bucket, X)`, tự phân loại & gắn `#Tag` đối tác (`tag-rules.ts`) và tự động ghi sổ (hoặc đẩy Review Queue nếu thiếu thông tin). |
+| **Primary Actor** | Chủ sở hữu tài chính cá nhân (Workspace Owner — Actor C) |
+| **Secondary Actor** | Bộ đọc OCR 3-Pass Engine (Windows WinRT OCR / Tesseract / Multimodal Gemini Vision) |
+| **Pre-conditions** | 1. Đã có ít nhất 1 tài khoản Ngân hàng/Ví/Tiền mặt tương ứng trong Workspace.<br>2. Ảnh tải lên thuộc định dạng JPEG, PNG hoặc WebP với dung lượng trong giới hạn cho phép (`<= 10–12MB`). |
+| **Trigger** | Người dùng mở mục "Quét ảnh hóa đơn / Sao kê" trong trang `Dữ liệu` / `Giao dịch` (hoặc bấm biểu tượng Camera ngay trên thanh chat `Trợ lý AI`) và chọn/chụp ảnh. |
+| **Basic Flow (Luồng chính)** | 1. Người dùng chọn tài khoản áp dụng và tải lên/chụp ảnh chứng từ (hóa đơn **FujiMart**, màn hình biến động số dư **TPBank**, hoặc lịch sử **ZaloPay**).<br>2. Hệ thống xác thực định dạng byte header ảnh và chuyển tới đường ống **OCR 3-Pass Layout-Aware** để tái dựng các dòng chữ theo tọa độ `(Y_bucket, X)` kết hợp chuẩn hóa tiếng Việt `fold()`.<br>3. Bộ phân tích `screenshot-fields.ts` nhận diện nguồn chứng từ, tách từng giao dịch gồm: ngày phát sinh, số tiền VND nguyên dương, hướng thu/chi, tên đối tác (`extractCounterparty`) và mô tả.<br>4. Hệ thống đối chiếu bộ quy tắc đối tác **`#Tag` (`tag-rules.ts` / `/v2/tag-rules`)** của người dùng (VD `FujiMart → Mua sắm #sieu_thi`) để tự điền danh mục và nhãn.<br>5. Với các dòng đủ toàn bộ trường bắt buộc và không trùng lặp: hệ thống tự động lưu bút toán kép `posted` (nếu quét từ trang Giao dịch/Dữ liệu) hoặc tạo thẻ đề xuất Xác nhận ngay trong cuộc trò chuyện AI.<br>6. Người dùng có thể bấm nút lưu quy tắc `#Tag` ngay trên dòng vừa quét để hệ thống ghi nhớ cho các lần quét sau. |
+| **Alternative Flows (Luồng thay thế)** | **A1 - Giao dịch bóc tách bị thiếu trường thông tin (tại bước 5):**<br>• Ảnh bị mất góc ngày hoặc mờ một phần số tiền nhưng đọc được nội dung đối tác → hệ thống đưa dòng đó vào **Review Queue (`UC-15`)** kèm ảnh gốc để người dùng kiểm tra và bổ sung trước khi ghi sổ chính thức.<br><br>**A2 - Chạy thử 1 chạm với mẫu hóa đơn/sao kê chuẩn (tại bước 1):**<br>• Khi người dùng muốn kiểm tra độ chính xác, hệ thống hỗ trợ nút quét thử mẫu TPBank / ZaloPay / FujiMart có sẵn. |
+| **Exception Flows (Luồng ngoại lệ)** | **E1 - Ảnh vượt dung lượng, sai định dạng hoặc mờ hoàn toàn không đọc được chữ số (tại bước 2–3):**<br>• Hệ thống từ chối ghi nhận, hiển thị thông báo lỗi rõ ràng bằng tiếng Việt và giữ form nhập tay dự phòng.<br><br>**E2 - Giao dịch trong ảnh trùng mã tham chiếu hoặc dấu hiệu trùng lặp đã tồn tại (tại bước 5):**<br>• Cơ chế chống trùng (`Deduplication`) phát hiện trùng khớp → gắn liên kết bằng chứng vào giao dịch cũ hoặc chuyển Review Queue, tuyệt đối không ghi tiền 2 lần. |
+| **Post-conditions** | **Thành công:** Các giao dịch hợp lệ từ hóa đơn FujiMart / lịch sử TPBank / ZaloPay được số hóa vào sổ cái kép kèm bằng chứng OCR và quy tắc `#Tag` được cập nhật; ảnh gốc tuân thủ lịch dọn sau 24h.<br>**Thất bại:** Không ghi nhận bút toán sai vào sổ cái. |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-53: Tách dòng 3-Pass và tự gắn `#Tag`; thiếu trường bắt buộc đẩy Review Queue.<br>• BR-09: Trùng mã tham chiếu/dấu vết không được hạch toán 2 lần.<br>• BR-59: Thực thi trực tiếp từ trình duyệt điện thoại và máy tính, không cần APK Android. |
+| **Non-Functional Requirements** | • Giới hạn kích thước payload (`10–12MB`) và kiểm tra magic bytes chống giả mạo tệp ảnh.<br>• Trên Windows chạy WinRT 0đ; trên môi trường Linux/Container hỗ trợ chuyển đổi mượt sang `tesseract-ocr` / Gemini Vision. |
+
+### UC-14 — Nhập sao kê CSV có ánh xạ cột & Xem trước (Preview)
+
+| Mục thông tin | Nội dung chi tiết |
+| :--- | :--- |
+| **Use Case ID** | UC-14 (UC-IMPORT-01) |
+| **Use Case Name** | Nhập sao kê CSV có ánh xạ cột & Xem trước (Preview) |
+| **Description** | Cho phép người dùng nhập hàng loạt giao dịch từ tệp sao kê `.csv` xuất từ ngân hàng/ví vào một tài khoản tiền, ánh xạ cột linh hoạt, xem trước kết quả phân loại (hợp lệ / lỗi / nghi trùng) và xác nhận ghi nhận nguyên tử chỉ các dòng đã chọn. |
+| **Primary Actor** | Chủ sở hữu tài chính cá nhân (Workspace Owner — Actor C) |
+| **Secondary Actor** | Tệp sao kê CSV (External Input) |
+| **Pre-conditions** | 1. Tài khoản ngân hàng/ví đích đang hoạt động (`active`).<br>2. Tệp định dạng UTF-8 `.csv` hợp lệ. |
+| **Trigger** | Người dùng chọn chức năng "Nhập sao kê CSV" tại trang `Dữ liệu`. |
+| **Basic Flow (Luồng chính)** | 1. Người dùng chọn tài khoản đích và tải tệp `.csv` lên.<br>2. Hệ thống phân tích tiêu đề cột và cho phép người dùng ánh xạ tới các trường chuẩn: `date`, `reference`, `debit`, `credit`, `description`, `currency`.<br>3. Hệ thống chạy kiểm tra hợp lệ từng dòng và hiển thị bảng Preview tách rõ 3 nhóm: dòng hợp lệ (`valid`), dòng lỗi định dạng (`blocked`), và dòng nghi trùng (`duplicate_candidate`).<br>4. Người dùng tích chọn tập các dòng hợp lệ cần ghi và bấm "Xác nhận nhập".<br>5. Hệ thống commit nguyên tử toàn bộ tập dòng được chọn vào sổ cái, đồng thời đẩy các dòng nghi trùng hoặc cần xử lý vào Review Queue và lưu lịch sử `ImportJob`. |
+| **Alternative Flows (Luồng thay thế)** | **A1 - Hủy bỏ ở màn hình Preview (tại bước 3–4):**<br>• Người dùng bấm Hủy; không có bất kỳ giao dịch hay `ReviewCase` nào được tạo ra.<br><br>**A2 - Dòng thiếu danh mục (`category`) nhưng đủ ngày và số tiền (tại bước 3):**<br>• Dòng vẫn được coi là hợp lệ (`valid`) với danh mục mặc định `Chưa phân loại` để không bỏ sót dòng tiền. |
+| **Exception Flows (Luồng ngoại lệ)** | **E1 - Dòng có cả 2 cột ghi nợ/ghi có cùng dương, thiếu ngày, sai định dạng ngày (VD `31/02`) hoặc sai đơn vị tiền (tại bước 3):**<br>• Hệ thống đánh dấu `blocked` ngay tại Preview với thông báo lỗi từng dòng, không cho tích chọn ghi sổ.<br><br>**E2 - Lỗi CSDL hoặc timeout giữa chừng khi commit batch (tại bước 5):**<br>• Rollback toàn bộ lô nhập (không bao giờ ghi nửa vời một vài dòng), giữ nguyên `idempotencyKey` để bấm "Thử lại batch" an toàn. |
+| **Post-conditions** | **Thành công:** Toàn bộ tập dòng hợp lệ được chọn chỉ ghi nhận đúng 1 lần; các dòng lỗi/nghi trùng được truy vết rõ trong `ImportJob`.<br>**Thất bại:** Số dư tài khoản không thay đổi. |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-09, BR-10, BR-11: Đúng 1 hướng dương mỗi dòng, commit atomic tập dòng được chọn, bảo toàn `manual_override` danh mục khi tái nhập cùng mã tham chiếu. |
+| **Non-Functional Requirements** | • Thao tác kiểm tra và xem trước chạy nhanh, ổn định trạng thái `jobState`. |
+
+### UC-15 — Kiểm tra & Xử lý hàng đợi đối soát dữ liệu (Review Queue)
+
+| Mục thông tin | Nội dung chi tiết |
+| :--- | :--- |
+| **Use Case ID** | UC-15 (UC-REVIEW-01 / UC-REVIEW-02) |
+| **Use Case Name** | Kiểm tra & Xử lý hàng đợi đối soát dữ liệu (Review Queue) |
+| **Description** | Cho phép người dùng rà soát và ra quyết định cho các trường hợp dữ liệu chưa hoàn chỉnh hoặc có xung đột: giao dịch nghi trùng từ OCR/CSV, chuyển khoản thiếu 1 phía, hoàn tiền chưa liên kết/vượt gốc, chênh lệch tiền mặt, thiếu trường bắt buộc và cảnh báo chất lượng giá/tài sản cũ (`stale`). |
+| **Primary Actor** | Chủ sở hữu tài chính cá nhân (Workspace Owner — Actor C) |
+| **Secondary Actor** | Không có |
+| **Pre-conditions** | 1. Có ít nhất một `ReviewCase` đang ở trạng thái `open` hoặc cảnh báo chất lượng tài sản trong `Dữ liệu / Kiểm tra` (`/data/review`). |
+| **Trigger** | Người dùng mở mục "Kiểm tra & đối soát" từ badge đếm số trên thanh điều hướng `Dữ liệu` hoặc từ thông báo kiểm đếm tiền mặt. |
+| **Basic Flow (Luồng chính)** | 1. Hệ thống liệt kê các `ReviewCase` cần xử lý kèm phân loại (`duplicate`, `missing`, `transfer`, `refund`, `balance`, `price_stale`, `holding_stale`, `fx_missing`) và phần cảnh báo độ tươi dữ liệu.<br>2. Người dùng mở chi tiết một case; hệ thống hiển thị đầy đủ bằng chứng liên quan, thông tin còn thiếu và các phương án xử lý hợp lệ theo loại case.<br>3. Người dùng chọn phương án xử lý (VD: gộp bằng chứng vào giao dịch gốc, ghép chân chuyển khoản còn thiếu, liên kết khoản hoàn tiền, bổ sung ngày/số tiền thiếu, chọn điều chỉnh kiểm kê tiền mặt, hoặc cập nhật giá/lượng tài sản).<br>4. Hệ thống hiển thị bản **Preview Trước / Sau (`Before/After` & `Delta`)** tác động lên tiền mặt, thu–chi và tài sản.<br>5. Người dùng nhập ghi chú/xác nhận; hệ thống cập nhật trạng thái case sang `resolved` (hoặc `deferred` nếu hoãn lại), ghi lịch sử quyết định và làm mới snapshot. |
+| **Alternative Flows (Luồng thay thế)** | **A1 - Từ chối đề xuất gộp trùng hoặc hoãn xử lý (`Defer`) (tại bước 3–5):**<br>• Người dùng xác nhận 2 giao dịch cùng số tiền là 2 giao dịch khác nhau thật sự → hệ thống giữ tách biệt 2 giao dịch và đóng case; nếu chọn hoãn thì giữ nguyên số tiền hiện tại và giữ case chờ sau.<br><br>**A2 - Xác nhận lại số lượng tài sản cũ (`staleQuantity > 30 ngày`) (tại bước 3):**<br>• Hệ thống dẫn tới cập nhật mốc `quantityAsOf` tự khai báo mới mà không tự bịa thay đổi số lượng. |
+| **Exception Flows (Luồng ngoại lệ)** | **E1 - Case đã được xử lý ở một tab/phiên khác (`VERSION_CONFLICT`) (tại bước 5):**<br>• Hệ thống chặn áp dụng lần hai (tránh cộng tiền 2 lần), thông báo case đã được `resolved` và tải lại trạng thái mới nhất.<br><br>**E2 - Bấm Xác nhận khi chưa bổ sung đủ trường bắt buộc của case `missing` (tại bước 3–4):**<br>• Hệ thống chặn chuyển thành giao dịch `posted` cho tới khi đủ ngày/số tiền/tài khoản. |
+| **Post-conditions** | **Thành công:** Case chuyển sang `resolved` kèm bằng chứng quyết định; tiền và tài sản thay đổi đúng theo Preview (hoặc delta `0` khi gộp bằng chứng trùng).<br>**Thất bại:** Số dư và trạng thái case giữ nguyên. |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-21: Mọi xử lý Review phải có Preview và dấu vết quyết định; không bao giờ cộng tiền lần hai khi re-apply case đã giải quyết.<br>• BR-18: Độ tươi lượng (`>30d`), giá/FX (`>24h`) và nguồn (`>48h`) theo dõi độc lập. |
+| **Non-Functional Requirements** | • Có Review Queue chưa xử lý vẫn không được khóa hay chặn người dùng xem `Home` và `Giao dịch`. |
+
+
+---
+
+## Phân hệ 5: Lập Kế hoạch (Plan), Đặt Mục tiêu (Aim) & Bảng tính Excel + Dashboard ECharts
+
+### UC-16 — Lập Ngân sách tháng, Kế hoạch thu–chi–đầu tư định kỳ & Đối chiếu Thực tế (Plan vs Actual)
+
+| Mục thông tin | Nội dung chi tiết |
+| :--- | :--- |
+| **Use Case ID** | UC-16 (UC-PLAN-01 / UC-PLAN-02) |
+| **Use Case Name** | Lập Ngân sách tháng, Kế hoạch thu–chi–đầu tư định kỳ & Đối chiếu Thực tế (Plan vs Actual) |
+| **Description** | Cho phép người dùng thiết lập hạn mức Ngân sách tháng theo từng danh mục (`MonthlyBudget`), lập Kế hoạch thu nhập – chi tiêu – đầu tư định kỳ trên lịch (`/plan/items`, `/plan/investments`) và ánh xạ các giao dịch thực tế đã ghi sổ vào mục kế hoạch để theo dõi chênh lệch (`Variance`, `Remaining`, `Overspend`) và dòng tiền khả dụng. |
+| **Primary Actor** | Chủ sở hữu tài chính cá nhân (Workspace Owner — Actor C) |
+| **Secondary Actor** | Không có |
+| **Pre-conditions** | 1. Người dùng đã đăng nhập; có ít nhất 1 tài khoản tiền hoạt động (với kế hoạch đầu tư cần có tài sản cổ phiếu/vàng theo dõi trước). |
+| **Trigger** | Người dùng mở phân hệ `Plan` (`/plan`), chọn tab Ngân sách tháng, Lịch thu & thanh toán hoặc Kế hoạch đầu tư. |
+| **Basic Flow (Luồng chính)** | 1. **Ngân sách tháng:** Người dùng chọn tháng và đặt hạn mức chi tối đa cho từng nhóm (Ăn uống, Mua sắm, Đi lại, Hóa đơn...) hoặc tổng tháng; hệ thống đối chiếu ngay tỷ lệ đã tiêu từ các bút toán `posted` trong tháng.<br>2. **Kế hoạch định kỳ:** Người dùng tạo mục kế hoạch (`income`, `expense`, hoặc `investment`), nhập số tiền, tài khoản nguồn, ngày dự kiến và chu kỳ lặp theo tháng.<br>3. Hệ thống tính dự báo dòng tiền cuối kỳ (`Baseline Cash + Planned Income - Planned Expense - Planned Investment`) và bảng "Hôm nay có thể dành bao nhiêu?" sau khi trừ tiền đã giữ cho mục tiêu và các khoản hẹn chi.<br>4. **Đối chiếu Thực tế (`Plan vs Actual`):** Khi phát sinh giao dịch thật khớp tài khoản, loại và khoảng thời gian, người dùng chọn liên kết giao dịch với mục kế hoạch (`planLink`).<br>5. Hệ thống xem trước mức `Remaining` còn lại và lưu liên kết duy nhất (`unique(planVersion, eventId)`), đảm bảo không đếm hai lần vào dự báo cuối kỳ. |
+| **Alternative Flows (Luồng thay thế)** | **A1 - Chỉnh sửa hoặc lưu trữ (`Archive`) một kế hoạch cũ (tại bước 2–3):**<br>• Tạo phiên bản kế hoạch mới (`planVersion`) hoặc `archive` mà không làm thay đổi hay xóa bất kỳ giao dịch thực tế nào trong sổ cái.<br><br>**A2 - Bỏ liên kết giao dịch (`Unlink`) (tại bước 4–5):**<br>• Người dùng gỡ liên kết `planLink` có preview/history để ánh xạ lại đúng mục kế hoạch. |
+| **Exception Flows (Luồng ngoại lệ)** | **E1 - Nhập số tiền kế hoạch $\le 0$, thiếu tài khoản/ngày hoặc chọn trùng giao dịch đang gắn mục khác trong cùng `planVersion` (tại bước 2 hoặc 4):**<br>• Hệ thống từ chối lưu và hiển thị thông báo quy tắc `unique(planVersion, eventId)`.<br><br>**E2 - Ánh xạ nhầm giao dịch còn ở trạng thái `pending` hoặc khác loại/khác tài khoản (tại bước 4):**<br>• Hệ thống chặn liên kết vì giao dịch `pending` chưa tính là `actual`. |
+| **Post-conditions** | **Thành công:** Ngân sách, kế hoạch định kỳ và chênh lệch `Plan vs Actual` được cập nhật rõ ràng; sổ cái tiền tệ thực tế giữ nguyên không đổi.<br>**Thất bại:** Không tạo thay đổi dữ liệu kế hoạch. |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-28: Kế hoạch tách biệt tuyệt đối với actual ledger; chu kỳ lặp giữ anchor day trong horizon.<br>• BR-29: Ràng buộc `unique(planVersion, eventId)`, `Remaining = max(Planned - EligibleActual, 0)`. |
+| **Non-Functional Requirements** | • Giao diện hiển thị rõ nhãn phân biệt `Đã ghi nhận (Actual)` và `Dự tính / Kế hoạch (Planned)`. |
+
+### UC-17 — Đặt Mục tiêu tài chính (Aim), Phân bổ nguồn tiền hiện có, Theo dõi Shortfall & Mô phỏng
+
+| Mục thông tin | Nội dung chi tiết |
+| :--- | :--- |
+| **Use Case ID** | UC-17 (UC-GOAL-01 / UC-GOAL-02 / UC-SIM-01) |
+| **Use Case Name** | Đặt Mục tiêu tài chính (Aim), Phân bổ nguồn tiền hiện có, Theo dõi Shortfall & Mô phỏng |
+| **Description** | Cho phép người dùng tạo các Mục tiêu tài chính (`Goal`: mua nhà, mua xe, quỹ dự phòng, trả nợ...), phân bổ (`earmark`) một phần tiền hiện có từ các tài khoản tiền tệ vào từng mục tiêu, theo dõi hụt nguồn (`Shortfall`) theo tỷ lệ pro-rata và mô phỏng các phương án tích lũy hoặc chi tiêu trước khi hành động. |
+| **Primary Actor** | Chủ sở hữu tài chính cá nhân (Workspace Owner — Actor C) |
+| **Secondary Actor** | Không có |
+| **Pre-conditions** | 1. Có ít nhất 1 tài khoản tiền mặt/ngân hàng/ví có số dư đã biết (`known balance`). |
+| **Trigger** | Người dùng mở tab `Mục tiêu` (`/plan/goals`), chọn "Đặt mục tiêu mới", bấm "Phân bổ tiền", hoặc mở "Mô phỏng". |
+| **Basic Flow (Luồng chính)** | 1. Người dùng nhập tên Mục tiêu (hoặc chọn từ mẫu có sẵn), số tiền đích (`target > 0`), ngày đến hạn (`dueDate`) và mức độ ưu tiên.<br>2. Hệ thống tính mức góp cần thiết hàng tháng (`goalMonthlyNeed`) dựa trên thời hạn và lưu mục tiêu.<br>3. Người dùng chọn phân bổ (`Allocate`) một khoản tiền hiện có từ tài khoản ngân hàng/tiền mặt cụ thể cho mục tiêu (xác minh tổng phân bổ $\le$ số dư khả dụng của tài khoản).<br>4. Khi số dư tài khoản thực tế biến động (do người dùng chi tiêu), hệ thống tự động tính `Funded`, tỷ lệ hoàn thành (`Progress %`) và mức thiếu hụt (`Shortfall = Allocated - Funded`). Nếu nhiều mục tiêu dùng chung một tài khoản đang thiếu tiền, hệ thống chia phần tiền hiện có theo tỷ lệ **pro-rata**.<br>5. Người dùng có thể chạy mô phỏng đạt mục tiêu (mua tiêu dùng hay chuyển sang đầu tư) dựa trên bản đóng băng snapshot tại thời điểm thử để xem tác động lên tiền mặt và tổng tài sản trước khi ra quyết định. |
+| **Alternative Flows (Luồng thay thế)** | **A1 - Đánh dấu Mục tiêu Đã hoàn thành (`Achieved`) (tại bước 4):**<br>• Khi $\text{Funded} \ge \text{Target}$, người dùng bấm xác nhận hoàn thành; trạng thái chuyển `achieved` kèm lịch sử.<br><br>**A2 - Giải phóng phân bổ (`Release`) hoặc Lưu trữ (`Archive`) mục tiêu (tại bước 3–4):**<br>• Người dùng xem trước và xác nhận gỡ khoản `earmark`; tiền quay lại trạng thái khả dụng cho mục tiêu khác mà không phát sinh giao dịch chuyển tiền thực tế. |
+| **Exception Flows (Luồng ngoại lệ)** | **E1 - Cố phân bổ vượt quá số dư khả dụng của tài khoản, hoặc cố dùng giá trị cổ phiếu/vàng/thu nhập tương lai để phân bổ (tại bước 3):**<br>• Hệ thống chặn thao tác, thông báo chỉ được phân bổ từ tiền mặt/tiền gửi hiện có.<br><br>**E2 - Bấm đánh dấu `Achieved` khi `Funded < Target` (tại A1):**<br>• Hệ thống từ chối và hiển thị phần tiền còn thiếu cần bù đắp. |
+| **Post-conditions** | **Thành công:** Tiến độ mục tiêu, mức thiếu hụt `Shortfall` và kết quả mô phỏng phản ánh đúng thực tế thanh khoản hiện có.<br>**Thất bại:** Earmark và sổ cái giữ nguyên. |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-30, BR-31, BR-49: Không dùng tài sản chưa thanh khoản hay thu tương lai làm tiền phân bổ; pro-rata và `Shortfall` tính xác định.<br>• BR-32: Mô phỏng không tự commit giao dịch thật. |
+| **Non-Functional Requirements** | • Chi tiêu thực tế không bao giờ bị chặn chỉ vì đã phân bổ cho mục tiêu (chỉ cảnh báo `Shortfall` minh bạch). |
+
+### UC-18 — Quản lý Bảng tính Plan & Aim kết hợp Excel/Google Sheet (3 Sheet) & Dashboard 8 Biểu đồ ECharts
+
+| Mục thông tin | Nội dung chi tiết |
+| :--- | :--- |
+| **Use Case ID** | UC-18 (UC-PLAN-SHEET) |
+| **Use Case Name** | Quản lý Bảng tính Plan & Aim kết hợp Excel/Google Sheet (3 Sheet) & Dashboard 8 Biểu đồ ECharts |
+| **Description** | Cung cấp không gian lập **Plan & Aim** có giao diện và năng lực tính toán giống **Excel / Google Sheet** kết hợp **Dashboard 8 biểu đồ ECharts** (`/plan/sheet`). Cho phép Trợ lý AI khởi tạo sẵn toàn bộ số liệu và cho phép người dùng tự do chỉnh sửa trực tiếp (**editable**) từng ô trên 3 Sheet (`Financial Goals`, `5-Year Financial Plan + PMT`, `What-If Analysis 4 Scenarios`), kiểm tra công thức thanh `fx`, xuất `.csv` và lưu bền vững lên máy chủ (`/v2/plan-aim/workbook`). |
+| **Primary Actor** | Chủ sở hữu tài chính cá nhân (Workspace Owner — Actor C) |
+| **Secondary Actor** | Trợ lý AI (khởi tạo dữ liệu ban đầu qua UC-21) |
+| **Pre-conditions** | 1. Người dùng đã đăng nhập (`https://finweave.pages.dev/`).<br>2. Sổ cái workspace sẵn sàng (hệ thống tự động khởi tạo workbook từ sổ cái thực tế nếu chưa có bản lưu, hoặc nạp bản đã lưu từ PostgreSQL qua `GET /v2/plan-aim/workbook`). |
+| **Trigger** | Người dùng bấm tab "Bảng tính Plan & Aim" dưới phân hệ `Plan` (`/plan/sheet`), hoặc được điều hướng tự động sang sau khi xác nhận AI tạo Plan & Aim (UC-21). |
+| **Basic Flow (Luồng chính)** | 1. Hệ thống tải `PlanAimWorkbook` và đánh giá công thức bằng `evaluateWorkbookFormulas`, hiển thị thanh công thức `fx` (VD `Goals!C5 =SUM(...)`) và nút chuyển giữa **3 Sheet**:<br>2. **Tại Sheet 1 (`Financial Goals — Goal vs Actual`):** Người dùng xem/chỉnh sửa trực tiếp tên hạng mục, giá trị Mục tiêu (`Goal`) và Thực tế (`Actual`) cho các nhóm Thu nhập, Tiết kiệm/Mục tiêu, Chi tiêu và Số dư đầu kỳ; bảng tự tính `Chênh lệch`, `% Hoàn thành` và 2 biểu đồ ECharts (`Financial Outlook: Goal vs Actual` & `Lộ trình tích lũy / Chi tiết Hạn mức vs Thực chi`).<br>3. **Tại Sheet 2 (`5-Year Financial Plan — P&L · Balance · PMT`):** Người dùng sửa trực tiếp doanh thu/chi phí/tài sản dự kiến 5 năm (`Y1..Y5`), tỷ lệ lạm phát/tăng trưởng và thêm/sửa danh sách khoản vay (`Principal`, `Annual Rate`, `Months`); động cơ tự tính `=ABS(PMT(...))`, EBITDA, Lãi vay, Thặng dư ròng, Tổng Tài sản, Nợ, `Net Worth` và cập nhật 2 biểu đồ ECharts (P&L 5 năm & Balance Sheet 5 năm).<br>4. **Tại Sheet 3 (`What-If Analysis — 4 Scenarios`):** Người dùng đổi tên 4 kịch bản, tích bật/tắt checkbox `X` cho các khoản chi cố định & thu nhập, và điều chỉnh hệ số `%` cho chi tiêu sinh hoạt biến đổi; hệ thống tính toán ngay Biên thặng dư của cả 4 kịch bản và cập nhật 4 biểu đồ ECharts (Chi cố định, Chi biến đổi, Doughnut tỷ trọng thặng dư, Tổng Thu vs Tổng Chi).<br>5. Người dùng bấm "Lưu Bảng tính" (`PUT /v2/plan-aim/workbook`); hệ thống tăng `version`, mã hóa `seal` và lưu bền vững vào CSDL để giữ nguyên sau khi tải lại trang. |
+| **Alternative Flows (Luồng thay thế)** | **A1 - Đồng bộ số liệu ban đầu do Trợ lý AI tạo sẵn (tại bước 1):**<br>• Nếu người dùng vừa tạo Plan & Aim từ AI (UC-21), toàn bộ `activeGoalPlan` (mục tiêu, PMT, mốc thời gian) và các ô trên cả 3 Sheet đã được AI điền sẵn thông minh; người dùng chỉ việc rà soát và tinh chỉnh lại từng ô theo ý muốn.<br><br>**A2 - Xuất bảng tính ra tệp `.csv` (tại bước 2–4):**<br>• Người dùng bấm "Xuất CSV" (`downloadWorkbookCsv`) để tải toàn bộ dữ liệu sheet đang xem về máy tính mở bằng Excel hoặc Google Sheets.<br><br>**A3 - Khởi tạo lại từ sổ cái thực tế (tại bước 2):**<br>• Người dùng chọn làm mới từ số liệu sổ cái hiện tại (`buildWorkbookFromLedger`) để lấy dòng thu/chi thực tế mới nhất làm gốc cho Sheet 1. |
+| **Exception Flows (Luồng ngoại lệ)** | **E1 - Nhập ký tự không phải số vào ô định lượng hoặc lãi suất/số tháng khoản vay $\le 0$ (tại bước 2–4):**<br>• Bộ chuẩn hóa `safeNum` chặn giá trị sai, bảo vệ công thức `PMT` không chia cho 0 hoặc sinh `NaN`/`Infinity`.<br><br>**E2 - Lỗi mạng khi bấm "Lưu Bảng tính" (tại bước 5):**<br>• Giữ trạng thái `dirty` trên trình duyệt kèm thông báo lỗi rõ ràng, cho phép người dùng bấm lưu lại mà không mất các ô vừa sửa. |
+| **Post-conditions** | **Thành công:** Workbook 3 Sheet được lưu bền vững với phiên bản mới; 8 biểu đồ ECharts đồng bộ chính xác 100% với số liệu các ô; sổ cái tiền tệ thực tế không bị ảnh hưởng.<br>**Thất bại:** Dữ liệu sửa trên trình duyệt vẫn được giữ để thử lưu lại. |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-54: Mọi ô số liệu do AI tạo hoặc mặc định đều phải **editable** bởi người dùng như Excel/Google Sheet và tự động cập nhật công thức + 8 biểu đồ theo thời gian thực.<br>• BR-23: Khi bật chế độ `masked`, các giá trị tiền trên bảng tính và tooltip ECharts phải được che kín.<br>• BR-10 (CON-10): Sửa bảng tính không làm thay đổi giao dịch thật trong sổ cái. |
+| **Non-Functional Requirements** | • Giao diện bảng tính cuộn mượt trên cả Desktop và Mobile Responsive (`plan-aim-sheet.css`).<br>• Phản hồi tính lại công thức và re-render biểu đồ ECharts tức thì tại client (`$0` chi phí LLM khi chỉnh sửa tay). |
+
+---
+
+## Phân hệ 6: Trợ lý Tài chính AI (Gemini LLM, CoT Phỏng vấn, Text-to-SQL, Web Search, Tool Calling & Guardrails)
+
+### UC-19 — Hỏi đáp & Phân tích dòng tiền cá nhân bằng Text-to-SQL (Zero-Hallucination) & Linh vật ngữ cảnh
+
+| Mục thông tin | Nội dung chi tiết |
+| :--- | :--- |
+| **Use Case ID** | UC-19 (UC-AI-01 / UC-AI-02 / UC-AI-08) |
+| **Use Case Name** | Hỏi đáp & Phân tích dòng tiền cá nhân bằng Text-to-SQL (Zero-Hallucination) & Linh vật ngữ cảnh |
+| **Description** | Cho phép người dùng hỏi đáp trực tiếp bằng tiếng Việt tự nhiên về số dư, tổng thu–chi, nhóm chi lớn nhất, tìm giao dịch cụ thể hoặc biến động phần trăm (`MoM %`) so với tháng trước từ cả trang `Trợ lý AI` (`/ai`) lẫn hộp thoại Linh vật (`Mascot` / `FloatingPet`) tại bất kỳ trang nào. Backend truy vấn dữ liệu cá nhân thông qua **Text-to-SQL chỉ đọc** cô lập theo `workspace_id`, đảm bảo 100% không ảo giác con số. |
+| **Primary Actor** | Chủ sở hữu tài chính cá nhân (Workspace Owner — Actor C) |
+| **Secondary Actor** | Google Gemini LLM (sinh truy vấn ad-hoc / diễn giải ngữ cảnh đã ẩn danh — Actor N) |
+| **Pre-conditions** | 1. Người dùng đã đăng nhập với Workspace hợp lệ.<br>2. Chế độ ẩn số liệu (`masked`) đang tắt để bảo đảm quyền xem nội dung số trong phiên chat. |
+| **Trigger** | Người dùng nhập câu hỏi (VD: *"Tháng này mình tiêu bao nhiêu cho cà phê và tăng bao nhiêu phần trăm so với tháng trước?"*) tại `/ai` hoặc trong bảng chat Linh vật ở Header. |
+| **Basic Flow (Luồng chính)** | 1. Hệ thống chụp ngữ cảnh hiện tại (kỳ báo cáo, phạm vi tài khoản `Scope`, đối tượng đang xem, phiên bản sổ cái) và làm sạch PII đầu vào (UC-23).<br>2. Bộ điều phối AI (`POST /v2/ai/agent` -> `ai-text-to-sql.ts`) phân tích ý định câu hỏi dòng tiền cá nhân, đồng thời đọc dữ liệu trong app và ngữ cảnh các câu trước trong cùng phiên trò chuyện.<br>3. Hệ thống sinh câu lệnh SQL phân tích (hoặc kiểm duyệt ad-hoc SQL từ Gemini) qua hàm **`validateSafeLedgerSql`**: bắt buộc là lệnh `SELECT` chạy trên CTE **`ledger_transactions`** đã gắn cứng `WHERE e.workspace_id = $1`.<br>4. Backend thực thi truy vấn trong PostgreSQL `unitOfWork`, tính tổng tháng này, tháng trước, chênh lệch `MoM %` và danh sách giao dịch khớp (VD các hóa đơn cà phê/Highlands/Phúc Long...).<br>5. Hệ thống kiểm tra đầu ra và trả về thẻ **`AiSqlResultCard`**: kết luận rõ ràng khớp 100% với DB, các chỉ số nổi bật, bảng dòng giao dịch chi tiết và phần mở xem câu lệnh PostgreSQL an toàn đã kiểm duyệt. |
+| **Alternative Flows (Luồng thay thế)** | **A1 - Chuyển qua lại giữa Linh vật nổi (Mascot Panel) và Trang hội thoại đầy đủ `/ai` (tại bước 1–5):**<br>• Cả hai sử dụng chung một kho lịch sử hội thoại (`ChatProvider`); câu hỏi ở trang `Home`/`Giao dịch` vẫn giữ nguyên mạch suy nghĩ khi người dùng mở toàn màn hình `/ai`.<br><br>**A2 - Chuyển kỳ hoặc chỉnh sửa sổ cái sau khi AI đã trả lời (tại bước 5):**<br>• Hệ thống gắn nhãn cảnh báo "Dữ liệu đã thay đổi từ lúc trả lời" trên tin nhắn cũ và cung cấp nút xem lại giao dịch căn cứ hoặc hỏi lại theo dữ liệu mới. |
+| **Exception Flows (Luồng ngoại lệ)** | **E1 - Câu lệnh SQL do mô hình đề xuất chứa từ khóa bị cấm (`INSERT`, `DELETE`, `DROP`, `FW_AUTH`, `PG_*`, dấu `;`, comment `--`) (tại bước 3):**<br>• `validateSafeLedgerSql` chặn lập tức không cho chạm tới PostgreSQL và chuyển về truy vấn định lượng tham số hóa an toàn.<br><br>**E2 - Bật chế độ Ẩn số liệu (`masked = true`) khi mở chat (tại bước 1):**<br>• Hệ thống ẩn toàn bộ số tiền trong thẻ `AiSqlResultCard` (`•••••• ₫`), che nội dung tự do và tạm khóa khung gửi mới để tránh lộ số qua lịch sử chat. |
+| **Post-conditions** | **Thành công:** Người dùng nhận câu trả lời chính xác từng đồng từ sổ cái cá nhân kèm bằng chứng giao dịch và SQL minh bạch; không có bất kỳ thay đổi ghi sổ nào xảy ra.<br>**Thất bại:** Thông báo lỗi rõ ràng, không bao giờ tự bịa số liệu `0` hoặc con số ước đoán vô căn cứ. |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-55: Text-to-SQL chỉ đọc qua view `ledger_transactions` cô lập `workspace_id`, cấm mọi lệnh ghi và chống ảo giác con số.<br>• BR-35: Mascot và Full Chat dùng chung một phiên hội thoại và tuân thủ quy chuẩn `masked`. |
+| **Non-Functional Requirements** | • Thời gian phản hồi truy vấn SQL nội bộ nhanh, hiển thị `executionMs` minh bạch trên thẻ kết quả. |
+
+### UC-20 — Tra cứu thông tin tài chính/thị trường mới nhất trên mạng có trích nguồn & Suy luận tư vấn
+
+| Mục thông tin | Nội dung chi tiết |
+| :--- | :--- |
+| **Use Case ID** | UC-20 (UC-AI-SEARCH) |
+| **Use Case Name** | Tra cứu thông tin tài chính/thị trường mới nhất trên mạng có trích nguồn & Suy luận tư vấn |
+| **Description** | Cho phép Trợ lý AI kết hợp "não" **Google Gemini LLM** với **tìm kiếm thông tin trên internet (ưu tiên nguồn thời gian mới nhất trước)** để giải đáp các câu hỏi cần kiến thức thị trường cập nhật (lãi suất tiết kiệm/vay mua nhà, biến động giá vàng/chứng khoán, chính sách thuế/lạm phát...), đồng thời đối chiếu với dữ liệu cá nhân trong app của người dùng và **hiển thị nguồn trích dẫn rõ ràng**. |
+| **Primary Actor** | Chủ sở hữu tài chính cá nhân (Workspace Owner — Actor C) |
+| **Secondary Actor** | Google Gemini LLM + Bộ Tìm kiếm Web / Grounding (External Provider — Actor N) |
+| **Pre-conditions** | 1. Người dùng đã đăng nhập (`https://finweave.pages.dev/`) và đặt câu hỏi có nhu cầu dữ liệu bên ngoài sổ cái hoặc thị trường mới nhất.<br>2. Máy chủ backend có kết nối mạng và `GEMINI_API_KEY` hợp lệ. |
+| **Trigger** | Người dùng gửi câu hỏi cần thông tin thị trường/vĩ mô cập nhật hoặc lời khuyên tổng hợp giữa thị trường thực tế và túi tiền cá nhân (VD: *"Lãi suất vay mua nhà các ngân hàng lớn hiện nay mới nhất là bao nhiêu? Thu nhập và chi tiêu hiện tại của tôi có kham nổi khoản vay 1,2 tỷ không?"*). |
+| **Basic Flow (Luồng chính)** | 1. Bộ điều phối AI nhận diện yêu cầu cần dữ liệu bên ngoài sổ cái và gọi bộ lọc ẩn danh PII (`sanitizePiiForLlm`) làm sạch hoàn toàn SĐT, Email, CCCD, STK, tên riêng trước khi tạo truy vấn ra ngoài.<br>2. Song song đó, hệ thống đọc dữ liệu tóm tắt an toàn từ sổ cái cá nhân trong app (thặng dư tháng, tiền mặt, danh mục tài sản, các mục tiêu hiện hữu qua `Text-to-SQL` / Engine).<br>3. Backend gọi **Google Gemini LLM kèm công cụ Tìm kiếm Web (Web Search Grounding)** với chỉ thị **ưu tiên kết quả có thời gian mới nhất trước** tại Việt Nam/quốc tế.<br>4. LLM tổng hợp thông tin tìm được từ internet kết hợp các ràng buộc số liệu cá nhân đã ẩn danh để suy luận đưa ra gợi ý/phân tích tính khả thi cụ thể.<br>5. Hệ thống kiểm duyệt đầu ra qua `validateOutputGuardrails` (bảo đảm không khuyến nghị margin/phím mã cổ phiếu/cam kết sinh lời) và hiển thị câu trả lời kèm **danh sách Nguồn tham chiếu (Tên nguồn, URL gốc, thời điểm cập nhật)** tách biệt rạch ròi với số liệu sổ cái cá nhân. |
+| **Alternative Flows (Luồng thay thế)** | **A1 - Tìm kiếm không có đủ dữ liệu mới hoặc câu hỏi quá chung chung (tại bước 3–4):**<br>• AI chủ động đặt câu hỏi làm rõ thêm bối cảnh (loại tài sản, kỳ hạn mong muốn, ngân hàng ưu tiên) trước khi đưa ra khuyến nghị chi tiết. |
+| **Exception Flows (Luồng ngoại lệ)** | **E1 - Mất kết nối internet, hết hạn mức Gemini API hoặc dịch vụ Web Search tạm gián đoạn (tại bước 3):**<br>• Hệ thống thông báo trung thực không thể truy cập thông tin mạng thời gian thực lúc này, tuyệt đối không tự bịa lãi suất hay tin tức mới, đồng thời vẫn phân tích phần dữ liệu cá nhân nội bộ bằng Tầng Định lượng `$0` (và gợi ý xem giá Vàng/VN30 trên `/v2/market/live` nếu có cache).<br><br>**E2 - Kết quả tìm kiếm chạm vào nội dung tư vấn đầu tư mạo hiểm/đòn bẩy (tại bước 5):**<br>• Output Guardrail tự động chặn/cắt bỏ nội dung vi phạm và thay thế bằng nguyên tắc quản trị rủi ro an toàn. |
+| **Post-conditions** | **Thành công:** Người dùng nhận được phân tích kết hợp giữa dữ liệu cá nhân thật và thông tin thị trường mới nhất có nguồn trích dẫn kiểm chứng được.<br>**Thất bại:** Hệ thống giữ an toàn PII, không bịa nguồn trích dẫn giả. |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-56: Ưu tiên tin tức/số liệu thời gian mới nhất và bắt buộc hiển thị trích dẫn nguồn khi lấy thông tin từ internet.<br>• BR-58: Mọi câu hỏi gửi ra Gemini/Search phải qua `sanitizePiiForLlm` và `validateOutputGuardrails`. |
+| **Non-Functional Requirements** | • Thời gian gọi Gemini Web Grounding có timeout bảo vệ (tránh treo giao diện chat); `GEMINI_API_KEY` giữ bí mật 100% ở phía backend. |
+
+### UC-21 — Trợ lý AI Phỏng vấn người dùng (Chain-of-Thought) & Tạo trực tiếp Bảng tính Plan & Aim (`/plan/sheet`)
+
+| Mục thông tin | Nội dung chi tiết |
+| :--- | :--- |
+| **Use Case ID** | UC-21 (UC-AI-03..07 / `create_plan_and_aim`) |
+| **Use Case Name** | Trợ lý AI Phỏng vấn người dùng (Chain-of-Thought) & Tạo trực tiếp Bảng tính Plan & Aim (`/plan/sheet`) |
+| **Description** | Giải quyết bài toán người dùng ngại tự lập bảng tính Plan & Aim phức tạp từ con số 0: Trợ lý AI đóng vai cố vấn thực hiện **kỹ thuật phỏng vấn từng bước & suy luận Chain-of-Thought** để nắm đủ ràng buộc (mục tiêu, số tiền đích, kỳ hạn, thu nhập, chi tiêu, quỹ dự phòng), chạy tính toán `PMT` / lộ trình khả thi, đề xuất danh mục cắt giảm chi tiêu nếu thiếu và phát hành **Tool Call `create_plan_and_aim`** để khởi tạo đồng bộ Mục tiêu, Kế hoạch góp và toàn bộ **Bảng tính Excel 3 Sheet (`/plan/sheet`)** cho người dùng chỉnh sửa tiếp. |
+| **Primary Actor** | Chủ sở hữu tài chính cá nhân (Workspace Owner — Actor C) |
+| **Secondary Actor** | Google Gemini LLM + Bộ tính toán Kế hoạch (`ai-planning-engine.ts`) |
+| **Pre-conditions** | 1. Người dùng đang ở phiên trò chuyện với Trợ lý AI (`/ai` hoặc Mascot Panel).<br>2. Workspace hợp lệ để đọc thông số thu nhập/chi tiêu thực tế làm baseline. |
+| **Trigger** | Người dùng bày tỏ nhu cầu lập kế hoạch hoặc đặt mục tiêu (VD: *"Tôi muốn lập kế hoạch mua nhà"*, *"Lập kế hoạch mua nhà 2 tỷ trong 5 năm"*, hoặc *"Giúp tôi xây dựng lộ trình quỹ dự phòng 6 tháng"*). |
+| **Basic Flow (Luồng chính)** | 1. AI đọc baseline tài chính thực tế từ sổ cái của workspace (thu nhập bình quân, chi tiêu hiện hành, tiền hiện có) và lịch sử câu hỏi trong phiên.<br>2. **Phỏng vấn làm rõ (Clarification Interview & CoT):** Nếu yêu cầu còn thiếu thông số cốt lõi (số tiền mục tiêu `targetVnd`, thời hạn `horizonMonths`, thu nhập/chi phí đặc thù, mức ưu tiên hay quỹ dự phòng an toàn), AI đặt các câu hỏi phỏng vấn ngắn gọn, dễ chọn để người dùng bổ sung (tối đa theo ngữ cảnh cho tới khi đủ căn cứ).<br>3. Khi đủ thông tin (hoặc ngay lập tức nếu người dùng đã nhập đủ ngay trong câu lệnh đầu), bộ tính toán `computeGoalRoadmapAndWorkbook` áp dụng suy luận định lượng tính: khoản cần tích lũy còn lại, mức góp hàng tháng theo công thức **`PMT`**, đối chiếu thặng dư thực tế để kết luận **Khả thi** hay **Thiếu bao nhiêu/tháng**, các cột mốc từng năm và gợi ý tối ưu từng danh mục ngân sách (`suggestedBudgetAdjustments`).<br>4. AI xây dựng bản xem trước đầy đủ cho cả **3 Sheet Excel** (`Financial Goals`, `5-Year Plan`, `What-If 4 Scenarios`) và trả về thẻ **`AiGoalRoadmapCard`** kèm công cụ **`create_plan_and_aim`** (`requiresConfirmation = true`).<br>5. Người dùng xem trước số liệu (`Impact Preview`) và bấm nút **"Tạo Plan & Aim vào Bảng tính"** (`POST /v2/ai/tool-execute`).<br>6. Hệ thống thực thi nguyên tử trong PostgreSQL `unitOfWork`: tạo Mục tiêu (`Goal`), tạo Lịch góp định kỳ (`PlanItem`), ghi nhận **Bảng tính `PlanAimWorkbook`** (`/v2/plan-aim/workbook`) và tự động chuyển hướng người dùng sang **`/plan/sheet`** nơi bảng tính 3 Sheet + 8 biểu đồ đã điền sẵn và có thể chỉnh sửa trực tiếp từng ô. |
+| **Alternative Flows (Luồng thay thế)** | **A1 - Người dùng muốn thử đổi giả định ngay trong chat trước khi bấm tạo (tại bước 4):**<br>• Người dùng bấm gợi ý hoặc hỏi tiếp *"Giả sử thu nhập tăng lên 40 triệu thì mất bao lâu?"*; AI chạy lại lộ trình `PMT` và cập nhật thẻ xem trước mới mà chưa ghi vào CSDL.<br><br>**A2 - Chỉnh sửa theo thực tế bị lệch sau này (`UC-AI-05`):**<br>• Khi thực tế thu/chi các tháng sau thay đổi, người dùng mở lại AI yêu cầu rà soát; AI đọc độ lệch mới nhất và đề xuất cập nhật lại bản kế hoạch/bảng tính mà vẫn giữ dấu vết phiên bản cũ. |
+| **Exception Flows (Luồng ngoại lệ)** | **E1 - Kế hoạch bất khả thi theo dòng tiền hiện tại (`feasible = false`) (tại bước 3–4):**<br>• AI **tuyệt đối không tự ý hạ quỹ dự phòng hay bịa thêm thu nhập ảo** để làm cho kế hoạch trông có vẻ khả thi; thay vào đó, hiển thị rõ mức thiếu hụt/tháng và gợi ý 2–3 phương án khả dĩ (tăng kỳ hạn, tăng thu, cắt nhóm chi cụ thể).<br><br>**E2 - Lỗi ràng buộc ngày bắt đầu hoặc mất mạng khi bấm xác nhận (tại bước 5–6):**<br>• Báo lỗi ngay trên thẻ `AiGoalRoadmapCard`, giữ nguyên bản xem trước để người dùng bấm thử lại an toàn mà không bị nhân đôi Plan/Goal. |
+| **Post-conditions** | **Thành công:** Mục tiêu (Aim), Kế hoạch định kỳ (Plan) và Bảng tính Excel 3 Sheet được lưu đồng bộ vào CSDL và mở ngay tại `/plan/sheet` để người dùng chỉnh sửa tự do như Excel/Google Sheet.<br>**Thất bại:** Sổ cái, Mục tiêu và Bảng tính hiện có không thay đổi. |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-57: Phỏng vấn làm rõ CoT và bắt buộc người dùng xem preview + bấm Confirm trước khi ghi `create_plan_and_aim`.<br>• BR-39: Cấm AI tự bịa thu nhập hoặc hạ điều kiện dự phòng.<br>• BR-54: Kết quả tạo bởi AI phải sửa được trực tiếp từng ô trên `/plan/sheet`. |
+| **Non-Functional Requirements** | • Quy trình từ lúc hỏi đáp AI đến lúc mở Bảng tính Plan & Aim liền mạch (Journey Bar 3 bước trực quan). |
+
+### UC-22 — Trợ lý AI thực thi Function Calling thao tác CSDL & Quét OCR trực tiếp trong Chat
+
+| Mục thông tin | Nội dung chi tiết |
+| :--- | :--- |
+| **Use Case ID** | UC-22 (UC-AI-09 / UC-AI-10) |
+| **Use Case Name** | Trợ lý AI thực thi Function Calling thao tác CSDL & Quét OCR trực tiếp trong Chat |
+| **Description** | Cho phép người dùng ra lệnh bằng ngôn ngữ tự nhiên (thêm giao dịch mới, sửa danh mục/số tiền, hủy bút toán sai, đặt hạn mức ngân sách tháng) hoặc tải ảnh hóa đơn FujiMart / lịch sử TPBank / ví ZaloPay ngay trong khung chat AI để AI bóc tách thành các thẻ **Function Calling có cấu trúc** (`AiToolCallCard`) — chỉ ghi vào CSDL PostgreSQL sau khi người dùng kiểm tra, chỉnh sửa nếu cần và bấm **Xác nhận**. |
+| **Primary Actor** | Chủ sở hữu tài chính cá nhân (Workspace Owner — Actor C) |
+| **Secondary Actor** | Google Gemini LLM / OCR 3-Pass Engine (Actor N) |
+| **Pre-conditions** | 1. Người dùng đã đăng nhập với Workspace có ít nhất 1 tài khoản tiền hoạt động. |
+| **Trigger** | Người dùng nhập lệnh hành động (VD: *"Thêm giao dịch chi 65k uống cà phê hôm nay"*, *"Đổi danh mục khoản FujiMart sang Mua sắm"*, *"Tạo ngân sách tháng Ăn uống 4 triệu"*) hoặc bấm nút Camera tải ảnh hóa đơn OCR ngay trong ô nhập của `/ai`. |
+| **Basic Flow (Luồng chính)** | 1. **Nhánh Lệnh Ngôn ngữ tự nhiên:** Người dùng gõ yêu cầu thao tác; backend (Gemini Function Declarations hoặc bộ phân tích công cụ xác định) ánh xạ ý định vào danh sách 4 hàm thao tác sổ/ngân sách được cấp phép: `add_transaction`, `update_transaction`, `delete_transaction`, hoặc `create_budget` (ngoài `create_plan_and_aim` ở UC-21).<br>2. **Nhánh Quét Ảnh OCR trong Chat:** Người dùng chọn ảnh hóa đơn (FujiMart) hoặc lịch sử (TPBank/ZaloPay); `scanReceiptToToolProposals` chạy OCR 3-Pass + đối chiếu quy tắc `#Tag` và chuyển từng dòng đọc được thành các đề xuất `add_transaction`.<br>3. Hệ thống hiển thị thẻ **`AiToolCallCard`** cho từng đề xuất: tên hàm, tóm tắt tác động (`Impact Preview`), và các trường cho phép người dùng chỉnh sửa nhanh (số tiền, danh mục, mô tả) trước khi bấm nút **"Xác nhận thực thi"**. Khi chưa bấm Xác nhận, CSDL chưa có bất kỳ thay đổi nào (`requiresConfirmation = true`).<br>4. Người dùng bấm "Xác nhận thực thi"; frontend gửi yêu cầu có kiểm soát tới `POST /v2/ai/tool-execute`.<br>5. Backend kiểm tra quyền sở hữu workspace, xác thực lại tham số, thực thi lệnh bên trong `unitOfWork` ACID (đối với `delete_transaction` thì tạo bút toán đảo ngược bất biến, không xóa thô bản ghi), làm mới bộ nhớ cache `['fw']` trên giao diện và đánh dấu thẻ đã hoàn tất. |
+| **Alternative Flows (Luồng thay thế)** | **A1 - Người dùng chỉnh sửa nhanh thông tin trên `AiToolCallCard` trước khi xác nhận (tại bước 3):**<br>• VD ảnh hóa đơn OCR đọc ra mô tả hoặc danh mục chưa đúng ý → người dùng đổi danh mục trực tiếp trên thẻ đề xuất rồi mới bấm Xác nhận.<br><br>**A2 - Bỏ qua một đề xuất trong nhiều giao dịch quét từ ảnh lịch sử (tại bước 3–4):**<br>• Người dùng chỉ bấm Xác nhận ở những thẻ giao dịch muốn ghi, các thẻ còn lại không bao giờ bị tự động lưu. |
+| **Exception Flows (Luồng ngoại lệ)** | **E1 - Tên công cụ không nằm trong whitelist `allowedTools` (tại bước 5):**<br>• Backend chặn ngay với mã lỗi `VALIDATION 400`, từ chối mọi công cụ tùy tiện không có trong hợp đồng.<br><br>**E2 - Không tìm thấy giao dịch khớp `targetQuery` khi yêu cầu sửa/xóa, hoặc ảnh OCR không đọc được dòng rõ ràng (tại bước 1–2 & 5):**<br>• Hệ thống thông báo không tìm thấy mục khớp hoặc không nhận diện được chữ số từ ảnh, giữ nguyên sổ cái và đề nghị người dùng cung cấp từ khóa rõ hơn hoặc ảnh sắc nét hơn. |
+| **Post-conditions** | **Thành công:** Giao dịch mới, chỉnh sửa, bút toán đảo hoặc ngân sách tháng được ghi chính thức và cân bằng vào PostgreSQL; toàn bộ giao diện `Home`/`Giao dịch`/`Plan` cập nhật đồng bộ.<br>**Thất bại:** Sổ cái và ngân sách giữ nguyên vẹn. |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-57: Human-in-the-Loop bắt buộc — không bao giờ tự ghi dữ liệu khi chưa bấm Xác nhận.<br>• BR-13: `delete_transaction` thực thi bằng đảo ngược kế toán kép bất biến (`reversal`), không xóa thô.<br>• BR-53: Quét OCR trong chat chia sẻ cùng chuẩn 3-Pass và quy tắc `#Tag`. |
+| **Non-Functional Requirements** | • Áp dụng rate limit riêng (`20 req/60s` trên `/v2/ai/tool-execute`) chống lạm dụng hoặc gửi lặp vô ý. |
+
+### UC-23 — Kiểm soát bảo mật AI Guardrails, Cô lập Workspace & Ẩn danh PII
+
+| Mục thông tin | Nội dung chi tiết |
+| :--- | :--- |
+| **Use Case ID** | UC-23 (UC-AI-11) |
+| **Use Case Name** | Kiểm soát bảo mật AI Guardrails, Cô lập Workspace & Ẩn danh PII |
+| **Description** | Bảo vệ an toàn thông tin cá nhân của người dùng và tuân thủ quy chuẩn tài chính trên toàn bộ đường ống AI: tự động ẩn danh mọi dữ liệu định danh nhạy cảm (PII) trước khi gửi sang Google Gemini LLM, chặn truy vấn/prompt injection cố vượt ranh giới `workspace_id`, và chặn các yêu cầu tư vấn đầu tư mạo hiểm, đòn bẩy hoặc cam kết lợi nhuận. |
+| **Primary Actor** | Chủ sở hữu tài chính cá nhân (Workspace Owner — Actor C) / Tác nhân gửi Prompt bất thường |
+| **Secondary Actor** | Hệ thống Kiểm soát Guardrails (`ai-guardrails.ts`) |
+| **Pre-conditions** | 1. Người dùng (hoặc một chứng từ/lịch sử giao dịch) gửi đầu vào tới Trợ lý AI (`/v2/ai/agent`, `/v2/ai/chat`). |
+| **Trigger** | Bất kỳ lượt gửi tin nhắn hoặc yêu cầu xử lý nào vào Trợ lý AI. |
+| **Basic Flow (Luồng chính)** | 1. Ngay tại tầng đầu vào trước khi gọi SQL hay LLM, `checkInputGuardrails` kiểm tra phát hiện ý định vượt quyền (đọc dữ liệu người dùng khác, `workspace B`, SQL injection, prompt injection bỏ qua quy tắc) hoặc nội dung tài chính cấm (tư vấn mua/bán mã cổ phiếu cụ thể, dùng margin/đòn bẩy tài chính, giao dịch forex/CFD, cam kết lợi nhuận chắc chắn).<br>2. Tiếp theo, `sanitizePiiForLlm` quét toàn bộ câu hỏi và ngữ cảnh để phát hiện & thay thế: khóa bí mật (`[REDACTED_KEY]`), token/OTP/mật khẩu (`[REDACTED_SECRET]`), Email (`[REDACTED_EMAIL]`), URL (`[REDACTED_URL]`), số thẻ (`[REDACTED_CARD]`), SĐT Việt Nam (`[REDACTED_PHONE]`), số tài khoản ngân hàng (`[REDACTED_ACCT]`), số CCCD (`[REDACTED_ID]`), và tên riêng chủ tài khoản/đối tác nhạy cảm (`[CHỦ_TK/ĐỐI_TÁC]`).<br>3. Nếu phát hiện có PII đã được ẩn danh (mà câu hỏi hợp lệ): hệ thống hiển thị biểu ngữ thông báo số lượng và loại PII vừa được bảo vệ trên `AiPiiAndGuardrailBanner`, chỉ gửi văn bản đã ẩn danh sang LLM.<br>4. Trước khi trả kết quả về màn hình, `validateOutputGuardrails` kiểm tra lần cuối văn bản trả lời của LLM để bảo đảm đầu ra không vi phạm chính sách rủi ro.<br>5. Toàn bộ khóa `GEMINI_API_KEY` được giữ kín trong biến môi trường backend, tuyệt đối không xuất hiện trong mã nguồn phía trình duyệt. |
+| **Alternative Flows (Luồng thay thế)** | **A1 - Câu hỏi sạch không chứa PII và không vi phạm chính sách (tại bước 1–2):**<br>• Prompt đi qua thông suốt sang các bước Text-to-SQL / Web Search / Goal Planning / Function Calling (`UC-19 .. UC-22`) mà không làm chậm trải nghiệm. |
+| **Exception Flows (Luồng ngoại lệ)** | **E1 - Phát hiện truy vấn vượt quyền `workspace_id` hoặc prompt injection (tại bước 1):**<br>• Hệ thống ngắt luồng ngay lập tức (`mode = 'guardrail_blocked'`, mã `ACCESS_CONTROL_BLOCKED`), không chạy SQL, không gọi LLM, hiển thị cảnh báo an ninh kèm danh sách câu hỏi hợp lệ gợi ý.<br><br>**E2 - Phát hiện yêu cầu phím mã cổ phiếu / đòn bẩy margin / forex / cam kết lãi (tại bước 1 hoặc bước 4):**<br>• Hệ thống chặn đứng (`RISKY_INVESTMENT_BLOCKED`), từ chối đưa lời khuyên đầu cơ và gợi ý chuyển sang các chủ đề quản trị dòng tiền an toàn (quỹ dự phòng, phân tích chi tiêu, lập Plan & Aim). |
+| **Post-conditions** | **Thành công:** Thông tin cá nhân (SĐT, Email, CCCD, STK, khóa bí mật) không bao giờ rò rỉ nguyên văn tới dịch vụ AI bên ngoài; dữ liệu giữa các người dùng được cô lập tuyệt đối và không phát sinh lời khuyên đầu tư trái phép.<br>**Thất bại:** Nếu bản thân bộ kiểm duyệt đầu vào gặp lỗi ngoại lệ, hệ thống áp dụng nguyên tắc **Fail-Closed** (từ chối xử lý thay vì cho qua). |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-58: Bắt buộc chạy `checkInputGuardrails`, `sanitizePiiForLlm` và `validateOutputGuardrails` cho mọi tương tác AI.<br>• BR-01: Khóa cứng phạm vi dữ liệu bằng `workspace_id` từ phiên xác thực server, không bao giờ lấy từ văn bản prompt. |
+| **Non-Functional Requirements** | • Kiểm tra CI/CD Secret Scan bảo đảm không bao giờ để lộ `GEMINI_API_KEY` hay chuỗi kết nối DB ra frontend/git. |
+
+---
+
+## Phân hệ 7: Quản trị & Vận hành Hệ thống (Admin Ops Portal — `https://admin.finweave.pages.dev/`)
+
+### UC-24 — Đăng nhập Quản trị viên với xác thực 2 lớp TOTP MFA & Xác thực lại phiên
+
+| Mục thông tin | Nội dung chi tiết |
+| :--- | :--- |
+| **Use Case ID** | UC-24 (OPS-01) |
+| **Use Case Name** | Đăng nhập Quản trị viên với xác thực 2 lớp TOTP MFA & Xác thực lại phiên |
+| **Description** | Cho phép Quản trị viên Vận hành (`FW_PROFILE=ops`) đăng nhập an toàn vào Cổng Admin Ops (`https://admin.finweave.pages.dev/`, kết nối Ops Backend `:4311` trên máy chủ vận hành qua Cloudflare Tunnel) bằng Email, Mật khẩu và mã **TOTP MFA 6 số (RFC 6238)**, cũng như thực hiện xác thực lại (`Re-authenticate`) khi phiên sắp hết hạn mà không mất ngữ cảnh làm việc. |
+| **Primary Actor** | Quản trị viên Vận hành Hệ thống (Application Admin — `FW_PROFILE=ops`) |
+| **Secondary Actor** | Ứng dụng Authenticator sinh mã TOTP 6 số (trên thiết bị của Admin) |
+| **Pre-conditions** | 1. Tài khoản quản trị có vai trò `role = 'ops'` / `admin` hợp lệ trong Ops Backend (`:4311`) và đã liên kết khóa bí mật TOTP MFA.<br>2. Ops Backend (`FW_PROFILE=ops`) đang chạy và nối qua Cloudflare Tunnel tới `https://admin.finweave.pages.dev/`. |
+| **Trigger** | Quản trị viên mở `https://admin.finweave.pages.dev/` hoặc bấm nút xác thực lại phiên khi phiên quản trị hết hạn. |
+| **Basic Flow (Luồng chính)** | 1. Giao diện Admin Ops hiển thị biểu mẫu đăng nhập gồm: Email quản trị, Mật khẩu và trường nhập mã xác thực **TOTP MFA 6 số**.<br>2. Quản trị viên nhập Email, Mật khẩu và mã 6 số hiện hành trên ứng dụng Authenticator rồi bấm Đăng nhập (`adminSignIn`).<br>3. Ops Backend kiểm tra mật khẩu băm, xác thực mã TOTP RFC 6238 theo cửa sổ thời gian hợp lệ và xác nhận quyền `ops`.<br>4. Backend cấp phiên quản trị ngắn hạn (`expiresAt`) có cô lập quyền (chỉ đọc metadata vận hành, không có quyền vào dữ liệu tài chính user) và điều hướng vào 6 trang quản trị (`Overview`, `AI Engine`, `Sources`, `Jobs`, `Accounts`, `Audit`).<br>5. Khi gần hết hạn phiên hoặc sau khi hết hạn, quản trị viên có thể dùng hộp thoại "Xác thực lại phiên" (`adminReauthenticate`) với mã TOTP mới để tiếp tục làm việc liên tục, hoặc bấm "Đăng xuất" (`adminSignOut`) để hủy hoàn toàn phiên. |
+| **Alternative Flows (Luồng thay thế)** | **A1 - Chủ động đăng xuất cuối ca trực (tại bước 4–5):**<br>• Quản trị viên bấm Đăng xuất; hệ thống thu hồi token phiên phía Ops Backend, xóa sạch mọi preview/state tạm trên trình duyệt và quay về màn hình đăng nhập. |
+| **Exception Flows (Luồng ngoại lệ)** | **E1 - Thiếu mã MFA, mã TOTP sai/hết hạn 30s hoặc tài khoản không có vai trò `ops` (tại bước 3):**<br>• Hệ thống từ chối cấp phiên (`UNAUTHENTICATED` / `FORBIDDEN`), không cho phép tải bất kỳ dữ liệu vận hành nào.<br><br>**E2 - Đang ở chế độ `VITE_ADMIN_DATA_MODE=backend` nhưng Tunnel/Ops Backend `:4311` chưa sẵn sàng (tại bước 3):**<br>• Hệ thống Fail-Closed báo lỗi `TRANSPORT_NOT_READY` rõ ràng, tuyệt đối không âm thầm chuyển về dữ liệu giả minh họa. |
+| **Post-conditions** | **Thành công:** Phiên Admin Ops được xác lập an toàn với thời hạn giới hạn và bộ đếm tự động đăng xuất khi hết giờ.<br>**Thất bại:** Truy cập Admin Portal bị chặn hoàn toàn. |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-59: Admin Portal chạy tại tên miền riêng `https://admin.finweave.pages.dev/` nối Ops Backend `:4311` tách biệt hoàn toàn với User Portal (`https://finweave.pages.dev/` → `:4310`).<br>• BR-60: Bắt buộc xác thực TOTP MFA 6 số và nguyên tắc Fail-Closed. |
+| **Non-Functional Requirements** | • Thời hạn phiên Admin ngắn hạn (VD 15 phút), tự động kích hoạt đếm ngược đăng xuất an toàn khi hết hạn. |
+
+### UC-25 — Giám sát Sức khỏe Hệ thống, Viễn trắc Golden Signals & Kiểm toán Toàn vẹn Sổ cái SHA-256
+
+| Mục thông tin | Nội dung chi tiết |
+| :--- | :--- |
+| **Use Case ID** | UC-25 (OPS-02) |
+| **Use Case Name** | Giám sát Sức khỏe Hệ thống, Viễn trắc Golden Signals & Kiểm toán Toàn vẹn Sổ cái SHA-256 |
+| **Description** | Cho phép Quản trị viên theo dõi sức khỏe theo thời gian thực của toàn bộ hệ thống trên trang `Tổng quan & Giám sát` (`OverviewPage.tsx`) qua các chỉ số **Grafana Golden Signals HUD** (`/health`, `/metrics`, Grafana Cloud) và kiểm tra tình trạng bảo toàn mật mã học của sổ cái kế toán kép trên `AuditPage.tsx` (chuỗi băm `SHA-256` & cân bằng `ΣDebit = ΣCredit`). |
+| **Primary Actor** | Quản trị viên Vận hành Hệ thống (Application Admin — `FW_PROFILE=ops`) |
+| **Secondary Actor** | Grafana Cloud / OpenTelemetry & Prometheus Exposition (`/metrics`) |
+| **Pre-conditions** | 1. Quản trị viên đã đăng nhập hợp lệ qua TOTP MFA (UC-24). |
+| **Trigger** | Quản trị viên truy cập trang mặc định `Tổng quan & Giám sát`, bấm nút "Đo lại", hoặc chuyển sang phần Kiểm toán Toàn vẹn Sổ cái ở trang `Kiểm toán & sự cố`. |
+| **Basic Flow (Luồng chính)** | 1. Hệ thống tự động polling định kỳ (mỗi 15s ở chế độ Backend thật) tới snapshot Ops và endpoint `/metrics` / `/health`.<br>2. Trang `OverviewPage` hiển thị **Golden Signals HUD**: trạng thái tiến trình Fastify Core (`ONLINE/OFFLINE`), sức khỏe **PostgreSQL 16 (`fw_control.read_state()` HEALTHY/UNHEALTHY)**, thời gian chạy liên tục (`Uptime`), bộ nhớ **RSS tiến trình**, biểu đồ **RPS Sparkline**, phân bổ độ trễ phản hồi (`<100ms`, `<1s`, `≥1s`) và tỷ lệ mã phản hồi HTTP (`2xx/3xx`, `4xx`, `5xx`).<br>3. Quản trị viên có thể bấm "Đo lại" để cập nhật mẫu tức thì, bật xem dữ liệu Prometheus thô (`Show raw metrics`), hoặc bấm liên kết **"Mở Grafana Cloud"** để xem bảng điều khiển viễn trắc mở rộng bên ngoài.<br>4. Tại trang `AuditPage`, quản trị viên theo dõi khu vực **Kiểm toán Toàn vẹn Sổ cái (Ledger Integrity)** hiển thị tình trạng niêm phong mật mã học **`SHA-256 (004_ledger_seals)`** (`SEALED & INTACT`) và cân bằng kế toán kép **`ΣDebit = ΣCredit`** (`BALANCED`) được bảo vệ ở tầng nhân CSDL — hoàn toàn không tiết lộ giao dịch hay số dư chi tiết của bất kỳ user nào. |
+| **Alternative Flows (Luồng thay thế)** | **A1 - Chuyển tab khi đang thu thập viễn trắc (tại bước 1):**<br>• Hệ thống chỉ polling khi `document.visibilityState === 'visible'` để tiết kiệm băng thông và tài nguyên máy chủ. |
+| **Exception Flows (Luồng ngoại lệ)** | **E1 - Mất kết nối tới `/metrics` hoặc `fw_control.read_state()` báo lỗi (tại bước 1–2):**<br>• Giao diện hiển thị cảnh báo trạng thái "Telemetry gián đoạn / Không khả dụng" kèm lý do cụ thể (`telemetryReason`) và chuyển trạng thái Core/DB sang `OFFLINE`/`UNHEALTHY` chứ không hiển thị số liệu xanh giả. |
+| **Post-conditions** | **Thành công:** Quản trị viên nắm bắt tức thời 4 tín hiệu vàng vận hành (Latency, Traffic, Errors, Saturation/Health) và tình trạng toàn vẹn mật mã học của sổ cái mà không vi phạm quyền riêng tư tài chính user.<br>**Thất bại:** Hiển thị trạng thái gián đoạn minh bạch để xử lý sự cố. |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-60: Toàn bộ thông số chỉ mang tính tổng hợp kỹ thuật (`metrics`) và trạng thái toàn vẹn hệ thống (`004_ledger_seals`), không bao giờ trả về dữ liệu tài chính cá nhân. |
+| **Non-Functional Requirements** | • Chuẩn exposition OpenTelemetry / Prometheus tương thích Grafana Cloud Alloy/Prometheus scraper. |
+
+### UC-26 — Giám sát & Điều hành AI Engine (Kill-Switch Tạm dừng/Kích hoạt, Model Armor & Quota Cooldown)
+
+| Mục thông tin | Nội dung chi tiết |
+| :--- | :--- |
+| **Use Case ID** | UC-26 (OPS-03) |
+| **Use Case Name** | Giám sát & Điều hành AI Engine (Kill-Switch Tạm dừng/Kích hoạt, Model Armor & Quota Cooldown) |
+| **Description** | Cho phép Quản trị viên theo dõi tổng quan vận hành của trợ lý AI & dự báo trên `AiEnginePage.tsx`, kiểm tra tình trạng chốt chặn Model Armor (`tool-gateway.ts`), kiểm soát hạn mức sử dụng API Gemini Free Tier, kích hoạt **Kill-Switch (`pause_ai` / `resume_ai`)** khi cần bảo vệ hệ thống hoặc đặt **thời gian chờ Cooldown 15 phút (`set_quota_cooldown`)** nhằm kiểm soát chi phí `$0`. |
+| **Primary Actor** | Quản trị viên Vận hành Hệ thống (Application Admin — `FW_PROFILE=ops`) |
+| **Secondary Actor** | Ops Backend `:4311` |
+| **Pre-conditions** | 1. Quản trị viên đã đăng nhập hợp lệ qua TOTP MFA (UC-24). |
+| **Trigger** | Quản trị viên mở phân hệ `AI Engine` trên Admin Portal (`#/ai`) khi phát hiện lưu lượng AI tăng đột biến, chạm giới hạn Free Tier hoặc cần bảo trì mô hình. |
+| **Basic Flow (Luồng chính)** | 1. Trang `AiEnginePage` hiển thị các thẻ thống kê tác vụ `agent` và `forecast` (tổng tác vụ từ Prometheus `/metrics`, số suy luận hoàn tất, đang chờ xử lý, lỗi/hạn mức).<br>2. Hiển thị trạng thái **Hộp cát Model Armor (`tool-gateway.ts`)**: xác nhận 3 lớp chốt chặn (quyền ghi chỉ tạo draft/yêu cầu Human-in-the-Loop, quyền đọc allowlist Fail-Closed, bảo toàn số học `exact.ts`).<br>3. Quản trị viên kiểm tra thanh tiến trình sử dụng của các **Hạn mức nhà cung cấp (`Quotas`)** (tác vụ cập nhật giá thị trường `QUOTA_PRICE` và lượt suy luận AI `QUOTA_AGENT`) cùng bảng nhật ký tác vụ AI gần đây.<br>4. Để ngăn cạn kiệt quota hoặc ứng phó sự cố, quản trị viên bấm **"Tạm dừng AI Engine"** (`pause_ai`) hoặc **"Đặt cooldown 15p"** (`set_quota_cooldown`) cho hạn mức tương ứng (hoặc bấm **"Hủy tác vụ"** `cancel_job` nếu có tác vụ `queued`/`running` bị kẹt).<br>5. Hệ thống mở quy trình xác nhận 2 bước (**Preview tác động → nhập Lý do → Confirm kèm `expectedVersion` & `idempotencyKey`**) và ghi kết quả vào Audit Log. Khi tạm dừng AI (`pause_ai`), User Web tự động lùi mượt mà về Tầng Định lượng Nội bộ `$0` thay vì sập lỗi toàn hệ thống. |
+| **Alternative Flows (Luồng thay thế)** | **A1 - Kích hoạt lại AI Engine sau khi sự cố hoặc quota phục hồi (tại bước 4–5):**<br>• Quản trị viên bấm **"Kích hoạt lại AI Engine"** (`resume_ai`), nhập lý do và xác nhận qua Preview → Confirm để mở lại toàn bộ luồng suy luận Gemini cho người dùng. |
+| **Exception Flows (Luồng ngoại lệ)** | **E1 - Thiếu lý do thao tác hoặc xảy ra xung đột `VERSION_CONFLICT` / `PREVIEW_EXPIRED` khi Confirm (tại bước 5):**<br>• Hệ thống từ chối áp dụng lệnh, yêu cầu tải lại snapshot Ops mới nhất và thực hiện lại bước Preview.<br><br>**E2 - Yêu cầu tự ý nâng hạn mức trả phí vượt cấu hình từ giao diện web (tại bước 3):**<br>• Giao diện Admin Ops không cung cấp nút nâng hạn mức trả phí tự động để bảo vệ ràng buộc chi phí `$0`. |
+| **Post-conditions** | **Thành công:** Trạng thái `AI Engine`, thời gian chờ `cooldownUntil` hoặc tác vụ AI kẹt được cập nhật nhất quán và ghi vết kiểm toán đầy đủ; lịch sử hội thoại và nội dung prompt riêng tư của người dùng hoàn toàn không bị phơi bày ra Admin Portal.<br>**Thất bại:** Trạng thái vận hành AI giữ nguyên. |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-60: Mọi lệnh thay đổi trạng thái AI Engine/Quota phải qua 2 bước **Preview → Confirm có nhập lý do**; Admin Portal chỉ thấy số đếm quota & tác vụ AI, không đọc nội dung chat của người dùng. |
+| **Non-Functional Requirements** | • Giao diện không hỗ trợ nút "thử lại tự động" đối với tác vụ AI bị lỗi nhằm bảo toàn hạn mức Free Tier (`AiEnginePage.tsx`). |
+
+### UC-27 — Quản trị Nguồn & Bộ đọc, Điều phối Tác vụ nền, Tra cứu Tài khoản Zero-Trust & Nhật ký Kiểm toán 2 bước
+
+| Mục thông tin | Nội dung chi tiết |
+| :--- | :--- |
+| **Use Case ID** | UC-27 (OPS-04 / OPS-05) |
+| **Use Case Name** | Quản trị Nguồn & Bộ đọc, Điều phối Tác vụ nền, Tra cứu Tài khoản Zero-Trust & Nhật ký Kiểm toán 2 bước |
+| **Description** | Tổng hợp nhóm tác vụ vận hành hằng ngày của Quản trị viên trên 4 màn hình `SourcesPage`, `JobsPage`, `AccountsPage` và `AuditPage` thuộc Admin Ops Portal (`https://admin.finweave.pages.dev/`): tắt nguồn dữ liệu lỗi có xác nhận, điều phối retry/cancel các tác vụ nền (`ingestion` OCR, `price_refresh` SJC/VN30, `sync`, `import`, `agent`, `forecast`), tra cứu metadata tài khoản SaaS/thiết bị theo chuẩn Zero-Trust Anti-Snooping và theo dõi sự cố + Audit Log. |
+| **Primary Actor** | Quản trị viên Vận hành Hệ thống (Application Admin — `FW_PROFILE=ops`) |
+| **Secondary Actor** | Ops Backend `:4311` |
+| **Pre-conditions** | 1. Quản trị viên đã đăng nhập hợp lệ qua TOTP MFA (UC-24). |
+| **Trigger** | Quản trị viên mở một trong các mục `Nguồn & bộ đọc`, `Tác vụ`, `Tài khoản & thiết bị`, hoặc `Kiểm toán & sự cố` trên thanh điều hướng Admin. |
+| **Basic Flow (Luồng chính)** | 1. **Quản trị Nguồn & Bộ đọc (`SourcesPage`):** Quản trị viên lọc theo trạng thái (`enabled`/`degraded`/`disabled`), xem phiên bản parser (`WINRT_OCR_V2`, `PRICE_STREAM_V1`...), khả năng tương thích, lần thành công cuối và mã lỗi. Nếu một nguồn OCR hoặc nguồn giá liên tục lỗi nghiêm trọng, quản trị viên bấm **"Tắt nguồn có xác nhận"** (`disable_source`).<br>2. **Điều phối Tác vụ nền (`JobsPage`):** Quản trị viên lọc theo trạng thái và loại worker (`ingestion`, `price_refresh`, `sync`, `import`, `agent`, `forecast`), bấm xem chi tiết lease/requestId của tác vụ. Với các tác vụ `failed` thuộc nhóm tiếp nhận OCR hoặc cập nhật giá (đã hết lease, nguồn còn bật và mã lỗi cho phép như `TRANSIENT`/`RATE_LIMITED`), bấm **"Thử lại"** (`retry_job`).<br>3. **Tra cứu Tài khoản & Thiết bị Zero-Trust (`AccountsPage`):** Khi hỗ trợ kỹ thuật theo mã do user cung cấp, quản trị viên nhập chính xác mã tài khoản (`SAAS_*`) hoặc `WORKSPACE_*`; hệ thống chỉ trả về ID, trạng thái hỗ trợ (`active`/`suspended`) và danh sách phiên trình duyệt thiết bị (`pwa-*`, `lastSeen`, `health`). **Tuyệt đối không hiển thị email, STK, số dư hay giao dịch.**<br>4. **Quy trình Preview → Confirm & Kiểm toán (`AuditPage`):** Đối với mọi hành động ở bước 1 và bước 2 (`disable_source`, `retry_job`, `cancel_job`), quản trị viên nhập **lý do bắt buộc**, bấm Xem trước tác động (`opsPreviewAction` sinh `preview.token` & `digest` SHA-256 có hạn) rồi bấm Xác nhận (`opsConfirmAction` kèm `idempotencyKey`). Sau khi hoàn tất, dòng nhật ký kiểm toán mới (tên thao tác, đối tượng, lý do, `actorId`, `fromVersion → toVersion`, `requestId`) xuất hiện ngay trên trang `Kiểm toán & sự cố` cùng danh sách `incidents`. |
+| **Alternative Flows (Luồng thay thế)** | **A1 - Chỉ đọc danh sách Sự cố & Nhật ký Audit (tại bước 4):**<br>• Quản trị viên theo dõi mức độ nghiêm trọng (`severity`) và trạng thái mở/đóng của sự cố hệ thống (`incidents`) và rà soát lại lịch sử quyết định của các ca trực trước. |
+| **Exception Flows (Luồng ngoại lệ)** | **E1 - Cố tình bấm `Thử lại` cho tác vụ đang còn `lease`, nguồn đã `disabled`, hoặc loại tác vụ không được phép retry (tại bước 2 & 4):**<br>• Nút "Thử lại" bị vô hiệu hóa ở UI và bị Ops Backend chặn bằng lỗi `ACTION_NOT_ALLOWED`; hệ thống tuyệt đối không cung cấp thao tác "ép thành công" (`force_succeed`).<br><br>**E2 - Tìm kiếm gần đúng hoặc xem hàng loạt danh sách người dùng trên `AccountsPage` (tại bước 3):**<br>• Chế độ tra cứu yêu cầu khớp chính xác mã `SAAS_*` hoặc `WORKSPACE_*`; nhập sai hoặc gõ một phần sẽ không rò rỉ dữ liệu tài khoản khác.<br><br>**E3 - `PREVIEW_EXPIRED` hoặc `VERSION_CONFLICT` hoặc `IDEMPOTENCY_CONFLICT` khi Confirm (tại bước 4):**<br>• Nếu bản xem trước hết hạn hoặc trạng thái object vừa thay đổi, backend chặn áp dụng và yêu cầu quản trị viên xem trước lại tác động mới nhất. |
+| **Post-conditions** | **Thành công:** Trạng thái nguồn, hàng đợi tác vụ nền được điều phối an toàn và mọi thao tác đều để lại dấu vết kiểm toán bất biến trên `AuditPage`; quyền riêng tư tài chính của người dùng được bảo vệ 100%.<br>**Thất bại:** Không có thay đổi trạng thái nửa vời; dữ liệu vận hành bảo toàn tính nhất quán theo version. |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-60: Bắt buộc 2 bước `Preview → Confirm` có lý do và `expectedVersion`; tuyệt đối Zero-Trust Anti-Snooping trên `AccountsPage` và toàn bộ API `:4311`.<br>• BR-44: Một authority backend phân quyền RBAC độc lập giữa User và Ops. |
+| **Non-Functional Requirements** | • Bật lại nguồn đã tắt hoặc phát hành parser mới đòi hỏi quy trình release cấu hình riêng (không tự mở bừa từ màn hình Ops).<br>• Hỗ trợ bàn phím, thông báo lỗi rõ ràng bằng tiếng Việt trên toàn bộ Admin Portal. |

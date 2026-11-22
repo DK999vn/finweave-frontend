@@ -1,42 +1,31 @@
-> Baseline v3 — 07/10/2026: nội dung dưới giữ phân tích/quy tắc lịch sử v2. Khi khác phạm vi, ưu tiên [PRD v3](prd.md), [Scope v3](scope.md), [SRS v3](../requirements/srs.md) và [Agent trong Plan/Goals](ai-agent-specification.md). Không dùng giới hạn web/mock/M2 dưới đây làm giới hạn sản phẩm mới; invariant nghiệp vụ và anti-Ops vẫn giữ trừ delta được ghi rõ.
+# FinWeave — Assumptions và Constraints v4
 
-# FinWeave — Assumptions và Constraints
+> **Cập nhật 21/11/2026 (Baseline v4):** Cập nhật các ràng buộc kỹ thuật/nghiệp vụ bất biến (Constraints) và các giả định vận hành (Assumptions) sau khi chốt kiến trúc Web-Only (`https://finweave.pages.dev/` + `https://admin.finweave.pages.dev/`), 5 trụ cột người dùng và loại bỏ Android APK.
 
-Ngày 05/10/2026, v2.0, scope-v2. Nguồn quyết định: [decisions](../execution/decisions.md); nguồn phạm vi: [scope](scope.md). Constraints là điều phải giữ; assumptions là điều chưa có bằng chứng, không biến thành yêu cầu user đã duyệt. D-13…18 là assumptions dẫn xuất cho analysis-v2 (kế thừa analysis-v1), xem quyết định và tác động đầy đủ tại decisions.
+## 1. Constraints (Ràng buộc Bắt buộc)
 
-## Constraints
-
-| ID | Ràng buộc / nguồn | Hệ quả kiểm tra |
+| ID | Ràng buộc & Nguồn | Hệ quả Kiểm tra Bắt buộc |
 |---|---|---|
-| CON-01 | Hoàn thiện quản trị bước 1, thực hiện bước 2 và dừng sau gate — user/D-12 | Không tự thực hiện bước 3/app; không ghi đạt M1 |
-| CON-02 | Bốn nhóm và năm chức năng lõi — user | Bao phủ matrix 4×5, ngân hàng và ví đều có scenario |
-| CON-03 | Tiếng Việt, responsive web, synthetic — user | AC-17/18; không dữ liệu thật hoặc collector thật |
-| CON-04 | Budget độc lập nâng cao và Alerts ngoài phạm vi; Goals/Assistant đã được chọn qua D-19 | Scope §10 có đủ Plan/Goals/AI, không giả các phần hoãn đã hoạt động |
-| CON-05 | Không tự phát sinh billing/dịch vụ trả phí/public deploy — Playbook và quyền hiện tại | Chỉ local/tài liệu; chi phí mới phải được chọn rõ |
-| CON-06 | Thiếu không bằng 0; giá khác lượng; transfer/refund/opening/reversal đúng nghĩa — nguồn nghiệp vụ | AC-01…16 và oracle/rules nhất quán |
-| CON-07 | Admin/Ops không đọc tài chính thật — Ideas 15–16 | Không tự hạ privacy; gate trước dữ liệu thật, M1 chưa chứng minh |
-| CON-08 | Không bịa user research hoặc trạng thái verified sản phẩm — nhiệm vụ/Playbook | Gắn nhãn assumptions, evidence đúng loại |
+| **CON-01** | **Web-Only Delivery (Không Android APK / NotificationListener)** — Chỉ đạo Chủ sản phẩm #1. | Toàn bộ tính năng phải dùng được qua **trình duyệt máy tính và trình duyệt điện thoại** (`https://finweave.pages.dev/`). Không phụ thuộc quyền đọc thông báo OS hay cài đặt file APK. |
+| **CON-02** | **Dual-Portal Architecture (User Web + Admin Web qua Cloudflare Pages & Backend máy chủ)** — Chỉ đạo #2, #3. | User Web tại `https://finweave.pages.dev/` (`:4310`); Admin Web tại `https://admin.finweave.pages.dev/` (`:4311`). Không để lộ `GEMINI_API_KEY` hay secret backend ra bundle trình duyệt. |
+| **CON-03** | **Bao phủ 5 trụ cột Chủ sở hữu tài chính** — Chỉ đạo #2. | (1) Tiền hiện có đa nguồn + tiền mặt, (2) Tài sản cổ phiếu/vàng + thị giá, (3) OCR FujiMart/TPBank/ZaloPay, (4) Plan & Aim kết hợp Excel 3 sheet + Dashboard ECharts editable, (5) Trợ lý AI Gemini (CoT phỏng vấn, Text-to-SQL, Web Search trích nguồn, Tool Calling, Guardrails/PII). |
+| **CON-04** | **Toàn vẹn Kế toán Kép & Bảo toàn Số học (`exact.ts`)** — Yêu cầu lõi. | Mọi giao dịch tiền tệ VND dùng số nguyên chính xác (không float), cân bằng `ΣDebit = ΣCredit`, niêm phong `SHA-256` (`004_ledger_seals`), không sửa/xóa thô bút toán đã ghi sổ (chỉ đảo ngược/thay thế). |
+| **CON-05** | **Thiếu không bằng 0; Giá tách Lượng; Nội bộ tách Thu/Chi** — Nghiệp vụ lõi. | Thiếu số dư đầu kỳ/giá vốn/báo giá ghi nhận `unknown`, không hiển thị `0`; biến động giá vàng/cổ phiếu không tạo thu nhập giả; chuyển khoản nội bộ 2 chân giữ nguyên tổng tiền. |
+| **CON-06** | **AI Zero-Hallucination & Human-in-the-Loop** — Chỉ đạo #2 & `ai-function-calling.ts`. | Mọi con số sổ cái do AI báo cáo phải xuất phát từ kết quả **Text-to-SQL** hoặc Engine xác định; mọi Function Calling (`add_transaction`, `update_transaction`, `delete_transaction`, `create_budget`, `create_plan_and_aim`) bắt buộc user xem preview và bấm Xác nhận mới được ghi DB. |
+| **CON-07** | **AI Guardrails, Cách ly Workspace & Ẩn danh PII** — `ai-guardrails.ts`. | Bắt buộc lọc bỏ/ẩn danh SĐT, Email, CCCD, STK, API Key trước khi gửi sang LLM; khóa cứng truy vấn theo `workspace_id` của actor (`ACCESS_CONTROL_BLOCKED`); chặn tư vấn đầu tư mạo hiểm/margin/forex/cam kết lãi (`RISKY_INVESTMENT_BLOCKED`). |
+| **CON-08** | **AI Web Search ưu tiên thông tin mới nhất & bắt buộc trích nguồn** — Chỉ đạo #2. | Khi AI tra cứu thông tin thị trường/vĩ mô/pháp lý trên internet, phải ưu tiên nguồn thời gian mới nhất và đính kèm trích dẫn nguồn rõ ràng (tên nguồn/URL/ngày cập nhật), tách biệt với dữ liệu nội bộ cá nhân. |
+| **CON-09** | **Admin Zero-Trust Anti-Snooping & TOTP MFA** — Chỉ đạo #3 & `finweave-web/admin/`. | Admin đăng nhập qua Email + Mật khẩu + **TOTP MFA 6 số**; mọi thao tác thay đổi trạng thái vận hành phải qua **Preview → Confirm kèm lý do**; Admin Portal tuyệt đối không trả về hay hiển thị số dư, giao dịch, nội dung hóa đơn hay chat của user. |
+| **CON-10** | **Tách biệt Dữ liệu Thực tế (`actual`) vs Kế hoạch (`planned`) vs Mô phỏng (`simulated`)** — `PlanAimSheet.tsx`. | Việc AI hoặc user sửa ô trên Bảng tính Plan & Aim `/plan/sheet` không bao giờ tự động sinh giao dịch thật trong sổ cái tiền tệ; việc phân bổ `Goal` chỉ dùng tiền hiện có, không tính thu nhập tương lai thành tiền đang có. |
+| **CON-11** | **Trung thực Bằng chứng Kiểm thử** — Quy chuẩn chất lượng. | Chỉ ghi nhận tính năng đạt chuẩn khi đã kiểm chứng trực tiếp bằng mã nguồn, Vitest, Backend Test và/hoặc Playwright E2E trên trình duyệt thật. |
 
-## Assumptions và điều chưa biết
+## 2. Assumptions & Các Điểm Cần Duy trì Mở (A-01 .. A-08 & OD-01 .. OD-07)
 
-| ID liên quan | Giả định / mặc định | Chủ thể cần xác minh | Hạn / tác động nếu sai |
+| ID | Giả định / Quyết định mở | Chủ thể chịu trách nhiệm | Tác động nếu thay đổi |
 |---|---|---|---|
-| A-01 | Cá nhân tự quản lý nhiều nguồn, có thể tự khai báo holdings | Chủ sản phẩm + người tham gia | Trước kết luận nhu cầu; đổi form/hierarchy |
-| A-02 | Tiền ở đâu/chi vào gì/dữ liệu cần kiểm tra là ba câu hỏi ưu tiên | Người tham gia | Trước đánh giá giá trị; đổi tác vụ/visual |
-| A-03 | Mobile nhập nhanh, desktop kiểm tra chi tiết | Người tham gia | Trước chốt UX; điều chỉnh viewport/interaction |
-| A-04 | 5 người, ≥4/5 hoàn thành là ngưỡng thử nhỏ phù hợp | Chủ sản phẩm | Trước user test; chưa là kết quả hoặc yêu cầu tuyển bắt buộc |
-| OD-02 | Kỳ/thời điểm/stale như decisions, chỉ fixture giả | Agent ở bước 2 | Trước scenarios; ảnh hưởng nhãn và filter |
-| OD-03 | CSV schema demo nhỏ đủ chứng minh import/Review | Agent ở bước 2 | Trước thiết kế wizard; đổi validation/fixture |
-| OD-04 | Quote vàng VND/chỉ và nhánh quốc tế/FX giả đủ chứng minh đơn vị | Agent ở bước 2 | Trước rules; đổi quy đổi/rounding/căn cứ định giá |
-| EST-02, thay EST-01 | Effort còn lại scope-v2 TBD; estimate v1 28/42/60 giờ và 20% dự phòng superseded | Agent bước 3 + PO | Sau vòng UX đầu và chọn stack; trước cam kết lịch/chi phí; không actual |
-| UNK-01 | Runtime/browser/công cụ xây prototype sẵn dùng | Agent khi được giao bước 3 | Kiểm tra trước scaffold; chọn cách local khác nếu cần |
-| UNK-02 | Deadline, capacity, đơn giá, budget tiền, rubric | Chủ sản phẩm, hiện chưa cung cấp | Trước cam kết lịch/chi phí; không cản tài liệu bước 1 |
-| OD-05…07 | Nguồn thật và security boundary đủ quyền/chi phí | Vai trò nguồn/security tương lai, chưa chỉ định | Trước M2 transport/M3 thật; không mặc định khả thi hoặc miễn phí |
-
-Mọi assumption thay đổi phải cập nhật decisions, scope/scenarios nếu ảnh hưởng nghĩa số và cost/roadmap nếu ảnh hưởng effort. Tài liệu nguồn chưa được xác minh lại về giá, quota, model hay license; không dùng thông tin đó để ký cam kết hiện tại.
-
-## Constraints/assumptions bổ sung
-
-CON-09: user đã chọn đúng 5 navigation, Plan/Goals/AI/Insights qua D-19; không còn exclusion Goals/Assistant. CON-10: planning/simulation/goal allocation không tự commit actual; AI chỉ đọc/giải thích, không trade hoặc thayledger. CON-11: “balance sheet” mô phỏng cơ cấu tài sản; nợ/net-worth chưa chọn.
-
-A-05/06: giá trị Plan/AI contextual chưa user research; owner AG+PO, kiểm chứng ở bước 3 khi có người. OD-08: thuật toán remaining forecast/goal funding và input matching dùng mặc định D-21, owner AG/PO review. OD-09: thiết kế mascot/channel/LLM thật chưa chốt; D-22 scripted M1, provider/key/quota/license chờ bước 4/7 nếu được giao. OD-02/03/04 vẫn fixture giả định, không phê duyệt thị trường/SLA.
+| **A-01** | Người dùng cá nhân có thói quen dùng trình duyệt trên cả PC và điện thoại để chụp/tải ảnh hóa đơn (FujiMart), ảnh chuyển khoản ngân hàng (TPBank) và ví điện tử (ZaloPay). | Product Owner + UX | Nếu phát sinh mẫu ngân hàng/ví mới ngoài danh sách hiện tại, bổ sung profile vào `screenshot-fields.ts` và `tag-rules.ts`. |
+| **A-02** | Kết nối từ Cloudflare Pages (`finweave.pages.dev` & `admin.finweave.pages.dev`) tới backend máy chủ cá nhân (`4310`/`4311`) thông qua Cloudflare Tunnel ổn định trong thời gian user làm việc. | Infrastructure Owner | Khi chuyển backend sang VPS Always Free hoặc Docker Cloud, chỉ cần trỏ lại Tunnel/DNS mà không đổi giao diện Web. |
+| **A-03** | Trợ lý AI sử dụng Google Gemini Free Tier (`GEMINI_API_KEY`) kết hợp đa model fallback và chế độ deterministic nội bộ khi hết quota hoặc offline. | Product Owner / Ops | Nếu nâng cấp lên Gemini Pro/Enterprise có quota cao hơn hoặc bật tìm kiếm Google Grounding native, cập nhật biến cấu hình tại backend mà không đổi hợp đồng UI. |
+| **A-04** | Bảng tính 3 Sheet (`Financial Goals`, `5-Year Financial Plan`, `What-If Analysis`) đáp ứng đủ 90% nhu cầu lập kế hoạch cá nhân giống Excel/Google Sheet. | Product Owner | Có thể bổ sung sheet thứ 4 (VD: Danh mục Thuế/Bảo hiểm) trong `plan-aim-engine.ts` mà giữ nguyên cấu trúc lưu `/v2/plan-aim/workbook`. |
+| **A-05** | Trên Linux Docker / Cloud server không có Windows WinRT OCR, hệ thống sử dụng `tesseract-ocr` (`vie+eng`) hoặc Gemini Vision làm OCR backend thay thế trong cùng hợp đồng. | Backend Engineering | Giữ nguyên đầu vào/đầu ra `screenshot-fields.ts` và `tag-rules.ts` để UI không đổi. |
+| **OD-01** | **Triển khai tên miền chính thức `https://admin.finweave.pages.dev/`**: Hiện tại tên miền user `https://finweave.pages.dev/` đã chạy thật; tên miền `https://admin.finweave.pages.dev/` là tên miền đích cho Admin Ops Portal (hiện chạy local/build `dist-admin`) chờ cấu hình Cloudflare Pages project & Cloudflare Access. | Infrastructure Owner | Hoàn tất cấu hình Cloudflare Pages + DNS CNAME để Admin Portal chạy public an toàn qua MFA + Zero Trust. |
+| **OD-02** | **Chính sách lưu giữ ảnh chứng từ tạm thời & log AI**: Ảnh OCR và ngữ cảnh hội thoại cần tuân thủ thời gian hủy/làm sạch định kỳ (`operations-prune.ts`, `operations-erasure.ts`). | Security / Owner | Đảm bảo không tích lũy dữ liệu nhạy cảm vượt giới hạn dung lượng lưu trữ miễn phí. |

@@ -380,8 +380,8 @@ export function generateSmartInsights(
     metricValue: `${base.savingsRate.toFixed(1)}%`,
     summary:
       base.periodIncome > 0
-        ? `Thu nhập ${money(String(base.periodIncome))} · Chi ròng ${money(String(base.periodExpense))} → Giữ lại ${money(String(netFlow))}.`
-        : `Tổng chi trong kỳ là ${money(String(base.periodExpense))} (chưa phát sinh khoản thu trong bộ lọc hiện tại).`,
+        ? `Thu nhập ${money(String(base.periodIncome))} · Chi tiêu ${money(String(base.periodExpense))} → Dòng tiền ròng ${money(String(netFlow))}.`
+        : `Tổng chi tiêu trong kỳ là ${money(String(base.periodExpense))} (chưa phát sinh khoản thu trong bộ lọc hiện tại).`,
     actionHint:
       base.savingsRate >= 30
         ? 'Mức tích lũy tốt (>= 30%). Cân nhắc phân bổ phần thặng dư vào Vàng nhẫn hoặc cổ phiếu đầu ngành.'
@@ -446,7 +446,7 @@ export function generateSmartInsights(
       severity: 'info',
       metricLabel: 'Cần xử lý',
       metricValue: `${base.uncategorized.length + base.openReviews} mục`,
-      summary: `Còn ${base.uncategorized.length} giao dịch "Chưa phân loại" và ${base.openReviews} mục Review đang mở (thiếu giá, lệch kiểm đếm hoặc chờ liên kết hoàn tiền).`,
+      summary: `Còn ${base.uncategorized.length} giao dịch "Chưa phân loại" và ${base.openReviews} mục Review đang mở (thiếu giá, lệch kiểm đếm hoặc chờ đối soát).`,
       actionHint: 'Gắn nhãn #Tag hoặc thiết lập quy tắc đối tác để AI phân tích chính xác hơn.',
     });
   }

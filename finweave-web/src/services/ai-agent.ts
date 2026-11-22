@@ -346,21 +346,19 @@ export function executeQueryOnStore(store: Store, question: string, clockIso: st
     intent: 'cashflow_summary',
     sql: `SELECT SUM(CASE WHEN kind='income' THEN amount_vnd ELSE 0 END) AS income_vnd, SUM(CASE WHEN kind='expense' THEN amount_vnd ELSE 0 END) AS expense_vnd FROM ledger_transactions WHERE date >= '${curStart}' AND date < '${curEnd}'`,
     params: [curStart, curEnd],
-    summary: `Dòng tiền tháng ${curMonth}: Thu nhập ${fmtVnd(inc)}, Chi ròng ${fmtVnd(netExp)} (Hoàn tiền ${fmtVnd(ref)}), Thặng dư ${netFlow >= 0 ? '+' : '-'}${fmtVnd(Math.abs(netFlow))}.`,
-    columns: ['Thu nhập', 'Chi gộp', 'Hoàn tiền', 'Chi ròng', 'Thặng dư'],
+    summary: `Dòng tiền ròng tháng ${curMonth}: Thu nhập ${fmtVnd(inc)}, Chi tiêu ${fmtVnd(netExp)}, Dòng tiền ròng ${netFlow >= 0 ? '+' : '-'}${fmtVnd(Math.abs(netFlow))}.`,
+    columns: ['Thu nhập', 'Chi tiêu', 'Dòng tiền ròng'],
     rows: [
       {
         'Thu nhập': fmtVnd(inc),
-        'Chi gộp': fmtVnd(exp),
-        'Hoàn tiền': fmtVnd(ref),
-        'Chi ròng': fmtVnd(netExp),
-        'Thặng dư': `${netFlow >= 0 ? '+' : '-'}${fmtVnd(Math.abs(netFlow))}`,
+        'Chi tiêu': fmtVnd(netExp),
+        'Dòng tiền ròng': `${netFlow >= 0 ? '+' : '-'}${fmtVnd(Math.abs(netFlow))}`,
       },
     ],
     metrics: [
       { label: `Thu nhập ${curMonth}`, value: fmtVnd(inc), tone: 'positive' },
-      { label: `Chi ròng ${curMonth}`, value: fmtVnd(netExp), tone: 'warning' },
-      { label: 'Tỷ lệ tiết kiệm', value: inc > 0 ? `${((netFlow / inc) * 100).toFixed(1)}%` : '0%', tone: netFlow >= 0 ? 'positive' : 'risk' },
+      { label: `Chi tiêu ${curMonth}`, value: fmtVnd(netExp), tone: 'warning' },
+      { label: 'Dòng tiền ròng', value: `${netFlow >= 0 ? '+' : '-'}${fmtVnd(Math.abs(netFlow))}`, tone: netFlow >= 0 ? 'positive' : 'risk' },
     ],
     matchedTransactions: curRows.slice(0, 12),
     executionMs: Math.max(1, Math.round(performance.now() - started)),
@@ -818,11 +816,11 @@ export async function confirmAiToolCall(params: {
         priority: String(rawGoal.priority ?? 1),
         ...(sched
           ? {
-              contribution: String(sched.amount?.value || '5000000'),
-              contributionAccount: String(sched.accountId || activeAcc?.id || 'bank'),
-              contributionStart,
-              contributionDay: String(Math.min(28, Math.max(1, Number(sched.dayOfMonth || 15)))),
-            }
+            contribution: String(sched.amount?.value || '5000000'),
+            contributionAccount: String(sched.accountId || activeAcc?.id || 'bank'),
+            contributionStart,
+            contributionDay: String(Math.min(28, Math.max(1, Number(sched.dayOfMonth || 15)))),
+          }
           : {}),
         reason: 'Tạo Aim qua AI Assistant'.trim(),
       },

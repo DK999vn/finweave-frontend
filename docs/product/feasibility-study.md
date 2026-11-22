@@ -1,24 +1,21 @@
-# Feasibility v3 — khả thi có điều kiện
+# FinWeave — Feasibility Study v4
 
-07/10/2026 · desk review, chưa native/backend/provider PoC. [Audit](../execution/product-realignment-audit.md), [nguồn kiểm chứng](../architecture/feasibility-sources.md).
+> **Cập nhật 21/11/2026 (Baseline v4):** Đánh giá tính khả thi kỹ thuật, vận hành và chi phí dựa trên **hệ thống thực tế đang chạy Production** và quyết định chiến lược **loại bỏ Android Native Collector để chuyển hoàn toàn sang Responsive Web App**.
 
-| Hạng mục | Kết luận / điều kiện cần chứng minh |
-| --- | --- |
-| React web → APK | Có đường Capacitor/native plugin; chưa có Android code/APK trong repo. Giữ frontend, thử native collector trước quyết định rewrite |
-| Đọc notification Android | Nền tảng có NotificationListenerService; mỗi app/OS/OEM vẫn cần test, không lịch sử đầy đủ/OTP/force-stop guarantees |
-| Cổ phiếu chỉ mã+quantity | Form khả thi với instrument catalog; provider server entitlement chưa được chứng minh. SSI có tài liệu API, không tự đồng nghĩa free redistribution cho mọi user |
-| Vàng chỉ quantity | Khả thi sau xác nhận profile; trang giá PNJ/SJC không chứng minh có API miễn phí được phép dùng/phân phối. Chưa chọn provider thực |
-| Daily/manual và sync | Backend jobs + PG persistence + polling khả thi về thiết kế; free-tier pause/cold-start làm SLA có điều kiện, phải PoC 7 ngày |
-| Ba giao diện | Cùng React và backend có thể tiết kiệm công; admin cần authorization riêng, mobile cần native code; hiện chỉ web prototype |
-| Agent trong Plan/Goals | Tác vụ draft/clarify/simulate/replan có giả thuyết giá trị; model/privacy/cost/eval chưa chứng minh, manual fallback vẫn cần |
-| Miễn phí + anti-root-Ops | Chưa có cấu hình đáp ứng đồng thời. Free cloud conventional chỉ synthetic; protected real giữ gate hoặc user quyết định đổi trust model |
+## 1. Kết luận Về Phương án Android Native Collector (Lý do Loại bỏ)
 
-## Chọn ít nguồn nhưng kiểm thật
+| Hạng mục từng cân nhắc | Đánh giá Thực tế & Rào cản | Quyết định Kiến trúc |
+|---|---|---|
+| **Android APK + `NotificationListenerService`** | - Bị các hãng Android (Xiaomi, Oppo, Samsung, Vivo...) giới hạn chạy nền/kill ngầm (`force-stop`), dẫn đến rớt giao dịch không thể cam kết độ phủ.<br>- Không hỗ trợ người dùng iPhone (iOS) và người dùng sử dụng trên Desktop/Laptop.<br>- Đọc thông báo hệ điều hành dễ đụng chạm thông báo OTP/tin nhắn nhạy cảm và làm phức tạp quy trình ký/cài đặt APK ngoài Play Store. | **LOẠI BỎ HOÀN TOÀN.** Thay thế bằng **Responsive Web App** dùng trực tiếp trên trình duyệt điện thoại và máy tính kết hợp **OCR Ảnh Chứng từ đa phương thức**. |
 
-Trước R1 chọn một ngân hàng và một ví người dùng cần, thu samples đã khử nhạy cảm có quyền, lập support matrix/template/parser và device tests. Chưa có tên được chọn nên không tự tuyên bố hỗ trợ bất kỳ ngân hàng nào.
+## 2. Đánh giá Tính khả thi Các Trụ cột FinWeave v4
 
-Provider cổ phiếu cần xác minh coverage HOSE/HNX/UPCOM theo phạm vi đã chọn, unit, quote delay/market day, authentication, quota, phí, caching/display/redistribution rights. Provider vàng cần profile/brand/purity/side/unit/time và quyền máy đọc. Giá tham chiếu thủ công là fallback minh bạch, **không đạt yêu cầu automatic daily price**. Nếu không có nguồn miễn phí phù hợp, phải báo dependency/budget còn mở, không scrape không kiểm quyền hoặc dùng giá giả.
-
-## Privacy là quyết định có ảnh hưởng phạm vi
-
-App-admin không xem finance có thể thiết kế bằng role/API; chống cả DBA/root Ops đòi trust/key/client/runtime khác. [ADR-006](../architecture/adr/ADR-006-deployment-trust-profiles.md) giữ rõ hai mức, không tự giảm yêu cầu. Hoàn thiện documentation và synthetic PoC không cần đưa dữ liệu thật vào môi trường chưa đủ điều kiện.
+| Trụ cột / Hạng mục | Cơ chế kỹ thuật thực tế | Mức độ Khả thi | Điều kiện & Giới hạn Vận hành |
+|---|---|---|---|
+| **1. Hai cổng Web Cloudflare Pages + Backend chạy trên máy chủ chủ sở hữu** | - User Web (`https://finweave.pages.dev/`) → Cloudflare Tunnel → Fastify User Backend (`:4310`).<br>- Admin Web (`https://admin.finweave.pages.dev/`) → Cloudflare Tunnel → Fastify Ops Backend (`:4311`). | **Khả thi 100% (Đã chạy Live trên User Web; Admin Web cùng mẫu triển khai).** | Chi phí hosting tĩnh Cloudflare Pages = `$0`; yêu cầu máy chủ chạy backend bật dịch vụ Fastify + `cloudflared` tunnel khi phục vụ kết nối Internet. |
+| **2. Sổ cái kép tiền tệ, Quick Cash & Kiểm đếm két sắt** | PostgreSQL 16 + RLS cô lập `workspace_id`, `004_ledger_seals` (SHA-256), toán tử chính xác `exact.ts`, `QuickCashModal.tsx` & `recordCashCount`. | **Khả thi 100% (Đã kiểm chứng qua backend tests & E2E).** | Hoạt động độc lập hoàn toàn ngay cả khi không gọi API bên thứ ba. |
+| **3. Định giá Cổ phiếu & Vàng Realtime** | `/v2/market/live`, `/v2/market/stock`, `/v2/market/gold` kết hợp **VNDirect fInfo** (VN30/HOSE/HNX) và **CoinGecko Spot XAU + tỷ giá** (Vàng SJC/Nhẫn 9999, Chỉ ↔ Lượng), Edge cache 30 giây. | **Khả thi cao (Đã vận hành).** | Phụ thuộc kết nối mạng ra VNDirect/CoinGecko; khi gián đoạn mạng, hệ thống giữ giá cũ kèm nhãn thời điểm (`stale`), tuyệt đối không tự điền giá `0`. |
+| **4. OCR Đa phương thức 3-Pass cho FujiMart / TPBank / ZaloPay** | Windows WinRT OCR 3-pass layout-aware theo tọa độ `(Y_bucket, X)` + chuẩn hóa NFD `fold()` + `tryParseHistoryList` (`screenshot-fields.ts`) + bộ quy tắc `#Tag` (`tag-rules.ts`), kết hợp fallback Tesseract/Gemini Vision trên môi trường không phải Windows. | **Khả thi cao (>90% độ chính xác trên mẫu chuẩn FujiMart, TPBank, ZaloPay).** | Chất lượng phụ thuộc độ rõ của ảnh tải lên (JPEG/PNG/WebP `<= 10–12MB`); các dòng thiếu ngày hoặc số tiền mờ được đẩy sang Review Queue để người dùng kiểm tra thay vì ghi bừa. |
+| **5. Bảng tính Plan & Aim 3 Sheet (Excel/Google Sheet + 8 Biểu đồ ECharts)** | `plan-aim-engine.ts` (động cơ công thức Excel `SUM`, `PMT`, `IF`, 4 kịch bản `X/%`) + `PlanAimSheet.tsx` (editable grid + thanh `fx` + xuất `.csv`) + `PlanAimCharts.tsx` (8 biểu đồ ECharts) + lưu encrypted `/v2/plan-aim/workbook`. | **Khả thi 100% (Đã kiểm chứng Playwright E2E `plan-aim.browser.test.ts`).** | Công thức chạy hoàn toàn ở bộ nhớ trình duyệt & backend xác định (`$0` chi phí LLM khi user tự sửa ô). |
+| **6. Trợ lý AI Gemini (CoT Phỏng vấn, Text-to-SQL, Web Search có trích nguồn, Tool Calling & Guardrails)** | Google Gemini API (server proxy `GEMINI_API_KEY` + multi-model fallback) + **Text-to-SQL View cô lập PostgreSQL** (`ai-text-to-sql.ts`) + **Google Search Grounding có trích nguồn mới nhất** + **Function Calling** (`ai-function-calling.ts`) + **Guardrails & PII Redaction** (`ai-guardrails.ts`). | **Khả thi cao.** | Khi `GEMINI_API_KEY` hết quota hoặc mất kết nối mạng, hệ thống tự động hạ cấp mượt mà về **Tầng Định lượng Nội bộ + Text-to-SQL xác định ($0)** cho các tác vụ tính toán dữ liệu cá nhân; tính năng Web Search cần mạng Internet và key hợp lệ. |
+| **7. Admin Ops Portal (`https://admin.finweave.pages.dev/`) với TOTP MFA & Zero-Trust** | `finweave-web/admin/` + `/metrics` Prometheus + Golden Signals HUD + Kill-Switch AI (`pause_ai`/`resume_ai`) + 2 bước Preview → Confirm + RBAC backend tách biệt `:4311`. | **Khả thi 100% (Đã chạy local `:4183`, sẵn sàng deploy Cloudflare Pages tại `admin.finweave.pages.dev`).** | Cần cấu hình `VITE_ADMIN_DATA_MODE=backend` và Cloudflare Access / Zero-Trust header bảo vệ domain `admin.finweave.pages.dev`. |

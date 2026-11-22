@@ -32,9 +32,21 @@
 .financial-summary .metric-card strong { color: #12261e; }
 .financial-summary .metric-card:hover { box-shadow: 0 3px 12px #17342d12; }
 .financial-summary .overview-income { --overview-background: url('../assets/optimized/overview/income.webp'); border-color: #d9e7d7; }
-.financial-summary .overview-gross-expense { --overview-background: url('../assets/optimized/overview/gross-expense.webp'); border-color: #eeded0; }
+.financial-summary .overview-expense,
+.financial-summary .overview-gross-expense { --overview-background: url('../assets/optimized/overview/gross-expense.webp'); border-color: #eed8d8; }
+.financial-summary .overview-investment-perf {
+  --overview-background: linear-gradient(155deg, #ecf8f2 0%, #f7fcfa 100%);
+  border-color: #cde5d8;
+}
+.financial-summary .overview-net-cashflow {
+  --overview-background: linear-gradient(155deg, #edf6fc 0%, #f7fbfd 100%);
+  border-color: #cfe0ee;
+}
 .financial-summary .overview-refund { --overview-background: url('../assets/optimized/overview/refund.webp'); border-color: #d6e5f1; }
 .financial-summary .overview-net-expense { --overview-background: url('../assets/optimized/overview/net-expense.webp'); border-color: #eed8d8; }
+.financial-summary .metric-card .metric-sub { font-size: 0.78rem; font-weight: 600; margin-left: 4px; }
+.financial-summary .metric-card .metric-positive { color: var(--color-income, #15803d); }
+.financial-summary .metric-card .metric-negative { color: var(--color-expense, #b91c1c); }
 
 .asset-background {
   background-color: #eef5ef;
