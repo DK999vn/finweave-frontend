@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fixture } from '../src/domain/fixtures';
+import { action } from '../src/app/actions';
+import { periodPreset, portfolioPerformance, snapshot } from '../src/domain/selectors';
 import {
   buildWorkbookFromLedger,
   calcPmt,
@@ -144,5 +146,35 @@ describe('Plan & Aim Excel Workbook Engine + Frontend AI Agent', () => {
     expect(fnRes.mode).toBe('tool_proposal');
     expect(fnRes.toolCalls[0].name).toBe('add_transaction');
     expect(fnRes.toolCalls[0].args.amountVnd).toBe(65_000);
+  });
+
+  it('computes portfolioPerformance (P&L + %) from live market & Net Cash Flow, and omits refund/fee in UC-06 event form', () => {
+    const store = fixture();
+    // Cost basis: 100 stocks bought at 4.000.000 đ (now worth 5.000.000 đ in F-COMPLETE) + gold cost missing
+    store.holdings[0].cost = { amount: '4000000', date: '2026-10-01', quantity: '100', source: 'Giá vốn tự khai báo' };
+
+    const snap = snapshot(store, periodPreset('month', store));
+    // Dòng tiền ròng = Thu nhập (10.000.000) - Chi tiêu (900.000) = 9.100.000
+    expect(BigInt(snap.income) - BigInt(snap.net)).toBe(9_100_000n);
+
+    // Performance using holding synced quote (50k -> 5tr vs cost 4tr = +1tr, +25,0%)
+    const perfOffline = portfolioPerformance(snap.holdings, null, snap.asof);
+    expect(perfOffline.pnl).toBe('1000000');
+    expect(perfOffline.pctFormatted).toBe('+25,0%');
+
+    // Performance using /v2/market/live quote override (e.g. 60k -> 6tr vs cost 4tr = +2tr, +50,0%)
+    const perfLive = portfolioPerformance(snap.holdings, {
+      stocks: [{ catalogId: store.holdings[0].catalogId, symbol: 'DEMO-A', price: '60000', unit: 'share' }],
+      gold: [],
+    }, snap.asof);
+    expect(perfLive.pnl).toBe('2000000');
+    expect(perfLive.pctFormatted).toBe('+50,0%');
+
+    // UC-06 action form omits Hoàn tiền & Phí
+    const eventSpec = action(store, 'event');
+    const kindField = eventSpec.fields.find((f) => f.key === 'kind');
+    expect(kindField?.options?.map((o) => o.value)).not.toContain('refund');
+    expect(eventSpec.fields.some((f) => f.key === 'fee')).toBe(false);
+    expect(eventSpec.fields.some((f) => f.key === 'origin')).toBe(false);
   });
 });

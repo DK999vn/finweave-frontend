@@ -48,3 +48,84 @@ export function plannedRows(s:Store,item:Store['plans'][number]){
  }
  return rows.map(row=>({...row,remaining:Decimal.max(0,D(row.amount).minus(row.actual)).toFixed(0),overspend:Decimal.max(0,D(row.actual).minus(row.amount)).toFixed(0)}));
 }
+
+export type LiveBoardLike = {
+  gold?: Array<{ catalogId?: string; price: string; unit?: string }>;
+  stocks?: Array<{ catalogId?: string; symbol?: string; price: string; unit?: string }>;
+};
+
+export interface PortfolioPerformance {
+  pnl: string | null;
+  pct: string | null;
+  pctFormatted: string | null;
+  totalValue: string | null;
+  totalCost: string | null;
+  pricedWithCostCount: number;
+  totalCount: number;
+}
+
+/** Computes aggregate Profit/Loss and ROI % of active holdings vs declared cost basis using /v2/market/live prices when available. */
+export function portfolioPerformance(
+  holdings: ReturnType<typeof snapshot>['holdings'],
+  marketBoard?: LiveBoardLike | null,
+  asof?: string,
+): PortfolioPerformance {
+  let totalValue = D(0);
+  let totalCost = D(0);
+  let pricedWithCostCount = 0;
+  const liveQuotes = [...(marketBoard?.gold ?? []), ...(marketBoard?.stocks ?? [])];
+
+  for (const h of holdings) {
+    if (!h.cost || !D(h.cost.amount).gt(0)) continue;
+    if (asof && h.cost.date && h.cost.date > asof) continue;
+
+    let currentVal: string | null = h.value;
+    if (h.quantityAt !== null && liveQuotes.length > 0) {
+      const sym = h.name.trim().toUpperCase();
+      const liveQ = liveQuotes.find(
+        (q) =>
+          (h.catalogId && q.catalogId === h.catalogId) ||
+          (h.kind === 'stock' && 'symbol' in q && typeof q.symbol === 'string' && q.symbol.toUpperCase() === sym),
+      );
+      if (liveQ && D(liveQ.price).gt(0)) {
+        currentVal = D(h.quantityAt)
+          .mul(liveQ.price)
+          .div(liveQ.unit === 'luong' ? 10 : 1)
+          .toDecimalPlaces(0)
+          .toFixed(0);
+      }
+    }
+
+    if (currentVal === null) continue;
+    totalValue = totalValue.plus(currentVal);
+    totalCost = totalCost.plus(h.cost.amount);
+    pricedWithCostCount += 1;
+  }
+
+  if (pricedWithCostCount === 0 || !totalCost.gt(0)) {
+    return {
+      pnl: null,
+      pct: null,
+      pctFormatted: null,
+      totalValue: null,
+      totalCost: null,
+      pricedWithCostCount: 0,
+      totalCount: holdings.length,
+    };
+  }
+
+  const diff = totalValue.minus(totalCost);
+  const pnl = diff.toFixed(0);
+  const pct = diff.div(totalCost).mul(100).toFixed(1);
+  const signPrefix = diff.gt(0) ? '+' : '';
+  const pctFormatted = `${signPrefix}${pct.replace('.', ',')}%`;
+  return {
+    pnl,
+    pct,
+    pctFormatted,
+    totalValue: totalValue.toFixed(0),
+    totalCost: totalCost.toFixed(0),
+    pricedWithCostCount,
+    totalCount: holdings.length,
+  };
+}

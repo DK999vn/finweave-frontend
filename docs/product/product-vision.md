@@ -1,32 +1,26 @@
-> Baseline v3 — 07/10/2026: nội dung dưới giữ phân tích/quy tắc lịch sử v2. Khi khác phạm vi, ưu tiên [PRD v3](prd.md), [Scope v3](scope.md), [SRS v3](../requirements/srs.md) và [Agent trong Plan/Goals](ai-agent-specification.md). Không dùng giới hạn web/mock/M2 dưới đây làm giới hạn sản phẩm mới; invariant nghiệp vụ và anti-Ops vẫn giữ trừ delta được ghi rõ.
+# FinWeave — Product Vision v4 (Production Web & AI Co-Pilot)
 
-# FinWeave — Product Vision
+> **Cập nhật 21/11/2026 (Baseline v4):** Hợp nhất tầm nhìn sản phẩm theo kiến trúc **Responsive Web-Only** (loại bỏ hoàn toàn Android Native Collector / NotificationListener APK) và 5 trụ cột giá trị cho Chủ sở hữu tài chính trên User Web (`https://finweave.pages.dev/`) cùng Cổng Quản trị Vận hành Zero-Trust Admin Ops (`https://admin.finweave.pages.dev/`).
 
-Ngày 05/10/2026; version2.0, scope-v2. Nguồn: Ideas mục 1, 20; phạm vi thực hiện: [scope-v2](scope.md). Đây là hướng sản phẩm và giả thuyết cần kiểm chứng.
+## 1. Tầm nhìn Sản phẩm
 
-## Tầm nhìn
+FinWeave là **nền tảng quản lý tài chính cá nhân hợp nhất trên Web** (hoạt động mượt mà trên trình duyệt máy tính và điện thoại), biến bức tranh tài chính phân tán của cá nhân thành **một nguồn sự thật kiểm toán được (Single Source of Truth)** — nơi người dùng biết chính xác mình **đang có bao nhiêu tiền**, **sở hữu tài sản gì với giá trị thị trường hôm nay ra sao**, **tự động số hóa chứng từ bằng OCR**, **lập Plan & đặt Mục tiêu (Aim) trên bảng tính Excel tích hợp Dashboard** và có **Trợ lý AI tài chính đồng hành từ thu thập dữ liệu, tìm kiếm thông tin mới nhất đến trực tiếp khởi tạo kế hoạch khả thi**.
 
-FinWeave giúp cá nhân nhìn tài chính phân tán thành một bức tranh có thể kiểm tra: biết tiền đang ở đâu, chi vào gì, lượng tài sản đã khai báo được định giá thế nào và dữ liệu nào cần bổ sung. Mọi số tổng hợp cần có đường truy về căn cứ và giới hạn dữ liệu.
+Mọi con số trên FinWeave đều phải **truy vết được nguồn gốc, thời điểm và độ đầy đủ**: số liệu thực tế (`actual`) tách bạch tuyệt đối với số liệu kế hoạch (`planned`) và kịch bản mô phỏng (`simulated`); biến động giá tài sản không tự tạo thu nhập giả; mọi tác động ghi sổ của AI đều đi qua **xác nhận tường minh của chủ tài khoản (Human-in-the-Loop)**.
 
-User dự kiến là người tự quản lý tài chính cá nhân, có ngân hàng/ví và tiền mặt, có thể nắm cổ phiếu/vàng. Đây là A-01, chưa xác nhận qua nghiên cứu; không khẳng định mọi user đều sở hữu đủ bốn nhóm.
+## 2. Năm trụ cột Giá trị Cốt lõi (Workspace Owner — `https://finweave.pages.dev/`)
 
-## Kết quả mong muốn và nguyên tắc
-
-| Kết quả | Cách thể hiện trong M1 | Dấu hiệu kiểm chứng dự kiến |
+| Trụ cột | Câu hỏi / Nhu cầu của người dùng | Cách FinWeave giải quyết |
 |---|---|---|
-| Hiểu tiền/tài sản trong phạm vi theo dõi | Tổng quan bốn nhóm, tiền tách khỏi tài sản cần bán | Đọc đúng tiền 31,1 triệu và tài sản 76,1 triệu của scenario |
-| Hiểu nguyên nhân biến động | Thu–chi/dòng tiền/định giá tách nghĩa; drill-down | Tìm được giao dịch đóng góp; giá tăng không thành thu nhập |
-| Chủ động kiểm tra dữ liệu | Source/time/unit, Review có preview | Nhận ra dữ liệu cũ/thiếu, biết xác nhận làm thay đổi gì |
-| Có nền để phát triển tiếp | REQ→UC→màn hình→contract/test/evidence | Bước 2 không phải tự đoán lại phạm vi hoặc quy tắc quan trọng |
+| **1. Tiền hiện có (Cash & Ledger)** | *"Hiện tại tôi đang có tổng cộng bao nhiêu tiền, nằm ở tiền mặt, các tài khoản ngân hàng và ví điện tử nào?"* | Quản lý tập trung Tiền mặt, nhiều Tài khoản ngân hàng (Ngân hàng 1, Ngân hàng 2...) và Ví điện tử (Ví 1, Ví 2...) theo chuẩn **kế toán kép ACID & chuỗi băm SHA-256** (`exact.ts`). Hỗ trợ ghi nhanh tiền mặt theo mệnh giá (`QuickCashModal` `20k`–`1tr`) và kiểm đếm két sắt (`500k`→`10k`) đối soát lệch minh bạch. |
+| **2. Tài sản & Định giá Thị trường (Holdings)** | *"Tôi đang nắm bao nhiêu cổ phiếu, vàng và giá trị thị trường hiện tại của chúng là bao nhiêu?"* | Quản lý danh mục **Cổ phiếu** (VN30/HOSE/HNX qua VNDirect fInfo) và **Vàng** (SJC, Nhẫn 9999 quy đổi Chỉ ↔ Lượng qua CoinGecko Spot XAU / nguồn giá trong nước) qua feed `/v2/market/live` (cache 30s), giữ độc lập giữa số lượng sở hữu, giá vốn và thị giá từng thời điểm. |
+| **3. Tự động nhập liệu bằng OCR** | *"Làm sao nhập nhanh hóa đơn siêu thị, lịch sử ngân hàng và ví điện tử mà không phải gõ tay?"* | Bóc tách ảnh chứng từ bằng **OCR 3-Pass Layout-Aware & Multimodal** cho **Hóa đơn siêu thị (FujiMart)**, **Lịch sử giao dịch ngân hàng (TPBank, VCB, MB...)** và **Ví điện tử (ZaloPay, MoMo)**; tự động phân loại & gắn `#Tag` đối tác (`tag-rules.ts`). Hỗ trợ tải ảnh cả ở trang Dữ liệu/Giao dịch và trực tiếp trong khung chat Trợ lý AI. |
+| **4. Plan & Aim (Excel/Google Sheet + Dashboard)** | *"Tôi muốn một nơi lập kế hoạch tài chính cá nhân, đặt mục tiêu và theo dõi hành trình trực quan như Excel kết hợp Dashboard?"* | Không gian **Bảng tính Plan & Aim 3 Sheet** (`/plan/sheet`: `Sheet 1: Financial Goals (Goal vs Actual)`, `Sheet 2: 5-Year Financial Plan (P&L · Balance · PMT)`, `Sheet 3: What-If Analysis (4 Scenarios bật/tắt X & %)`), tích hợp **thanh công thức Excel (`fx`)**, **8 biểu đồ ECharts động** và **editable trực tiếp mọi ô như Excel/Google Sheet**. Cho phép Trợ lý AI tạo sẵn toàn bộ cấu trúc Plan & Aim để người dùng không mất thời gian lập từ đầu rồi tự do tinh chỉnh lại. |
+| **5. Trợ lý AI Tài chính (AI Co-Pilot)** | *"Tôi cần AI hiểu dữ liệu của tôi, tra cứu thông tin mới nhất trên mạng, hỏi phỏng vấn để suy luận và giúp tôi tạo Plan & Aim."* | Sử dụng **"Não" Google Gemini LLM + Chain-of-Thought & kỹ thuật phỏng vấn người dùng** kết hợp **"Tay chân"**: (a) **Text-to-SQL chỉ đọc** truy vấn dữ liệu cá nhân trong app/phiên chat (chống ảo giác, tính biến động MoM `%`), (b) **Tìm kiếm web/thị trường mới nhất có trích nguồn**, (c) **Function Calling** (`/v2/ai/tool-execute`) tạo giao dịch, ngân sách và trực tiếp dựng bảng tính **Plan & Aim**, được bảo vệ bởi **Guardrails & Ẩn danh PII**. |
 
-Ưu tiên trung thực về dữ liệu, visual dẫn tới hành động, chủ dữ liệu quyết định điều chỉnh, và privacy trước dữ liệu thật. Giá trị này chưa chứng minh ưu thế thị trường hoặc khả năng bảo mật thực tế.
+## 3. Kiến trúc Triển khai & Tầm nhìn Vận hành (Dual Web Portals)
 
-## Tầm nhìn dài hạn và mốc hiện tại
+Thay vì chia mảnh sang ứng dụng Android APK riêng lẻ vốn gặp rào cản quyền hệ điều hành và bảo trì, FinWeave vận hành gọn nhẹ với **2 Web Portal phản hồi đa thiết bị (Desktop & Mobile Browser)**:
 
-Hướng dài hạn trong Ideas là SaaS backend trung tâm, nguồn được cấp quyền, ledger/Engine chính thức và bảo vệ tài chính khỏi Ops. Plan/Goals/AI đã chọn qua D-19 trong M1 synthetic; tài sản mở rộng/real-data AI còn gate riêng.
-
-M1 hiện tại kiểm chứng trải nghiệm bằng dữ liệu giả trên responsive web tiếng Việt. Không đặt mục tiêu realtime, tự động bao phủ mọi tài sản, doanh thu/retention hay khuyến nghị đầu tư cho mốc này. Chỉ số sau M1 có thể nghiên cứu: thời gian ra câu trả lời hữu ích, số thao tác nhập/sửa, khả năng hiểu nguồn số và mức quay lại sử dụng; chưa có baseline để đặt cam kết kinh doanh.
-
-## Phạm vi giá trị bổ sung — D-19
-
-FinWeave nối **hiện trạng có căn cứ → kế hoạch → thực tế → giải thích** qua 5 navigation Home/Giao dịch/Plan/Dữ liệu/Trợ lý AI. Plan ánh xạ thu nhập/chi tiêu/đầu tư với dữ liệu thực, goals theo nguồn tiền hiện có và mô phỏng trạng thái khi đạt. Insights/AI giúp hiểu nguyên nhân, không tự ghi sổ/đặt lệnh. Tài khoản & Tài sản là tab của Home, giữ tác vụ quản lý đầy đủ. Mốc M1 có scripted AI/linh vật chat, không provider thật. Mục tiêu mới AC-19…28 chưa đo; A-05/06 chưa nghiên cứu nhu cầu Plan/AI.
+1. **User Web Portal (`https://finweave.pages.dev/`)**: Giao diện React/Vite/PWA phục vụ Chủ sở hữu workspace (5 khu vực điều hướng: `Home`, `Giao dịch`, `Plan`, `Dữ liệu`, `Trợ lý AI`), kết nối an toàn qua **Cloudflare Zero-Trust Tunnel** về Core User Backend (`FW_PROFILE=user`, cổng `4310`) trên máy chủ vận hành + PostgreSQL 16.
+2. **Admin Ops Portal (`https://admin.finweave.pages.dev/`)**: Giao diện vận hành triển khai đồng bộ trên Cloudflare Pages kết nối về Ops Backend (`FW_PROFILE=ops`, cổng `4311`), bảo vệ bởi **Email + Mật khẩu + TOTP MFA 6 số (RFC 6238)** và nguyên tắc **Zero-Trust Anti-Snooping**: Admin chỉ giám sát Golden Signals HUD, AI Engine Kill-Switch & Quota, Nguồn/Parser, Tác vụ nền, Metadata tài khoản/thiết bị và Nhật ký kiểm toán/Toàn vẹn sổ cái SHA-256 — **tuyệt đối không đọc được số dư, giao dịch hay hội thoại của người dùng**.

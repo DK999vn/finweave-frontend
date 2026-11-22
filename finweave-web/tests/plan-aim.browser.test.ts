@@ -210,3 +210,57 @@ test('E2E journey: AI creates Plan & Aim workbook -> 3 Excel sheets, ECharts, sa
 
   expect(pageErrors).toEqual([]);
 });
+
+test('Home page displays 4 updated KPI tiles (Thu nhập, Chi tiêu, Hiệu suất đầu tư, Dòng tiền ròng) and UC-06 omits fee/refund', async ({ page }) => {
+  test.setTimeout(90000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+
+  await page.goto('/home');
+  await expect(page.locator('.financial-summary')).toBeVisible();
+
+  const summary = page.locator('.financial-summary');
+  // 4 updated KPI cards exist; Chi gộp, Hoàn tiền, Chi ròng are removed
+  await expect(summary.locator('.overview-income')).toContainText('Thu nhập');
+  await expect(summary.locator('.overview-expense')).toContainText('Chi tiêu');
+  await expect(summary.locator('.overview-investment-perf')).toContainText('Hiệu suất đầu tư');
+  await expect(summary.locator('.overview-net-cashflow')).toContainText('Dòng tiền ròng');
+
+  await expect(summary.getByText('Chi gộp')).toHaveCount(0);
+  await expect(summary.getByText('Hoàn tiền')).toHaveCount(0);
+  await expect(summary.getByText('Chi ròng')).toHaveCount(0);
+
+  // Net cash flow in F-COMPLETE: Thu nhập 10.000.000 - Chi tiêu 900.000 = +9.100.000 ₫
+  const netFlowCard = summary.locator('.overview-net-cashflow');
+  await expect(netFlowCard).toContainText('+9.100.000 ₫');
+
+  // Set cost basis on a holding so Hiệu suất đầu tư shows P&L + %
+  await page.getByRole('link', { name: 'Tài khoản & Tài sản', exact: true }).click();
+  await page.locator('.holding-tile').first().click();
+  await page.getByRole('button', { name: 'Giá vốn', exact: true }).click();
+  await page.locator('#field-cost').fill('4000000');
+  await page.getByRole('button', { name: 'Xem tác động', exact: true }).click();
+  await page.getByRole('button', { name: 'Xác nhận', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await page.getByRole('link', { name: 'Tổng hợp', exact: true }).click();
+  const perfCard = page.locator('.overview-investment-perf');
+  await expect(perfCard).toContainText('+1.000.000 ₫');
+  await expect(perfCard).toContainText('+25,0%');
+
+  // UC-06 modal: no Hoàn tiền kind, no Phí riêng field
+  await page.getByRole('button', { name: 'Ghi giao dịch', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  const kindOptions = await dialog.locator('#field-kind option').allTextContents();
+  expect(kindOptions).not.toContain('Hoàn tiền');
+  await dialog.locator('#field-kind').selectOption('transfer');
+  await expect(dialog.locator('#field-fee')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Hủy', exact: true }).click();
+
+  // Transactions page has no Hoàn tiền tab
+  await page.getByRole('navigation', { name: 'Điều hướng chính', exact: true }).getByRole('link', { name: /^Giao dịch/ }).click();
+  await expect(page.locator('.subtabs')).not.toContainText('Hoàn tiền');
+
+  expect(pageErrors).toEqual([]);
+});

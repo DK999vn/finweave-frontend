@@ -1,31 +1,33 @@
-> Baseline v3 — 07/10/2026: nội dung dưới giữ phân tích/quy tắc lịch sử v2. Khi khác phạm vi, ưu tiên [PRD v3](prd.md), [Scope v3](scope.md), [SRS v3](../requirements/srs.md) và [Agent trong Plan/Goals](ai-agent-specification.md). Không dùng giới hạn web/mock/M2 dưới đây làm giới hạn sản phẩm mới; invariant nghiệp vụ và anti-Ops vẫn giữ trừ delta được ghi rõ.
+# FinWeave — Stakeholder Needs v4
 
-# FinWeave — Stakeholder Needs
+> **Cập nhật 21/11/2026 (Baseline v4):** Chuyển dịch toàn bộ nhu cầu stakeholder sang kiến trúc **Web App đa thiết bị (Desktop & Mobile Browser)** và **Admin Ops Web (`https://admin.finweave.pages.dev/`)**, loại bỏ hoàn toàn các nhu cầu gắn với Android Native APK Collector.
 
-ID PRD-NEED-001 · v2.0 · `analysis-v2` trên `scope-v2` · 05/10/2026 · in-review, pending external review. Owner/reviewer: Agent tự rà soát; approver: chủ sản phẩm chưa sign-off. Nguồn: [Problem](problem-statement.md), [Scope](scope.md), [PRD hiện hành; đầu vào Ideas ở root đã bị xóa](prd.md). **Nhu cầu suy ra từ nguồn và giả định A-01…03, không phải kết quả user research.**
+## 1. Danh sách Stakeholders
 
-| Need ID / stakeholder | Nhu cầu / vấn đề | Kết quả mong muốn / cách đánh giá đề xuất | Ưu tiên / truy vết |
-|---|---|---|---|
-| SN-01 / chủ workspace giả định UP-01 | Biết tiền ở đâu và trong phạm vi nào | Tạo ngân hàng/ví/cash, đọc 31,1 triệu tiền và 76,1 triệu tài sản; giải thích opening và tài khoản loại khỏi phạm vi | P0; REQ-SET-01/BANK-01/CASH-01/TRACK-01/TRACK-02; AC-01/02/03/13/14 |
-| SN-02 / UP-02 | Ghi nhanh tiền mặt, không coi dữ liệu tự nhập là đã kiểm chứng | Ghi 150.000; so 2,85 triệu tính với 2,8 triệu đếm, xem −50.000, tự chọn bổ sung/điều chỉnh | P0; REQ-MONEY-01/CASH-02; AC-08/09 |
-| SN-03 / UP-03 | Biết lượng sở hữu khác giá và độ mới | Khai báo cổ phiếu/vàng, đổi đơn vị và giá không đổi tiền/thu–chi; thiếu giá vốn không giả lãi; thiếu FX không giả 0 | P0; REQ-STOCK-01/GOLD-01/HOLD-01/REVIEW-02; AC-04/05/10/16 |
-| SN-04 / UP-04 | Tìm căn cứ và sửa phân loại/ghi sai có lịch sử | Drill-down Ăn uống ra DEMO-04/05; đổi category không đổi tổng; sửa posted có preview/gốc/đảo/thay thế | P0; REQ-TXN-01/TXN-02/TRACK-02; AC-11/12/14 |
-| SN-05 / UP-05 | Nhập nhiều nguồn, tránh đếm trùng và hiểu Review | Preview chỉ commit phần hợp lệ được chọn; gộp evidence không đổi tiền; pending/transfer một phía không tự hoàn tất | P0; REQ-INPUT-01/INPUT-02/REVIEW-01; AC-06/07/15 |
-| SN-06 / mọi UP | Thao tác tiếng Việt trên mobile/desktop/bàn phím, biết đây là demo | AC-17 tại ba viewport; che mọi giá trị; reset hoàn toàn, không thấy chức năng ngoài scope giả hoạt động | P0; REQ-UX-01/DEMO-01; AC-17/18 |
-| SN-07 / chủ sản phẩm hiện tại | Hồ sơ đủ để thiết kế, truy được giả định và phần chưa kiểm chứng | 28/28 REQ–AC nối UC/SCN/rules/data; register/gate rõ; tự review khác sign-off | P0; toàn bộ RTM; D-12; EVD-S2-001 |
-| SN-08 / owner nguồn/security tương lai chưa chỉ định | Biết hạn xử lý license/key/privacy trước nguồn thật | OD-05…07 còn mở; NFR-07/08 và FUT-02/04 giữ gate, không suy mock là xác minh | P1 cho kế thừa M2/M3; chưa nghiên cứu stakeholder này |
-
-Xung đột cần cân bằng: cập nhật nhanh SN-02/05 với chắc chắn SN-01/04 bằng cách posted hợp lệ hiện ngay, reconciliation độc lập và Review không chặn Tổng quan. Tính thuận tiện không thay yêu cầu privacy SN-08. Thiếu căn cứ thì giữ thiếu, không tự điền để visual đẹp.
-
-Owner giả định: Agent giữ A/OD và nội dung; chủ sản phẩm xác định người tham gia trước bước 3. OD-01 và A-04 chưa có người thử; kế hoạch tuyển/đánh giá nằm BL-11. Mục tiêu đánh giá ở bảng là **chưa đo**. [PRD](prd.md) chuyển các need thành yêu cầu; [RTM](../execution/traceability.md) nối đến thiết kế và evidence tương lai.
-
-## Nhu cầu bổ sung scope-v2 — chưa nghiên cứu user
-
-| ID / stakeholder | Need / giả định | REQ / AC / cách đánh giá |
+| Stakeholder | Vai trò trong FinWeave v4 | Bề mặt tương tác |
 |---|---|---|
-| SN-09 / UP-08 | Tìm chức năng trong 5 navigation và xem tháng/quý/năm/custom | REQ-NAV-01/REPORT-01; AC-19/20, tài sản trong Home, Sources/Review trong Dữ liệu |
-| SN-10 / UP-06 | Lập thu nhập/chi tiêu/đầu tư, ánh xạ actual để theo forecast | REQ-PLAN-01/02; AC-22/23, sameversions/no doublecount |
-| SN-11 / UP-06 | Theo goals/nguồn tiền/hụt nguồn và trạng thái sau đạt | REQ-GOAL-01/02/SIM-01; AC-24…26, funded progress khác earmark, simulated khác actual |
-| SN-12 / UP-07 | Hiểu insights và hỏi AI ngay nơi đang xem | REQ-INSIGHT-01/AI-01/AI-02; AC-21/27/28, cards và căn cứ đồng nhất, mascot accessibility |
+| **Chủ sở hữu tài chính cá nhân (Workspace Owner — Actor C)** | Người trực tiếp quản lý tiền, tài sản cổ phiếu/vàng, nhập chứng từ OCR, lập Plan & Aim dạng bảng tính và tương tác với Trợ lý AI. | User Web Portal (`https://finweave.pages.dev/` trên trình duyệt PC hoặc trình duyệt điện thoại). |
+| **Quản trị viên Vận hành Hệ thống (Application Admin — `FW_PROFILE=ops`)** | Người giám sát sức khỏe backend, Golden Signals, AI Engine Kill-Switch/Quota, parser nguồn dữ liệu, tác vụ nền và điều tra sự cố. | Admin Ops Portal (`https://admin.finweave.pages.dev/`) kết nối Ops Backend (`:4311`) qua Cloudflare Tunnel. |
+| **Chủ sản phẩm / BA / Đội ngũ Phát triển & Kiểm thử** | Người sở hữu phạm vi, quy tắc nghiệp vụ, hợp đồng API và kiểm định chất lượng sản phẩm (Playwright E2E, Vitest, CI/CD DevSecOps Gate). | Repository `finweave`, tài liệu `/docs`, CI/CD GitHub Actions. |
+| **Nhà cung cấp Bên ngoài (External Providers — Actor N)** | Cung cấp giá cổ phiếu/vàng realtime, năng lực suy luận LLM & Web Search, OCR Engine và dịch vụ gửi email/OTP. | VNDirect fInfo, CoinGecko, Google Gemini API, Windows WinRT/Tesseract OCR, Resend, Cloudflare, Grafana Cloud. |
 
-Các nhu cầu trên là user chọn phạm vi và giả thuyết A-05/06 về giá trị, không kết quả phỏng vấn/market test. Owner AG+PO, chờ người thật ở bước 3; real-data AI không được cấp quyền.
+## 2. Bảng Nhu cầu Chi tiết (SN-01 .. SN-16)
+
+| Need ID | Stakeholder | Nhu cầu / Vấn đề cần giải quyết | Tiêu chí đáp ứng mong muốn | Truy vết UC & Trụ cột |
+|---|---|---|---|---|
+| **SN-01** | Workspace Owner | Biết ngay tại một nơi tổng tiền hiện có đang nằm ở đâu qua tiền mặt, nhiều tài khoản ngân hàng (Ngân hàng 1, 2...) và ví điện tử. | Khởi tạo/quản lý đa tài khoản tiền, phân biệt vốn đầu kỳ vs thu nhập, lọc phạm vi `Scope`, xem đóng góp từng nguồn theo mốc `asOf`. | UC-05, UC-06, UC-09 (Trụ cột 1) |
+| **SN-02** | Workspace Owner | Ghi chi tiêu tiền mặt cực nhanh trên điện thoại/máy tính và đối chiếu được tiền thực tế trong ví/két sắt. | `QuickCashModal` chọn mệnh giá `20k`–`1tr`; tab kiểm đếm từng tờ `500k`→`10k` tính lệch minh bạch mà không tự sửa số sổ sách. | UC-07 (Trụ cột 1) |
+| **SN-03** | Workspace Owner | Biết danh mục Cổ phiếu & Vàng đang có bao nhiêu đơn vị và trị giá bao nhiêu theo giá thị trường hôm nay. | Cập nhật giá realtime VN30 (VNDirect) & Vàng SJC/Nhẫn 9999 (CoinGecko Spot XAU), chuyển đổi Chỉ ↔ Lượng (`1 Lượng = 10 Chỉ`), tách lượng sở hữu và giá thị trường. | UC-10, UC-11, UC-12 (Trụ cột 2) |
+| **SN-04** | Workspace Owner | Tự động nhập thông tin từ ảnh chụp hóa đơn (FujiMart), lịch sử ngân hàng (TPBank...) và ví điện tử (ZaloPay...) để khỏi gõ tay. | Upload/chụp ảnh trên Web (hoạt động cả ở Dữ liệu/Giao dịch và khung chat AI), OCR 3-Pass bóc tách nhiều dòng + quy tắc `#Tag` tự phân loại. | UC-13, UC-14 (Trụ cột 3) |
+| **SN-05** | Workspace Owner | Truy cập dễ dàng bằng trình duyệt trên điện thoại lẫn máy tính mà không phải cài đặt file APK phức tạp hay cấp quyền đọc thông báo OS. | Giao diện Responsive Web chuẩn 360px–1440px, hỗ trợ Passkey WebAuthn / OTP Email và thao tác chạm tối ưu. | UC-01, UC-02, UC-04 |
+| **SN-06** | Workspace Owner | Tìm lại giao dịch cụ thể, đối soát dòng nghi trùng/hoàn tiền/thiếu dữ liệu và sửa sai có lịch sử kiểm toán. | Drill-down giữ ngữ cảnh bộ lọc; `Review Queue` giải quyết từng case có preview delta; sửa giao dịch đã ghi sổ qua bút toán đảo/thay thế bất biến. | UC-08, UC-15 |
+| **SN-07** | Workspace Owner | Có một không gian tạo **Plan** quản lý tài chính và theo dõi **Aim (Mục tiêu)** vừa quen thuộc như **Excel / Google Sheet** vừa có **Dashboard** trực quan. | Giao diện 3 Sheet (`/plan/sheet`: Financial Goals, 5-Year P&L/Balance/`PMT`, What-If 4 Scenarios `X/%`) + thanh công thức `fx` + **8 biểu đồ ECharts**, chỉnh sửa trực tiếp từng ô và lưu server. | UC-16, UC-17, UC-18 (Trụ cột 4) |
+| **SN-08** | Workspace Owner | Trợ lý AI hỗ trợ **tạo sẵn Plan & Aim** thay vì bắt tự lập từ đầu phức tạp, đồng thời cho phép người dùng tự sửa lại trên bảng tính sau khi AI tạo xong. | AI tính toán lộ trình, phát đề xuất `create_plan_and_aim`, khi user bấm Xác nhận sẽ tự ghi mục tiêu, kế hoạch góp, điền bảng tính 3 sheet và mở `/plan/sheet` để user sửa tiếp. | UC-18, UC-21 (Trụ cột 4 & 5) |
+| **SN-09** | Workspace Owner | Trợ lý AI sử dụng LLM (Gemini) để **phỏng vấn hỏi rõ các ràng buộc còn thiếu (CoT)** và giải đáp chính xác số liệu cá nhân trong app/phiên chat. | Chạy quy trình phỏng vấn xác định thu nhập/chi tiêu/kỳ hạn/ưu tiên (CoT); dùng **Text-to-SQL chỉ đọc** tính đúng từng giao dịch và biến động MoM `%` theo `workspace_id`, không bịa số. | UC-19, UC-21 (Trụ cột 5) |
+| **SN-10** | Workspace Owner | Trợ lý AI tra cứu được thông tin tài chính/thị trường **mới nhất trên internet có trích dẫn nguồn** để tư vấn sát thực tế. | Kích hoạt tìm kiếm web ưu tiên dữ liệu mới nhất, hiển thị rõ **nguồn trích dẫn (URL/tiêu đề/thời điểm)** khi kết hợp bối cảnh vĩ mô với dữ liệu sổ cái cá nhân. | UC-20 (Trụ cột 5) |
+| **SN-11** | Workspace Owner | Ra lệnh bằng ngôn ngữ tự nhiên để AI thao tác nhanh sổ cái (thêm/sửa/hủy giao dịch, đặt ngân sách) hoặc quét ảnh hóa đơn ngay trong cuộc trò chuyện. | **Function Calling** đề xuất các hàm có `Impact Preview` và bắt buộc người dùng xác nhận (`Confirm`) trước khi ghi PostgreSQL. | UC-22 (Trụ cột 5) |
+| **SN-12** | Workspace Owner | An toàn thông tin cá nhân (SĐT, Email, CCCD, STK) khi trao đổi với AI và bảo vệ số nhạy cảm trên màn hình công cộng. | **PII Redaction & Guardrails** che dữ liệu nhạy cảm trước khi gọi Gemini, cô lập `workspace_id`, chặn tư vấn margin/rủi ro; chế độ **Ẩn số liệu (`masked`)** trên toàn bộ Web. | UC-04, UC-23 |
+| **SN-13** | Application Admin | Truy cập cổng Admin riêng biệt trên Cloudflare (`https://admin.finweave.pages.dev/`) kết nối về backend Ops trên máy chủ của chủ hệ thống với bảo mật MFA. | Xác thực Email + Mật khẩu + **TOTP MFA 6 số** và Re-authentication, kết nối qua Cloudflare Tunnel về cổng Ops `:4311`. | UC-24 |
+| **SN-14** | Application Admin | Giám sát tài nguyên backend, Golden Signals, AI Engine Kill-Switch, hạn mức quota và các nguồn OCR/giá thị trường đang chạy. | Dashboard **Overview** (`/health`, `/metrics`, Grafana Cloud), **AI Engine** (`pause_ai`, `resume_ai`, `set_quota_cooldown`), **Sources** (`disable_source`). | UC-25, UC-26, UC-27 |
+| **SN-15** | Application Admin | Xử lý tác vụ nền kẹt/lỗi (`ingestion`, `price_refresh`, `sync`, `import`, `agent`, `forecast`), tra cứu metadata tài khoản/thiết bị và kiểm toán sự cố theo quy chuẩn Zero-Trust. | Mọi lệnh quản trị qua **2 bước Preview → Confirm có nhập lý do**; màn hình **Accounts** tuyệt đối không hiển thị số dư/giao dịch/PII; màn hình **Audit** hiển thị sự cố, audit log và tình trạng niêm phong SHA-256. | UC-25, UC-27 |
+| **SN-16** | Chủ sản phẩm / BA / Dev | Toàn bộ tài liệu Use Case, Business Rules, Data Model và Spec đồng nhất giữa mô tả sản phẩm ("Rễ"), mã nguồn thực tế ("Gốc") và kịch bản kiểm thử E2E. | Truy vết 2 chiều đầy đủ giữa Yêu cầu ↔ Use Case ↔ Code ↔ Test; không còn tài liệu bóng ma về Android APK. | Tài liệu Nhóm A & Nhóm B |

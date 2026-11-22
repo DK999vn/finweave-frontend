@@ -1,37 +1,32 @@
-> Baseline v3 — 07/10/2026: nội dung dưới giữ phân tích/quy tắc lịch sử v2. Khi khác phạm vi, ưu tiên [PRD v3](prd.md), [Scope v3](scope.md), [SRS v3](../requirements/srs.md) và [Agent trong Plan/Goals](ai-agent-specification.md). Không dùng giới hạn web/mock/M2 dưới đây làm giới hạn sản phẩm mới; invariant nghiệp vụ và anti-Ops vẫn giữ trừ delta được ghi rõ.
+# FinWeave — Problem Statement v4
 
-# FinWeave — Problem Statement
+> **Cập nhật 21/11/2026 (Baseline v4):** Xác định rõ tập vấn đề thực tế mà FinWeave v4 giải quyết cho Chủ sở hữu tài chính trên Web (Desktop & Mobile Browser) và Quản trị viên vận hành (`https://admin.finweave.pages.dev/`), thay thế hoàn toàn các giả định thu thập thông báo Android APK trước đây.
 
-Ngày 05/10/2026; version2.0, scope-v2. Các nhận định là giả thuyết từ Ideas, không phải kết quả phỏng vấn. Liên kết vấn đề với scope qua UP-01…05.
+## 1. Phát biểu vấn đề
 
-## Phát biểu vấn đề
+Người dùng cá nhân tại Việt Nam thường quản lý tiền bạc và tài sản phân tán qua nhiều kênh (tiền mặt trong ví/két sắt, nhiều tài khoản ngân hàng, nhiều ví điện tử, tài khoản chứng khoán và vàng vật chất) nhưng thiếu một công cụ thống nhất vừa **chính xác về mặt kế toán**, vừa **giảm thiểu công sức nhập liệu** lại **đủ thông minh để chuyển mục tiêu thành bảng kế hoạch khả thi**:
 
-Cá nhân theo dõi tiền và tài sản từ nhiều nơi có thể phải tự nhập, cộng và kiểm tra những dữ liệu khác loại. Khi thông báo, sao kê, tiền mặt khai báo và giá thị trường được trình bày như các thông tin tương đương, người dùng có thể nhầm tổng tiền với tổng tài sản, đếm chuyển nội bộ hai lần hoặc tin số liệu chưa đủ/cũ là số thực tế đầy đủ. FinWeave cần giúp họ trả lời câu hỏi tài chính trong phạm vi dữ liệu có căn cứ và sửa phần chưa rõ.
+1. Nếu dùng app ghi chép truyền thống, người dùng vẫn phải **gõ tay từng hóa đơn siêu thị (như FujiMart), từng biến động chuyển khoản (TPBank, ZaloPay...)** và dễ bỏ cuộc.
+2. Nếu cố dùng ứng dụng lắng nghe Notification trên Android (`NotificationListenerService`), giải pháp **không khả thi về mặt phân phối & vận hành**: mỗi hãng điện thoại Android chặn chạy nền khác nhau, không bao phủ người dùng iOS/Desktop, tiềm ẩn rủi ro bảo mật OTP/tin nhắn nhạy cảm và tốn chi phí duy trì ứng dụng native riêng.
+3. Nếu lập bảng tính Excel/Google Sheet thủ công để lập kế hoạch 5 năm, tính trả góp `PMT` hay phân tích kịch bản `What-If`, người dùng thường **mất hàng giờ thiết kế công thức, dễ sai công thức và số liệu tách rời khỏi giao dịch thực tế**.
+4. Nếu dùng chatbot AI thông thường, AI hay **ảo giác con số tài chính**, không truy cập được sổ cái cá nhân an toàn, thiếu thông tin thị trường cập nhật có trích nguồn, hoặc chỉ nói suông mà **không tạo ra được bảng Plan & Aim chỉnh sửa được ngay trong hệ thống**.
 
-| Vấn đề | Nguyên nhân giả định | Hệ quả cần xác minh | Yêu cầu kiểm chứng |
+## 2. Bảng phân rã Vấn đề & Giải pháp Kiểm chứng (UP-01 .. UP-10)
+
+| ID | Vấn đề thực tế | Nguyên nhân gốc | Cách FinWeave v4 giải quyết |
 |---|---|---|---|
-| UP-01: tiền ở nhiều tài khoản | Thiếu cái nhìn cùng phạm vi/mốc | Tốn thời gian cộng, bỏ sót nguồn | AC-01…03,13–14: đọc đúng tổng và nguồn đóng góp |
-| UP-02: tiền mặt thiếu/có lệch | Nhập muộn, không kiểm đếm, nhầm rút tiền là chi | Chi tiêu và tiền còn lại có thể sai | AC-08–09: ghi chi và hiểu lệch, không tự tạo chi |
-| UP-03: lượng và giá không đồng thời | Quote mới nhưng holdings khai báo cũ, đơn vị vàng khác | Định giá thiếu căn cứ hoặc hiểu sai tiền sẵn có | AC-04–05,10,16: tách lượng/giá/time/unit |
-| UP-04: tổng khó giải thích | Chart không mở căn cứ, giao dịch thiếu nhóm | Khó tìm khoản chi lớn hoặc sửa nhóm | AC-11–14: tìm đúng khoản và giữ ngữ cảnh |
-| UP-05: dữ liệu nhiều nguồn khó kiểm tra | Trùng evidence, transfer/refund/missing fields mơ hồ | Có thể đếm lặp hoặc xác nhận sai | AC-06–07,15: preview, bằng chứng, thay đổi một lần |
+| **UP-01: Tiền phân tán ở nhiều nơi** | Khó trả lời ngay *"Tôi hiện có tổng bao nhiêu tiền ở Tiền mặt, TK ngân hàng 1, 2 và Ví điện tử?"* | Dữ liệu tách rời; dễ đếm trùng chuyển khoản nội bộ hoặc nhầm vốn đầu kỳ là thu nhập | Hợp nhất mọi nguồn tiền (Cash, nhiều Bank, nhiều E-Wallet) theo phạm vi (`Scope`), chuyển khoản 2 chân giữ nguyên tổng tiền, số dư gắn dấu thời gian `asOf` và nguồn gốc. |
+| **UP-02: Tiền mặt hay bị hụt/quên ghi** | Mua tiêu vặt bằng tiền mặt làm sổ sách lệch với tiền thực tế trong ví/két sắt | Thao tác ghi chép phức tạp; tự động ép thành "chi tiêu" sẽ làm sai báo cáo | `QuickCashModal` ghi nhanh trong 5 giây (`20k`–`1tr`) và tab **Kiểm đếm thực tế (`500k`→`10k`)** đối chiếu sổ sách, xử lý chênh lệch minh bạch (`Review Queue` / `adjustment_unknown`). |
+| **UP-03: Không biết giá trị thị trường hiện tại của tài sản** | Có cổ phiếu và vàng (Chỉ / Lượng) nhưng không biết tổng tài sản hôm nay trị giá bao nhiêu | Số lượng sở hữu thay đổi chậm trong khi giá cổ phiếu (VN30) và vàng (SJC/9999) biến động hằng ngày | Tách biệt **lượng khai báo** với **định giá realtime** (`/v2/market/live` từ VNDirect fInfo & CoinGecko Spot XAU), hỗ trợ quy đổi Chỉ ↔ Lượng (`1 Lượng = 10 Chỉ`), biến động giá không tạo thu nhập ảo. |
+| **UP-04: Nhập liệu chứng từ thủ công mất thời gian** | Chụp hóa đơn siêu thị (FujiMart), lịch sử giao dịch ngân hàng (TPBank) hay ví (ZaloPay) rồi phải gõ tay lại toàn bộ | Công cụ OCR đơn pass ghép nhầm cột ngày/tiền/nội dung và không nhớ thói quen phân loại | **OCR 3-Pass Layout-Aware & Multimodal** bóc tách chính xác nhiều dòng từ ảnh FujiMart/TPBank/ZaloPay, kết hợp quy tắc đối tác `#Tag` (`tag-rules.ts`) để tự phân loại và lưu hoặc đẩy Review khi thiếu trường. |
+| **UP-05: Phụ thuộc Android Native Collector không khả thi** | Hướng tiếp cận đóng gói APK đọc thông báo OS không chạy được trên iOS/Web và bị OEM kill ngầm | Phụ thuộc `NotificationListenerService` của Android OS | **Loại bỏ hoàn toàn Android Native Collector**; sử dụng duy nhất **Responsive Web App** (`https://finweave.pages.dev/`) dùng chung cho cả trình duyệt điện thoại lẫn máy tính, lấy OCR ảnh & CSV làm kênh tự động hóa chính. |
+| **UP-06: Lập Plan & đặt Aim tài chính bằng Excel vừa lâu vừa rời rạc** | Tự dựng bảng Excel có Goal vs Actual, dự báo 5 năm P&L/Balance/`PMT` và What-If Scenarios quá phức tạp với người dùng phổ thông | Thiếu mẫu chuẩn nối với dữ liệu thực tế và thiếu biểu đồ trực quan tương tác | Cung cấp **Bảng tính Plan & Aim 3 Sheet (`/plan/sheet`)** kết hợp thanh công thức Excel (`fx`) + **8 biểu đồ ECharts** + chỉnh sửa từng ô như Google Sheet; Trợ lý AI tự động tính toán và khởi tạo sẵn bảng tính để user tinh chỉnh tiếp. |
+| **UP-07: Tổng số liệu khó giải thích, dữ liệu trùng/mơ hồ** | Thấy tổng chi cao nhưng không biết giao dịch nào đóng góp, hoặc nhập nhiều lần gây nghi trùng | Thiếu drill-down có ngữ cảnh và thiếu hàng đợi kiểm soát chất lượng dữ liệu | Drill-down từ biểu đồ/insight xuống danh sách giao dịch giữ nguyên `period`/`scope`; **Review Queue** giữ mọi bằng chứng, cảnh báo trùng (`dedupe`) và hoàn tiền vượt gốc với bước `Preview → Confirm`. |
+| **UP-08: AI chatbot thông thường hay bịa số & thiếu thực tế** | Chatbot chỉ dùng văn bản rời rạc, tự bịa số liệu chi tiêu, không tra được tin mới trên mạng và không có bước hỏi làm rõ | Thiếu Text-to-SQL xác định, thiếu Web Search trích nguồn và thiếu phỏng vấn ràng buộc CoT | Kiến trúc AI Co-Pilot kết hợp **Text-to-SQL** (PostgreSQL view cô lập theo `workspace_id`), **tìm kiếm thông tin mới nhất trên mạng có trích nguồn**, **phỏng vấn người dùng theo Chain-of-Thought** và **Function Calling** cần xác nhận. |
+| **UP-09: Rủi ro lộ thông tin cá nhân (PII) và tư vấn rủi ro tài chính** | Gửi nguyên văn STK, SĐT, CCCD lên LLM ngoài hoặc để AI xui đánh đòn bẩy/margin | Thiếu bộ lọc PII trước egress và thiếu guardrail tuân thủ | **Guardrail & PII Redaction (`ai-guardrails.ts`)** ẩn danh tự động SĐT, Email, CCCD, STK, API Key trước khi gọi Gemini và chặn tư vấn đầu tư mạo hiểm/cam kết lợi nhuận. |
+| **UP-10: Vận hành hệ thống không được phép nhìn trộm dữ liệu user** | Quản trị viên kỹ thuật cần giám sát AI quota, parser OCR, tác vụ nền và lỗi hệ thống mà không xâm phạm quyền riêng tư tài chính | Thiếu tách profile backend và cổng Admin Ops Zero-Trust | Tách cổng **Admin Ops (`https://admin.finweave.pages.dev/` → backend `:4311`)** với xác thực **TOTP MFA**, thao tác `Preview → Confirm` có audit và **cấm tuyệt đối** đọc số dư/giao dịch/PII user. |
 
-## Cần nghiên cứu gì
+## 3. Ranh giới Giải quyết (Scope Boundary)
 
-Chưa biết mức thường gặp/tần suất, công cụ user đang dùng, độ khó nhập, lý do bỏ cuộc và nhu cầu quản lý holdings. Các phương án user có thể đang dùng như sổ, bảng tính, ứng dụng ngân hàng riêng là giả định về hành vi, chưa phải nghiên cứu đối thủ.
-
-Khi có người tham gia, hỏi ba câu hỏi tài chính họ thực sự cần trả lời, lần gần nhất gặp lệch/trùng, cách họ khai báo cash/holdings và thiết bị thường dùng. Cho họ chạy tác vụ giả; ghi điều quan sát, trợ giúp và câu trả lời. Không yêu cầu dữ liệu tài chính thật chỉ để xác minh prototype.
-
-## Ranh giới giải quyết
-
-M1 giải quyết cách đưa dữ liệu giả vào, hiểu số và Review trên giao diện. Không chứng minh giảm công nhập tự động ngoài đời, độ chính xác nguồn, sổ bền vững hoặc Ops không đọc được tài chính. Plan/Goals/AI và Insights được chọn qua D-19/AC-19…28; Alerts và Budget advanced độc lập vẫn chưa chọn.
-
-## Vấn đề bổ sung từ ý tưởng 5 navigation — giả thuyết
-
-| ID | Vấn đề giả định | Yêu cầu kiểm chứng |
-|---|---|---|
-| UP-06 | Dữ liệu hiện tại tách khỏi dự định thu–chi/đầu tư; chưa biết chênh lệch hoặc nguồn goal bị hụt | AC-22…26: lập Plan, link actual, so variance, goals/shortfall và mô phỏng; không cộng dự kiến vào actual |
-| UP-07 | Phải tự đọc chart/detail để giải thích; chat mất ngữ cảnh khi chuyển trang | AC-21/27/28: insight có căn cứ, AI theo period/scope/object và mascot dùng cùng chat |
-| UP-08 | Nhiều màn rời rạc, khó tìm tài sản/Review và đọc báo cáo nhiều kỳ | AC-19/20: đúng 5 navigation, tài sản dưới Home, Sources/Review dưới Dữ liệu; period/as-of đúng |
-
-A-05: user muốn Plan/Goals liên kết actual; A-06: AI contextual giúp hiểu số. Đây là giả thuyết tác động, không nghiên cứu đã thực hiện. PO/AG theo dõi, đánh giá thật khi có người ở bước 3.
+- FinWeave **giải quyết**: quản lý tiền hiện có đa tài khoản/ví/tiền mặt, danh mục cổ phiếu/vàng định giá thị trường sống, nhập liệu OCR/Quick Cash/CSV, lập Plan & Aim dạng bảng tính Excel 3 Sheet + Dashboard ECharts + Ngân sách/Mục tiêu, Trợ lý AI Gemini (Text-to-SQL, Web Search có trích nguồn, CoT phỏng vấn, Function Calling, Guardrails/PII) và vận hành qua Admin Ops Portal.
+- FinWeave **không thực hiện**: ứng dụng di động native (Android APK/iOS IPA), lắng nghe thông báo OS (`NotificationListener`), tự động đăng nhập ngân hàng hay chuyển tiền/đặt lệnh chứng khoán/mua bán vàng hộ người dùng.
