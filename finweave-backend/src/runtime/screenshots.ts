@@ -63,6 +63,10 @@ export async function screenshotOperation(tx:Tx,config:Config,a:Actor,req:Envelo
    const referenceMatch=row.reference?await tx.one("SELECT id FROM fw_finance.event_heads WHERE workspace_id=$1 AND payload->>'accountId'=$2 AND payload->>'reference'=$3 ORDER BY id LIMIT 1",[w.id,account.id,row.reference]):null;
    if(referenceMatch||old&&row.reference){duplicates.push({index:row.index,eventId:old?.event_id??referenceMatch!.id});continue;}
    if(old&&!row.reference&&(i.mode==='auto'||i.confirmSimilar!==true))fail('SCREENSHOT_POSSIBLE_DUPLICATE',409);
+   const isCrossSourceCandidate=!row.reference||!row.bank;
+   const savedIds=saved.map((x:any)=>x.eventId);
+   const crossMatch=await tx.one(`SELECT id FROM fw_finance.event_heads WHERE workspace_id=$1 AND payload->>'accountId'=$2 AND payload->>'kind'=$3 AND payload->'amount'->>'value'=$4 AND payload->>'posting'='posted' AND NOT (id = ANY($7::text[])) AND ($6 OR COALESCE(payload->>'reference','')='') AND ABS((payload->>'date')::date - $5::date) <= (CASE WHEN ($6 OR COALESCE(payload->>'reference','')='') THEN 1 ELSE 0 END) ORDER BY id LIMIT 1`,[w.id,account.id,row.kind,row.amount,row.date,isCrossSourceCandidate,savedIds]);
+   if(crossMatch&&i.confirmSimilar!==true)fail('SCREENSHOT_POSSIBLE_DUPLICATE',409);
    const evidenceId=token(),current=await object(tx,w.id,'accounts',account.id);
    const result=await applyFinance(tx,a,{...w,version:currentVersion},{...req,operationId:'createEvent',input:{...event,evidenceIds:[evidenceId],screenshotId:scan.id,sourceId:'screenshot-owner',occurredTime:row.time},mutation:{...req.mutation!,expectedObjectVersions:{[account.id]:current.version}}});
    currentVersion=result.version;const eventId=result.data.affectedIds.find((id:string)=>id!==account.id);

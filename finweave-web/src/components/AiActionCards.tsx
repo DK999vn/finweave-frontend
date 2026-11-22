@@ -7,7 +7,9 @@ import {
   ChevronDown,
   ChevronUp,
   Database,
+  ExternalLink,
   FileSpreadsheet,
+  Globe,
   Lock,
   ShieldAlert,
   ShieldCheck,
@@ -407,6 +409,49 @@ export function AiToolCallCard({
           {executed ? 'Đã ghi vào Cơ sở dữ liệu' : busy ? 'Đang thực thi…' : 'Xác nhận thực thi hàm hệ thống'}
         </Button>
       </div>
+    </div>
+  );
+}
+
+export function AiWebCitationsCard({ response }: { response: AiAgentResponse }) {
+  const citations = response.citations ?? [];
+  if (!citations.length && response.mode !== 'web_search') return null;
+
+  return (
+    <div className="ai-sql-card ai-citations-card">
+      <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <div className="row" style={{ gap: 8 }}>
+          <Globe size={17} color="#0284c7" />
+          <strong>Tra cứu thị trường &amp; Nguồn tham chiếu (Mới nhất)</strong>
+        </div>
+        <Badge>{response.model}</Badge>
+      </div>
+      <p className="small" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>
+        {response.narrative}
+      </p>
+      {citations.length > 0 ? (
+        <div className="stack" style={{ gap: 6 }}>
+          <span className="meta muted">Nguồn trích dẫn kiểm chứng:</span>
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            {citations.map((c) => (
+              <a
+                key={c.url}
+                href={c.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="ai-citation-link"
+              >
+                <span>{c.title}</span>
+                <ExternalLink size={12} />
+              </a>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <p className="meta muted" style={{ margin: 0 }}>
+          Chưa có kết nối Web Search trực tiếp lúc này; các chỉ số cá nhân vẫn được đọc chuẩn xác từ sổ cái.
+        </p>
+      )}
     </div>
   );
 }

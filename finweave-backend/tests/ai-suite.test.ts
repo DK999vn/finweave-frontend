@@ -3,7 +3,7 @@ import test from 'node:test';
 import { checkInputGuardrails, sanitizePiiForLlm, validateOutputGuardrails } from '../src/runtime/ai-guardrails.ts';
 import { executeQueryOnFacts, validateSafeLedgerSql } from '../src/runtime/ai-text-to-sql.ts';
 import { calcPmt, computeGoalRoadmapAndWorkbook, evaluateWorkbookFormulas } from '../src/runtime/ai-planning-engine.ts';
-import { runAiAgentOrchestrator } from '../src/runtime/ai-function-calling.ts';
+import { needsWebSearch, runAiAgentOrchestrator } from '../src/runtime/ai-function-calling.ts';
 import { buildShortAnswer } from '../src/runtime/assistant-answer.ts';
 
 function sampleFacts() {
@@ -151,4 +151,20 @@ test('Goal planning, PMT debt payoff, Excel 3-sheet formulas & orchestrator', as
   assert.equal(txRes.toolCalls[0].name, 'add_transaction');
   assert.equal(txRes.toolCalls[0].args.amountVnd, 65_000);
   assert.equal(txRes.toolCalls[0].args.category, 'Ăn uống');
+
+  // 6) Web Search intent detection & offline fallback without fabricated rates
+  assert.equal(needsWebSearch('Lãi suất vay mua nhà các ngân hàng lớn hiện nay mới nhất là bao nhiêu?'), true);
+  assert.equal(needsWebSearch('Lập kế hoạch mua nhà 2 tỷ trong 5 năm'), false);
+  const webRes = await runAiAgentOrchestrator({
+    tx: null,
+    workspaceId: 'WS-ALICE',
+    actorId: 'U1',
+    clockIso: '2026-11-21T10:00:00Z',
+    question: 'Lãi suất vay mua nhà các ngân hàng lớn hiện nay mới nhất là bao nhiêu?',
+    factsPayload: facts,
+    allowGemini: false,
+  });
+  assert.equal(webRes.mode, 'web_search');
+  assert.deepEqual(webRes.citations, []);
+  assert(webRes.narrative.includes('Thu nhập') && webRes.narrative.includes('không tự bịa'));
 });

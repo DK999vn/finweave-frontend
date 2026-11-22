@@ -55,8 +55,13 @@ export interface ToolCallProposal {
   }[];
 }
 
+export interface AiCitation {
+  title: string;
+  url: string;
+}
+
 export interface AiAgentResponse {
-  mode: 'guardrail_blocked' | 'text_to_sql' | 'goal_planning' | 'tool_proposal' | 'qa_general';
+  mode: 'guardrail_blocked' | 'text_to_sql' | 'goal_planning' | 'tool_proposal' | 'web_search' | 'qa_general';
   conclusion: string;
   narrative: string;
   model: string;
@@ -70,6 +75,7 @@ export interface AiAgentResponse {
   goalRoadmap?: GoalRoadmapResult;
   workbookPreview?: PlanAimWorkbook;
   evaluatedPreview?: EvaluatedWorkbook;
+  citations?: AiCitation[];
   toolCalls: ToolCallProposal[];
   suggestedFollowUps: string[];
 }
@@ -322,6 +328,83 @@ async function tryGeminiToolOrNarrative(params: {
   }
 }
 
+export function needsWebSearch(question: string): boolean {
+  const q = fold(question);
+  const hasExternalTopic =
+    /\b(?:lai suat|tin tuc|moi nhat|hien nay|thi truong|vi mo|lam phat|cpi|gdp|fed|thue thu nhap|ty gia|ngan hang nao|vay mua|gui tiet kiem|gia vang hom nay|vnindex)\b/.test(
+      q,
+    );
+  const isPureToolWrite = /\b(?:them|ghi nhan|xoa|huy)\s+(?:giao dich|ngan sach)\b/.test(q);
+  return hasExternalTopic && !isPureToolWrite;
+}
+
+async function callGeminiWithWebSearch(params: {
+  sanitizedQuestion: string;
+  clockIso: string;
+  personalContextSummary: string;
+}): Promise<{ model: string; text: string; citations: AiCitation[] } | null> {
+  const key = process.env.GEMINI_API_KEY?.trim();
+  if (!key) return null;
+  const model = process.env.GEMINI_CHAT_MODEL?.trim() || 'gemini-2.5-flash';
+
+  const systemInstruction =
+    'Bạn là Trợ lý Tài chính Cá nhân FinWeave bằng tiếng Việt. ' +
+    'Hãy sử dụng công cụ Google Search để tra cứu thông tin tài chính/thị trường mới nhất tại thời điểm hiện tại (ưu tiên kết quả gần nhất trước). ' +
+    'Kết hợp đối chiếu với dữ liệu thu nhập/chi tiêu đã ẩn danh của người dùng để phân tích tính khả thi. ' +
+    'TUYỆT ĐỐI KHÔNG đưa lời khuyên đầu tư cổ phiếu cụ thể, margin, forex hay cam kết lợi nhuận.';
+
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemInstruction }] },
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: `Ngày tham chiếu: ${params.clockIso.slice(0, 10)}\nDữ liệu cá nhân đã ẩn danh trong app:\n${params.personalContextSummary}\n\nCâu hỏi: ${params.sanitizedQuestion}`,
+                },
+              ],
+            },
+          ],
+          tools: [{ google_search: {} }],
+          generationConfig: { temperature: 0.2, maxOutputTokens: 700 },
+        }),
+        signal: AbortSignal.timeout(9000),
+      },
+    );
+    if (!res.ok) return null;
+    const json: any = await res.json();
+    const candidate = json?.candidates?.[0];
+    const parts: any[] = candidate?.content?.parts ?? [];
+    const text = parts
+      .map((p) => p.text)
+      .filter(Boolean)
+      .join('\n')
+      .trim();
+    if (!text) return null;
+
+    const chunks: any[] = candidate?.groundingMetadata?.groundingChunks ?? [];
+    const seenUrls = new Set<string>();
+    const citations: AiCitation[] = [];
+    for (const c of chunks) {
+      const uri = String(c?.web?.uri ?? '').trim();
+      const title = String(c?.web?.title ?? uri).trim();
+      if (/^https?:\/\//i.test(uri) && !seenUrls.has(uri)) {
+        seenUrls.add(uri);
+        citations.push({ title: title || uri, url: uri });
+      }
+    }
+    return { model: `${model} + Google Search`, text, citations: citations.slice(0, 8) };
+  } catch {
+    return null;
+  }
+}
+
 const safePathSegment = (raw: string) => String(raw ?? '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80) || 'default';
 
 export async function loadPlanAimWorkbookRecord(
@@ -424,8 +507,10 @@ export async function runAiAgentOrchestrator(params: {
   const primaryAcc = resolvePrimaryAccount(factsPayload);
   const primaryAccName = primaryAcc?.payload?.name ?? primaryAcc?.name ?? 'Tài khoản chính';
 
-  // 2. Detect Goal Planning / Plan & Aim Simulation
+  // 2. Detect Goal Planning / Plan & Aim Simulation vs Web Search
+  const isWebQuery = needsWebSearch(question);
   const isGoalPlanning =
+    !isWebQuery &&
     /\b(?:mua\s*nha|mua\s*xe|tra\s*no|tat\s*toan|du\s*phong|khan\s*cap|lo\s*trinh|muc\s*tieu|plan\s*&?\s*aim|tao\s*plan|tao\s*aim|lap\s*ke\s*hoach|mo\s*phong.*(?:nha|xe|no|du\s*phong|ti[eê]t\s*ki[eệ]m))\b/.test(
       q,
     );
@@ -438,6 +523,42 @@ export async function runAiAgentOrchestrator(params: {
   const isUpdateTx = /\b(?:sua|cap nhat|chinh sua|doi\s*danh\s*muc)\s+(?:giao dich|khoan|chi|thu)\b/.test(q);
   const isDeleteTx = /\b(?:xoa|huy|bo)\s+(?:giao dich|khoan)\b/.test(q);
   const isCreateBudget = /\b(?:tao|dat|lap|chinh)\s+(?:ngan sach|han muc)\b/.test(q);
+
+  if (isWebQuery) {
+    const baselineSql = tx
+      ? await runTextToSqlQuery(tx, workspaceId, factsPayload, 'tóm tắt thu nhập chi tiêu tháng này', clockIso)
+      : executeQueryOnFacts(factsPayload, 'tóm tắt thu nhập chi tiêu tháng này', clockIso);
+
+    const webRes =
+      params.allowGemini !== false && process.env.GEMINI_API_KEY?.trim()
+        ? await callGeminiWithWebSearch({
+            sanitizedQuestion: pii.sanitized,
+            clockIso,
+            personalContextSummary: baselineSql.summary,
+          })
+        : null;
+
+    const rawAnswer = webRes
+      ? webRes.text
+      : `${baselineSql.summary} Hiện chưa có kết nối Internet/Gemini Search trực tiếp để tra cứu tin mới nhất nên hệ thống giữ nguyên số liệu sổ cái cá nhân (không tự bịa lãi suất hay tin thị trường).`;
+    const checkedOut = validateOutputGuardrails(rawAnswer);
+
+    return {
+      mode: 'web_search',
+      conclusion: checkedOut.text.split('\n')[0] || baselineSql.summary,
+      narrative: checkedOut.text,
+      model: webRes?.model ?? 'FinWeave Quantitative Baseline (Offline Fallback)',
+      piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+      outputVerified: checkedOut.verified,
+      sqlResult: baselineSql,
+      citations: webRes?.citations ?? [],
+      toolCalls: [],
+      suggestedFollowUps: [
+        'Lập kế hoạch mua nhà 2 tỷ trong 5 năm',
+        'Tháng này mình tiêu bao nhiêu cho cà phê và tăng bao nhiêu phần trăm so với tháng trước?',
+      ],
+    };
+  }
 
   if (isGoalPlanning) {
     const sim = computeGoalRoadmapAndWorkbook(question, factsPayload, clockIso);

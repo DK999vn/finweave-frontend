@@ -34,7 +34,7 @@ const errorText = (error: unknown) => {
   if(code==='VALIDATION'&&(error as Error).message!==code)return (error as Error).message;
   const messages: Record<string, string> = {
     OCR_UNAVAILABLE: 'Bộ đọc ảnh OCR (Windows OCR / Tesseract / Gemini Vision) chưa sẵn sàng. Hãy chạy ứng dụng qua npm run dev hoặc cấu hình Tesseract/GEMINI_API_KEY trên server.',
-    SCREENSHOT_POSSIBLE_DUPLICATE: 'Có giao dịch tương tự nhưng ảnh không có mã tham chiếu để xác định trùng. Hãy đối chiếu trước khi xác nhận thêm mới.',
+    SCREENSHOT_POSSIBLE_DUPLICATE: 'Tài khoản này đã có giao dịch cùng ngày, số tiền và loại thu/chi (nghi trùng chéo giữa hóa đơn và sao kê/biến động số dư). Hãy kiểm tra lại hoặc tích xác nhận bên dưới nếu đây thực sự là hai giao dịch riêng.',
     SCREENSHOT_REVIEW_REQUIRED: 'Thông tin cần kiểm tra trước khi ghi. Hãy sửa các trường thiếu rồi xác nhận.',
     SCREENSHOT_ACCOUNT_MISMATCH: 'Số tài khoản trên ảnh khác với số đã ghi nhận cho tài khoản được chọn. Hãy chọn đúng tài khoản.',
     VERSION_CONFLICT: 'Dữ liệu vừa thay đổi. Đã tải lại; nhấn lưu để thử lại.',
@@ -283,8 +283,27 @@ export function ScreenshotImport() {
             (r.reference && ev.reference && ev.reference === r.reference)),
       );
 
-      if (existingDup && !confirmSimilar) {
-        duplicates.push({ index: r.index, eventId: existingDup.id });
+      const crossDup = !existingDup
+        ? workingStore.events.find(
+            (ev) =>
+              ev.posting === 'posted' &&
+              !ev.reversal &&
+              ev.account === targetAccount &&
+              ev.kind === r.kind &&
+              ev.amount === r.amount &&
+              !saved.some((sRow) => sRow.eventId === ev.id) &&
+              (!r.reference || !ev.reference || !r.bank) &&
+              Math.abs(Date.parse(ev.date + 'T00:00:00Z') - Date.parse(r.date + 'T00:00:00Z')) <= 86_400_000,
+          )
+        : undefined;
+
+      if ((existingDup || (crossDup && !r.reference)) && !confirmSimilar) {
+        if (crossDup && !existingDup) {
+          const err: any = new Error(errorText({ code: 'SCREENSHOT_POSSIBLE_DUPLICATE' }));
+          err.code = 'SCREENSHOT_POSSIBLE_DUPLICATE';
+          throw err;
+        }
+        duplicates.push({ index: r.index, eventId: existingDup!.id });
         continue;
       }
 

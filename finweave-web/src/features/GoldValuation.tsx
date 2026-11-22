@@ -14,7 +14,7 @@ export function GoldValuation({holding,onClose}:{holding:Holding;onClose:()=>voi
  const [price,setPrice]=useState(''),[at,setAt]=useState(store?.clock??''),[source,setSource]=useState(''),[providerSource,setProviderSource]=useState('manual-owner'),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const reset=()=>{setPrice('');setSource('');setProviderSource('manual-owner');setError('');};
  const automatic=brand==='BTMC'||brand==='PNJ'&&product==='ring';
- const fetchPrice=async()=>{setBusy(true);setError('');try{const r=await fetch('/v2/market/gold?brand='+brand+'&product='+product+'&zone='+zone);if(!r.ok)throw Error('Chưa lấy được bảng giá PNJ. Bạn có thể nhập giá mua vào đang niêm yết.');const q=await r.json();setPrice(q.price);setAt(q.at);setSource(q.source);setProviderSource(q.sourceId||'manual-owner');}catch(e){setError((e as Error).message);}finally{setBusy(false);}};
+ const fetchPrice=async()=>{setBusy(true);setError('');try{const r=await fetch('/v2/market/gold?brand='+brand+'&product='+product+'&zone='+zone);if(!r.ok)throw Error(`Chưa lấy được bảng giá ${brand}. Bạn có thể nhập giá mua vào đang niêm yết.`);const q=await r.json();setPrice(q.price);setAt(q.at);setSource(q.source);setProviderSource(q.sourceId||'manual-owner');}catch(e){setError((e as Error).message);}finally{setBusy(false);}};
  const save=async()=>{if(!store||!brand||!/^\d+$/.test(price)||D(price).lte(0))return;setBusy(true);setError('');try{
   let current=await readPresentation();const h=current.holdings.find(h=>h.id===holding.id)!;
   const input={existingId:h.id,kind:'gold' as const,catalogId:'gold-'+brand.toLowerCase()+'-'+product,quantity:h.quantity,date:h.date,cost:h.cost?.amount??null,profileConfirmed:true};

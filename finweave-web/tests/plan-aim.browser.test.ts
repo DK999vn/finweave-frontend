@@ -248,12 +248,20 @@ test('Home page displays 4 updated KPI tiles (Thu nhập, Chi tiêu, Hiệu su�
   await expect(perfCard).toContainText('+1.000.000 ₫');
   await expect(perfCard).toContainText('+25,0%');
 
-  // UC-06 modal: no Hoàn tiền kind, no Phí riêng field
+  // UC-06 modal: no Hoàn tiền kind, no Phí riêng / Ghi sổ / Reference fields, and MoneyInput formats 2000000 cleanly on blur
   await page.getByRole('button', { name: 'Ghi giao dịch', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   const kindOptions = await dialog.locator('#field-kind option').allTextContents();
   expect(kindOptions).not.toContain('Hoàn tiền');
+  await expect(dialog.locator('#field-posting')).toHaveCount(0);
+  await expect(dialog.locator('#field-reference')).toHaveCount(0);
+  const amountInput = dialog.locator('#field-amount');
+  await amountInput.click();
+  await amountInput.pressSequentially('2000000');
+  await expect(amountInput).toHaveValue('2000000');
+  await dialog.locator('#field-description').click();
+  await expect(amountInput).toHaveValue('2.000.000');
   await dialog.locator('#field-kind').selectOption('transfer');
   await expect(dialog.locator('#field-fee')).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Hủy', exact: true }).click();

@@ -33,7 +33,7 @@ export function AiEnginePage({ state, isBackendMode, telemetrySample, openAction
             <h2>AI Financial Engine · Giám sát & Điều hành</h2>
             <span className="meta muted">2-Tier Hybrid: Exact Math ($0) & Gemini 2.5 Flash Free Tier</span>
           </div>
-          {openAction && (
+          {openAction && !isBackendMode && (
             <div className="row">
               <Button
                 variant={isAiPaused ? 'primary' : 'ghost'}
@@ -49,6 +49,9 @@ export function AiEnginePage({ state, isBackendMode, telemetrySample, openAction
                 {isAiPaused ? 'Kích hoạt lại AI Engine' : 'Tạm dừng AI Engine'}
               </Button>
             </div>
+          )}
+          {isBackendMode && (
+            <Badge tone="normal">Backend Ops chỉ mở Tắt nguồn &amp; Retry tác vụ (fw_ops.action_allowed)</Badge>
           )}
         </div>
 
@@ -150,7 +153,7 @@ export function AiEnginePage({ state, isBackendMode, telemetrySample, openAction
                 <p className="small muted">
                   Đặt lại: {time(q.resetAt)} · Hết chờ: {q.cooldownUntil ? time(q.cooldownUntil) : 'Bình thường'}
                 </p>
-                {openAction && (
+                {openAction && !isBackendMode && (
                   <Button
                     variant="ghost"
                     onClick={() =>
@@ -204,7 +207,7 @@ export function AiEnginePage({ state, isBackendMode, telemetrySample, openAction
                     <td>{j.errorCode ? label[j.errorCode] ?? j.errorCode : '—'}</td>
                     <td>{time(j.requestedAt)}</td>
                     <td>
-                      {openAction && ['queued', 'running'].includes(j.state) ? (
+                      {openAction && !isBackendMode && ['queued', 'running'].includes(j.state) ? (
                         <Button
                           variant="ghost"
                           onClick={() =>

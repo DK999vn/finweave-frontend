@@ -28,8 +28,8 @@ export function DataLanding() {
                 <section className="grid two">
                     <article className="card stack fw-hover-lift">
                         <Coins size={28} />
-                        <h2>Định giá Vàng SJC &amp; 43+ Cổ phiếu HOSE/HNX</h2>
-                        <p className="small muted">Cập nhật trực tiếp giá vàng miếng SJC, nhẫn tròn 9999, XAU/USD và hơn 43 mã cổ phiếu Việt Nam, đồng bộ thẳng vào tổng tài sản.</p>
+                        <h2>Định giá Vàng PNJ/BTMC &amp; 42+ Cổ phiếu HOSE/HNX</h2>
+                        <p className="small muted">Cập nhật trực tiếp giá vàng nhẫn/miếng PNJ &amp; BTMC và hơn 42 mã cổ phiếu Việt Nam từ VNDIRECT, đồng bộ thẳng vào tổng tài sản.</p>
                         <Link className="btn" to="/home/assets">Mở Bảng giá &amp; Danh mục</Link>
                     </article>
                     <article className="card stack fw-hover-lift">
@@ -68,6 +68,12 @@ export function DataLanding() {
                         </div>
                     </details>
                 </section>
+                <details className="card">
+                    <summary>Nhập sao kê CSV (tùy chọn)</summary>
+                    <div style={{ marginTop: 12 }}>
+                        <ImportWizard />
+                    </div>
+                </details>
             </div>
         );
     }
