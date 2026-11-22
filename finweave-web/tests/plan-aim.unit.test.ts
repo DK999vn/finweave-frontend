@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { fixture } from '../src/domain/fixtures';
 import { action } from '../src/app/actions';
+import { applyCommand } from '../src/domain/commands';
+import { CATEGORY_OPTIONS } from '../src/domain/tag-rules';
 import { periodPreset, portfolioPerformance, snapshot } from '../src/domain/selectors';
 import {
   buildWorkbookFromLedger,
@@ -170,11 +172,73 @@ describe('Plan & Aim Excel Workbook Engine + Frontend AI Agent', () => {
     expect(perfLive.pnl).toBe('2000000');
     expect(perfLive.pctFormatted).toBe('+50,0%');
 
-    // UC-06 action form omits Hoàn tiền & Phí
+    // UC-06 action form omits Hoàn tiền & Phí, plus omits posting & reference inputs (defaults to posted)
     const eventSpec = action(store, 'event');
     const kindField = eventSpec.fields.find((f) => f.key === 'kind');
+    const categoryField = eventSpec.fields.find((f) => f.key === 'category');
     expect(kindField?.options?.map((o) => o.value)).not.toContain('refund');
+    expect(categoryField?.options?.map((o) => o.value)).toEqual(expect.arrayContaining([...CATEGORY_OPTIONS]));
+    expect(eventSpec.data?.posting).toBe('posted');
     expect(eventSpec.fields.some((f) => f.key === 'fee')).toBe(false);
     expect(eventSpec.fields.some((f) => f.key === 'origin')).toBe(false);
+    expect(eventSpec.fields.some((f) => f.key === 'posting')).toBe(false);
+    expect(eventSpec.fields.some((f) => f.key === 'reference')).toBe(false);
+  });
+
+  it('accumulates investment cost basis, blocks archiving accounts with pending transactions, and routes web search queries safely', async () => {
+    const store = fixture();
+    store.holdings[0].cost = { amount: '4000000', date: '2026-10-01', quantity: store.holdings[0].quantity, source: 'Giá vốn tự khai báo' };
+
+    const afterBuy = applyCommand(store, {
+      kind: 'event',
+      data: {
+        kind: 'investment',
+        account: 'bank',
+        amount: '1500000',
+        date: '2026-10-31',
+        description: 'Mua thêm cổ phiếu liên kết',
+        holding: store.holdings[0].id,
+        quantity: '20',
+        posting: 'posted',
+      },
+      version: store.version,
+      key: 'TEST-INV-COST',
+    });
+    expect(afterBuy.holdings[0].quantity).toBe('120');
+    expect(afterBuy.holdings[0].cost?.amount).toBe('5500000');
+    expect(afterBuy.holdings[0].cost?.quantity).toBe('120');
+
+    const withPending = applyCommand(store, {
+      kind: 'event',
+      data: {
+        kind: 'expense',
+        account: 'wallet',
+        amount: '50000',
+        date: '2026-10-31',
+        description: 'Chi chờ xử lý',
+        category: 'Khác',
+        posting: 'pending',
+      },
+      version: store.version,
+      key: 'TEST-PENDING',
+    });
+    expect(() =>
+      applyCommand(withPending, {
+        kind: 'accountArchive',
+        data: { id: 'wallet', reason: 'Thử archive khi còn pending' },
+        version: withPending.version,
+        key: 'TEST-ARCHIVE-BLOCK',
+      }),
+    ).toThrow(/chờ xác nhận/);
+
+    const webRes = await askAiAgent({
+      mode: 'synthetic_mock',
+      workspaceId: 'WS-1',
+      actorId: 'U-1',
+      store,
+      question: 'Lãi suất vay mua nhà các ngân hàng lớn hiện nay mới nhất là bao nhiêu?',
+    });
+    expect(webRes.mode).toBe('web_search');
+    expect(webRes.citations).toEqual([]);
   });
 });

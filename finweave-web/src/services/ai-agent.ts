@@ -59,8 +59,13 @@ export interface ToolCallProposal {
   impactPreview: { label: string; value: string; tone?: 'positive' | 'warning' | 'risk' | 'info' }[];
 }
 
+export interface AiCitation {
+  title: string;
+  url: string;
+}
+
 export interface AiAgentResponse {
-  mode: 'guardrail_blocked' | 'text_to_sql' | 'goal_planning' | 'tool_proposal' | 'qa_general';
+  mode: 'guardrail_blocked' | 'text_to_sql' | 'goal_planning' | 'tool_proposal' | 'web_search' | 'qa_general';
   conclusion: string;
   narrative: string;
   model: string;
@@ -71,6 +76,7 @@ export interface AiAgentResponse {
   goalRoadmap?: GoalRoadmapResult;
   workbookPreview?: PlanAimWorkbook;
   evaluatedPreview?: EvaluatedWorkbook;
+  citations?: AiCitation[];
   toolCalls: ToolCallProposal[];
   suggestedFollowUps: string[];
 }
@@ -440,6 +446,9 @@ export async function askAiAgent(params: {
   const primaryAcc = store.accounts.find((a) => !a.archived) ?? store.accounts[0];
 
   const isGoal = /\b(?:mua\s*nha|mua\s*xe|tra\s*no|tat\s*toan|du\s*phong|khan\s*cap|lo\s*trinh|muc\s*tieu|plan\s*&?\s*aim|tao\s*plan|tao\s*aim|lap\s*ke\s*hoach)\b/.test(q);
+  const isWebSearch =
+    /\b(?:lai suat|tin tuc|moi nhat|hien nay|thi truong|vi mo|lam phat|cpi|gdp|fed|thue thu nhap|ty gia|ngan hang nao|vay mua|gui tiet kiem|gia vang hom nay|vnindex)\b/.test(q) &&
+    !/\b(?:them|ghi nhan|xoa|huy)\s+(?:giao dich|ngan sach)\b/.test(q);
   const isAddTx =
     /\b(?:them|ghi nhan|nhap)\s+(?:giao dich|khoan chi|khoan thu|chi tieu|thu nhap|giup)/.test(q) ||
     /\b(?:them|ghi)\s+(?:chi|thu)\s+\d/.test(q) ||
@@ -447,6 +456,22 @@ export async function askAiAgent(params: {
   const isUpdateTx = /\b(?:sua|cap nhat|chinh sua|doi\s*danh\s*muc)\s+(?:giao dich|khoan|chi|thu)\b/.test(q);
   const isDeleteTx = /\b(?:xoa|huy|bo)\s+(?:giao dich|khoan)\b/.test(q);
   const isCreateBudget = /\b(?:tao|dat|lap|chinh)\s+(?:ngan sach|han muc)\b/.test(q);
+
+  if (isWebSearch) {
+    const baseline = executeQueryOnStore(store, 'tóm tắt thu nhập chi tiêu tháng này', clockIso);
+    return {
+      mode: 'web_search',
+      conclusion: baseline.summary,
+      narrative: `${baseline.summary} Để tra cứu thông tin thị trường/lãi suất mới nhất từ Internet kèm trích dẫn URL, hãy kết nối Core Backend có cấu hình Gemini Search Grounding (hệ thống không tự bịa số liệu bên ngoài).`,
+      model: 'FinWeave Web Grounding + Offline Baseline',
+      piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+      outputVerified: true,
+      sqlResult: baseline,
+      citations: [],
+      toolCalls: [],
+      suggestedFollowUps: ['Lập kế hoạch mua nhà 2 tỷ trong 5 năm', 'Tháng này mình tiêu bao nhiêu cho cà phê và tăng bao nhiêu phần trăm so với tháng trước?'],
+    };
+  }
 
   if (isGoal) {
     const sim = computeGoalRoadmapAndWorkbook(question, store, clockIso);

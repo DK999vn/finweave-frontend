@@ -41,20 +41,20 @@ export async function workspaceOperation(tx: Tx, config: Config, a: Actor, req: 
     const r = await tx.one('SELECT * FROM fw_finance.commands WHERE subject_id=$1 AND workspace_id=$2 AND operation=$3 AND key=$4', [a.identity.id, w.id, req.input.operationId, req.input.idempotencyKey]);
     return { data: { state: r ? 'committed' : 'not_found', resultRef: r?.result_ref ?? null, replayAvailable: !!r?.result && new Date(r.expires_at).getTime() > a.now, committedVersion: r?.version ?? null }, version: w.version };
   }
-  if(req.operationId==='listAccounts') {
-    const cursor=req.input.page.cursor;
-    if(cursor!==null && !/^[A-Za-z0-9_-]{1,80}$/.test(cursor))fail('CURSOR_INVALID');
-    const rows=(await tx.query("SELECT * FROM fw_finance.accounts WHERE workspace_id=$1 AND ($2 OR NOT (payload->>'archived')::boolean) ORDER BY id",[w.id,req.input.includeArchived])).rows.filter(x=>!cursor||x.id>cursor);
-    const selected=rows.slice(0,req.input.page.pageSize);
-    const balances=await accountBalances(tx,w.id,selected.map((r:any)=>r.id));
-    const items=await Promise.all(selected.map((r:any)=>accountProjection(tx,r,a.now,balances.get(r.id))));
-    return {data:{items,nextCursor:rows.length>selected.length?selected.at(-1)!.id:null,snapshotVersion:w.version,totalCount:null},version:req.workspaceId?w.version:null};
+  if (req.operationId === 'listAccounts') {
+    const cursor = req.input.page.cursor;
+    if (cursor !== null && !/^[A-Za-z0-9_-]{1,80}$/.test(cursor)) fail('CURSOR_INVALID');
+    const rows = (await tx.query("SELECT * FROM fw_finance.accounts WHERE workspace_id=$1 AND ($2 OR NOT (payload->>'archived')::boolean) ORDER BY id", [w.id, req.input.includeArchived])).rows.filter(x => !cursor || x.id > cursor);
+    const selected = rows.slice(0, req.input.page.pageSize);
+    const balances = await accountBalances(tx, w.id, selected.map((r: any) => r.id));
+    const items = await Promise.all(selected.map((r: any) => accountProjection(tx, r, a.now, balances.get(r.id))));
+    return { data: { items, nextCursor: rows.length > selected.length ? selected.at(-1)!.id : null, snapshotVersion: w.version, totalCount: null }, version: req.workspaceId ? w.version : null };
   }
-  const account=req.input.id?await tx.one('SELECT * FROM fw_finance.accounts WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[w.id,req.input.id]):null;
-  if(req.input.id&&!account)fail('NOT_FOUND',404);
-  if(req.operationId==='getAccount'){
-    if(req.input.context){const r=await facts(tx,w,req.input.context.snapshotVersion);checkContext(r.payload,req.input.context);const value=overview(r.payload,w.id,r.version,req.input.context,new Date(r.recorded_at).getTime()).accounts.find((a:any)=>a.id===req.input.id);if(!value)fail('NOT_FOUND',404);return {data:value,version:r.version};}
-    const r=await facts(tx,w),value=overview(r.payload,w.id,r.version,defaultContext(w,a.now),new Date(r.recorded_at).getTime()).accounts.find((a:any)=>a.id===req.input.id);if(!value)fail('NOT_FOUND',404);return {data:value,version:r.version};
+  const account = req.input.id ? await tx.one('SELECT * FROM fw_finance.accounts WHERE workspace_id=$1 AND id=$2 FOR UPDATE', [w.id, req.input.id]) : null;
+  if (req.input.id && !account) fail('NOT_FOUND', 404);
+  if (req.operationId === 'getAccount') {
+    if (req.input.context) { const r = await facts(tx, w, req.input.context.snapshotVersion); checkContext(r.payload, req.input.context); const value = overview(r.payload, w.id, r.version, req.input.context, new Date(r.recorded_at).getTime()).accounts.find((a: any) => a.id === req.input.id); if (!value) fail('NOT_FOUND', 404); return { data: value, version: r.version }; }
+    const r = await facts(tx, w), value = overview(r.payload, w.id, r.version, defaultContext(w, a.now), new Date(r.recorded_at).getTime()).accounts.find((a: any) => a.id === req.input.id); if (!value) fail('NOT_FOUND', 404); return { data: value, version: r.version };
   }
   return command(tx, config, a.identity.id, req, w.version, async () => {
     if (!previewMode) await previewCheck(tx, a, w, req);
@@ -65,8 +65,10 @@ export async function workspaceOperation(tx: Tx, config: Config, a: Actor, req: 
       if (req.input.openingDate < w.tracking_start) fail('VALIDATION');
       await tx.query('INSERT INTO fw_finance.accounts(workspace_id,id,payload) VALUES($1,$2,$3)', [w.id, id, { ...req.input, archived: false }]);
       await opening(tx, a, w.id, id, req.input);
-    } else if (req.operationId === 'archiveAccount') await tx.query("UPDATE fw_finance.accounts SET version=version+1,payload=jsonb_set(payload,'{archived}','true') WHERE workspace_id=$1 AND id=$2", [w.id, id]);
-    else fail('ACTION_NOT_ALLOWED');
+    } else if (req.operationId === 'archiveAccount') {
+      if (await tx.one("SELECT 1 FROM fw_finance.event_heads WHERE workspace_id=$1 AND payload->>'posting'='pending' AND (payload->>'accountId'=$2 OR payload->>'toAccountId'=$2) LIMIT 1", [w.id, id])) fail('ACTION_NOT_ALLOWED', 409);
+      await tx.query("UPDATE fw_finance.accounts SET version=version+1,payload=jsonb_set(payload,'{archived}','true') WHERE workspace_id=$1 AND id=$2", [w.id, id]);
+    } else fail('ACTION_NOT_ALLOWED');
     if (account) await history(tx, a, w.id, id, account.version + 1, req.operationId, req.input.reason ?? null);
     await tx.query('UPDATE fw_finance.workspaces SET version=version+1 WHERE id=$1', [w.id]);
     const version = w.version + 1;

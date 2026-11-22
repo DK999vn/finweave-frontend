@@ -47,7 +47,18 @@ export async function applyFinance(tx: Tx, a: Actor, w: any, req: Envelope): Pro
         const account = await checked('accounts', p.accountId); if (account.payload.archived || p.date < account.payload.openingDate || p.date < w.tracking_start) fail('VALIDATION');
         if (p.kind === 'transfer') { const to = await checked('accounts', p.toAccountId); if (to.payload.archived || p.date < to.payload.openingDate) fail('VALIDATION'); if (!p.oneLeg) await touch('accounts', to); }
         if (p.kind === 'refund') await refundLimit(tx, w.id, p, id);
-        if (p.kind === 'investment') { const h = await checked('holdings', p.holdingId); decimal(p.quantity.value, true); await move(h, p.quantity, p.date, 'delta', id, 'Investment purchase'); }
+        if (p.kind === 'investment') {
+            const h = await checked('holdings', p.holdingId); decimal(p.quantity.value, true);
+            const prevQty = await holdingQuantity(tx, w.id, h.id, p.date);
+            await move(h, p.quantity, p.date, 'delta', id, 'Investment purchase');
+            const scaled = (x: string) => { const d = decimal(x); return d.coefficient * 10n ** BigInt(8 - d.scale); };
+            const unit = h.payload.kind === 'gold' ? 'chi' : 'share';
+            const nextQty = formatQuantity(scaled(prevQty) + scaled(quantity(p.quantity.value, p.quantity.unit, h.payload.kind)));
+            if ((scaled(prevQty) === 0n && !h.payload.cost) || (h.payload.cost && h.payload.costQuantity?.value === prevQty)) {
+                const nextCost = h.payload.cost ? (money(h.payload.cost.value) + money(p.amount.value)).toString() : money(p.amount.value).toString();
+                await tx.query('UPDATE fw_finance.holdings SET payload=payload||$3::jsonb WHERE workspace_id=$1 AND id=$2', [w.id, h.id, { cost: vnd(nextCost), costDate: p.date, costQuantity: { value: nextQty, unit } }]);
+            }
+        }
         await group(tx, w.id, id, version, posting(p)); await touch('accounts', account);
         if (p.kind === 'transfer' && p.fee.value !== '0') {
             const fid = token(), fee = { kind: 'expense', amount: p.fee, date: p.date, accountId: p.accountId, description: 'Transfer fee', category: 'fee', posting: 'posted', reference: p.reference, originId: id };
@@ -158,62 +169,62 @@ export async function applyFinance(tx: Tx, a: Actor, w: any, req: Envelope): Pro
     const version = w.version + 1;
     return { data: op === 'confirmHolding' ? { id: Object.keys(touched)[0], version: Object.values(touched)[0] } : { operationId: op, workspaceVersion: version, objectVersions: touched, affectedIds: Object.keys(touched), replayed: false }, version };
 }
-export async function financeOperation(tx:Tx,config:Config,a:Actor,req:Envelope):Promise<any> {
- try {
- const w=await authorizeWorkspace(tx,a,req),op=req.operationId,i=req.input;
- if(op==='previewMutation')return await command(tx,config,a.identity.id,req,w.version,async()=>{
-  if(!financeMutations.includes(i.operationId)&&!businessMutations.includes(i.operationId)&&!['createAccount','archiveAccount'].includes(i.operationId))fail('ACTION_NOT_ALLOWED');
-  if(i.expectedWorkspaceVersion!==w.version)fail('VERSION_CONFLICT',409);await checkVersions(tx,w.id,i.expectedObjectVersions);
-  const before=await snapshot(tx,w,a.now),probe={...req,operationId:i.operationId,input:i.input,mutation:{...req.mutation!,expectedWorkspaceVersion:w.version,expectedObjectVersions:i.expectedObjectVersions,previewToken:null}};
-  await tx.query('SAVEPOINT preview_effect');
-  let after:any;
-  try {if(['createAccount','archiveAccount'].includes(probe.operationId))await workspaceOperation(tx,config,a,probe,true);else if(businessMutations.includes(probe.operationId))await applyBusiness(tx,a,w,probe);else await applyFinance(tx,a,w,probe);await tx.query('SET CONSTRAINTS ALL IMMEDIATE');after=await snapshot(tx,(await tx.one('SELECT * FROM fw_finance.workspaces WHERE id=$1',[w.id]))!,a.now);}finally{await tx.query('ROLLBACK TO SAVEPOINT preview_effect');await tx.query('RELEASE SAVEPOINT preview_effect');}
-  const id=token(),expiresAt=new Date(a.now+5*60000).toISOString(),digest=previewDigest(i.operationId,i.input,w.version,i.expectedObjectVersions);
-  await tx.query('INSERT INTO fw_finance.previews VALUES($1,$2,$3,$4,$5,$6,$7)',[w.id,id,a.identity.id,w.version,digest,expiresAt,i]);
-  return {data:{previewToken:id,operationId:i.operationId,workspaceVersion:w.version,expiresAt,before,after,warnings:businessMutations.includes(i.operationId)?['Plan/Goal changes preserve actual cash; referenced Plan/Goal versions identify the proposed changes.']:[],classification:businessMutations.includes(i.operationId)?'planned':'actual'},version:w.version};
- });
- if(op==='previewHolding')return await command(tx,config,a.identity.id,req,w.version,async()=>{
-  await checkVersions(tx,w.id,req.mutation!.expectedObjectVersions);const c=await catalog(tx,i.catalogId,i.kind);quantity(i.quantity,c.payload.unit,i.kind);if(i.date<w.tracking_start||i.kind==='gold'&&!i.profileConfirmed)fail('UNIT_INCOMPATIBLE');if(i.existingId){const h=await object(tx,w.id,'holdings',i.existingId);if(req.mutation!.expectedObjectVersions[h.id]!==h.version)fail('VERSION_CONFLICT',409);if(h.payload.kind!==i.kind||i.kind!=='gold'&&h.payload.catalogId!==c.id&&!(h.payload.catalogId==='manual-stock'&&c.id.startsWith('stock-')))fail('UNIT_INCOMPATIBLE');}
-  decimal(i.quantity,true);
-  await tx.query('SAVEPOINT holding_preview_effect');
-  try {await applyFinance(tx,a,w,{...req,operationId:'confirmHolding'});await tx.query('SET CONSTRAINTS ALL IMMEDIATE');await snapshot(tx,{...w,version:w.version+1},a.now);}finally{await tx.query('ROLLBACK TO SAVEPOINT holding_preview_effect');await tx.query('RELEASE SAVEPOINT holding_preview_effect');}
-  const id=token(),digest=previewDigest('confirmHolding',i,w.version,req.mutation!.expectedObjectVersions),expiresAt=new Date(a.now+5*60000).toISOString();await tx.query('INSERT INTO fw_finance.previews VALUES($1,$2,$3,$4,$5,$6,$7)',[w.id,id,a.identity.id,w.version,digest,expiresAt,{input:i,catalogVersion:c.version}]);return {data:{token:id,expiresAt,name:c.payload.name,unit:c.payload.unit,version:w.version,digest},version:w.version};
- });
- if(financeMutations.includes(op))return await command(tx,config,a.identity.id,req,w.version,async()=>{
-  await checkVersions(tx,w.id,req.mutation!.expectedObjectVersions);
-  if(op==='confirmHolding') {const {token:pt,digest,...input}=i,p=await tx.one('SELECT * FROM fw_finance.previews WHERE workspace_id=$1 AND id=$2 AND subject_id=$3',[w.id,pt,a.identity.id]);if(!p||digest!==p.digest||digest!==previewDigest(op,input,w.version,req.mutation!.expectedObjectVersions))fail('PREVIEW_MISMATCH',409);if(new Date(p.expires_at).getTime()<=await tx.now())fail('PREVIEW_EXPIRED',409);if(p.version!==w.version)fail('STALE_PROPOSAL',409);const c=await catalog(tx,i.catalogId,i.kind);if(p.payload.catalogVersion!==c.version)fail('STALE_PROPOSAL',409);}
-  else if(needsPreview.has(op)||op==='createEvent'&&i.posting==='posted'||req.mutation!.previewToken)await previewCheck(tx,a,w,req);
-  return applyFinance(tx,a,w,req);
- });
- if(i.context&&['getTransaction','getHolding','listTransactions'].includes(op)) {
-  const frozen=await facts(tx,w,i.context.snapshotVersion),f=frozen.payload;checkContext(f,i.context);const clockEnd=addDays(dateAt(new Date(frozen.recorded_at).getTime()),1),cutoff=i.context.period.endExclusive<clockEnd?i.context.period.endExclusive:clockEnd;
-  if(op==='getTransaction'){const r=f.events.find((r:any)=>r.id===i.id);if(!r||r.payload.date>=cutoff||r.payload.date<i.context.period.start||i.context.accountIds.length&&!i.context.accountIds.includes(r.payload.accountId)&&!i.context.accountIds.includes(r.payload.toAccountId))fail('NOT_FOUND',404);return {data:eventDTO(f,r),version:frozen.version};}
-  if(op==='getHolding'){const h=overview(f,w.id,frozen.version,i.context,new Date(frozen.recorded_at).getTime()).holdings.find((h:any)=>h.id===i.id);if(!h)fail('NOT_FOUND',404);if(h.quantity===null)fail('INSUFFICIENT_DATA',409);return {data:h,version:frozen.version};}
-  if(op==='listTransactions') {
-   if(i.accountId&&!f.accounts.some((a:any)=>a.id===i.accountId)||i.planItemId&&!f.plans.some((p:any)=>p.id===i.planItemId))fail('NOT_FOUND',404);
-   const rows=f.events.filter((r:any)=>{const p=r.payload;return p.kind!=='opening'&&(!i.planItemId||f.links.some((l:any)=>l.active&&l.plan_id===i.planItemId&&l.event_family===r.family))&&p.date>=i.context.period.start&&p.date<cutoff&&(i.kind==='all'||p.kind===i.kind)&&(i.posting==='all'||p.posting===i.posting)&&(i.reconciliation==='all'||(p.reconciliation??'clear')===i.reconciliation)&&(!i.category||p.category===i.category)&&(!i.accountId||p.accountId===i.accountId||p.toAccountId===i.accountId)&&(!i.context.accountIds.length||i.context.accountIds.includes(p.accountId)||i.context.accountIds.includes(p.toAccountId))&&p.description.toLowerCase().includes(i.search.toLowerCase());}).sort((a:any,b:any)=>a.payload.date.localeCompare(b.payload.date)||a.id.localeCompare(b.id));
-   if(i.sort==='date_desc_id')rows.reverse();let start=0;if(i.page.cursor){const index=rows.findIndex((r:any)=>r.id===i.page.cursor);if(index<0)fail('CURSOR_INVALID');start=index+1;}const selected=rows.slice(start,start+i.page.pageSize);
-   const items=selected.map((r:any)=>eventDTO(f,r));
-   return {data:{items,nextCursor:start+selected.length<rows.length?selected.at(-1)!.id:null,snapshotVersion:frozen.version,totalCount:null},version:frozen.version};
-  }
- }
- if(op==='getHolding'){const row=await facts(tx,w),h=overview(row.payload,w.id,row.version,defaultContext(w,a.now),new Date(row.recorded_at).getTime()).holdings.find((h:any)=>h.id===i.id);if(!h)fail('NOT_FOUND',404);return {data:h,version:row.version};}
- if(op==='getTransaction'){const row=await facts(tx,w),r=row.payload.events.find((r:any)=>r.id===i.id);if(!r||r.payload.date>=addDays(dateAt(new Date(row.recorded_at).getTime()),1))fail('NOT_FOUND',404);return {data:eventDTO(row.payload,r),version:row.version};}
- if(op==='getReviewCase')return {data:await reviewProjection(tx,await object(tx,w.id,'reviews',i.id)),version:w.version};
- if(op==='listHoldings') {
-  const cursor=req.input.page.cursor;
-  if(cursor!==null&&!/^[A-Za-z0-9_-]{1,80}$/.test(cursor))fail('CURSOR_INVALID');
-  const rows=(await tx.query("SELECT * FROM fw_finance.holdings WHERE workspace_id=$1 AND ($2='all' OR payload->>'kind'=$2) ORDER BY id",[w.id,i.kind])).rows.filter(x=>!cursor||x.id>cursor);
-  const selected=rows.slice(0,req.input.page.pageSize);
-  const items=await holdingProjections(tx,w.id,selected,a.now);
-  return {data:{items,nextCursor:rows.length>selected.length?selected.at(-1)!.id:null,snapshotVersion:w.version,totalCount:null},version:req.workspaceId?w.version:null};
- }
- if(op==='listHoldingMovements') {await object(tx,w.id,'holdings',i.id);return page(tx,req,'SELECT id,payload FROM fw_finance.holding_movements WHERE workspace_id=$1 AND holding_id=$2 ORDER BY id',[w.id,i.id],r=>r.payload,w.version);}
- if(op==='listPriceQuotes') {await object(tx,w.id,'holdings',i.holdingId);return page(tx,req,"SELECT id,payload FROM fw_finance.quotes WHERE workspace_id=$1 AND holding_id=$2 AND (payload->>'at')::timestamptz<=$3 ORDER BY id",[w.id,i.holdingId,i.asOf],r=>r.payload,w.version);}
- if(op==='searchInstruments'||op==='getGoldProfiles')return page(tx,req,"SELECT id,payload FROM fw_finance.catalog WHERE kind=$1 AND ($2::text IS NULL OR payload->>'exchange'=$2) AND ($3='' OR payload->>'symbol' ILIKE '%'||$3||'%' OR payload->>'name' ILIKE '%'||$3||'%') ORDER BY id",[op==='getGoldProfiles'?'gold':'stock',i.exchange??null,i.query??''],r=>r.payload,w.version);
- if(op==='listReviewCases')return page(tx,req,"SELECT * FROM fw_finance.reviews WHERE workspace_id=$1 AND ($2='all' OR payload->>'type'=$2) AND ($3='all' OR payload->>'status'=$3) ORDER BY id",[w.id,i.type,i.status],r=>reviewProjection(tx,r),w.version);
- fail('ACTION_NOT_ALLOWED');
- } catch(e) {if(e instanceof EngineInputError)fail(e.code==='UNIT_INCOMPATIBLE'?'UNIT_INCOMPATIBLE':'VALIDATION');throw e;}
+export async function financeOperation(tx: Tx, config: Config, a: Actor, req: Envelope): Promise<any> {
+    try {
+        const w = await authorizeWorkspace(tx, a, req), op = req.operationId, i = req.input;
+        if (op === 'previewMutation') return await command(tx, config, a.identity.id, req, w.version, async () => {
+            if (!financeMutations.includes(i.operationId) && !businessMutations.includes(i.operationId) && !['createAccount', 'archiveAccount'].includes(i.operationId)) fail('ACTION_NOT_ALLOWED');
+            if (i.expectedWorkspaceVersion !== w.version) fail('VERSION_CONFLICT', 409); await checkVersions(tx, w.id, i.expectedObjectVersions);
+            const before = await snapshot(tx, w, a.now), probe = { ...req, operationId: i.operationId, input: i.input, mutation: { ...req.mutation!, expectedWorkspaceVersion: w.version, expectedObjectVersions: i.expectedObjectVersions, previewToken: null } };
+            await tx.query('SAVEPOINT preview_effect');
+            let after: any;
+            try { if (['createAccount', 'archiveAccount'].includes(probe.operationId)) await workspaceOperation(tx, config, a, probe, true); else if (businessMutations.includes(probe.operationId)) await applyBusiness(tx, a, w, probe); else await applyFinance(tx, a, w, probe); await tx.query('SET CONSTRAINTS ALL IMMEDIATE'); after = await snapshot(tx, (await tx.one('SELECT * FROM fw_finance.workspaces WHERE id=$1', [w.id]))!, a.now); } finally { await tx.query('ROLLBACK TO SAVEPOINT preview_effect'); await tx.query('RELEASE SAVEPOINT preview_effect'); }
+            const id = token(), expiresAt = new Date(a.now + 5 * 60000).toISOString(), digest = previewDigest(i.operationId, i.input, w.version, i.expectedObjectVersions);
+            await tx.query('INSERT INTO fw_finance.previews VALUES($1,$2,$3,$4,$5,$6,$7)', [w.id, id, a.identity.id, w.version, digest, expiresAt, i]);
+            return { data: { previewToken: id, operationId: i.operationId, workspaceVersion: w.version, expiresAt, before, after, warnings: businessMutations.includes(i.operationId) ? ['Plan/Goal changes preserve actual cash; referenced Plan/Goal versions identify the proposed changes.'] : [], classification: businessMutations.includes(i.operationId) ? 'planned' : 'actual' }, version: w.version };
+        });
+        if (op === 'previewHolding') return await command(tx, config, a.identity.id, req, w.version, async () => {
+            await checkVersions(tx, w.id, req.mutation!.expectedObjectVersions); const c = await catalog(tx, i.catalogId, i.kind); quantity(i.quantity, c.payload.unit, i.kind); if (i.date < w.tracking_start || i.kind === 'gold' && !i.profileConfirmed) fail('UNIT_INCOMPATIBLE'); if (i.existingId) { const h = await object(tx, w.id, 'holdings', i.existingId); if (req.mutation!.expectedObjectVersions[h.id] !== h.version) fail('VERSION_CONFLICT', 409); if (h.payload.kind !== i.kind || i.kind !== 'gold' && h.payload.catalogId !== c.id && !(h.payload.catalogId === 'manual-stock' && c.id.startsWith('stock-'))) fail('UNIT_INCOMPATIBLE'); }
+            decimal(i.quantity, true);
+            await tx.query('SAVEPOINT holding_preview_effect');
+            try { await applyFinance(tx, a, w, { ...req, operationId: 'confirmHolding' }); await tx.query('SET CONSTRAINTS ALL IMMEDIATE'); await snapshot(tx, { ...w, version: w.version + 1 }, a.now); } finally { await tx.query('ROLLBACK TO SAVEPOINT holding_preview_effect'); await tx.query('RELEASE SAVEPOINT holding_preview_effect'); }
+            const id = token(), digest = previewDigest('confirmHolding', i, w.version, req.mutation!.expectedObjectVersions), expiresAt = new Date(a.now + 5 * 60000).toISOString(); await tx.query('INSERT INTO fw_finance.previews VALUES($1,$2,$3,$4,$5,$6,$7)', [w.id, id, a.identity.id, w.version, digest, expiresAt, { input: i, catalogVersion: c.version }]); return { data: { token: id, expiresAt, name: c.payload.name, unit: c.payload.unit, version: w.version, digest }, version: w.version };
+        });
+        if (financeMutations.includes(op)) return await command(tx, config, a.identity.id, req, w.version, async () => {
+            await checkVersions(tx, w.id, req.mutation!.expectedObjectVersions);
+            if (op === 'confirmHolding') { const { token: pt, digest, ...input } = i, p = await tx.one('SELECT * FROM fw_finance.previews WHERE workspace_id=$1 AND id=$2 AND subject_id=$3', [w.id, pt, a.identity.id]); if (!p || digest !== p.digest || digest !== previewDigest(op, input, w.version, req.mutation!.expectedObjectVersions)) fail('PREVIEW_MISMATCH', 409); if (new Date(p.expires_at).getTime() <= await tx.now()) fail('PREVIEW_EXPIRED', 409); if (p.version !== w.version) fail('STALE_PROPOSAL', 409); const c = await catalog(tx, i.catalogId, i.kind); if (p.payload.catalogVersion !== c.version) fail('STALE_PROPOSAL', 409); }
+            else if (needsPreview.has(op) || op === 'createEvent' && i.posting === 'posted' || req.mutation!.previewToken) await previewCheck(tx, a, w, req);
+            return applyFinance(tx, a, w, req);
+        });
+        if (i.context && ['getTransaction', 'getHolding', 'listTransactions'].includes(op)) {
+            const frozen = await facts(tx, w, i.context.snapshotVersion), f = frozen.payload; checkContext(f, i.context); const clockEnd = addDays(dateAt(new Date(frozen.recorded_at).getTime()), 1), cutoff = i.context.period.endExclusive < clockEnd ? i.context.period.endExclusive : clockEnd;
+            if (op === 'getTransaction') { const r = f.events.find((r: any) => r.id === i.id); if (!r || r.payload.date >= cutoff || r.payload.date < i.context.period.start || i.context.accountIds.length && !i.context.accountIds.includes(r.payload.accountId) && !i.context.accountIds.includes(r.payload.toAccountId)) fail('NOT_FOUND', 404); return { data: eventDTO(f, r), version: frozen.version }; }
+            if (op === 'getHolding') { const h = overview(f, w.id, frozen.version, i.context, new Date(frozen.recorded_at).getTime()).holdings.find((h: any) => h.id === i.id); if (!h) fail('NOT_FOUND', 404); if (h.quantity === null) fail('INSUFFICIENT_DATA', 409); return { data: h, version: frozen.version }; }
+            if (op === 'listTransactions') {
+                if (i.accountId && !f.accounts.some((a: any) => a.id === i.accountId) || i.planItemId && !f.plans.some((p: any) => p.id === i.planItemId)) fail('NOT_FOUND', 404);
+                const rows = f.events.filter((r: any) => { const p = r.payload; return p.kind !== 'opening' && (!i.planItemId || f.links.some((l: any) => l.active && l.plan_id === i.planItemId && l.event_family === r.family)) && p.date >= i.context.period.start && p.date < cutoff && (i.kind === 'all' || p.kind === i.kind) && (i.posting === 'all' || p.posting === i.posting) && (i.reconciliation === 'all' || (p.reconciliation ?? 'clear') === i.reconciliation) && (!i.category || p.category === i.category) && (!i.accountId || p.accountId === i.accountId || p.toAccountId === i.accountId) && (!i.context.accountIds.length || i.context.accountIds.includes(p.accountId) || i.context.accountIds.includes(p.toAccountId)) && p.description.toLowerCase().includes(i.search.toLowerCase()); }).sort((a: any, b: any) => a.payload.date.localeCompare(b.payload.date) || a.id.localeCompare(b.id));
+                if (i.sort === 'date_desc_id') rows.reverse(); let start = 0; if (i.page.cursor) { const index = rows.findIndex((r: any) => r.id === i.page.cursor); if (index < 0) fail('CURSOR_INVALID'); start = index + 1; } const selected = rows.slice(start, start + i.page.pageSize);
+                const items = selected.map((r: any) => eventDTO(f, r));
+                return { data: { items, nextCursor: start + selected.length < rows.length ? selected.at(-1)!.id : null, snapshotVersion: frozen.version, totalCount: null }, version: frozen.version };
+            }
+        }
+        if (op === 'getHolding') { const row = await facts(tx, w), h = overview(row.payload, w.id, row.version, defaultContext(w, a.now), new Date(row.recorded_at).getTime()).holdings.find((h: any) => h.id === i.id); if (!h) fail('NOT_FOUND', 404); return { data: h, version: row.version }; }
+        if (op === 'getTransaction') { const row = await facts(tx, w), r = row.payload.events.find((r: any) => r.id === i.id); if (!r || r.payload.date >= addDays(dateAt(new Date(row.recorded_at).getTime()), 1)) fail('NOT_FOUND', 404); return { data: eventDTO(row.payload, r), version: row.version }; }
+        if (op === 'getReviewCase') return { data: await reviewProjection(tx, await object(tx, w.id, 'reviews', i.id)), version: w.version };
+        if (op === 'listHoldings') {
+            const cursor = req.input.page.cursor;
+            if (cursor !== null && !/^[A-Za-z0-9_-]{1,80}$/.test(cursor)) fail('CURSOR_INVALID');
+            const rows = (await tx.query("SELECT * FROM fw_finance.holdings WHERE workspace_id=$1 AND ($2='all' OR payload->>'kind'=$2) ORDER BY id", [w.id, i.kind])).rows.filter(x => !cursor || x.id > cursor);
+            const selected = rows.slice(0, req.input.page.pageSize);
+            const items = await holdingProjections(tx, w.id, selected, a.now);
+            return { data: { items, nextCursor: rows.length > selected.length ? selected.at(-1)!.id : null, snapshotVersion: w.version, totalCount: null }, version: req.workspaceId ? w.version : null };
+        }
+        if (op === 'listHoldingMovements') { await object(tx, w.id, 'holdings', i.id); return page(tx, req, 'SELECT id,payload FROM fw_finance.holding_movements WHERE workspace_id=$1 AND holding_id=$2 ORDER BY id', [w.id, i.id], r => r.payload, w.version); }
+        if (op === 'listPriceQuotes') { await object(tx, w.id, 'holdings', i.holdingId); return page(tx, req, "SELECT id,payload FROM fw_finance.quotes WHERE workspace_id=$1 AND holding_id=$2 AND (payload->>'at')::timestamptz<=$3 ORDER BY id", [w.id, i.holdingId, i.asOf], r => r.payload, w.version); }
+        if (op === 'searchInstruments' || op === 'getGoldProfiles') return page(tx, req, "SELECT id,payload FROM fw_finance.catalog WHERE kind=$1 AND ($2::text IS NULL OR payload->>'exchange'=$2) AND ($3='' OR payload->>'symbol' ILIKE '%'||$3||'%' OR payload->>'name' ILIKE '%'||$3||'%') ORDER BY id", [op === 'getGoldProfiles' ? 'gold' : 'stock', i.exchange ?? null, i.query ?? ''], r => r.payload, w.version);
+        if (op === 'listReviewCases') return page(tx, req, "SELECT * FROM fw_finance.reviews WHERE workspace_id=$1 AND ($2='all' OR payload->>'type'=$2) AND ($3='all' OR payload->>'status'=$3) ORDER BY id", [w.id, i.type, i.status], r => reviewProjection(tx, r), w.version);
+        fail('ACTION_NOT_ALLOWED');
+    } catch (e) { if (e instanceof EngineInputError) fail(e.code === 'UNIT_INCOMPATIBLE' ? 'UNIT_INCOMPATIBLE' : 'VALIDATION'); throw e; }
 }
 async function reviewProjection(tx: Tx, r: any) { const { observationId, receiptId, ...p } = r.payload; return { id: r.id, version: r.version, ...p, history: await histories(tx, r.workspace_id, r.id) }; }
 async function snapshot(tx: Tx, w: any, now: number) {
