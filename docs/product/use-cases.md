@@ -4,7 +4,7 @@
 > **Phạm vi & Kiến trúc Hiện hành:**
 > - **Bỏ hoàn toàn Android Native Collector / APK / `NotificationListenerService`:** FinWeave là **Responsive Web Application** phục vụ đồng thời trên trình duyệt máy tính và điện thoại.
 > - **User Web Portal (`https://finweave.pages.dev/` → Core User Backend `:4310`):** Phục vụ **Chủ sở hữu tài chính cá nhân (Workspace Owner — Actor C)** với 5 trụ cột: (1) Tiền hiện có đa nguồn & sổ cái kép, (2) Danh mục Tài sản Cổ phiếu/Vàng & thị giá realtime, (3) Nhập liệu tự động OCR 3-Pass (Hóa đơn FujiMart, Lịch sử TPBank, Ví ZaloPay) + `#Tag`, (4) Plan & Aim kết hợp Excel/Google Sheet 3 Sheet + 8 Biểu đồ ECharts, (5) Trợ lý AI Gemini (Phỏng vấn CoT, Text-to-SQL, Tìm kiếm Web mới nhất trích nguồn, Function Calling & Guardrails/PII).
-> - **Admin Ops Portal (`https://admin.finweave.pages.dev/` → Ops Backend `:4311`):** Phục vụ **Quản trị viên Vận hành (`FW_PROFILE=ops`)** qua TOTP MFA với 6 phân hệ giám sát/điều hành Zero-Trust Anti-Snooping.
+> - **Admin Ops Portal (`https://finweave-admin.pages.dev/` → Ops Backend `:4311`):** Phục vụ **Quản trị viên Vận hành (`FW_PROFILE=ops`)** qua TOTP MFA với 6 phân hệ giám sát/điều hành Zero-Trust Anti-Snooping.
 
 ## Danh mục Tổng hợp 27 Use Cases (7 Phân hệ)
 
@@ -459,7 +459,7 @@
 
 ---
 
-## Phân hệ 7: Quản trị & Vận hành Hệ thống (Admin Ops Portal — `https://admin.finweave.pages.dev/`)
+## Phân hệ 7: Quản trị & Vận hành Hệ thống (Admin Ops Portal — `https://finweave-admin.pages.dev/`)
 
 ### UC-24 — Đăng nhập Quản trị viên với xác thực 2 lớp TOTP MFA & Xác thực lại phiên
 
@@ -467,16 +467,16 @@
 | :--- | :--- |
 | **Use Case ID** | UC-24 (OPS-01) |
 | **Use Case Name** | Đăng nhập Quản trị viên với xác thực 2 lớp TOTP MFA & Xác thực lại phiên |
-| **Description** | Cho phép Quản trị viên Vận hành (`FW_PROFILE=ops`) đăng nhập an toàn vào Cổng Admin Ops (`https://admin.finweave.pages.dev/`, kết nối Ops Backend `:4311` trên máy chủ vận hành qua Cloudflare Tunnel) bằng Email, Mật khẩu và mã **TOTP MFA 6 số (RFC 6238)**, cũng như thực hiện xác thực lại (`Re-authenticate`) khi phiên sắp hết hạn mà không mất ngữ cảnh làm việc. |
+| **Description** | Cho phép Quản trị viên Vận hành (`FW_PROFILE=ops`) đăng nhập an toàn vào Cổng Admin Ops (`https://finweave-admin.pages.dev/`, kết nối Ops Backend `:4311` trên máy chủ vận hành qua Cloudflare Tunnel) bằng Email, Mật khẩu và mã **TOTP MFA 6 số (RFC 6238)**, cũng như thực hiện xác thực lại (`Re-authenticate`) khi phiên sắp hết hạn mà không mất ngữ cảnh làm việc. |
 | **Primary Actor** | Quản trị viên Vận hành Hệ thống (Application Admin — `FW_PROFILE=ops`) |
 | **Secondary Actor** | Ứng dụng Authenticator sinh mã TOTP 6 số (trên thiết bị của Admin) |
-| **Pre-conditions** | 1. Tài khoản quản trị có vai trò `role = 'ops'` / `admin` hợp lệ trong Ops Backend (`:4311`) và đã liên kết khóa bí mật TOTP MFA.<br>2. Ops Backend (`FW_PROFILE=ops`) đang chạy và nối qua Cloudflare Tunnel tới `https://admin.finweave.pages.dev/`. |
-| **Trigger** | Quản trị viên mở `https://admin.finweave.pages.dev/` hoặc bấm nút xác thực lại phiên khi phiên quản trị hết hạn. |
+| **Pre-conditions** | 1. Tài khoản quản trị có vai trò `role = 'ops'` / `admin` hợp lệ trong Ops Backend (`:4311`) và đã liên kết khóa bí mật TOTP MFA.<br>2. Ops Backend (`FW_PROFILE=ops`) đang chạy và nối qua Cloudflare Tunnel tới `https://finweave-admin.pages.dev/`. |
+| **Trigger** | Quản trị viên mở `https://finweave-admin.pages.dev/` hoặc bấm nút xác thực lại phiên khi phiên quản trị hết hạn. |
 | **Basic Flow (Luồng chính)** | 1. Giao diện Admin Ops hiển thị biểu mẫu đăng nhập gồm: Email quản trị, Mật khẩu và trường nhập mã xác thực **TOTP MFA 6 số**.<br>2. Quản trị viên nhập Email, Mật khẩu và mã 6 số hiện hành trên ứng dụng Authenticator rồi bấm Đăng nhập (`adminSignIn`).<br>3. Ops Backend kiểm tra mật khẩu băm, xác thực mã TOTP RFC 6238 theo cửa sổ thời gian hợp lệ và xác nhận quyền `ops`.<br>4. Backend cấp phiên quản trị ngắn hạn (`expiresAt`) có cô lập quyền (chỉ đọc metadata vận hành, không có quyền vào dữ liệu tài chính user) và điều hướng vào 6 trang quản trị (`Overview`, `AI Engine`, `Sources`, `Jobs`, `Accounts`, `Audit`).<br>5. Khi gần hết hạn phiên hoặc sau khi hết hạn, quản trị viên có thể dùng hộp thoại "Xác thực lại phiên" (`adminReauthenticate`) với mã TOTP mới để tiếp tục làm việc liên tục, hoặc bấm "Đăng xuất" (`adminSignOut`) để hủy hoàn toàn phiên. |
 | **Alternative Flows (Luồng thay thế)** | **A1 - Chủ động đăng xuất cuối ca trực (tại bước 4–5):**<br>• Quản trị viên bấm Đăng xuất; hệ thống thu hồi token phiên phía Ops Backend, xóa sạch mọi preview/state tạm trên trình duyệt và quay về màn hình đăng nhập. |
 | **Exception Flows (Luồng ngoại lệ)** | **E1 - Thiếu mã MFA, mã TOTP sai/hết hạn 30s hoặc tài khoản không có vai trò `ops` (tại bước 3):**<br>• Hệ thống từ chối cấp phiên (`UNAUTHENTICATED` / `FORBIDDEN`), không cho phép tải bất kỳ dữ liệu vận hành nào.<br><br>**E2 - Đang ở chế độ `VITE_ADMIN_DATA_MODE=backend` nhưng Tunnel/Ops Backend `:4311` chưa sẵn sàng (tại bước 3):**<br>• Hệ thống Fail-Closed báo lỗi `TRANSPORT_NOT_READY` rõ ràng, tuyệt đối không âm thầm chuyển về dữ liệu giả minh họa. |
 | **Post-conditions** | **Thành công:** Phiên Admin Ops được xác lập an toàn với thời hạn giới hạn và bộ đếm tự động đăng xuất khi hết giờ.<br>**Thất bại:** Truy cập Admin Portal bị chặn hoàn toàn. |
-| **Business Rules (Quy tắc nghiệp vụ)** | • BR-59: Admin Portal (build đầu ra `dist-admin`, tên miền mục tiêu `https://admin.finweave.pages.dev/`) nối Ops Backend `:4311` tách biệt hoàn toàn với User Portal (`https://finweave.pages.dev/` → `:4310`).<br>• BR-60: Bắt buộc xác thực TOTP MFA 6 số và nguyên tắc Fail-Closed. |
+| **Business Rules (Quy tắc nghiệp vụ)** | • BR-59: Admin Portal (build đầu ra `dist-admin`, tên miền mục tiêu `https://finweave-admin.pages.dev/`) nối Ops Backend `:4311` tách biệt hoàn toàn với User Portal (`https://finweave.pages.dev/` → `:4310`).<br>• BR-60: Bắt buộc xác thực TOTP MFA 6 số và nguyên tắc Fail-Closed. |
 | **Non-Functional Requirements** | • Thời hạn phiên Admin ngắn hạn (VD 15 phút), tự động kích hoạt đếm ngược đăng xuất an toàn khi hết hạn. |
 
 ### UC-25 — Giám sát Sức khỏe Hệ thống, Viễn trắc Golden Signals & Kiểm toán Toàn vẹn Sổ cái SHA-256
@@ -521,7 +521,7 @@
 | :--- | :--- |
 | **Use Case ID** | UC-27 (OPS-04 / OPS-05) |
 | **Use Case Name** | Quản trị Nguồn & Bộ đọc, Điều phối Tác vụ nền, Tra cứu Tài khoản Zero-Trust & Nhật ký Kiểm toán 2 bước |
-| **Description** | Tổng hợp nhóm tác vụ vận hành hằng ngày của Quản trị viên trên 4 màn hình `SourcesPage`, `JobsPage`, `AccountsPage` và `AuditPage` thuộc Admin Ops Portal (`https://admin.finweave.pages.dev/`): tắt nguồn dữ liệu lỗi có xác nhận, điều phối retry/cancel các tác vụ nền (`ingestion` OCR, `price_refresh` SJC/VN30, `sync`, `import`, `agent`, `forecast`), tra cứu metadata tài khoản SaaS/thiết bị theo chuẩn Zero-Trust Anti-Snooping và theo dõi sự cố + Audit Log. |
+| **Description** | Tổng hợp nhóm tác vụ vận hành hằng ngày của Quản trị viên trên 4 màn hình `SourcesPage`, `JobsPage`, `AccountsPage` và `AuditPage` thuộc Admin Ops Portal (`https://finweave-admin.pages.dev/`): tắt nguồn dữ liệu lỗi có xác nhận, điều phối retry/cancel các tác vụ nền (`ingestion` OCR, `price_refresh` SJC/VN30, `sync`, `import`, `agent`, `forecast`), tra cứu metadata tài khoản SaaS/thiết bị theo chuẩn Zero-Trust Anti-Snooping và theo dõi sự cố + Audit Log. |
 | **Primary Actor** | Quản trị viên Vận hành Hệ thống (Application Admin — `FW_PROFILE=ops`) |
 | **Secondary Actor** | Ops Backend `:4311` |
 | **Pre-conditions** | 1. Quản trị viên đã đăng nhập hợp lệ qua TOTP MFA (UC-24). |

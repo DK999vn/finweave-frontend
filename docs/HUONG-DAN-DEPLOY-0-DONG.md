@@ -159,9 +159,16 @@ Backend đã hỗ trợ sẵn chế độ `FW_MODE=production`:
      ```powershell
      $env:FW_PROFILE = 'ops'; $env:FW_MODE = 'production'; $env:FW_SECRET_FILE = '.local/docker-ops-secret.json'; node finweave-backend/src/runtime/main.ts
      ```
-3. **Admin Operations Portal (Cổng 4183)**:
-   - Đặt `VITE_ADMIN_DATA_MODE=backend` trong `finweave-web/admin/.env.local`.
-   - Chạy: `node node_modules/vite/bin/vite.js --config vite.admin.config.ts`.
+3. **Admin Operations Portal (`https://finweave-admin.pages.dev/`)**:
+   - Build bản Production (`VITE_ADMIN_DATA_MODE=backend` với `VITE_OPS_API_URL=""`, cấu hình sẵn trong `finweave-web/admin/.env.production`) kèm Edge Worker (`_worker.js` từ `infra/cloudflare/admin-pages.ts`):
+     ```bash
+     cd finweave/finweave-web
+     VITE_ADMIN_DATA_MODE=backend VITE_OPS_API_URL="" pnpm build:admin
+     pnpm build:admin:pages
+     npx wrangler pages deploy dist-admin --project-name=finweave-admin
+     ```
+   - Khi nối với Ops Backend thật (`FW_PROFILE=ops`, cổng `4311`), đặt `origin: "https://finweave-admin.pages.dev"` trong file secret JSON của Ops Backend, cấu hình secret `UPSTREAM_OPS_BACKEND_URL` cho project `finweave-admin` trên Cloudflare Pages (`npx wrangler pages secret put UPSTREAM_OPS_BACKEND_URL --project-name=finweave-admin`) rồi trỏ Cloudflare Tunnel về `http://127.0.0.1:4311`.
+   - Khi phát triển cục bộ (cổng `4183`): đặt `VITE_ADMIN_DATA_MODE=backend` trong `finweave-web/admin/.env.local` và chạy `node node_modules/vite/bin/vite.js --config vite.admin.config.ts`.
 
 ---
 

@@ -237,7 +237,7 @@ export function AdminApp() {
                   type="email"
                   value={email}
                   onChange={e => setEmail(e.target.value)}
-                  placeholder="operator@ops.test"
+                  placeholder="admin@finweave.app"
                 />
               </div>
               <div className="field">

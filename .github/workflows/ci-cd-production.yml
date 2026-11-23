@@ -106,7 +106,8 @@ jobs:
           pnpm exec vitest run --maxWorkers=1 --pool=threads
           VITE_DATA_MODE=backend pnpm build
           pnpm exec vite build --config vite.pages.config.ts
-          pnpm build:admin
+          VITE_ADMIN_DATA_MODE=backend VITE_OPS_API_URL="" pnpm build:admin
+          pnpm build:admin:pages
 
       - name: Security Audit Hygiene Checks (Secrets, CORS & Pin Integrity)
         run: |
@@ -136,8 +137,17 @@ jobs:
             echo "ERROR: mockServiceWorker.js leaked into backend production dist!"
             exit 1
           fi
+          if [ -f finweave-web/dist-admin/mockServiceWorker.js ]; then
+            echo "ERROR: mockServiceWorker.js leaked into admin production dist!"
+            exit 1
+          fi
+          if grep -rq "127\.0\.0\.1:4183" finweave-web/dist-admin/assets; then
+            echo "ERROR: Localhost 127.0.0.1:4183 leaked into admin production dist!"
+            exit 1
+          fi
           test -f finweave-web/dist/_worker.js
           test -f finweave-web/dist/_headers
+          test -f finweave-web/dist-admin/_worker.js
           # 6. Verify legacy violet tokens never regress in frontend stylesheets
           if grep -rnE "#6654a4|#8172af|#7550a0|#eee6fa|#f0ecfa" finweave-web/src; then
             echo "ERROR: Legacy violet tokens detected in frontend!"
@@ -152,6 +162,13 @@ jobs:
           path: finweave-web/dist
           retention-days: 7
 
+      - name: Upload built admin artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: finweave-web-dist-admin
+          path: finweave-web/dist-admin
+          retention-days: 7
+
   deploy-cloudflare-pages:
     name: Deploy Frontend to Cloudflare Pages ($0 Free Tier)
     needs: quality-and-security-gate
@@ -164,9 +181,22 @@ jobs:
           name: finweave-web-dist
           path: finweave-web/dist
 
-      - name: Deploy to Cloudflare Pages
+      - name: Download built admin artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: finweave-web-dist-admin
+          path: finweave-web/dist-admin
+
+      - name: Deploy User Portal to Cloudflare Pages
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: pages deploy finweave-web/dist --project-name=finweave
+
+      - name: Deploy Admin Portal to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy finweave-web/dist-admin --project-name=finweave-admin

@@ -180,7 +180,6 @@ try {
   // 5. Write admin environment variable
   const adminEnvContent = [
     'VITE_ADMIN_DATA_MODE=backend',
-    'VITE_OPS_API_URL=http://127.0.0.1:4183',
     '',
   ].join('\n');
   if (!phaseC) {
