@@ -169,7 +169,7 @@ if(config.profile==='user'&&(config.mode==='production'||process.env.FW_INLINE_W
 }
 const origin=new URL(config.origin);
 const bindHost=process.env.FW_BIND_HOST||(config.mode==='production'||!['127.0.0.1','localhost'].includes(origin.hostname)?'0.0.0.0':'127.0.0.1');
-const bindPort=Number(origin.port||process.env.PORT||(origin.protocol==='https:'?4310:4310));
+const bindPort=Number(origin.port||process.env.PORT||(config.profile==='ops'?4311:4310));
 await app.listen({host:bindHost,port:bindPort});
 console.log(`${config.profile} API (${config.mode}) at http://${bindHost}:${bindPort} (origin ${config.origin})`);
 async function close(){if(closing)return;closing=true;clearInterval(expiry);if(inlineAgentTimer)clearInterval(inlineAgentTimer);if(inlineWorkerTimer)clearInterval(inlineWorkerTimer);await app.close();await pool.end();}

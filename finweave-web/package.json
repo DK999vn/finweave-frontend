@@ -8,6 +8,7 @@
     "dev": "vite --host 127.0.0.1",
     "dev:admin": "vite --config vite.admin.config.ts",
     "build:admin": "tsc --noEmit && vite build --config vite.admin.config.ts",
+    "build:admin:pages": "vite build --config vite.admin-pages.config.ts",
     "build": "tsc -b && vite build",
     "test": "vitest run",
     "test:browser": "node scripts/browser-regression.cjs",
