@@ -290,10 +290,36 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
   });
   app.post('/v2/ai/agent', async (http) => {
     if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
-    const body = (http.body ?? {}) as { workspaceId?: string; question?: string };
+    const body = (http.body ?? {}) as {
+      workspaceId?: string;
+      question?: string;
+      conversationId?: string;
+      history?: { role?: string; content?: string }[];
+      selectedContext?: {
+        route?: string;
+        selected?: { type: string; id: string } | null;
+        period?: { start: string; end: string };
+      };
+      editStep?: {
+        baseTurnId?: string;
+        stepNo: number;
+        instruction: string;
+        baseQuestion?: string;
+        priorSteps?: any[];
+      };
+    };
     const question = typeof body?.question === 'string' ? body.question.trim() : '';
     const requestedWs = typeof body?.workspaceId === 'string' ? body.workspaceId.trim() : '';
     if (!question) fail('VALIDATION', 400);
+    const history = Array.isArray(body?.history)
+      ? body.history
+          .slice(-10)
+          .filter((h) => h && typeof h.content === 'string' && h.content.trim())
+          .map((h) => ({
+            role: (h.role === 'assistant' ? 'assistant' : 'user') as 'user' | 'assistant',
+            content: String(h.content).trim().slice(0, 1200),
+          }))
+      : undefined;
 
     return unitOfWork(pool, async (tx) => {
       const actor = await identity.actor(tx, endpointEnvelope(true), http);
@@ -312,6 +338,19 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
         question,
         factsPayload: factRow.payload,
         sensitiveNames: [actor.identity.name, actor.identity.email],
+        conversationId: typeof body?.conversationId === 'string' ? body.conversationId.trim().slice(0, 80) : undefined,
+        history,
+        selectedContext: body?.selectedContext,
+        editStep:
+          body?.editStep && Number.isFinite(Number(body.editStep.stepNo)) && typeof body.editStep.instruction === 'string'
+            ? {
+                stepNo: Math.max(1, Math.min(10, Math.round(Number(body.editStep.stepNo)))),
+                instruction: body.editStep.instruction.trim().slice(0, 600),
+                ...(typeof body.editStep.baseTurnId === 'string' ? { baseTurnId: body.editStep.baseTurnId.slice(0, 80) } : {}),
+                ...(typeof body.editStep.baseQuestion === 'string' ? { baseQuestion: body.editStep.baseQuestion.slice(0, 600) } : {}),
+                ...(Array.isArray(body.editStep.priorSteps) ? { priorSteps: body.editStep.priorSteps.slice(0, 10) } : {}),
+              }
+            : undefined,
       });
     });
   });
@@ -325,6 +364,8 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       'update_transaction',
       'delete_transaction',
       'create_budget',
+      'delete_budget',
+      'update_plan_or_goal',
       'create_plan_and_aim',
     ];
     if (!allowedTools.includes(toolName)) fail('VALIDATION', 400);

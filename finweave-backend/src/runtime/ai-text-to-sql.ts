@@ -13,7 +13,14 @@ export interface SqlMetric {
 }
 
 export interface StructuredQueryResult {
-  intent: 'mom_compare' | 'top_categories' | 'cashflow_summary' | 'search_transactions' | 'adhoc_sql';
+  intent:
+    | 'mom_compare'
+    | 'top_categories'
+    | 'cashflow_summary'
+    | 'search_transactions'
+    | 'transfer_summary'
+    | 'budget_status'
+    | 'adhoc_sql';
   sql: string;
   params: unknown[];
   summary: string;
@@ -44,15 +51,49 @@ WITH ledger_transactions AS (
     COALESCE(e.payload->>'category', 'Chưa phân loại') AS category,
     COALESCE(e.payload->>'description', '') AS description,
     COALESCE(a.payload->>'name', e.payload->>'accountId') AS account_name,
+    COALESCE(a2.payload->>'name', e.payload->>'toAccountId', '') AS to_account_name,
+    COALESCE(SUBSTRING(COALESCE(e.payload->>'description', '') FROM '^\\[#([^\\]]+)\\]'), '') AS tag,
+    COALESCE(l.plan_id, '') AS plan_id,
+    COALESCE(h.payload->>'name', '') AS holding_name,
     e.payload->>'posting' AS posting,
     e.payload->>'reference' AS reference
   FROM fw_finance.event_heads e
   LEFT JOIN fw_finance.accounts a
     ON a.workspace_id = e.workspace_id AND a.id = e.payload->>'accountId'
+  LEFT JOIN fw_finance.accounts a2
+    ON a2.workspace_id = e.workspace_id AND a2.id = e.payload->>'toAccountId'
+  LEFT JOIN fw_business.links l
+    ON l.workspace_id = e.workspace_id AND l.event_family = e.family AND l.active = true
+  LEFT JOIN fw_business.holdings h
+    ON h.workspace_id = e.workspace_id AND h.id = e.payload->>'holdingId'
   WHERE e.workspace_id = $1
     AND e.payload->>'posting' = 'posted'
     AND COALESCE(e.payload->>'reversalOf', '') = ''
     AND e.payload->>'kind' <> 'opening'
+    AND COALESCE(e.payload->>'description', '') NOT LIKE '[ĐÃ XÓA]%'
+    AND COALESCE(e.payload->>'description', '') NOT LIKE '[ĐÃ HỦY]%'
+),
+account_balances AS (
+  SELECT
+    a.id AS account_id,
+    a.payload->>'name' AS account_name,
+    a.payload->>'kind' AS account_kind,
+    COALESCE(SUM(pl.signed_amount), 0)::bigint AS balance_vnd
+  FROM fw_finance.accounts a
+  LEFT JOIN fw_finance.posting_lines pl
+    ON pl.workspace_id = a.workspace_id AND pl.ledger_id = 'asset:' || a.id
+  WHERE a.workspace_id = $1
+    AND COALESCE((a.payload->>'archived')::boolean, false) = false
+  GROUP BY a.id, a.payload
+),
+monthly_budgets AS (
+  SELECT
+    b.payload->>'month' AS month,
+    COALESCE((b.payload->>'income')::bigint, 0) AS income_vnd,
+    COALESCE((b.payload->>'reserve')::bigint, 0) AS reserve_vnd,
+    b.payload->'categories' AS categories_json
+  FROM fw_business.budgets b
+  WHERE b.workspace_id = $1
 )
 `.trim();
 
@@ -73,8 +114,12 @@ export function validateSafeLedgerSql(sql: string): SafeSqlValidation {
   if (!/^(?:WITH\s+[a-z_][a-z0-9_]*\s+AS\s*\([\s\S]+\)\s*)?SELECT\b/i.test(normalizedSql)) {
     return { valid: false, reason: 'Chỉ cho phép câu lệnh SELECT.', normalizedSql };
   }
-  if (!/\bledger_transactions\b/i.test(normalizedSql)) {
-    return { valid: false, reason: 'SQL bắt buộc phải truy vấn từ view an toàn ledger_transactions.', normalizedSql };
+  if (!/\b(?:ledger_transactions|account_balances|monthly_budgets)\b/i.test(normalizedSql)) {
+    return {
+      valid: false,
+      reason: 'SQL bắt buộc phải truy vấn từ view an toàn ledger_transactions, account_balances hoặc monthly_budgets.',
+      normalizedSql,
+    };
   }
   if (/[;]|--|\/\*/.test(normalizedSql)) {
     return { valid: false, reason: 'Cấm dấu chấm phẩy hoặc SQL comment.', normalizedSql };
@@ -109,7 +154,38 @@ const KEYWORD_SYNONYMS: { label: string; patterns: string[] }[] = [
   { label: 'Hóa đơn & Viễn thông', patterns: ['dien thoai', 'điện thoại', 'hoa don', 'hóa đơn', 'internet', 'dien', 'nuoc'] },
 ];
 
-export function extractTopicFilter(question: string): { label: string; patterns: string[]; isAllExpense: boolean } {
+function resolveExplicitMonthBounds(question: string, clockIso: string) {
+  const fallback = monthBounds(clockIso);
+  const m = question.match(/\bth[aá]ng\s+(1[0-2]|0?[1-9])(?:\s*(?:năm|\/|-)\s*(\d{4}))?\b/i);
+  if (!m) return { explicit: false, month: fallback.curMonth, start: fallback.curStart, end: fallback.curEnd };
+  const year = m[2] ? Number(m[2]) : Number(fallback.curMonth.slice(0, 4));
+  const mon = Number(m[1]);
+  const month = `${year}-${String(mon).padStart(2, '0')}`;
+  const start = `${month}-01`;
+  const end = new Date(Date.UTC(year, mon, 1)).toISOString().slice(0, 10);
+  return { explicit: true, month, start, end };
+}
+
+export function extractTopicFilter(question: string): {
+  label: string;
+  tag?: string;
+  patterns: string[];
+  isAllExpense: boolean;
+} {
+  const hashMatch = question.match(
+    /#([A-Za-zÀ-ỹ0-9_]+(?:\s+[A-Za-zÀ-ỹ0-9_]+)?)(?=\s+(?:bao nhi[eê]u|th[aá]ng|n[aà]y|tr[uư][oớ]c|t[aă]ng|gi[aả]m|so v[oớ]i|c[uủ]a|\?|$)|[,.?!]|$)/i,
+  );
+  if (hashMatch) {
+    const tagClean = hashMatch[1].replace(/_/g, ' ').trim();
+    const foldedTag = fold(tagClean);
+    return {
+      label: `#${tagClean}`,
+      tag: tagClean,
+      patterns: [`#${tagClean}`, `[#${tagClean}]`, `#${foldedTag}`],
+      isAllExpense: false,
+    };
+  }
+
   const q = fold(question);
   for (const entry of KEYWORD_SYNONYMS) {
     if (entry.patterns.some((p) => q.includes(fold(p)))) {
@@ -131,15 +207,71 @@ export function compileStructuredQuery(question: string, clockIso: string): {
   intent: StructuredQueryResult['intent'];
   sql: string;
   params: unknown[];
-  topic: { label: string; patterns: string[]; isAllExpense: boolean };
+  topic: { label: string; tag?: string; patterns: string[]; isAllExpense: boolean };
   bounds: ReturnType<typeof monthBounds>;
+  targetAccountFilter?: string;
+  explicitMonth?: { month: string; start: string; end: string };
 } {
   const q = fold(question);
-  const bounds = monthBounds(clockIso);
+  const explicitMonth = resolveExplicitMonthBounds(question, clockIso);
+  const bounds = explicitMonth.explicit ? monthBounds(`${explicitMonth.month}-15T12:00:00Z`) : monthBounds(clockIso);
   const topic = extractTopicFilter(question);
 
+  const isTransferQuery = /\b(?:chuyen\s*tien|chuyen\s*khoan|chuyen\s*sang|nhan\s*chuyen\s*khoan)\b/.test(q);
+  if (isTransferQuery) {
+    const destMatch = question.match(
+      /(?:chuyển\s*(?:tiền|khoản)?\s*(?:sang|vào|tới|đến)|sang|vào|đến)\s+([A-Za-zÀ-ỹ0-9 _-]{2,40}?)(?=\s+(?:tháng|trong|này|trước|năm|bao nhiêu|\?|$)|[,.?!]|$)/i,
+    );
+    const targetAccountFilter = destMatch ? destMatch[1].trim() : '';
+    const foldedTarget = targetAccountFilter ? fold(targetAccountFilter).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
+    const sql = targetAccountFilter
+      ? `SELECT
+  COUNT(*)::int AS tx_count,
+  COALESCE(SUM(amount_vnd), 0)::text AS total_vnd,
+  COALESCE(MAX(to_account_name), $4) AS target_account
+FROM ledger_transactions
+WHERE kind = 'transfer'
+  AND date >= $2::date AND date < $3::date
+  AND (
+    translate(lower(COALESCE(to_account_name, '') || ' ' || COALESCE(account_name, '') || ' ' || description), 'àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ', 'aaaaaaaaaaaaaaaaaeeeeeeeeeeeiiiiiooooooooooooooooouuuuuuuuuuuyyyyyd') ~* $4
+  )`
+      : `SELECT
+  COUNT(*)::int AS tx_count,
+  COALESCE(SUM(amount_vnd), 0)::text AS total_vnd,
+  ''::text AS target_account
+FROM ledger_transactions
+WHERE kind = 'transfer'
+  AND date >= $2::date AND date < $3::date`;
+    const params = targetAccountFilter
+      ? [explicitMonth.start, explicitMonth.end, foldedTarget]
+      : [explicitMonth.start, explicitMonth.end];
+    return { intent: 'transfer_summary', sql, params, topic, bounds, targetAccountFilter, explicitMonth };
+  }
+
+  const isBudgetQuery =
+    /\b(?:ngan\s*sach|han\s*muc)\b/.test(q) &&
+    /\b(?:con\s*bao\s*nhieu|bao\s*nhieu|vuot|tinh\s*hinh|da\s*chi|phan\s*bo)\b/.test(q);
+  if (isBudgetQuery) {
+    const sql = `SELECT
+  b.month,
+  b.income_vnd::text,
+  b.reserve_vnd::text,
+  b.categories_json::text,
+  COALESCE((SELECT SUM(t.amount_vnd) FROM ledger_transactions t WHERE t.kind = 'expense' AND t.date >= $3::date AND t.date < $4::date), 0)::text AS spent_vnd
+FROM monthly_budgets b
+WHERE b.month = $2`;
+    return {
+      intent: 'budget_status',
+      sql,
+      params: [explicitMonth.month, explicitMonth.start, explicitMonth.end],
+      topic,
+      bounds,
+      explicitMonth,
+    };
+  }
+
   const isMomCompare =
-    /(?:so voi thang truoc|thang truoc|tang bao nhieu|giam bao nhieu|phan tram|%|thay doi.*thang)/.test(q) ||
+    /(?:so voi thang truoc|thang truoc|tang bao nhieu|giam bao nhieu|phan tram|%|thay doi.*thang|so sanh chi tieu)/.test(q) ||
     (/(?:thang nay|trong thang)/.test(q) && !topic.isAllExpense);
 
   if (isMomCompare) {
@@ -164,7 +296,7 @@ FROM ledger_transactions
 WHERE kind = 'expense'
   AND date >= $4::date AND date < $3::date
   AND (
-    translate(lower(description || ' ' || category), 'àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ', 'aaaaaaaaaaaaaaaaaeeeeeeeeeeeiiiiiooooooooooooooooouuuuuuuuuuuyyyyyd') ~* $6
+    translate(lower(description || ' ' || category || ' ' || COALESCE(tag, '')), 'àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ', 'aaaaaaaaaaaaaaaaaeeeeeeeeeeeiiiiiooooooooooooooooouuuuuuuuuuuyyyyyd') ~* $6
   )`;
     const params = topic.isAllExpense
       ? [bounds.curStart, bounds.curEnd, bounds.prevStart, bounds.prevEnd]
@@ -215,21 +347,33 @@ WHERE date >= $2::date AND date < $3::date`;
 export async function generateAdHocSqlWithGemini(
   sanitizedQuestion: string,
   clockIso: string,
+  options: { previousError?: string; fetcher?: typeof fetch } = {},
 ): Promise<string | null> {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) return null;
   const model = process.env.GEMINI_CHAT_MODEL?.trim() || 'gemini-3.1-flash-lite-preview';
-  const prompt = `Chuyển câu hỏi tiếng Việt thành duy nhất 1 câu SQL PostgreSQL SELECT (không dấu chấm phẩy, không markdown) truy vấn từ bảng ảo ledger_transactions(id, date, kind, amount_vnd, category, description, account_name, posting, reference). Hôm nay là ${clockIso.slice(0, 10)}. Chỉ dùng SELECT ... FROM ledger_transactions ... LIMIT 50.\nCâu hỏi: ${sanitizedQuestion}`;
+  const errorHint = options.previousError
+    ? `\nCâu SQL trước bị lỗi PostgreSQL: "${options.previousError.slice(0, 180)}". Hãy sửa lại cho đúng cú pháp và tên cột.`
+    : '';
+  const prompt =
+    `Chuyển câu hỏi tiếng Việt thành duy nhất 1 câu SQL PostgreSQL SELECT (không dấu chấm phẩy, không markdown) truy vấn từ các CTE an toàn:\n` +
+    `- ledger_transactions(id, date, kind, amount_vnd, category, description, account_name, to_account_name, tag, plan_id, holding_name, posting, reference)\n` +
+    `- account_balances(account_id, account_name, account_kind, balance_vnd)\n` +
+    `- monthly_budgets(month, income_vnd, reserve_vnd, categories_json)\n` +
+    `Hôm nay là ${clockIso.slice(0, 10)}. Chỉ dùng SELECT ... LIMIT 50.${errorHint}\nCâu hỏi: ${sanitizedQuestion}`;
   try {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0, maxOutputTokens: 300 },
-      }),
-      signal: AbortSignal.timeout(7000),
-    });
+    const res = await (options.fetcher ?? fetch)(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0, maxOutputTokens: 320 },
+        }),
+        signal: AbortSignal.timeout(7000),
+      },
+    );
     if (!res.ok) return null;
     const json: any = await res.json();
     const raw = String(json?.candidates?.[0]?.content?.parts?.[0]?.text || '')
@@ -240,6 +384,34 @@ export async function generateAdHocSqlWithGemini(
     return check.valid ? check.normalizedSql : null;
   } catch {
     return null;
+  }
+}
+
+export async function runAdHocSqlWithSelfHealing(
+  tx: Tx,
+  workspaceId: string,
+  sanitizedQuestion: string,
+  clockIso: string,
+  fetcher?: typeof fetch,
+): Promise<{ sql: string; rows: Record<string, unknown>[]; executionMs: number; retried: boolean } | null> {
+  const firstSql = await generateAdHocSqlWithGemini(sanitizedQuestion, clockIso, { fetcher });
+  if (!firstSql) return null;
+  try {
+    const res = await executeScopedLedgerSql(tx, workspaceId, firstSql, []);
+    return { sql: firstSql, rows: res.rows, executionMs: res.executionMs, retried: false };
+  } catch (err: any) {
+    const safeError = String(err?.message ?? 'Syntax or column mismatch').replace(/fw_[a-z_]+/gi, 'internal_view');
+    const secondSql = await generateAdHocSqlWithGemini(sanitizedQuestion, clockIso, {
+      previousError: safeError,
+      fetcher,
+    });
+    if (!secondSql) return null;
+    try {
+      const retryRes = await executeScopedLedgerSql(tx, workspaceId, secondSql, []);
+      return { sql: secondSql, rows: retryRes.rows, executionMs: retryRes.executionMs, retried: true };
+    } catch {
+      return null;
+    }
   }
 }
 
@@ -278,7 +450,9 @@ interface GenericRecordEvent {
   amount: string;
   category: string;
   description: string;
+  tag: string;
   accountName: string;
+  toAccountName: string;
   posting: string;
   reversal?: boolean;
 }
@@ -294,17 +468,24 @@ function normalizeFactsRecords(factsOrStore: any): GenericRecordEvent[] {
     const p = raw.payload ?? raw;
     const posting = p.posting ?? 'posted';
     const isReversal = Boolean(p.reversalOf || raw.reversal);
-    if (posting !== 'posted' || isReversal || p.kind === 'opening') continue;
+    const description = String(p.description || '');
+    if (posting !== 'posted' || isReversal || p.kind === 'opening' || /^\[ĐÃ (?:XÓA|HỦY)\]/i.test(description)) {
+      continue;
+    }
     const amount = String(p.amount?.value ?? p.amount ?? '0');
     const accountId = p.accountId ?? p.account ?? '';
+    const toAccountId = p.toAccountId ?? p.to ?? '';
+    const tagMatch = description.match(/^\[#([^\]]+)\]/);
     rows.push({
       id: raw.id,
       date: p.date,
       kind: p.kind,
       amount,
       category: p.category || 'Chưa phân loại',
-      description: p.description || '',
+      description,
+      tag: String(p.tag ?? tagMatch?.[1] ?? '').trim(),
       accountName: accountMap.get(accountId) ?? accountId,
+      toAccountName: toAccountId ? accountMap.get(toAccountId) ?? toAccountId : '',
       posting,
     });
   }
@@ -316,13 +497,124 @@ export function formatSqlQuerySummary(
   rows: Record<string, unknown>[],
   records: GenericRecordEvent[],
   executionMs: number,
+  factsOrStore?: any,
 ): StructuredQueryResult {
-  const { intent, sql, params, topic, bounds } = compiled;
+  const { intent, sql, params, topic, bounds, targetAccountFilter, explicitMonth } = compiled;
   const matchesTopic = (r: GenericRecordEvent) => {
     if (topic.isAllExpense) return true;
-    const hay = fold(`${r.description} ${r.category}`);
+    if (topic.tag) {
+      const ft = fold(topic.tag);
+      return fold(r.tag) === ft || fold(r.description).includes(`#${ft}`);
+    }
+    const hay = fold(`${r.description} ${r.category} ${r.tag}`);
     return topic.patterns.some((p) => hay.includes(fold(p)));
   };
+
+  if (intent === 'transfer_summary') {
+    const row = rows[0] ?? {};
+    const total = Number(row.total_vnd ?? 0);
+    const count = Number(row.tx_count ?? 0);
+    const targetMonth = explicitMonth?.month ?? bounds.curMonth;
+    const mStart = explicitMonth?.start ?? bounds.curStart;
+    const mEnd = explicitMonth?.end ?? bounds.curEnd;
+    const matched = records
+      .filter((r) => {
+        if (r.kind !== 'transfer' || r.date < mStart || r.date >= mEnd) return false;
+        if (!targetAccountFilter) return true;
+        return fold(`${r.toAccountName} ${r.accountName} ${r.description}`).includes(fold(targetAccountFilter));
+      })
+      .sort((a, b) => b.date.localeCompare(a.date))
+      .slice(0, 15);
+    const targetLabel = targetAccountFilter ? ` sang ${targetAccountFilter}` : '';
+    const summary = count
+      ? `Tháng ${targetMonth} có ${count} giao dịch chuyển tiền${targetLabel} với tổng giá trị ${fmtVnd(total)}.`
+      : `Tháng ${targetMonth} chưa có giao dịch chuyển tiền${targetLabel}.`;
+    return {
+      intent,
+      sql: renderSqlWithPreviewParams(sql, params),
+      params,
+      summary,
+      columns: ['Tháng', 'Đích chuyển tiền', 'Số GD', 'Tổng tiền'],
+      rows: [
+        {
+          Tháng: targetMonth,
+          'Đích chuyển tiền': targetAccountFilter || 'Tất cả ví',
+          'Số GD': count,
+          'Tổng tiền': fmtVnd(total),
+        },
+      ],
+      metrics: [
+        { label: `Chuyển tiền (${targetMonth})`, value: fmtVnd(total), tone: 'info' },
+        { label: 'Số giao dịch', value: `${count} GD`, tone: 'info' },
+      ],
+      matchedTransactions: matched,
+      executionMs,
+      verifiedZeroHallucination: true,
+    };
+  }
+
+  if (intent === 'budget_status') {
+    const row = rows[0] ?? {};
+    const targetMonth = String(row.month ?? explicitMonth?.month ?? bounds.curMonth);
+    const mStart = explicitMonth?.start ?? bounds.curStart;
+    const mEnd = explicitMonth?.end ?? bounds.curEnd;
+    let cats: { category: string; amount: string }[] = [];
+    if (typeof row.categories_json === 'string') {
+      try {
+        cats = JSON.parse(row.categories_json);
+      } catch {}
+    } else if (Array.isArray(row.categories_json)) {
+      cats = row.categories_json;
+    } else {
+      const b = (factsOrStore?.budgets ?? factsOrStore?.monthlyBudgets ?? []).find(
+        (x: any) => (x.payload?.month ?? x.month) === targetMonth,
+      );
+      cats = (b?.payload?.categories ?? b?.categories ?? []) as { category: string; amount: string }[];
+    }
+    const nonDeleted = cats.filter((c) => c.category !== '__DELETED__');
+    const matchedCat = !topic.isAllExpense
+      ? nonDeleted.find((c) => topic.patterns.some((p) => fold(c.category).includes(fold(p))))
+      : undefined;
+    const allocated = matchedCat
+      ? Number(matchedCat.amount)
+      : nonDeleted.reduce((s, c) => s + Number(c.amount ?? 0), 0);
+    const spentFromTx = matchedCat
+      ? records
+          .filter((r) => r.kind === 'expense' && r.date >= mStart && r.date < mEnd && fold(r.category) === fold(matchedCat.category))
+          .reduce((s, r) => s + Number(r.amount), 0)
+      : Number(row.spent_vnd ?? 0);
+    const remaining = allocated - spentFromTx;
+    const scopeLabel = matchedCat ? `danh mục ${matchedCat.category}` : 'tổng ngân sách tháng';
+    const summary = nonDeleted.length
+      ? `Ngân sách ${targetMonth} (${scopeLabel}): đã phân bổ ${fmtVnd(allocated)}, đã chi ${fmtVnd(spentFromTx)}, ${remaining >= 0 ? `còn lại ${fmtVnd(remaining)}` : `vượt ${fmtVnd(Math.abs(remaining))}`}.`
+      : `Tháng ${targetMonth} chưa thiết lập ngân sách.`;
+    return {
+      intent,
+      sql: renderSqlWithPreviewParams(sql, params),
+      params,
+      summary,
+      columns: ['Tháng', 'Phạm vi', 'Phân bổ', 'Đã chi', 'Còn lại'],
+      rows: [
+        {
+          Tháng: targetMonth,
+          'Phạm vi': matchedCat ? matchedCat.category : 'Toàn tháng',
+          'Phân bổ': fmtVnd(allocated),
+          'Đã chi': fmtVnd(spentFromTx),
+          'Còn lại': fmtVnd(remaining),
+        },
+      ],
+      metrics: [
+        { label: `Ngân sách ${targetMonth}`, value: fmtVnd(allocated), tone: 'info' },
+        { label: 'Đã chi', value: fmtVnd(spentFromTx), tone: 'warning' },
+        { label: 'Còn lại', value: fmtVnd(remaining), tone: remaining >= 0 ? 'positive' : 'risk' },
+      ],
+      matchedTransactions: records
+        .filter((r) => r.kind === 'expense' && r.date >= mStart && r.date < mEnd)
+        .slice(0, 12),
+      executionMs,
+      verifiedZeroHallucination: true,
+    };
+  }
 
   if (intent === 'mom_compare') {
     const row = rows[0] ?? {};
@@ -493,15 +785,56 @@ export function executeQueryOnFacts(factsOrStore: any, question: string, clockIs
   const started = performance.now();
   const compiled = compileStructuredQuery(question, clockIso);
   const records = normalizeFactsRecords(factsOrStore);
-  const { intent, topic, bounds } = compiled;
+  const { intent, topic, bounds, targetAccountFilter, explicitMonth } = compiled;
   const matchesTopic = (r: GenericRecordEvent) => {
     if (topic.isAllExpense) return true;
-    const hay = fold(`${r.description} ${r.category}`);
+    if (topic.tag) {
+      const ft = fold(topic.tag);
+      return fold(r.tag) === ft || fold(r.description).includes(`#${ft}`);
+    }
+    const hay = fold(`${r.description} ${r.category} ${r.tag}`);
     return topic.patterns.some((p) => hay.includes(fold(p)));
   };
 
   let rows: Record<string, unknown>[] = [];
-  if (intent === 'mom_compare') {
+  if (intent === 'transfer_summary') {
+    const mStart = explicitMonth?.start ?? bounds.curStart;
+    const mEnd = explicitMonth?.end ?? bounds.curEnd;
+    const matched = records.filter((r) => {
+      if (r.kind !== 'transfer' || r.date < mStart || r.date >= mEnd) return false;
+      if (!targetAccountFilter) return true;
+      return fold(`${r.toAccountName} ${r.accountName} ${r.description}`).includes(fold(targetAccountFilter));
+    });
+    rows = [
+      {
+        tx_count: matched.length,
+        total_vnd: String(matched.reduce((s, r) => s + Number(r.amount), 0)),
+        target_account: targetAccountFilter ?? '',
+      },
+    ];
+  } else if (intent === 'budget_status') {
+    const mMonth = explicitMonth?.month ?? bounds.curMonth;
+    const mStart = explicitMonth?.start ?? bounds.curStart;
+    const mEnd = explicitMonth?.end ?? bounds.curEnd;
+    const b = (factsOrStore?.budgets ?? factsOrStore?.monthlyBudgets ?? []).find(
+      (x: any) => (x.payload?.month ?? x.month) === mMonth,
+    );
+    const bp = b?.payload ?? b;
+    const spent = records
+      .filter((r) => r.kind === 'expense' && r.date >= mStart && r.date < mEnd)
+      .reduce((s, r) => s + Number(r.amount), 0);
+    rows = bp
+      ? [
+          {
+            month: mMonth,
+            income_vnd: String(bp.income ?? '0'),
+            reserve_vnd: String(bp.reserve ?? '0'),
+            categories_json: JSON.stringify(bp.categories ?? []),
+            spent_vnd: String(spent),
+          },
+        ]
+      : [];
+  } else if (intent === 'mom_compare') {
     const curRows = records.filter((r) => r.kind === 'expense' && r.date >= bounds.curStart && r.date < bounds.curEnd && matchesTopic(r));
     const prevRows = records.filter((r) => r.kind === 'expense' && r.date >= bounds.prevStart && r.date < bounds.prevEnd && matchesTopic(r));
     rows = [
@@ -540,7 +873,7 @@ export function executeQueryOnFacts(factsOrStore: any, question: string, clockIs
       },
     ];
   }
-  return formatSqlQuerySummary(compiled, rows, records, Math.max(1, Math.round(performance.now() - started)));
+  return formatSqlQuerySummary(compiled, rows, records, Math.max(1, Math.round(performance.now() - started)), factsOrStore);
 }
 
 export async function runTextToSqlQuery(
@@ -553,5 +886,5 @@ export async function runTextToSqlQuery(
   const compiled = compileStructuredQuery(question, clockIso);
   const records = normalizeFactsRecords(factsPayload);
   const { rows, executionMs } = await executeScopedLedgerSql(tx, workspaceId, compiled.sql, compiled.params);
-  return formatSqlQuerySummary(compiled, rows, records, executionMs);
+  return formatSqlQuerySummary(compiled, rows, records, executionMs, factsPayload);
 }
