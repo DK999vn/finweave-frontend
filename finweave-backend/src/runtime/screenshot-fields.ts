@@ -276,6 +276,45 @@ function repairReceiptDates(input:string):string {
   .replace(/\b(\d{2})[1lIt](\d{2})\/(\d{4})\b/g,'$1/$2/$3');
 }
 
+const RETAIL_OCR_REPLACEMENTS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/Lavie\s*\+\s*Ki(?:6rn|em|ềm)\s+N(?:ddc|udc|ước)\s+kho[aåáảãạăắằẳẵặâấầẩẫậ]ng\s+chai\s+5L/giu, 'Lavie+Kiềm Nước khoáng chai 5L'],
+  [/Vietcoco\s+N(?:udc|ddc|ước)\s+d(?:ita|ừa|ua)\s+t(?:utai|ươi|uoi)\s+h[oöộơờởỡợ]p\s+330ml/giu, 'Vietcoco Nước dừa tươi hộp 330ml'],
+  [/FJM\s+Tr[aåàá]\s+th[aåá]i/giu, 'FJM Trà thái'],
+  [/COOL\s+AIR\s+KCS\s+b(?:oc|ạc|ac)\s+h(?:d|à|a)\s+khuynh\s+di(?:ep|ệp)/giu, 'COOL AIR KCS bạc hà khuynh diệp'],
+  [/FJM\s+Tr[aåàá]\s+b(?:i|í)\s+dao\s+su(?:ang|ơng)\s+s[aåá]o\s+h(?:qt|ạt|at)\s+chia/giu, 'FJM Trà bí đao sương sáo hạt chia'],
+  [/(?<![\p{L}\d])(?:B[aáå]nh\s+)?quy\s+nh[aåâ]n\s+socola(?![\p{L}\d])/giu, 'Bánh quy nhân socola'],
+  [/(?<![\p{L}\d])Ki6rn(?![\p{L}\d])/giu, 'Kiềm'],
+  [/(?<![\p{L}\d])(?:Nddc|Nudc)(?![\p{L}\d])/giu, 'Nước'],
+  [/(?<![\p{L}\d])khoång(?![\p{L}\d])/giu, 'khoáng'],
+  [/(?<![\p{L}\d])dita(?![\p{L}\d])/giu, 'dừa'],
+  [/(?<![\p{L}\d])tutai(?![\p{L}\d])/giu, 'tươi'],
+  [/(?<![\p{L}\d])höp(?![\p{L}\d])/giu, 'hộp'],
+  [/(?<![\p{L}\d])Trå(?![\p{L}\d])/gu, 'Trà'],
+  [/(?<![\p{L}\d])trå(?![\p{L}\d])/gu, 'trà'],
+  [/(?<![\p{L}\d])thåi(?![\p{L}\d])/giu, 'thái'],
+  [/(?<![\p{L}\d])boc\s+hd(?![\p{L}\d])/giu, 'bạc hà'],
+  [/(?<![\p{L}\d])khuynh\s+diep(?![\p{L}\d])/giu, 'khuynh diệp'],
+  [/(?<![\p{L}\d])bi\s+dao(?![\p{L}\d])/giu, 'bí đao'],
+  [/(?<![\p{L}\d])suang\s+såo(?![\p{L}\d])/giu, 'sương sáo'],
+  [/(?<![\p{L}\d])hqt\s+chia(?![\p{L}\d])/giu, 'hạt chia'],
+  [/(?<![\p{L}\d])nhån(?![\p{L}\d])/giu, 'nhân'],
+];
+
+export function cleanRetailItemName(raw:string):string {
+ let cleaned=raw
+  .replace(/_/g,' ')
+  .replace(/\b\d+(?:\.\d{2})?\s*(?:CHA|HOP|CH|H|G|KG|CAI|GOI)\b.*$/i,'')
+  .replace(/\b\d{1,3}(?:[.,]\d{3})+\b.*$/,'')
+  .replace(/\bT\s*\d+\b/gi,'')
+  .replace(/\s+\d{3,6}$/,'')
+  .replace(/\s+/g,' ')
+  .trim();
+ for(const [pattern,replacement]of RETAIL_OCR_REPLACEMENTS){
+  cleaned=cleaned.replace(pattern,replacement);
+ }
+ return cleaned.replace(/\s+\d{3,6}$/,'').replace(/\s+/g,' ').trim();
+}
+
 function tryParseRetailReceipt(text:string,context?:{startDate:string;endDate:string}):ScreenshotRow[]|null {
  const repaired=repairReceiptDates(text);
  const n=fold(repaired);
@@ -364,13 +403,7 @@ function tryParseRetailReceipt(text:string,context?:{startDate:string;endDate:st
  for(const line of lines){
   const m=line.match(/^\d{5,7}\s+(.+)$/);
   if(!m)continue;
-  const cleaned=m[1]
-   .replace(/_/g,' ')
-   .replace(/\b\d+(?:\.\d{2})?\s*(?:CHA|HOP|CH|H|G|KG|CAI|GOI)\b.*$/i,'')
-   .replace(/\b\d{1,3}(?:[.,]\d{3})+\b.*$/,'')
-   .replace(/\bT\s*\d+\b/gi,'')
-   .replace(/\s+/g,' ')
-   .trim();
+  const cleaned=cleanRetailItemName(m[1]);
   if(cleaned.length>=3)itemNames.push(cleaned);
  }
 

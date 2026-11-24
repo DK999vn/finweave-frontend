@@ -736,52 +736,17 @@ export async function confirmAiToolCall(params: {
 
   if (proposal.name === 'delete_transaction') {
     const ev = store.events.find((e) => e.id === String(editedArgs.eventId || ''));
-    if (!ev) throw new Error('Không tìm thấy giao dịch để hủy.');
-    const cancelReason = cleanText(editedArgs.reason, 'Hủy giao dịch qua AI Agent', 240);
-    if (ev.posting === 'posted' && ev.kind === 'expense') {
-      await perform({
-        kind: 'event',
-        key,
-        version: store.version,
-        data: {
-          kind: 'refund',
-          account: ev.account,
-          origin: ev.id,
-          amount: ev.amount,
-          date: today,
-          description: cleanText(`[HOÀN TÁC/HỦY] ${ev.description}`, 'Hoàn tác giao dịch qua AI', 80),
-          category: cleanText(ev.category, 'Khác', 80),
-          posting: 'posted',
-        },
-      });
-    } else if (ev.posting === 'posted' && ev.kind === 'income') {
-      await perform({
-        kind: 'event',
-        key,
-        version: store.version,
-        data: {
-          kind: 'expense',
-          account: ev.account,
-          amount: ev.amount,
-          date: today,
-          description: cleanText(`[HOÀN TÁC/HỦY] ${ev.description}`, 'Hoàn tác giao dịch qua AI', 80),
-          category: cleanText(ev.category, 'Khác', 80),
-          posting: 'posted',
-        },
-      });
-    } else {
-      await perform({
-        kind: 'correct',
-        key,
-        version: store.version,
-        data: {
-          id: ev.id,
-          amount: ev.amount,
-          description: cleanText(`[ĐÃ HỦY] ${ev.description}`, 'Hủy bản nháp qua AI', 80),
-          reason: cancelReason,
-        },
-      });
-    }
+    if (!ev) throw new Error('Không tìm thấy giao dịch để xóa.');
+    const cancelReason = cleanText(editedArgs.reason, 'Xóa giao dịch qua AI Agent', 240);
+    await perform({
+      kind: 'deleteEvent',
+      key,
+      version: store.version,
+      data: {
+        id: ev.id,
+        reason: cancelReason,
+      },
+    });
     return { executed: true, toolName: proposal.name };
   }
 
