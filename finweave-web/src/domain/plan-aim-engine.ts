@@ -368,6 +368,40 @@ function summarizeLedgerSnapshot(storeOrFacts: any, clockIso: string) {
   };
 }
 
+export function syncWorkbookActualsFromLedger(
+  workbook: PlanAimWorkbook,
+  storeOrFacts: any,
+  clockIso: string,
+): PlanAimWorkbook {
+  const fresh = buildWorkbookFromLedger(storeOrFacts, clockIso, null);
+  const items = workbook.goalsSheet.items.map((item) => {
+    const itemNorm = fold(item.label).trim();
+    const matched =
+      fresh.goalsSheet.items.find((x) => {
+        if (x.group !== item.group) return false;
+        if (item.group === 'expense') return fold(x.label).trim() === itemNorm;
+        return x.id === item.id || fold(x.label).trim() === itemNorm;
+      }) ?? null;
+    return matched ? { ...item, actual: matched.actual } : item;
+  });
+  for (const fx of fresh.goalsSheet.items) {
+    if (fx.group !== 'expense' || fx.actual <= 0) continue;
+    const norm = fold(fx.label).trim();
+    if (!items.some((it) => it.group === 'expense' && fold(it.label).trim() === norm)) {
+      items.push({ ...fx, id: `sync-${norm.replace(/[^a-z0-9]+/g, '-')}` });
+    }
+  }
+  return {
+    ...workbook,
+    goalsSheet: {
+      ...workbook.goalsSheet,
+      periodLabel: fresh.goalsSheet.periodLabel,
+      startingBalanceActual: fresh.goalsSheet.startingBalanceActual,
+      items,
+    },
+  };
+}
+
 export function buildWorkbookFromLedger(
   storeOrFacts: any,
   clockIso: string,

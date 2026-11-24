@@ -1,5 +1,5 @@
 import Decimal from 'decimal.js';
-import type {Goal,Period,Store} from './model';
+import type {Event,Goal,Period,PlanItem,Store} from './model';
 import {D,accountAvailable,day,goalSummary,occurrences,periodPreset,planSummary,snapshot,sum} from './selectors';
 
 export const cleanAssetName=(name:string)=>name==='DEMO-A'?'Cổ phiếu':name.replace(/DEMO(?:-VN)?/gi,'').replace(/mẫu/gi,'').trim();
@@ -91,5 +91,20 @@ export function projectGoal(s:Store,goal:Goal){
   progress:Decimal.min(100,D(funded).div(goal.target).mul(100)).toNumber(),
   projectedProgress:Decimal.min(100,total.div(goal.target).mul(100)).toNumber(),
   extraContributions:schedule?Decimal.max(0,D(goal.target).minus(total)).div(schedule.amount).ceil().toNumber():null};
+}
+
+/** Find unlinked posted transactions matching a PlanItem by kind, account, holding, and date window. */
+export function matchingPlanCandidates(s:Store,item:PlanItem):Event[]{
+ return s.events.filter(e=>
+  e.posting==='posted'&&
+  !e.reversal&&
+  !e.plan&&
+  !e.description.startsWith('[ĐÃ XÓA]')&&
+  e.account===item.account&&
+  (item.kind!=='investment'||e.holding===item.holding)&&
+  e.date>=item.date&&
+  e.date<=item.end&&
+  e.kind===item.kind
+ );
 }
 

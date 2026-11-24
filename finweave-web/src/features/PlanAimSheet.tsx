@@ -13,11 +13,14 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useApp } from '../app/context';
+import type { Command } from '../domain/model';
 import { dataMode } from '../services/api';
+import { previewAction } from '../services/presentation';
 import {
   buildWorkbookFromLedger,
   evaluateWorkbookFormulas,
   fmtVnd,
+  syncWorkbookActualsFromLedger,
   type PlanAimGoalItem,
   type PlanAimSheetKey,
   type PlanAimWorkbook,
@@ -29,7 +32,7 @@ import {
 } from '../services/plan-aim';
 import { PlanAimCharts } from '../components/PlanAimCharts';
 import { Subtabs } from '../components/Subtabs';
-import { Badge, Button } from '../components/ui';
+import { Badge, Button, Modal } from '../components/ui';
 import { planTabs } from './MonthlyBudget';
 import './plan-aim-sheet.css';
 
@@ -46,7 +49,7 @@ function safeNum(val: string, fallback = 0): number {
 }
 
 export function PlanAimSheet() {
-  const { store, location, masked, setToast } = useApp();
+  const { store, location, masked, perform, setToast } = useApp();
   const navigate = useNavigate();
 
   const [activeSheet, setActiveSheet] = useState<PlanAimSheetKey>('goals');
@@ -56,6 +59,10 @@ export function PlanAimSheet() {
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [persistedMsg, setPersistedMsg] = useState('');
+  const [liveSync, setLiveSync] = useState(true);
+  const [applyOpen, setApplyOpen] = useState(false);
+  const [applyingBudget, setApplyingBudget] = useState(false);
+  const [applyError, setApplyError] = useState('');
 
   const clockIso = store?.clock || new Date().toISOString();
 
@@ -87,10 +94,16 @@ export function PlanAimSheet() {
     };
   }, [Boolean(store)]);
 
-  const evaluated = useMemo(() => {
+  const displayWorkbook = useMemo(() => {
     if (!workbook) return null;
-    return evaluateWorkbookFormulas(workbook);
-  }, [workbook]);
+    if (!liveSync || !store) return workbook;
+    return syncWorkbookActualsFromLedger(workbook, store, clockIso);
+  }, [workbook, liveSync, store, clockIso]);
+
+  const evaluated = useMemo(() => {
+    if (!displayWorkbook) return null;
+    return evaluateWorkbookFormulas(displayWorkbook);
+  }, [displayWorkbook]);
 
   const activeCell = useMemo(() => {
     if (!evaluated) return null;
@@ -104,13 +117,14 @@ export function PlanAimSheet() {
   const moneyText = (v: number) => (masked ? '•••••• ₫' : fmtVnd(v));
 
   const handleSave = async () => {
-    if (!workbook || saving) return;
+    const targetWb = displayWorkbook ?? workbook;
+    if (!targetWb || saving) return;
     setSaving(true);
     try {
       const saved = await savePlanAimWorkbook({
         mode: dataMode === 'backend' ? 'backend' : 'synthetic_mock',
         workspaceId: null,
-        workbook,
+        workbook: targetWb,
       });
       setWorkbook(saved.workbook);
       setDirty(false);
@@ -125,17 +139,30 @@ export function PlanAimSheet() {
 
   const handleSyncFromLedger = () => {
     if (!store) return;
-    const fresh = buildWorkbookFromLedger(store, clockIso, null);
-    if (workbook?.activeGoalPlan) {
-      fresh.activeGoalPlan = workbook.activeGoalPlan;
-    }
-    setWorkbook(fresh);
+    const base = workbook ? syncWorkbookActualsFromLedger(workbook, store, clockIso) : buildWorkbookFromLedger(store, clockIso, null);
+    setLiveSync(true);
+    setWorkbook(base);
     setDirty(true);
-    setPersistedMsg('Đã đồng bộ số liệu mới từ sổ cái (chưa lưu)');
+    setPersistedMsg(`Đã đồng bộ số liệu mới từ sổ cái v${store.version} (chưa lưu)`);
   };
 
-  const mutateWorkbook = (updater: (prev: PlanAimWorkbook) => PlanAimWorkbook) => {
-    setWorkbook((prev) => (prev ? updater(prev) : prev));
+  const handleToggleLiveSync = () => {
+    if (liveSync && displayWorkbook) {
+      setWorkbook(displayWorkbook);
+      setLiveSync(false);
+      setPersistedMsg('Đã đóng băng snapshot Actual để chỉnh tay');
+    } else {
+      setLiveSync(true);
+      setPersistedMsg(store ? `Actual đồng bộ trực tiếp sổ cái v${store.version}` : 'Bật Live-Sync Actual');
+    }
+  };
+
+  const mutateWorkbook = (updater: (prev: PlanAimWorkbook) => PlanAimWorkbook, freezeActual = false) => {
+    setWorkbook((prev) => {
+      const base = freezeActual && prev && store && liveSync ? syncWorkbookActualsFromLedger(prev, store, clockIso) : prev;
+      return base ? updater(base) : base;
+    });
+    if (freezeActual) setLiveSync(false);
     setDirty(true);
   };
 
@@ -144,20 +171,23 @@ export function PlanAimSheet() {
     field: 'label' | 'goal' | 'actual',
     rawVal: string,
   ) => {
-    mutateWorkbook((prev) => ({
-      ...prev,
-      goalsSheet: {
-        ...prev.goalsSheet,
-        items: prev.goalsSheet.items.map((it) =>
-          it.id !== id
-            ? it
-            : {
-                ...it,
-                [field]: field === 'label' ? rawVal : Math.max(0, Math.round(safeNum(rawVal))),
-              },
-        ),
-      },
-    }));
+    mutateWorkbook(
+      (prev) => ({
+        ...prev,
+        goalsSheet: {
+          ...prev.goalsSheet,
+          items: prev.goalsSheet.items.map((it) =>
+            it.id !== id
+              ? it
+              : {
+                  ...it,
+                  [field]: field === 'label' ? rawVal : Math.max(0, Math.round(safeNum(rawVal))),
+                },
+          ),
+        },
+      }),
+      field === 'actual',
+    );
   };
 
   const addGoalRow = (group: PlanAimGoalItem['group']) => {
@@ -189,7 +219,54 @@ export function PlanAimSheet() {
     }));
   };
 
-  if (!store || loading || !workbook || !evaluated) {
+  const activeAccountIds = (store?.accounts ?? []).filter((a) => !a.archived).map((a) => a.id);
+  const targetMonth = clockIso.slice(0, 7);
+  const applyCategories = useMemo(() => {
+    if (!displayWorkbook) return [];
+    const seen = new Set<string>();
+    const out: { category: string; amount: string }[] = [];
+    for (const it of displayWorkbook.goalsSheet.items) {
+      if (it.group !== 'expense') continue;
+      const cat = it.label.trim().slice(0, 80);
+      const norm = cat.normalize('NFC').toLocaleLowerCase('vi');
+      if (!cat || seen.has(norm)) continue;
+      seen.add(norm);
+      out.push({ category: cat, amount: String(Math.max(0, Math.round(it.goal))) });
+    }
+    return out.length ? out : [{ category: 'Khác', amount: '0' }];
+  }, [displayWorkbook]);
+
+  const handleApplyToBudget = async () => {
+    if (!store || !evaluated || applyingBudget || masked || !activeAccountIds.length) return;
+    setApplyingBudget(true);
+    setApplyError('');
+    try {
+      const cmd: Command = {
+        kind: 'monthlyBudget',
+        data: {
+          payload: JSON.stringify({
+            month: targetMonth,
+            accountIds: activeAccountIds,
+            income: String(Math.max(0, Math.round(evaluated.goals.incomeGoal))),
+            reserve: String(Math.max(0, Math.round(evaluated.goals.savingsGoal))),
+            categories: applyCategories,
+          }),
+        },
+        key: crypto.randomUUID(),
+        version: store.version,
+      };
+      await previewAction(cmd, store);
+      await perform(cmd);
+      setApplyOpen(false);
+      setToast(`Đã áp dụng kế hoạch Sheet 1 sang Ngân sách tháng ${targetMonth.split('-').reverse().join('/')}.`);
+    } catch (e: any) {
+      setApplyError(e?.message || 'Không áp dụng được sang Ngân sách tháng.');
+    } finally {
+      setApplyingBudget(false);
+    }
+  };
+
+  if (!store || loading || !workbook || !displayWorkbook || !evaluated) {
     return (
       <div className="stack">
         <div className="page-heading">
@@ -209,18 +286,24 @@ export function PlanAimSheet() {
       <div className="page-heading">
         <div>
           <div className="eyebrow">HÀNH TRÌNH: AI HỎI ĐÁP → AI TẠO PLAN &amp; AIM → XEM BẢNG TÍNH</div>
-          <h1>{workbook.title}</h1>
+          <h1>{displayWorkbook.title}</h1>
         </div>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <Button onClick={() => navigate('/ai' + location.search)}>
             <ArrowLeft size={16} />
             Quay lại Trợ lý AI
           </Button>
+          <Button onClick={handleToggleLiveSync}>
+            {liveSync ? 'Đóng băng Actual' : 'Bật Live-Sync Actual'}
+          </Button>
+          <Button disabled={masked || !activeAccountIds.length} onClick={() => { setApplyError(''); setApplyOpen(true); }}>
+            Áp dụng sang Ngân sách tháng
+          </Button>
           <Button onClick={handleSyncFromLedger}>
             <RefreshCw size={15} />
             Đồng bộ từ Sổ cái
           </Button>
-          <Button onClick={() => downloadWorkbookCsv(workbook, evaluated)}>
+          <Button onClick={() => downloadWorkbookCsv(displayWorkbook, evaluated)}>
             <Download size={15} />
             Xuất Excel (.csv)
           </Button>
@@ -240,10 +323,13 @@ export function PlanAimSheet() {
             <strong>Excel &amp; Sheet Financial Workbook</strong>
             <div className="meta muted">{persistedMsg} · Tất cả ô xám/xanh có thể sửa trực tiếp để tính lại công thức &amp; biểu đồ theo thời gian thực.</div>
           </div>
-          {workbook.activeGoalPlan && (
+          <Badge tone={liveSync ? 'planned' : 'warning'}>
+            {liveSync ? `Actual đồng bộ trực tiếp sổ cái v${store.version}` : 'Đã đóng băng snapshot Actual'}
+          </Badge>
+          {displayWorkbook.activeGoalPlan && (
             <span className="pa-ribbon-badge">
               <Sparkles size={13} />
-              Mục tiêu AI: {workbook.activeGoalPlan.goalName} ({moneyText(workbook.activeGoalPlan.targetVnd)})
+              Mục tiêu AI: {displayWorkbook.activeGoalPlan.goalName} ({moneyText(displayWorkbook.activeGoalPlan.targetVnd)})
             </span>
           )}
         </div>
@@ -337,7 +423,7 @@ export function PlanAimSheet() {
                       aria-label="Số dư đầu kỳ mục tiêu"
                       className="pa-cell-input pa-num-cell"
                       disabled={masked}
-                      value={masked ? '•••' : workbook.goalsSheet.startingBalanceGoal}
+                      value={masked ? '•••' : displayWorkbook.goalsSheet.startingBalanceGoal}
                       onChange={(e) =>
                         mutateWorkbook((prev) => ({
                           ...prev,
@@ -351,16 +437,19 @@ export function PlanAimSheet() {
                       aria-label="Số dư đầu kỳ thực tế"
                       className="pa-cell-input pa-num-cell"
                       disabled={masked}
-                      value={masked ? '•••' : workbook.goalsSheet.startingBalanceActual}
+                      value={masked ? '•••' : displayWorkbook.goalsSheet.startingBalanceActual}
                       onChange={(e) =>
-                        mutateWorkbook((prev) => ({
-                          ...prev,
-                          goalsSheet: { ...prev.goalsSheet, startingBalanceActual: safeNum(e.target.value) },
-                        }))
+                        mutateWorkbook(
+                          (prev) => ({
+                            ...prev,
+                            goalsSheet: { ...prev.goalsSheet, startingBalanceActual: safeNum(e.target.value) },
+                          }),
+                          true,
+                        )
                       }
                     />
                   </td>
-                  <td className="pa-num-cell">{moneyText(workbook.goalsSheet.startingBalanceActual - workbook.goalsSheet.startingBalanceGoal)}</td>
+                  <td className="pa-num-cell">{moneyText(displayWorkbook.goalsSheet.startingBalanceActual - displayWorkbook.goalsSheet.startingBalanceGoal)}</td>
                   <td className="pa-num-cell">100%</td>
                   <td />
                 </tr>
@@ -918,8 +1007,38 @@ export function PlanAimSheet() {
             </table>
           </div>
 
-          <PlanAimCharts sheet="whatIf" evaluated={evaluated} goalPlan={workbook.activeGoalPlan} masked={masked} />
+          <PlanAimCharts sheet="whatIf" evaluated={evaluated} goalPlan={displayWorkbook.activeGoalPlan} masked={masked} />
         </div>
+      )}
+
+      {applyOpen && (
+        <Modal
+          open
+          lockClose={applyingBudget}
+          title={`Áp dụng Sheet 1 sang Ngân sách tháng ${targetMonth.split('-').reverse().join('/')}`}
+          onClose={applyingBudget ? () => {} : () => setApplyOpen(false)}
+        >
+          <div className="stack">
+            <p className="small muted">
+              Đẩy mục tiêu thu nhập ({moneyText(evaluated.goals.incomeGoal)}), mức dành mục tiêu ({moneyText(evaluated.goals.savingsGoal)}) và {applyCategories.length} hạng mục chi từ Sheet 1 sang Ngân sách tháng. Không tạo giao dịch thực tế.
+            </p>
+            <div className="budget-lines">
+              {applyCategories.map((c) => (
+                <div className="row between" key={c.category}>
+                  <span>{c.category}</span>
+                  <strong>{moneyText(Number(c.amount))}</strong>
+                </div>
+              ))}
+            </div>
+            {applyError && <p role="alert" className="notice error">{applyError}</p>}
+            <div className="dialog-footer">
+              <Button disabled={applyingBudget} onClick={() => setApplyOpen(false)}>Hủy</Button>
+              <Button variant="primary" disabled={applyingBudget || masked} onClick={() => void handleApplyToBudget()}>
+                {applyingBudget ? 'Đang áp dụng…' : 'Xác nhận áp dụng ngân sách'}
+              </Button>
+            </div>
+          </div>
+        </Modal>
       )}
     </div>
   );
