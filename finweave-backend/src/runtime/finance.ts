@@ -240,8 +240,24 @@ export async function financeOperation(tx: Tx, config: Config, a: Actor, req: En
             let after: any;
             try { if (['createAccount', 'archiveAccount'].includes(probe.operationId)) await workspaceOperation(tx, config, a, probe, true); else if (businessMutations.includes(probe.operationId)) await applyBusiness(tx, a, w, probe); else await applyFinance(tx, a, w, probe); await tx.query('SET CONSTRAINTS ALL IMMEDIATE'); after = await snapshot(tx, (await tx.one('SELECT * FROM fw_finance.workspaces WHERE id=$1', [w.id]))!, a.now); } finally { await tx.query('ROLLBACK TO SAVEPOINT preview_effect'); await tx.query('RELEASE SAVEPOINT preview_effect'); }
             const id = token(), expiresAt = new Date(a.now + 5 * 60000).toISOString(), digest = previewDigest(i.operationId, i.input, w.version, i.expectedObjectVersions);
+            const warnings: string[] = businessMutations.includes(i.operationId) ? ['Plan/Goal changes preserve actual cash; referenced Plan/Goal versions identify the proposed changes.'] : [];
+            if (i.operationId === 'createEvent' && i.input?.posting !== 'draft' && i.input?.accountId && i.input?.kind && i.input?.amount?.value && /^\d{4}-\d{2}-\d{2}$/.test(String(i.input?.date ?? ''))) {
+                const dup = await tx.one(
+                    `SELECT id FROM fw_finance.event_heads
+                     WHERE workspace_id = $1
+                       AND payload->>'posting' = 'posted'
+                       AND COALESCE(payload->>'reconciliation', 'clear') <> 'reversed'
+                       AND payload->>'accountId' = $2
+                       AND payload->>'kind' = $3
+                       AND payload->'amount'->>'value' = $4
+                       AND ABS((payload->>'date')::date - ($5)::date) <= 1
+                     LIMIT 1`,
+                    [w.id, i.input.accountId, i.input.kind, String(i.input.amount.value), String(i.input.date)],
+                );
+                if (dup) warnings.push('Phát hiện giao dịch tương tự đã có trong sổ (nghi trùng hóa đơn/ảnh OCR). Kiểm tra trước khi xác nhận.');
+            }
             await tx.query('INSERT INTO fw_finance.previews VALUES($1,$2,$3,$4,$5,$6,$7)', [w.id, id, a.identity.id, w.version, digest, expiresAt, i]);
-            return { data: { previewToken: id, operationId: i.operationId, workspaceVersion: w.version, expiresAt, before, after, warnings: businessMutations.includes(i.operationId) ? ['Plan/Goal changes preserve actual cash; referenced Plan/Goal versions identify the proposed changes.'] : [], classification: businessMutations.includes(i.operationId) ? 'planned' : 'actual' }, version: w.version };
+            return { data: { previewToken: id, operationId: i.operationId, workspaceVersion: w.version, expiresAt, before, after, warnings, classification: businessMutations.includes(i.operationId) ? 'planned' : 'actual' }, version: w.version };
         });
         if (op === 'previewHolding') return await command(tx, config, a.identity.id, req, w.version, async () => {
             await checkVersions(tx, w.id, req.mutation!.expectedObjectVersions); const c = await catalog(tx, i.catalogId, i.kind); quantity(i.quantity, c.payload.unit, i.kind); if (i.date < w.tracking_start || i.kind === 'gold' && !i.profileConfirmed) fail('UNIT_INCOMPATIBLE'); if (i.existingId) { const h = await object(tx, w.id, 'holdings', i.existingId); if (req.mutation!.expectedObjectVersions[h.id] !== h.version) fail('VERSION_CONFLICT', 409); if (h.payload.kind !== i.kind || i.kind !== 'gold' && h.payload.catalogId !== c.id && !(h.payload.catalogId === 'manual-stock' && c.id.startsWith('stock-'))) fail('UNIT_INCOMPATIBLE'); }

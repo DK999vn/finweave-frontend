@@ -101,7 +101,7 @@ export function ActionForm({spec,onClose}:{spec:ActionSpec;onClose:()=>void}){
   </form>:<div className="planning-review" ref={previewFocus} tabIndex={-1}>
    {planning&&previewBase&&proposal&&command?<><p className="planning-preview-label">Xem lại dự tính trước khi lưu.</p><PlanningPreview before={previewBase} after={proposal} command={command}/></>:<>
     <Evidence>Preview theo snapshot v{result?.version}. Chưa ghi thay đổi.</Evidence>
-    {result?.note&&<p className="notice info">{result.note}</p>}
+    {result?.note&&<p role="status" className={/nghi trùng|cảnh báo/i.test(result.note)?'notice warning':'notice info'}>{result.note}</p>}
     <div className="table-wrap" style={{marginTop:16}}><table><caption className="sr-only">Tác động trước và sau xác nhận, VND</caption><thead><tr><th>Chỉ tiêu (VND)</th><th className="num">Trước</th><th className="num">Sau</th></tr></thead><tbody>{(['cash','assets','income','net'] as const).map((k,i)=><tr key={k}><td>{['Tiền hiện có','Tổng tài sản','Thu nhập','Chi tiêu'][i]}</td><td className="num"><MoneyValue value={result?.before[k]??null}/></td><td className="num"><MoneyValue value={result?.after[k]??null}/></td></tr>)}</tbody></table></div>
    </>}
    {error&&<div className="notice error" role="alert"><p>{error}</p>{uncertain?<><p>Chưa xác định được kết quả lưu. Thử lại cùng yêu cầu để kiểm tra.</p><Button disabled={busy} onClick={confirm}>Thử lại</Button></>:<Button onClick={()=>{refetch();back();}}>Cập nhật dữ liệu & tính lại</Button>}</div>}
