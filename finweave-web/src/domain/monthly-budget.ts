@@ -1,7 +1,19 @@
 import type {Store,MonthlyBudget} from './model';
 import {D,day,eligible,occurrences,plannedRows,snapshot,sum,goalSummary} from './selectors';
+import {extractTagFromDescription} from './tag-rules';
 export function monthBounds(month:string){const [y,m]=month.split('-').map(Number);return {start:month+'-01',end:new Date(Date.UTC(y,m,1)).toISOString().slice(0,10)};}
 export const budgetCategoryOf=(s:Store,e:Store['events'][number])=>e.kind==='refund'?s.events.find(x=>x.id===e.origin)?.category??e.category:e.category;
+export function tagExpenseBreakdown(events:Store['events']):{tag:string;amount:string;count:number}[]{
+ const map=new Map<string,{total:ReturnType<typeof D>;count:number}>();
+ for(const e of events){
+  if(!eligible(e)||e.reversal||e.kind!=='expense'||e.description.startsWith('[ĐÃ XÓA]'))continue;
+  const tag=extractTagFromDescription(e.description);
+  if(!tag)continue;
+  const prev=map.get(tag);
+  map.set(tag,{total:prev?prev.total.plus(e.amount):D(e.amount),count:(prev?.count??0)+1});
+ }
+ return [...map.entries()].map(([tag,v])=>({tag,amount:v.total.toFixed(0),count:v.count})).sort((a,b)=>D(b.amount).cmp(a.amount));
+}
 const positive=(n:string)=>D(n).gt(0)?n:'0';
 /** One category envelope across the saved account scope; schedules are covered, never added twice. */
 export function monthlyBudget(s:Store,b:MonthlyBudget){
@@ -27,7 +39,7 @@ export function monthlyBudget(s:Store,b:MonthlyBudget){
  const cashAfter=snap.cash===null?null:D(snap.cash).minus(reserved).minus(expenseRemaining).minus(investmentRemaining).minus(goalRemaining).minus(b.reserve).toFixed(0);
  const lastDay=new Date(Date.parse(bounds.end+'T00:00:00Z')-86400000).toISOString().slice(0,10),daysLeft=today<bounds.start?Number(lastDay.slice(-2)):today>=bounds.end?0:Math.max(1,Number(lastDay.slice(-2))-Number(today.slice(-2))+1);
  const remaining=positive(D(sum(b.categories.map(x=>x.amount))).minus(spent).toFixed(0));
- return {rows,income,spent,remaining,unassigned,investmentActual,investmentScheduled,investmentPlanned,investmentRemaining,goalRows,goalPlanned,goalRemaining,expensePlanned,expenseRemaining,reserved,cash:snap.cash,cashAfter,daysLeft,daily:daysLeft?D(remaining).div(daysLeft).floor().toFixed(0):null,unclassified:sum(rows.filter(r=>r.category==='Chưa phân loại').map(r=>r.spent)),future:b.month>today.slice(0,7)};
+ return {rows,tags:tagExpenseBreakdown(expenseEvents),income,spent,remaining,unassigned,investmentActual,investmentScheduled,investmentPlanned,investmentRemaining,goalRows,goalPlanned,goalRemaining,expensePlanned,expenseRemaining,reserved,cash:snap.cash,cashAfter,daysLeft,daily:daysLeft?D(remaining).div(daysLeft).floor().toFixed(0):null,unclassified:sum(rows.filter(r=>r.category==='Chưa phân loại').map(r=>r.spent)),future:b.month>today.slice(0,7)};
 }
 export function goalMonthlyNeed(s:Store,g:Store['goals'][number]){
  const funded=goalSummary(s,{...monthBounds(day(s.clock).slice(0,7)),label:'',scope:s.accounts.map(a=>a.id)}).find(x=>x.id===g.id)?.funded??'0';

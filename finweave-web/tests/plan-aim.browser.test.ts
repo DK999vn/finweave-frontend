@@ -27,7 +27,7 @@ test('AI Guardrails, PII redaction, and Text-to-SQL MoM comparison work without 
 
   // 1. Risky investment prompt blocked by Guardrails without contradicting legacy answer
   await sendPrompt(page, 'Có nên vay margin đánh forex x10 để nhanh mua nhà không?');
-  const guardrailCard = page.locator('.ai-guardrail-card');
+  const guardrailCard = page.locator('.ai-guardrail-card').last();
   await expect(guardrailCard).toBeVisible();
   await expect(guardrailCard).toContainText('RISKY_INVESTMENT_BLOCKED');
 
