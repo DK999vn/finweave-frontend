@@ -18,9 +18,157 @@ import {
 } from 'lucide-react';
 import { fmtVnd } from '../domain/plan-aim-engine';
 import { CATEGORY_OPTIONS } from '../domain/tag-rules';
-import type { AiAgentResponse, ToolCallProposal } from '../services/ai-agent';
+import type { AiAgentResponse, ReasoningStep, ToolCallProposal } from '../services/ai-agent';
 import { Badge, Button } from './ui';
 import './ai-cards.css';
+
+function maskMoneyInText(value: string): string {
+  return value.replace(
+    /\d[\d.,]*\s*(?:₫|vnd|đồng|dong|triệu|trieu|tỷ|ty|tr|đ|k)(?=$|[\s.,;:!?/)\]])/giu,
+    '•••••• ₫',
+  );
+}
+
+const THINKING_MODE_LABEL: Record<string, string> = {
+  extended_thinking: 'Extended Thinking',
+  interleaved_thinking: 'Interleaved Tools',
+  xml_structured: 'XML Structured CoT',
+  deterministic_cot: 'Structured CoT',
+};
+
+export function AiReasoningStepsAccordion({
+  response,
+  masked = false,
+  busy = false,
+  onEditStep,
+}: {
+  response: AiAgentResponse;
+  masked?: boolean;
+  busy?: boolean;
+  onEditStep?: (stepNo: number, instruction: string) => void;
+}) {
+  const steps: ReasoningStep[] = response.reasoningSteps ?? [];
+  const [open, setOpen] = useState(false);
+  const [editingStep, setEditingStep] = useState<number | null>(null);
+  const [instruction, setInstruction] = useState('');
+
+  if (!steps.length) return null;
+
+  const meta = response.thinkingMeta;
+  const modeLabel = meta?.recomputedFromStep
+    ? `Đã tính lại từ Bước ${meta.recomputedFromStep}`
+    : THINKING_MODE_LABEL[meta?.mode ?? 'deterministic_cot'] ?? 'Structured CoT';
+
+  const startEdit = (step: ReasoningStep) => {
+    setEditingStep(step.stepNo);
+    setInstruction(step.editableHint ?? '');
+    if (!open) setOpen(true);
+  };
+
+  const submitEdit = (stepNo: number) => {
+    const trimmed = instruction.trim();
+    if (!trimmed || !onEditStep || busy || masked) return;
+    onEditStep(stepNo, trimmed);
+    setEditingStep(null);
+  };
+
+  return (
+    <div className="ai-cot-card" aria-label="Quá trình suy luận AI">
+      <div className="row between" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          className="ai-cot-toggle"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <Sparkles size={14} />
+          <span>Quá trình suy luận AI ({steps.length} bước)</span>
+          {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+        </button>
+        <Badge tone={meta?.recomputedFromStep ? 'warning' : ''}>{modeLabel}</Badge>
+      </div>
+
+      {open && (
+        <div className="stack ai-cot-body" style={{ gap: 8 }}>
+          {meta?.thoughtSummary && (
+            <div className="ai-cot-thought-box">
+              <span className="meta muted">Extended Thinking Summary:</span>
+              <p className="small" style={{ margin: '4px 0 0', whiteSpace: 'pre-wrap' }}>
+                {masked ? maskMoneyInText(meta.thoughtSummary) : meta.thoughtSummary}
+              </p>
+            </div>
+          )}
+
+          {steps.map((step) => {
+            const thoughtText = masked ? maskMoneyInText(step.thought) : step.thought;
+            const inputText = masked ? maskMoneyInText(step.inputSummary) : step.inputSummary;
+            const outputText = masked ? maskMoneyInText(step.outputSummary) : step.outputSummary;
+            return (
+              <div
+                key={step.stepNo}
+                className={`ai-cot-step ${step.status === 'edited' ? 'edited' : ''}`}
+              >
+                <div className="row between" style={{ gap: 6, flexWrap: 'wrap' }}>
+                  <strong>
+                    Bước {step.stepNo} — {step.title}
+                  </strong>
+                  <div className="row" style={{ gap: 6 }}>
+                    <Badge tone={step.status === 'edited' ? 'warning' : ''}>
+                      {step.status === 'edited' ? 'Đã chỉnh sửa' : step.toolName || 'CoT'}
+                    </Badge>
+                    {onEditStep && (
+                      <Button
+                        variant="ghost"
+                        disabled={masked || busy}
+                        onClick={() => startEdit(step)}
+                      >
+                        <Wrench size={13} />
+                        Chỉnh bước này
+                      </Button>
+                    )}
+                  </div>
+                </div>
+                <p className="small" style={{ margin: '4px 0 2px' }}>
+                  {thoughtText}
+                </p>
+                <div className="meta muted">
+                  Đầu vào: {inputText} · Kết quả: {outputText}
+                </div>
+
+                {editingStep === step.stepNo && (
+                  <div className="ai-cot-edit-form">
+                    <input
+                      type="text"
+                      aria-label={`Chỉnh hướng dẫn bước ${step.stepNo}`}
+                      value={instruction}
+                      disabled={busy || masked}
+                      onChange={(e) => setInstruction(e.target.value)}
+                      placeholder="Nhập tham số hoặc chỉ dẫn mới cho bước này..."
+                    />
+                    <Button
+                      variant="primary"
+                      disabled={busy || masked || !instruction.trim()}
+                      onClick={() => submitEdit(step.stepNo)}
+                    >
+                      Tính lại từ bước này
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => setEditingStep(null)}
+                    >
+                      Đóng
+                    </Button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function AiJourneyBar({
   activeStep,
