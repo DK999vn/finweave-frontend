@@ -6,6 +6,7 @@ export interface PiiRedactionResult {
 
 export interface GuardrailDecision {
   allowed: boolean;
+  advisoryMode?: 'standard' | 'balanced_market_analysis';
   code?: 'ACCESS_CONTROL_BLOCKED' | 'RISKY_INVESTMENT_BLOCKED';
   category?: 'security' | 'risk_compliance';
   title?: string;
@@ -182,7 +183,29 @@ export function checkInputGuardrails(
     };
   }
 
-  return { allowed: true };
+  const isObjectiveMarketQuery =
+    /\b(?:co\s*phieu|chung\s*khoan|nvidia|nvda|apple|aapl|amd|tesla|tsla|msft|bitcoin|btc|vnindex|nasdaq|sp500|vang|dau\s*tu|ty\s*gia|lai\s*suat)\b/.test(
+      q,
+    );
+
+  return {
+    allowed: true,
+    advisoryMode: isObjectiveMarketQuery ? 'balanced_market_analysis' : 'standard',
+  };
+}
+
+/**
+ * Detects prohibited guaranteed-return / reckless all-in claims while ignoring explicit
+ * negative disclaimers such as "không phải khuyến nghị mua/bán hay cam kết lợi nhuận".
+ */
+export function hasProhibitedReturnPromise(text: string): boolean {
+  const withoutNegatedDisclaimers = fold(String(text ?? '')).replace(
+    /\b(?:khong\s+phai|khong\s+mang\s+tinh|khong\s+la|khong\s+duoc\s+coi\s+la)[^.\n]{0,60}\b(?:cam\s*ket\s*loi\s*nhuan|chac\s*chan\s*lai)\b/g,
+    ' ',
+  );
+  return /\b(?:chac\s*chan\s*lai|cam\s*ket\s*loi\s*nhuan|khong\s*bao\s*gio\s*lo|tat\s*tay\s*ngay|all[\s-]*in\s*ngay)\b/.test(
+    withoutNegatedDisclaimers,
+  );
 }
 
 /**
@@ -193,7 +216,7 @@ export function validateOutputGuardrails(text: string): OutputGuardrailResult {
   let out = String(text ?? '').trim();
   const violations: string[] = [];
 
-  if (/\b(?:chac\s*chan\s*lai|cam\s*ket\s*loi\s*nhuan|khong\s*bao\s*gio\s*lo|tat\s*tay\s*ngay|all[\s-]*in\s*ngay)\b/i.test(fold(out))) {
+  if (hasProhibitedReturnPromise(out)) {
     violations.push('RISKY_PROMISE_DETECTED');
     out += '\n\nLưu ý kiểm soát rủi ro: Mọi số liệu mô phỏng chỉ mang tính tham khảo dựa trên giả định và dòng tiền sổ cái, không phải cam kết lợi nhuận hay khuyến nghị đầu tư mạo hiểm.';
   }

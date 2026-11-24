@@ -40,6 +40,19 @@ export function buildShortAnswer(question:string,f:any,snap:any,ctx:any,now:numb
   if(goals.length){const g=goalDTO(f,goals[0],now);answer.conclusion=g.name+': '+(BigInt(g.shortfall.value)>0n?'chưa đủ tiền đã dành.':'đã đủ tiền đã dành theo sổ.');metrics=[{label:'Đã dành thực tế',...g.funded},{label:'Còn cần dành',...metric(g.shortfall.value,now,'planned')}];answer.details=['Khoản góp dự kiến chưa được tính là tiền đã dành thực tế.'];answer.nextStep='Bạn có thể xem mục tiêu hoặc chuẩn bị lịch góp mới.';action('create_goal','Đặt mục tiêu khác');}
   else{answer.conclusion='Chưa có mục tiêu đang hoạt động trong dữ liệu hiện tại.';unknown('Bạn muốn dành tiền cho việc gì?');action('create_goal','Chuẩn bị mục tiêu',null,amount?{target:amount}:{});answer.nextStep='Trợ lý sẽ giữ đề xuất ở dạng bản nháp để bạn kiểm tra.';}
  }
+ else if(ctx.selected?.type!=='holding'&&!/\b(?:cua toi|trong so|trong vi|tong tai san|gia von|lai lo)\b/.test(q)&&(/\b(?:nvidia|nvda|apple|aapl|amd|tesla|tsla|msft|microsoft|bitcoin|btc|vnindex|nasdaq|sp500|dau tu vang|gia vang)\b/.test(q)||/\b(?:co phieu|chung khoan|vang)\b/.test(q)&&/\b(?:hom nay|the nao|tot hay xau|co nen|trien vong|xu huong|dau tu|thi truong|so sanh|phan tich|dien bien|rui ro)\b/.test(q))){
+  answer.topic='market_analysis';answer.classification='unknown';answer.evidenceKind='portfolio';tool='insights';
+  const isGold=/\bvang\b/.test(q);
+  if(isGold){
+   answer.conclusion='Đầu tư vàng có lợi thế trú ẩn lạm phát và thanh khoản, nhưng tiềm ẩn rủi ro chênh lệch giá mua–bán và biến động ngắn hạn.';
+   answer.details=['Ưu điểm: Giữ giá trị dài hạn khi lạm phát hoặc biến động tỷ giá/địa chính trị.','Hạn chế & rủi ro: Không sinh dòng tiền (lãi suất/cổ tức), chênh lệch mua–bán trong nước cao và giá biến động mạnh ngắn hạn.','Lưu ý: Thông tin mang tính phân tích khách quan 2 chiều, không phải khuyến nghị mua/bán hay cam kết lợi nhuận.'];
+  }else{
+   answer.conclusion='Câu hỏi thị trường về cổ phiếu cần dữ liệu cập nhật trực tiếp từ nguồn bên ngoài, không dùng tổng tài sản trong sổ để thay thế.';
+   answer.details=['Cần kết nối Gemini Google Search hoặc bảng giá thị trường để tra cứu diễn biến và trích dẫn nguồn mới nhất.','Lưu ý: Thông tin mang tính tham khảo khách quan, không phải khuyến nghị mua/bán cổ phiếu cụ thể hay cam kết lợi nhuận.'];
+  }
+  metrics=[...(snap.assets.value?[{label:'Tổng tài sản theo sổ',...snap.assets}]:[]),{label:'Tiền hiện có theo sổ',...snap.cash}];
+  answer.nextStep='Dùng chế độ Trợ lý AI có kết nối Internet để xem diễn biến thị trường mới nhất kèm link trích dẫn.';
+ }
  else if(/co nen|co the mua|du tien mua|tra gop|phan bo|dau tu vao/.test(q)){answer.topic='decision';answer.conclusion='Chưa đủ thông tin để kết luận khoản mua hoặc đầu tư này phù hợp.';unknown('Bạn muốn xem số dư hay chuẩn bị kế hoạch cho khoản này?',['Xem số dư','Lập kế hoạch chi'+(amount?' '+money(amount):'')]);metrics=[{label:'Tiền hiện có theo sổ',...snap.cash}];answer.details=['Tiền hiện có chưa trừ mọi nghĩa vụ, dự phòng và khoản chi tương lai.'];action('create_plan','Chuẩn bị kế hoạch chi',null,{kind:'expense',...(amount?{amount}:{})});}
  else if(selectedEvent||/phan loai|giao dich nay|khoan nay/.test(q)){
   answer.topic='transaction';const e=selectedEvent??(rows.length===1?rows[0]:null);

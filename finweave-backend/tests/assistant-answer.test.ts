@@ -42,3 +42,21 @@ test('plan from this transaction inherits facts while staying a proposal',()=>{
 test('money parsing accepts explicit amounts and refuses ambiguity',()=>{
  assert.equal(questionAmount('2.000.000 đồng mỗi tháng'),'2000000');assert.equal(questionAmount('1,5 triệu'),'1500000');assert.equal(questionAmount('500k'),'500000');assert.equal(questionAmount('giảm 5 triệu xuống 3 triệu'),null);assert.equal(questionAmount('0,1 đồng'),null);
 });
+test('external stock and gold evaluation questions do not get hijacked by portfolio valuation while personal portfolio still works',()=>{
+ const {f,ctx,snap}=fixture();
+ const nvidia=buildShortAnswer('Hôm nay cổ phiếu Nvidia như thế nào?',f,snap,ctx,now);
+ assert.equal(nvidia.answer.topic,'market_analysis');
+ assert.equal(nvidia.tool,'insights');
+ assert(!nvidia.answer.conclusion.includes('Tổng tài sản đã được định giá'));
+
+ const gold=buildShortAnswer('Đầu tư vàng là tốt hay xấu?',f,snap,ctx,now);
+ assert.equal(gold.answer.topic,'market_analysis');
+ assert.equal(gold.tool,'insights');
+ assert.match(gold.answer.conclusion,/trú ẩn|chênh lệch/i);
+ assert(gold.answer.details.some(d=>/Rủi ro|Hạn chế/i.test(d)));
+ assert(!gold.answer.conclusion.includes('Tổng tài sản đã được định giá'));
+
+ const personal=buildShortAnswer('Tổng tài sản của tôi đang là bao nhiêu?',f,snap,ctx,now);
+ assert.equal(personal.answer.topic,'portfolio');
+ assert.equal(personal.tool,'portfolio');
+});
