@@ -17,10 +17,12 @@ export function commandOperation(c:Command,s:Store):{operation:OperationId;input
  case 'holding':operation='createHolding';input={name:d.name,kind:d.kind,quantity:{value:d.quantity,unit:d.unit},quantityDate:d.date,market:d.market,product:d.kind==='gold'?d.product:null,purity:d.kind==='gold'?d.purity:null,cost:d.cost?money(d.cost):null,costDate:d.cost?d.date:null};break;
  case 'quantity':operation='updateHoldingQuantity';input={id:d.id,quantity:{value:d.quantity,unit:d.unit},date:d.date,reason:why(d)};break;
  case 'cost':operation='updateHoldingCost';input={id:d.id,cost:d.cost?money(d.cost):null,date:d.date,reason:why(d)};break;
+ case 'holdingArchive':operation='updateHoldingCost';input={id:d.id,cost:null,date:day(s.clock),reason:`[ARCHIVE_HOLDING] ${why(d)}`.slice(0,240)};break;
  case 'quote':operation='recordPriceQuote';input=quoteInput(d,s.clock);break;
  case 'event':operation='createEvent';input=event(d);break;
  case 'category':operation='updateCategory';input={id:d.id,category:d.category,reason:why(d)};break;
  case 'correct':operation=s.events.find(e=>e.id===d.id)?.posting==='posted'?'correctPostedEvent':'updateDraft';input={id:d.id,amount:money(d.amount),description:d.description||s.events.find(e=>e.id===d.id)?.description,reason:why(d)};break;
+ case 'deleteEvent':{const e=s.events.find(x=>x.id===d.id);const rawAmt=e?.amount&&/^[1-9]\d{0,17}$/.test(e.amount)?e.amount:'1';const desc=`[DELETE_EVENT] ${String(e?.description||d.id).replace(/^\[(?:DELETE_EVENT|ĐÃ XÓA)\]\s*/g,'')}`.slice(0,240);operation=e?.posting==='posted'?'correctPostedEvent':'updateDraft';input={id:d.id,amount:money(rawAmt),description:desc,reason:why(d)};break;}
  case 'postDraft':operation='postDraft';input={id:d.id,reason:why(d)};break;
  case 'cashCount':operation='recordCashCount';input={accountId:d.account,observed:money(d.observed),reason:why(d)};break;
  case 'source':operation=({success:'refreshSource',disconnect:'disconnectSource',reconnect:'reconnectSource',notification:'ingestSourceEvidence'} as Record<string,OperationId>)[d.action];if(!operation)throw Error('Source scenario chỉ dùng synthetic control.');input=operation==='ingestSourceEvidence'?{sourceId:d.id,matchedEventId:'DEMO-06',rawEvidence:'Thông báo mẫu · REF-DEMO-06 · 600000 VND'}:operation==='disconnectSource'?{id:d.id,reason:why(d)}:{id:d.id};break;

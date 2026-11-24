@@ -7,13 +7,26 @@ Add-Type -AssemblyName System.Drawing
 $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType=WindowsRuntime]
 $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Foundation, ContentType=WindowsRuntime]
 $null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType=WindowsRuntime]
+try { $null = [Windows.Globalization.Language, Windows.Globalization, ContentType=WindowsRuntime] } catch {}
 $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.IsGenericMethod -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' } | Select-Object -First 1
 function Await-Result($Operation, $Type) {
     $task = $asTask.MakeGenericMethod($Type).Invoke($null, @($Operation))
     if (-not $task.Wait(10000)) { throw 'OCR_TIMEOUT' }
     return $task.Result
 }
-$engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+$engine = $null
+foreach ($langTag in @('vi-VN', 'vi')) {
+    try {
+        $lang = [Windows.Globalization.Language]::new($langTag)
+        if ([Windows.Media.Ocr.OcrEngine]::IsLanguageSupported($lang)) {
+            $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($lang)
+            if ($null -ne $engine) { break }
+        }
+    } catch {}
+}
+if ($null -eq $engine) {
+    $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+}
 if ($null -eq $engine) { throw 'OCR_UNAVAILABLE' }
 
 function Read-OcrText([string]$Path) {

@@ -259,7 +259,7 @@ test('Home page displays 4 updated KPI tiles (Thu nhập, Chi tiêu, Hiệu su�
   const amountInput = dialog.locator('#field-amount');
   await amountInput.click();
   await amountInput.pressSequentially('2000000');
-  await expect(amountInput).toHaveValue('2000000');
+  await expect(amountInput).toHaveValue('2.000.000');
   await dialog.locator('#field-description').click();
   await expect(amountInput).toHaveValue('2.000.000');
   await dialog.locator('#field-kind').selectOption('transfer');
@@ -269,6 +269,38 @@ test('Home page displays 4 updated KPI tiles (Thu nhập, Chi tiêu, Hiệu su�
   // Transactions page has no Hoàn tiền tab
   await page.getByRole('navigation', { name: 'Điều hướng chính', exact: true }).getByRole('link', { name: /^Giao dịch/ }).click();
   await expect(page.locator('.subtabs')).not.toContainText('Hoàn tiền');
+
+  // Transfers tab shows historical transfers even when period is switched to another month (nov)
+  await page.getByLabel('Kỳ báo cáo').selectOption('nov');
+  await page.locator('.subtabs').getByRole('button', { name: 'Chuyển tiền', exact: true }).click();
+  await expect(page.locator('.desktop-transactions tbody tr')).toHaveCount(2);
+
+  // Edit Rút tiền mặt amount with history (1.000.000 -> 1.500.000) and then delete Nạp ví
+  await page.locator('.desktop-transactions tbody tr .table-btn', { hasText: 'Rút tiền mặt' }).click();
+  const transferDetail = page.getByRole('dialog');
+  await expect(transferDetail.getByRole('button', { name: 'Sửa có lịch sử', exact: true })).toBeVisible();
+  await transferDetail.getByRole('button', { name: 'Sửa có lịch sử', exact: true }).click();
+  await page.locator('#field-amount').fill('1500000');
+  await page.getByRole('button', { name: 'Xem tác động', exact: true }).click();
+  await page.getByRole('button', { name: 'Xác nhận', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('.desktop-transactions tbody tr', { hasText: '1.500.000' })).not.toHaveCount(0);
+
+  await page.locator('.desktop-transactions tbody tr .table-btn', { hasText: 'Nạp ví' }).click();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Xóa giao dịch', exact: true })).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Xóa giao dịch', exact: true }).click();
+  await page.getByRole('button', { name: 'Xem tác động', exact: true }).click();
+  await page.getByRole('button', { name: 'Xác nhận', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('.desktop-transactions tbody tr', { hasText: 'Nạp ví' })).toHaveCount(0);
+
+  // Account modal displays inline transfer history and button to open Transfers tab
+  await page.getByRole('navigation', { name: 'Điều hướng chính', exact: true }).getByRole('link', { name: /^Home/ }).click();
+  await page.getByRole('link', { name: 'Tài khoản & Tài sản', exact: true }).click();
+  await page.locator('.account-tile').first().click();
+  await expect(page.getByRole('dialog')).toContainText('Lịch sử chuyển tiền liên quan');
+  await page.getByRole('button', { name: 'Xem tab Chuyển tiền', exact: true }).click();
+  await expect(page).toHaveURL(/\/transactions\/transfers/);
 
   expect(pageErrors).toEqual([]);
 });

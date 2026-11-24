@@ -43,24 +43,34 @@ export async function applyFinance(tx: Tx, a: Actor, w: any, req: Envelope): Pro
         await tx.query('INSERT INTO fw_finance.holding_movements(workspace_id,id,holding_id,mode,quantity,business_date,payload) VALUES($1,$2,$3,$4,$5,$6,$7)', [w.id, id, h.id, mode, value, date, { id, holdingId: h.id, version, quantity: { value: after, unit: h.payload.kind === 'gold' ? 'chi' : 'share' }, delta: mode === 'delta' ? value : null, date, kind: mode === 'delta' ? 'investment' : 'correction', eventId, reason, evidenceIds: [] }]);
         await holdingQuantity(tx, w.id, h.id); await touch('holdings', h); await history(tx, a, w.id, h.id, version, op, reason);
     };
-    const post = async (id: string, version: number, p: any) => {
+    const post = async (id: string, version: number, p: any, opts?: { skipHoldingQuantity?: boolean; costDelta?: bigint }) => {
         const account = await checked('accounts', p.accountId); if (account.payload.archived || p.date < account.payload.openingDate || p.date < w.tracking_start) fail('VALIDATION');
         if (p.kind === 'transfer') { const to = await checked('accounts', p.toAccountId); if (to.payload.archived || p.date < to.payload.openingDate) fail('VALIDATION'); if (!p.oneLeg) await touch('accounts', to); }
         if (p.kind === 'refund') await refundLimit(tx, w.id, p, id);
         if (p.kind === 'investment') {
-            const h = await checked('holdings', p.holdingId); decimal(p.quantity.value, true);
-            const prevQty = await holdingQuantity(tx, w.id, h.id, p.date);
-            await move(h, p.quantity, p.date, 'delta', id, 'Investment purchase');
-            const scaled = (x: string) => { const d = decimal(x); return d.coefficient * 10n ** BigInt(8 - d.scale); };
-            const unit = h.payload.kind === 'gold' ? 'chi' : 'share';
-            const nextQty = formatQuantity(scaled(prevQty) + scaled(quantity(p.quantity.value, p.quantity.unit, h.payload.kind)));
-            if ((scaled(prevQty) === 0n && !h.payload.cost) || (h.payload.cost && h.payload.costQuantity?.value === prevQty)) {
-                const nextCost = h.payload.cost ? (money(h.payload.cost.value) + money(p.amount.value)).toString() : money(p.amount.value).toString();
-                await tx.query('UPDATE fw_finance.holdings SET payload=payload||$3::jsonb WHERE workspace_id=$1 AND id=$2', [w.id, h.id, { cost: vnd(nextCost), costDate: p.date, costQuantity: { value: nextQty, unit } }]);
+            const h = await checked('holdings', p.holdingId);
+            if (!opts?.skipHoldingQuantity) {
+                decimal(p.quantity.value, true);
+                const prevQty = await holdingQuantity(tx, w.id, h.id, p.date);
+                await move(h, p.quantity, p.date, 'delta', id, 'Investment purchase');
+                const scaled = (x: string) => { const d = decimal(x); return d.coefficient * 10n ** BigInt(8 - d.scale); };
+                const unit = h.payload.kind === 'gold' ? 'chi' : 'share';
+                const nextQty = formatQuantity(scaled(prevQty) + scaled(quantity(p.quantity.value, p.quantity.unit, h.payload.kind)));
+                if ((scaled(prevQty) === 0n && !h.payload.cost) || (h.payload.cost && h.payload.costQuantity?.value === prevQty)) {
+                    const nextCost = h.payload.cost ? (money(h.payload.cost.value) + money(p.amount.value)).toString() : money(p.amount.value).toString();
+                    await tx.query('UPDATE fw_finance.holdings SET payload=payload||$3::jsonb WHERE workspace_id=$1 AND id=$2', [w.id, h.id, { cost: vnd(nextCost), costDate: p.date, costQuantity: { value: nextQty, unit } }]);
+                }
+            } else {
+                await touch('holdings', h);
+                if (h.payload.cost && opts.costDelta && opts.costDelta !== 0n) {
+                    const nextCostVal = money(h.payload.cost.value) + opts.costDelta;
+                    const clamped = nextCostVal > 0n ? nextCostVal : 0n;
+                    await tx.query('UPDATE fw_finance.holdings SET payload=payload||$3::jsonb WHERE workspace_id=$1 AND id=$2', [w.id, h.id, { cost: vnd(clamped.toString()), costDate: p.date }]);
+                }
             }
         }
         await group(tx, w.id, id, version, posting(p)); await touch('accounts', account);
-        if (p.kind === 'transfer' && p.fee.value !== '0') {
+        if (p.kind === 'transfer' && p.fee?.value && p.fee.value !== '0') {
             const fid = token(), fee = { kind: 'expense', amount: p.fee, date: p.date, accountId: p.accountId, description: 'Transfer fee', category: 'fee', posting: 'posted', reference: p.reference, originId: id };
             await eventRevision(tx, w.id, fid, 0, fee); await group(tx, w.id, fid, 0, posting(fee)); touched[fid] = 0; await history(tx, a, w.id, fid, 0, 'transferFee');
         }
@@ -76,24 +86,70 @@ export async function applyFinance(tx: Tx, a: Actor, w: any, req: Envelope): Pro
     } else if (['postDraft', 'updateDraft', 'correctPostedEvent', 'updateCategory', 'linkRefund'].includes(op)) {
         const r = await checked('event_heads', i.id ?? i.refundId), p = { ...r.payload };
         if (op === 'updateCategory') { p.category = i.category; p.manualCategoryOverride = true; await append(r, p); }
-        else if (op === 'updateDraft') { if (!['draft', 'pending'].includes(p.posting)) fail('ACTION_NOT_ALLOWED'); p.amount = i.amount; p.description = i.description; await append(r, p); }
+        else if (op === 'updateDraft') {
+            if (!['draft', 'pending'].includes(p.posting)) fail('ACTION_NOT_ALLOWED');
+            if (String(i.description || '').startsWith('[DELETE_EVENT]')) {
+                const cleanDesc = String(p.description || r.id).replace(/^\[(?:DELETE_EVENT|ĐÃ XÓA)\]\s*/g, '');
+                p.posting = 'reversed'; p.reconciliation = 'clear'; p.description = ('[ĐÃ XÓA] ' + cleanDesc).slice(0, 500);
+                await append(r, p);
+                const openReviews = (await tx.query("SELECT * FROM fw_finance.reviews WHERE workspace_id=$1 AND payload->>'eventId'=$2 AND payload->>'status'='open'", [w.id, r.id])).rows;
+                for (const revRow of openReviews) {
+                    await tx.query('UPDATE fw_finance.reviews SET payload=$3 WHERE workspace_id=$1 AND id=$2', [w.id, revRow.id, { ...revRow.payload, status: 'resolved' }]);
+                    await touch('reviews', revRow); await history(tx, a, w.id, revRow.id, revRow.version + 1, 'deleteEvent', i.reason);
+                }
+            } else {
+                p.amount = i.amount; p.description = i.description; await append(r, p);
+            }
+        }
         else if (op === 'postDraft') { if (!['draft', 'pending'].includes(p.posting)) fail('ACTION_NOT_ALLOWED'); p.posting = 'posted'; if (p.kind === 'refund') await refundLimit(tx, w.id, p, r.id); await append(r, p); await post(r.id, r.version + 1, p); }
         else if (op === 'linkRefund') {
             if (p.kind !== 'refund' || p.posting !== 'posted' || p.originId) fail('ACTION_NOT_ALLOWED'); await checked('event_heads', i.originId); p.originId = i.originId; await refundLimit(tx, w.id, p, r.id); p.reconciliation = 'linked'; await append(r, p);
             await group(tx, w.id, r.id, r.version + 1, [{ ledger: 'counter:suspense', amount: p.amount.value }, { ledger: 'counter:refund', amount: (-money(p.amount.value)).toString() }]);
         } else {
-            if (p.posting !== 'posted' || p.reversalOf || !['income', 'expense', 'refund', 'adjustment'].includes(p.kind)) fail('ACTION_NOT_ALLOWED');
+            if (p.posting !== 'posted' || p.reversalOf || !['income', 'expense', 'refund', 'adjustment', 'transfer', 'investment'].includes(p.kind)) fail('ACTION_NOT_ALLOWED');
             const original = await tx.one('SELECT * FROM fw_finance.entry_groups WHERE workspace_id=$1 AND event_id=$2 AND reversal_of IS NULL ORDER BY event_version LIMIT 1', [w.id, r.id]); if (!original) fail('ACTION_NOT_ALLOWED');
+            const isDelete = String(i.description || '').startsWith('[DELETE_EVENT]');
             if (p.kind === 'expense') {
-                const refunds = sumMoney((await tx.query("SELECT payload->'amount'->>'value' AS amount FROM fw_finance.event_heads WHERE workspace_id=$1 AND payload->>'originId'=$2 AND payload->>'kind'='refund' AND payload->>'posting'='posted'", [w.id, r.family])).rows.map(x => x.amount)); if (money(i.amount.value) < money(refunds)) fail('VALIDATION', 409);
+                const refunds = sumMoney((await tx.query("SELECT payload->'amount'->>'value' AS amount FROM fw_finance.event_heads WHERE workspace_id=$1 AND payload->>'originId'=$2 AND payload->>'kind'='refund' AND payload->>'posting'='posted'", [w.id, r.family])).rows.map(x => x.amount));
+                if (isDelete ? money(refunds) > 0n : money(i.amount.value) < money(refunds)) fail('VALIDATION', 409);
             }
             const related = (await tx.query('SELECT * FROM fw_finance.entry_groups WHERE workspace_id=$1 AND event_id=$2 AND reversal_of IS NULL ORDER BY id', [w.id, r.id])).rows;
-            const reversal = token(), replacement = token(); await append(r, { ...p, posting: 'reversed' });
-            await eventRevision(tx, w.id, reversal, 0, { ...p, kind: 'adjustment', reversalOf: r.id, description: i.reason }, r.family);
+            const reversal = token();
+            const cleanDesc = String((isDelete ? p.description : i.description) || r.id).replace(/^\[(?:DELETE_EVENT|ĐÃ XÓA)\]\s*/g, '');
+            await append(r, isDelete ? { ...p, posting: 'reversed', reconciliation: 'clear', description: ('[ĐÃ XÓA] ' + cleanDesc).slice(0, 500) } : { ...p, posting: 'reversed' });
+            await eventRevision(tx, w.id, reversal, 0, { ...p, kind: 'adjustment', reversalOf: r.id, description: isDelete ? ('[ĐÃ XÓA] ' + cleanDesc).slice(0, 500) : i.reason }, r.family);
             for (const g of related) { const lines = (await tx.query('SELECT ledger_id,signed_amount::text FROM fw_finance.posting_lines WHERE workspace_id=$1 AND group_id=$2 ORDER BY line_no', [w.id, g.id])).rows; await group(tx, w.id, reversal, 0, lines.map(l => ({ ledger: l.ledger_id, amount: (-BigInt(l.signed_amount)).toString() })), g.id); }
-            const next = { ...p, amount: i.amount, description: i.description, originId: p.originId ?? null }; if (next.kind === 'adjustment') next.signed = (BigInt(p.signed) < 0n ? -money(i.amount.value) : money(i.amount.value)).toString();
-            await eventRevision(tx, w.id, replacement, 0, next, r.family); await post(replacement, 0, next); touched[reversal] = 0; touched[replacement] = 0;
-            await history(tx, a, w.id, reversal, 0, 'reversal', i.reason); await history(tx, a, w.id, replacement, 0, 'replacement', i.reason);
+            touched[reversal] = 0; await history(tx, a, w.id, reversal, 0, 'reversal', i.reason);
+            if (isDelete) {
+                const account = await checked('accounts', p.accountId); await touch('accounts', account);
+                if (p.kind === 'transfer' && p.toAccountId && !p.oneLeg) { const to = await checked('accounts', p.toAccountId); await touch('accounts', to); }
+                if (p.kind === 'investment' && p.holdingId && p.quantity?.value) {
+                    const h = await checked('holdings', p.holdingId);
+                    const scaled = (x: string) => { const d = decimal(x); return d.coefficient * 10n ** BigInt(8 - d.scale); };
+                    const curQty = await holdingQuantity(tx, w.id, h.id, p.date), delta = quantity(p.quantity.value, p.quantity.unit, h.payload.kind);
+                    const nextScaled = scaled(curQty) - scaled(delta), unit = h.payload.kind === 'gold' ? 'chi' : 'share';
+                    const nextQty = formatQuantity(nextScaled > 0n ? nextScaled : 0n);
+                    await move(h, { value: nextQty, unit }, p.date, 'set', reversal, '[ĐÃ XÓA] Đảo giao dịch đầu tư ' + r.id);
+                    if (h.payload.cost) {
+                        const nextCostVal = money(h.payload.cost.value) - money(p.amount.value);
+                        await tx.query('UPDATE fw_finance.holdings SET payload=payload||$3::jsonb WHERE workspace_id=$1 AND id=$2', [w.id, h.id, { cost: vnd((nextCostVal > 0n ? nextCostVal : 0n).toString()), costDate: p.date, costQuantity: { value: nextQty, unit } }]);
+                    }
+                }
+                const openReviews = (await tx.query("SELECT * FROM fw_finance.reviews WHERE workspace_id=$1 AND payload->>'eventId'=$2 AND payload->>'status'='open'", [w.id, r.id])).rows;
+                for (const revRow of openReviews) {
+                    await tx.query('UPDATE fw_finance.reviews SET payload=$3 WHERE workspace_id=$1 AND id=$2', [w.id, revRow.id, { ...revRow.payload, status: 'resolved' }]);
+                    await touch('reviews', revRow); await history(tx, a, w.id, revRow.id, revRow.version + 1, 'deleteEvent', i.reason);
+                }
+            } else {
+                const replacement = token();
+                const costDelta = p.kind === 'investment' ? money(i.amount.value) - money(p.amount.value) : 0n;
+                const next: any = { ...p, amount: i.amount, description: i.description, originId: p.originId ?? null };
+                if (next.kind === 'adjustment') next.signed = (BigInt(p.signed) < 0n ? -money(i.amount.value) : money(i.amount.value)).toString();
+                if (next.kind === 'transfer' && next.fee) next.fee = { value: '0', currency: 'VND' };
+                await eventRevision(tx, w.id, replacement, 0, next, r.family);
+                await post(replacement, 0, next, { skipHoldingQuantity: true, costDelta });
+                touched[replacement] = 0; await history(tx, a, w.id, replacement, 0, 'replacement', i.reason);
+            }
         }
     } else if (op === 'createHolding' || op === 'confirmHolding') {
         const c = await catalog(tx, i.catalogId, i.kind);
@@ -119,8 +175,12 @@ export async function applyFinance(tx: Tx, a: Actor, w: any, req: Envelope): Pro
         const h = await checked('holdings', i.id ?? i.holdingId);
         if (op === 'updateHoldingQuantity') await move(h, i.quantity, i.date, 'set', null, i.reason);
         else if (op === 'updateHoldingCost') {
-            if (i.date < w.tracking_start) fail('VALIDATION'); const q = await holdingQuantity(tx, w.id, h.id, i.date);
-            await tx.query('UPDATE fw_finance.holdings SET payload=payload||$3::jsonb WHERE workspace_id=$1 AND id=$2', [w.id, h.id, { cost: i.cost, costDate: i.cost ? i.date : null, costQuantity: i.cost ? { value: q, unit: h.payload.kind === 'gold' ? 'chi' : 'share' } : null }]); await touch('holdings', h); await history(tx, a, w.id, h.id, h.version + 1, op, i.reason);
+            if (String(i.reason || '').startsWith('[ARCHIVE_HOLDING]')) {
+                await tx.query('UPDATE fw_finance.holdings SET payload=payload||$3::jsonb WHERE workspace_id=$1 AND id=$2', [w.id, h.id, { archived: true }]); await touch('holdings', h); await history(tx, a, w.id, h.id, h.version + 1, 'archiveHolding', i.reason);
+            } else {
+                if (i.date < w.tracking_start) fail('VALIDATION'); const q = await holdingQuantity(tx, w.id, h.id, i.date);
+                await tx.query('UPDATE fw_finance.holdings SET payload=payload||$3::jsonb WHERE workspace_id=$1 AND id=$2', [w.id, h.id, { cost: i.cost, costDate: i.cost ? i.date : null, costQuantity: i.cost ? { value: q, unit: h.payload.kind === 'gold' ? 'chi' : 'share' } : null }]); await touch('holdings', h); await history(tx, a, w.id, h.id, h.version + 1, op, i.reason);
+            }
         } else {
             const c = await catalog(tx, h.payload.catalogId, h.payload.kind);
             let trusted: any = null;

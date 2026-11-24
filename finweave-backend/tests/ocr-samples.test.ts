@@ -4,7 +4,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { recognizeScreenshot, selectOcrText } from '../src/runtime/screenshot-ocr.ts';
+import { recognizeScreenshot, selectOcrText, hasCorruptedVietnameseOcr } from '../src/runtime/screenshot-ocr.ts';
+import { cleanRetailItemName } from '../src/runtime/screenshot-fields.ts';
 import { parseScreenshot } from '../src/runtime/screenshot-parser.ts';
 
 const execFileAsync = promisify(execFile);
@@ -126,4 +127,41 @@ test('OCR + parser succeeds across all 9 real sample images (TPBank, ZaloPay, ro
     );
     spec.check(rows);
   }
+});
+
+test('cleanRetailItemName and hasCorruptedVietnameseOcr repair FujiMart Windows OCR Nordic artifacts and trailing numbers', () => {
+  const dirtyItems = [
+    'Lavie+Ki6rn Nddc khoång chai 5L',
+    'Vietcoco Nudc dita tutai höp 330ml',
+    'FJM Trå thåi',
+    'COOL AIR KCS boc hd khuynh diep',
+    'FJM Trå bi dao suang såo hqt chia',
+    'quy nhån socola 1059',
+  ];
+  assert.equal(hasCorruptedVietnameseOcr(dirtyItems.join(', ')), true);
+  const cleaned = dirtyItems.map(cleanRetailItemName);
+  assert.deepEqual(cleaned, [
+    'Lavie+Kiềm Nước khoáng chai 5L',
+    'Vietcoco Nước dừa tươi hộp 330ml',
+    'FJM Trà thái',
+    'COOL AIR KCS bạc hà khuynh diệp',
+    'FJM Trà bí đao sương sáo hạt chia',
+    'Bánh quy nhân socola',
+  ]);
+  assert.equal(hasCorruptedVietnameseOcr(cleaned.join(', ')), false);
+
+  const syntheticReceipt = [
+    'SIÊU THỊ FUJIMART',
+    'PHIẾU TÍNH TIỀN',
+    'Ngày hóa đơn: 21/11/2026 17:45',
+    'Số GD: FJM20261121001',
+    ...dirtyItems.map((item, i) => `${100001 + i} ${item}`),
+    'Tổng cộng: 106.500 VND',
+    'VnPay: 106.500 VND',
+  ].join('\n');
+  const rows = parseScreenshot(syntheticReceipt, { startDate: '2026-01-01', endDate: '2026-12-31' });
+  assert.equal(rows[0].amount, '106500');
+  assert.match(rows[0].description, /Lavie\+Kiềm Nước khoáng chai 5L/);
+  assert.match(rows[0].description, /Bánh quy nhân socola/);
+  assert.doesNotMatch(rows[0].description, /1059|[åö]/);
 });

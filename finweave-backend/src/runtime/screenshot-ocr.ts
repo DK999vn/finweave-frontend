@@ -60,12 +60,17 @@ async function recognizeWithGeminiVision(bytes:Buffer):Promise<OcrResult|null> {
   return {text,engine:'gemini-vision',language:'vi'};
  }catch{return null;}
 }
+const hasGeminiVisionKey = () => Boolean(process.env.GEMINI_API_KEY?.trim());
+export function hasCorruptedVietnameseOcr(text: string): boolean {
+ return /[åäöøæÅÄÖØÆ]|(?<![\p{L}\d])(?:Nddc|Nudc|Ki6rn|tutai|suang|hqt|nhån|khoång|Trå|höp)(?![\p{L}\d])/iu.test(text);
+}
 export async function recognizeScreenshot(bytes:Buffer):Promise<OcrResult> {
  if(active>=2)fail('SERVICE_UNAVAILABLE',503);active++;
  let dir:string|undefined;
  try {
   dir=await mkdtemp(join(tmpdir(),'finweave-ocr-'));const path=join(dir,'image');await writeFile(path,bytes,{flag:'wx'});
   if(process.platform==='win32'){
+   let winComplete:OcrResult|null=null;
    try {
    const result=await run('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',fileURLToPath(new URL('../../scripts/recognize-screenshot.ps1',import.meta.url)),'-ImagePath',path],{windowsHide:true,timeout:35000,maxBuffer:128*1024,encoding:'utf8'});
    const value=JSON.parse(result.stdout.replace(/^\uFEFF/,''));
@@ -73,9 +78,17 @@ export async function recognizeScreenshot(bytes:Buffer):Promise<OcrResult> {
    const alternatives=Array.isArray(value.alternatives)?value.alternatives:[];
    if(alternatives.length>2||alternatives.some((t:unknown)=>typeof t!=='string'||t.length>30000))fail('OCR_UNAVAILABLE',503);
    const selected=selectOcrText([value.text,...alternatives]);
-   if(parseScreenshot(selected.text).some(r=>r.amount&&r.date&&r.kind!=='unknown'))return {...selected,engine:value.engine,language:value.language};
+   const rows=parseScreenshot(selected.text);
+   const complete=rows.some(r=>r.amount&&r.date&&r.kind!=='unknown');
+   const corrupted=hasCorruptedVietnameseOcr(selected.text)||rows.some(r=>hasCorruptedVietnameseOcr(r.description));
+   if(complete){
+    winComplete={...selected,engine:value.engine,language:value.language};
+    if(!corrupted||!hasGeminiVisionKey())return winComplete;
+   }
    }catch{}
    const vision=await recognizeWithGeminiVision(bytes);
+   if(vision&&parseScreenshot(vision.text).some(r=>r.amount&&r.date&&r.kind!=='unknown'))return vision;
+   if(winComplete)return winComplete;
    if(vision)return vision;
    return fail('OCR_UNAVAILABLE',503);
   }
@@ -91,11 +104,20 @@ export async function recognizeScreenshot(bytes:Buffer):Promise<OcrResult> {
     }catch{}
    }
   }));
+  let tessComplete:OcrResult|null=null;
   if(attempts.length){
    const selected=selectOcrText(attempts);
-   if(parseScreenshot(selected.text).some(r=>r.amount&&r.date&&r.kind!=='unknown'))return {...selected,engine:'tesseract-ocr',language:'vie+eng'};
+   const rows=parseScreenshot(selected.text);
+   const complete=rows.some(r=>r.amount&&r.date&&r.kind!=='unknown');
+   const corrupted=hasCorruptedVietnameseOcr(selected.text)||rows.some(r=>hasCorruptedVietnameseOcr(r.description));
+   if(complete){
+    tessComplete={...selected,engine:'tesseract-ocr',language:'vie+eng'};
+    if(!corrupted||!hasGeminiVisionKey())return tessComplete;
+   }
   }
   const vision=await recognizeWithGeminiVision(bytes);
+  if(vision&&parseScreenshot(vision.text).some(r=>r.amount&&r.date&&r.kind!=='unknown'))return vision;
+  if(tessComplete)return tessComplete;
   if(vision)return vision;
   return fail('OCR_UNAVAILABLE',503);
  }catch{return fail('OCR_UNAVAILABLE',503);}finally{active--;if(dir)await rm(dir,{recursive:true,force:true});}

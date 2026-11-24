@@ -2,7 +2,7 @@ import type {Store} from './model';
 import {addDays} from './planning';
 import {D,day,eligible,movement,sum} from './selectors';
 
-export function transactionHistoryUrl(store:Store,accountId?:string,asOf=day(store.clock)){
+export function transactionHistoryUrl(store:Store,accountId?:string,asOf=day(store.clock),basePath='/transactions'){
   const account=store.accounts.find(item=>item.id===accountId);
   const query=new URLSearchParams({
     start:account?.date??store.tracking,
@@ -10,7 +10,7 @@ export function transactionHistoryUrl(store:Store,accountId?:string,asOf=day(sto
     scope:account?account.id:store.accounts.map(item=>item.id).join(','),
   });
   if(account)query.set('account',account.id);
-  return '/transactions?'+query+'#transaction-history';
+  return basePath+'?'+query+'#transaction-history';
 }
 
 export function accountLedgerSummary(store:Store,accountId:string,asOf=day(store.clock)){

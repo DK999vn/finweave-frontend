@@ -241,4 +241,111 @@ describe('Plan & Aim Excel Workbook Engine + Frontend AI Agent', () => {
     expect(webRes.mode).toBe('web_search');
     expect(webRes.citations).toEqual([]);
   });
+
+  it('supports CRUD delete (deleteEvent, holdingArchive, monthlyBudget delete) and correct on transfer/investment', () => {
+    const store = fixture();
+    const snapBefore = snapshot(store, periodPreset('month', store));
+
+    // Correct a posted transfer (DEMO-02 in F-COMPLETE: 2.000.000 bank -> wallet)
+    const transfer = store.events.find((e) => e.kind === 'transfer' && e.posting === 'posted')!;
+    const afterTransferEdit = applyCommand(store, {
+      kind: 'correct',
+      data: {
+        id: transfer.id,
+        amount: '1500000',
+        description: 'Điều chỉnh chuyển tiền',
+        reason: 'Sửa số tiền chuyển khoản',
+      },
+      version: store.version,
+      key: 'TEST-CORRECT-TRANSFER',
+    });
+    const snapEdit = snapshot(afterTransferEdit, periodPreset('month', afterTransferEdit));
+    // Bank got +500k back, wallet got -500k, total cash unchanged
+    expect(snapEdit.cash).toBe(snapBefore.cash);
+    expect(snapEdit.balances.find((b) => b.id === 'bank')?.balance).toBe('27000000');
+    expect(snapEdit.balances.find((b) => b.id === 'wallet')?.balance).toBe('1250000');
+
+    // Delete the corrected transfer -> reverses both legs back to initial - transfer
+    const replacedTransfer = afterTransferEdit.events.find((e) => e.id.startsWith('REPLACE'))!;
+    const afterTransferDelete = applyCommand(afterTransferEdit, {
+      kind: 'deleteEvent',
+      data: { id: replacedTransfer.id, reason: 'Xóa lệnh chuyển tiền nhầm' },
+      version: afterTransferEdit.version,
+      key: 'TEST-DELETE-TRANSFER',
+    });
+    const snapDeletedTransfer = snapshot(afterTransferDelete, periodPreset('month', afterTransferDelete));
+    expect(snapDeletedTransfer.cash).toBe(snapBefore.cash);
+    expect(snapDeletedTransfer.balances.find((b) => b.id === 'bank')?.balance).toBe('28500000');
+    expect(snapDeletedTransfer.balances.find((b) => b.id === 'wallet')?.balance).toBe('-250000');
+
+    // Create & delete linked investment -> restores cash AND holding quantity/cost
+    store.holdings[0].cost = { amount: '4000000', date: '2026-10-01', quantity: store.holdings[0].quantity, source: 'Giá vốn tự khai báo' };
+    const afterBuy = applyCommand(store, {
+      kind: 'event',
+      data: {
+        kind: 'investment',
+        account: 'bank',
+        amount: '1000000',
+        date: '2026-10-31',
+        description: 'Mua thêm cổ phiếu TEST',
+        holding: store.holdings[0].id,
+        quantity: '20',
+        posting: 'posted',
+      },
+      version: store.version,
+      key: 'TEST-INV-BUY',
+    });
+    expect(afterBuy.holdings[0].quantity).toBe('120');
+    const buyEvent = afterBuy.events.at(-1)!;
+    const afterDeleteBuy = applyCommand(afterBuy, {
+      kind: 'deleteEvent',
+      data: { id: buyEvent.id, reason: 'Xóa giao dịch đầu tư nhập nhầm' },
+      version: afterBuy.version,
+      key: 'TEST-INV-DEL',
+    });
+    expect(afterDeleteBuy.holdings[0].quantity).toBe('100');
+    expect(afterDeleteBuy.holdings[0].cost?.amount).toBe('4000000');
+    expect(snapshot(afterDeleteBuy, periodPreset('month', afterDeleteBuy)).cash).toBe(snapBefore.cash);
+
+    // Holding archive hides holding
+    const afterArchiveHolding = applyCommand(afterDeleteBuy, {
+      kind: 'holdingArchive',
+      data: { id: afterDeleteBuy.holdings[0].id, reason: 'Ngừng theo dõi cổ phiếu' },
+      version: afterDeleteBuy.version,
+      key: 'TEST-HOLDING-ARC',
+    });
+    expect(afterArchiveHolding.holdings[0].archived).toBe(true);
+
+    // Monthly budget save & delete
+    const withBudget = applyCommand(store, {
+      kind: 'monthlyBudget',
+      data: {
+        payload: JSON.stringify({
+          month: '2026-10',
+          accountIds: ['bank'],
+          income: '10000000',
+          reserve: '1000000',
+          categories: [{ category: 'Ăn uống', amount: '3000000' }],
+        }),
+      },
+      version: store.version,
+      key: 'TEST-BUDGET-SAVE',
+    });
+    expect(withBudget.monthlyBudgets).toHaveLength(1);
+    const afterDeleteBudget = applyCommand(withBudget, {
+      kind: 'monthlyBudget',
+      data: {
+        payload: JSON.stringify({
+          month: '2026-10',
+          accountIds: ['bank'],
+          income: '0',
+          reserve: '0',
+          categories: [{ category: '__DELETED__', amount: '0' }],
+        }),
+      },
+      version: withBudget.version,
+      key: 'TEST-BUDGET-DEL',
+    });
+    expect(afterDeleteBudget.monthlyBudgets).toHaveLength(0);
+  });
 });
