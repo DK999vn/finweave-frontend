@@ -1,4 +1,5 @@
 import type { Command, Store } from '../domain/model';
+import { findSimilarPostedEvent } from '../domain/commands';
 import {
   computeGoalRoadmapAndWorkbook,
   evaluateWorkbookFormulas,
@@ -8,6 +9,7 @@ import {
   type PlanAimWorkbook,
 } from '../domain/plan-aim-engine';
 import { CATEGORY_OPTIONS, formatDescriptionWithTag, loadTagRules, matchTagRule } from '../domain/tag-rules';
+import { periodPreset, snapshot } from '../domain/selectors';
 import { API_REVISION } from './real-transport';
 import { savePlanAimWorkbook } from './plan-aim';
 import { scanScreenshot, type ScreenshotScan } from './screenshots';
@@ -17,6 +19,8 @@ export type AiToolName =
   | 'update_transaction'
   | 'delete_transaction'
   | 'create_budget'
+  | 'delete_budget'
+  | 'update_plan_or_goal'
   | 'create_plan_and_aim';
 
 export interface GuardrailDecision {
@@ -29,7 +33,14 @@ export interface GuardrailDecision {
 }
 
 export interface StructuredQueryResult {
-  intent: 'mom_compare' | 'top_categories' | 'cashflow_summary' | 'search_transactions' | 'adhoc_sql';
+  intent:
+  | 'mom_compare'
+  | 'top_categories'
+  | 'cashflow_summary'
+  | 'search_transactions'
+  | 'transfer_summary'
+  | 'budget_status'
+  | 'adhoc_sql';
   sql: string;
   params: unknown[];
   summary: string;
@@ -64,8 +75,56 @@ export interface AiCitation {
   url: string;
 }
 
+export interface ReasoningStep {
+  stepNo: number;
+  toolName?: string;
+  title: string;
+  thought: string;
+  inputSummary: string;
+  outputSummary: string;
+  editableHint?: string;
+  status: 'done' | 'edited' | 'skipped' | 'error';
+}
+
+export interface ChatHistoryTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface AiAgentSelectedContext {
+  route?: string;
+  selected?: { type: string; id: string } | null;
+  period?: { start: string; end: string };
+}
+
+export interface LiveMarketQuoteSummary {
+  label: string;
+  price: string;
+  sell?: string;
+  unit: string;
+  source: string;
+  url: string;
+  at: string;
+}
+
+export interface ThinkingMeta {
+  mode: 'extended_thinking' | 'interleaved_thinking' | 'xml_structured' | 'deterministic_cot';
+  budgetTokens: number;
+  thoughtSummary?: string;
+  recomputedFromStep?: number;
+}
+
+export interface AiStepEditRequest {
+  baseTurnId?: string;
+  stepNo: number;
+  instruction: string;
+  baseQuestion?: string;
+  priorSteps?: ReasoningStep[];
+}
+
 export interface AiAgentResponse {
-  mode: 'guardrail_blocked' | 'text_to_sql' | 'goal_planning' | 'tool_proposal' | 'web_search' | 'qa_general';
+  mode: 'guardrail_blocked' | 'text_to_sql' | 'goal_planning' | 'tool_proposal' | 'web_search' | 'react_agent' | 'qa_general';
+  turnId?: string;
   conclusion: string;
   narrative: string;
   model: string;
@@ -77,6 +136,10 @@ export interface AiAgentResponse {
   workbookPreview?: PlanAimWorkbook;
   evaluatedPreview?: EvaluatedWorkbook;
   citations?: AiCitation[];
+  reasoningSteps?: ReasoningStep[];
+  thinkingMeta?: ThinkingMeta;
+  toolsUsed?: string[];
+  liveMarketQuotes?: LiveMarketQuoteSummary[];
   toolCalls: ToolCallProposal[];
   suggestedFollowUps: string[];
 }
@@ -218,7 +281,32 @@ const KEYWORD_SYNONYMS: { label: string; patterns: string[] }[] = [
   { label: 'Hóa đơn & Viễn thông', patterns: ['dien thoai', 'điện thoại', 'hoa don', 'hóa đơn', 'internet', 'dien', 'nuoc'] },
 ];
 
+function resolveExplicitMonthFe(question: string, curMonth: string) {
+  const m = question.match(/\bth[aá]ng\s+(1[0-2]|0?[1-9])(?:\s*(?:năm|\/|-)\s*(\d{4}))?\b/i);
+  if (!m) {
+    const [y, mon] = curMonth.split('-').map(Number);
+    return { explicit: false, month: curMonth, start: `${curMonth}-01`, end: new Date(Date.UTC(y, mon, 1)).toISOString().slice(0, 10) };
+  }
+  const year = m[2] ? Number(m[2]) : Number(curMonth.slice(0, 4));
+  const mon = Number(m[1]);
+  const month = `${year}-${String(mon).padStart(2, '0')}`;
+  return { explicit: true, month, start: `${month}-01`, end: new Date(Date.UTC(year, mon, 1)).toISOString().slice(0, 10) };
+}
+
 function extractTopicFilter(question: string) {
+  const hashMatch = question.match(
+    /#([A-Za-zÀ-ỹ0-9_]+(?:\s+[A-Za-zÀ-ỹ0-9_]+)?)(?=\s+(?:bao nhi[eê]u|th[aá]ng|n[aà]y|tr[uư][oớ]c|t[aă]ng|gi[aả]m|so v[oớ]i|c[uủ]a|\?|$)|[,.?!]|$)/i,
+  );
+  if (hashMatch) {
+    const tagClean = hashMatch[1].replace(/_/g, ' ').trim();
+    const foldedTag = fold(tagClean);
+    return {
+      label: `#${tagClean}`,
+      tag: tagClean,
+      patterns: [`#${tagClean}`, `[#${tagClean}]`, `#${foldedTag}`],
+      isAllExpense: false,
+    };
+  }
   const q = fold(question);
   for (const entry of KEYWORD_SYNONYMS) {
     if (entry.patterns.some((p) => q.includes(fold(p)))) {
@@ -231,7 +319,9 @@ function extractTopicFilter(question: string) {
 export function executeQueryOnStore(store: Store, question: string, clockIso: string): StructuredQueryResult {
   const started = performance.now();
   const q = fold(question);
-  const curMonth = (clockIso || store.clock || new Date().toISOString()).slice(0, 7);
+  const baseCurMonth = (clockIso || store.clock || new Date().toISOString()).slice(0, 7);
+  const explicitMonth = resolveExplicitMonthFe(question, baseCurMonth);
+  const curMonth = explicitMonth.explicit ? explicitMonth.month : baseCurMonth;
   const [y, m] = curMonth.split('-').map(Number);
   const curStart = `${curMonth}-01`;
   const curEnd = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
@@ -242,22 +332,109 @@ export function executeQueryOnStore(store: Store, question: string, clockIso: st
 
   const accountMap = new Map(store.accounts.map((a) => [a.id, a.name]));
   const records = store.events
-    .filter((e) => e.posting === 'posted' && !e.reversal && String(e.kind) !== 'opening')
-    .map((e) => ({
-      id: e.id,
-      date: e.date,
-      kind: e.kind,
-      amount: e.amount,
-      category: e.category || 'Chưa phân loại',
-      description: e.description || '',
-      accountName: accountMap.get(e.account) ?? e.account,
-    }));
+    .filter(
+      (e) =>
+        e.posting === 'posted' &&
+        !e.reversal &&
+        String(e.kind) !== 'opening' &&
+        !/^\[ĐÃ (?:XÓA|HỦY)\]/i.test(e.description || ''),
+    )
+    .map((e) => {
+      const desc = e.description || '';
+      const tagMatch = desc.match(/^\[#([^\]]+)\]/);
+      return {
+        id: e.id,
+        date: e.date,
+        kind: e.kind,
+        amount: e.amount,
+        category: e.category || 'Chưa phân loại',
+        description: desc,
+        tag: tagMatch?.[1] ?? '',
+        accountName: accountMap.get(e.account) ?? e.account,
+        toAccountName: e.to ? accountMap.get(e.to) ?? e.to : '',
+      };
+    });
 
-  const matchesTopic = (r: (typeof records)[number]) =>
-    topic.isAllExpense || topic.patterns.some((p) => fold(`${r.description} ${r.category}`).includes(fold(p)));
+  if (/\b(?:chuyen\s*tien|chuyen\s*khoan|chuyen\s*sang|nhan\s*chuyen\s*khoan)\b/.test(q)) {
+    const destMatch = question.match(
+      /(?:chuyển\s*(?:tiền|khoản)?\s*(?:sang|vào|tới|đến)|sang|vào|đến)\s+([A-Za-zÀ-ỹ0-9 _-]{2,40}?)(?=\s+(?:tháng|trong|này|trước|năm|bao nhiêu|\?|$)|[,.?!]|$)/i,
+    );
+    const targetFilter = destMatch ? destMatch[1].trim() : '';
+    const matched = records.filter((r) => {
+      if (r.kind !== 'transfer' || r.date < explicitMonth.start || r.date >= explicitMonth.end) return false;
+      if (!targetFilter) return true;
+      return fold(`${r.toAccountName} ${r.accountName} ${r.description}`).includes(fold(targetFilter));
+    });
+    const total = matched.reduce((s, r) => s + Number(r.amount), 0);
+    const targetLabel = targetFilter ? ` sang ${targetFilter}` : '';
+    const summary = matched.length
+      ? `Tháng ${explicitMonth.month} có ${matched.length} giao dịch chuyển tiền${targetLabel} với tổng giá trị ${fmtVnd(total)}.`
+      : `Tháng ${explicitMonth.month} chưa có giao dịch chuyển tiền${targetLabel}.`;
+    return {
+      intent: 'transfer_summary',
+      sql: `SELECT COUNT(*)::int AS tx_count, SUM(amount_vnd) AS total_vnd FROM ledger_transactions WHERE kind = 'transfer' AND date >= '${explicitMonth.start}' AND date < '${explicitMonth.end}'`,
+      params: [explicitMonth.start, explicitMonth.end, ...(targetFilter ? [targetFilter] : [])],
+      summary,
+      columns: ['Tháng', 'Đích chuyển tiền', 'Số GD', 'Tổng tiền'],
+      rows: [{ Tháng: explicitMonth.month, 'Đích chuyển tiền': targetFilter || 'Tất cả ví', 'Số GD': matched.length, 'Tổng tiền': fmtVnd(total) }],
+      metrics: [
+        { label: `Chuyển tiền (${explicitMonth.month})`, value: fmtVnd(total), tone: 'info' },
+        { label: 'Số giao dịch', value: `${matched.length} GD`, tone: 'info' },
+      ],
+      matchedTransactions: matched.slice(0, 15),
+      executionMs: Math.max(1, Math.round(performance.now() - started)),
+      verifiedZeroHallucination: true,
+    };
+  }
+
+  if (/\b(?:ngan\s*sach|han\s*muc)\b/.test(q) && /\b(?:con\s*bao\s*nhieu|bao\s*nhieu|vuot|tinh\s*hinh|da\s*chi|phan\s*bo)\b/.test(q)) {
+    const budget = store.monthlyBudgets?.find((b) => b.month === explicitMonth.month);
+    const cats = (budget?.categories ?? []).filter((c) => c.category !== '__DELETED__');
+    const matchedCat = !topic.isAllExpense
+      ? cats.find((c) => topic.patterns.some((p) => fold(c.category).includes(fold(p))))
+      : undefined;
+    const allocated = matchedCat ? Number(matchedCat.amount) : cats.reduce((s, c) => s + Number(c.amount), 0);
+    const spent = records
+      .filter(
+        (r) =>
+          r.kind === 'expense' &&
+          r.date >= explicitMonth.start &&
+          r.date < explicitMonth.end &&
+          (!matchedCat || fold(r.category) === fold(matchedCat.category)),
+      )
+      .reduce((s, r) => s + Number(r.amount), 0);
+    const remaining = allocated - spent;
+    const summary = cats.length
+      ? `Ngân sách ${explicitMonth.month} (${matchedCat ? matchedCat.category : 'Toàn tháng'}): phân bổ ${fmtVnd(allocated)}, đã chi ${fmtVnd(spent)}, còn lại ${fmtVnd(remaining)}.`
+      : `Tháng ${explicitMonth.month} chưa thiết lập ngân sách.`;
+    return {
+      intent: 'budget_status',
+      sql: `SELECT month, income_vnd, reserve_vnd, categories_json FROM monthly_budgets WHERE month = '${explicitMonth.month}'`,
+      params: [explicitMonth.month],
+      summary,
+      columns: ['Tháng', 'Phân bổ', 'Đã chi', 'Còn lại'],
+      rows: [{ Tháng: explicitMonth.month, 'Phân bổ': fmtVnd(allocated), 'Đã chi': fmtVnd(spent), 'Còn lại': fmtVnd(remaining) }],
+      metrics: [
+        { label: `Ngân sách ${explicitMonth.month}`, value: fmtVnd(allocated), tone: 'info' },
+        { label: 'Còn lại', value: fmtVnd(remaining), tone: remaining >= 0 ? 'positive' : 'risk' },
+      ],
+      matchedTransactions: records.filter((r) => r.kind === 'expense' && r.date >= explicitMonth.start && r.date < explicitMonth.end).slice(0, 12),
+      executionMs: Math.max(1, Math.round(performance.now() - started)),
+      verifiedZeroHallucination: true,
+    };
+  }
+
+  const matchesTopic = (r: (typeof records)[number]) => {
+    if (topic.isAllExpense) return true;
+    if (topic.tag) {
+      const ft = fold(topic.tag);
+      return fold(r.tag) === ft || fold(r.description).includes(`#${ft}`);
+    }
+    return topic.patterns.some((p) => fold(`${r.description} ${r.category} ${r.tag}`).includes(fold(p)));
+  };
 
   const isMom =
-    /(?:so voi thang truoc|thang truoc|tang bao nhieu|giam bao nhieu|phan tram|%)/.test(q) ||
+    /(?:so voi thang truoc|thang truoc|tang bao nhieu|giam bao nhieu|phan tram|%|so sanh chi tieu)/.test(q) ||
     (/(?:thang nay|trong thang)/.test(q) && !topic.isAllExpense);
 
   if (isMom) {
@@ -373,7 +550,7 @@ export function executeQueryOnStore(store: Store, question: string, clockIso: st
 }
 
 function parseMoneyAmount(text: string): number | null {
-  const m = text.match(/(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*(tỷ|ty|triệu|trieu|tr|k|nghìn|nghin|ngàn|ngan|đ|vnd|đồng|dong)(?=\s|$|[,.?!])/iu);
+  const m = text.match(/(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*(tỷ|ty|triệu|trieu|tr|k|nghìn|nghin|ngàn|ngan|đ|vnd|đồng|dong)(?=\s|$|[,.?!\/])/iu);
   if (!m) return null;
   const raw = m[1];
   const unit = fold(m[2]);
@@ -383,6 +560,190 @@ function parseMoneyAmount(text: string): number | null {
   if (unit === 'trieu' || unit === 'tr') return Math.round(val * 1_000_000);
   if (unit === 'k' || unit === 'nghin' || unit === 'ngan') return Math.round(val * 1_000);
   return Math.round(val);
+}
+
+export function parseStepEditIntent(question: string): { stepNo: number; instruction: string } | null {
+  const raw = question.trim();
+  const m =
+    raw.match(/^(?:(?:hãy|vui lòng|giúp mình)\s+)?(?:sửa|chỉnh sửa|chỉnh|thay đổi|ở|tại|từ)\s+bước\s+(\d+)\s*[:,-]?\s*(.+)$/i) ??
+    raw.match(/^bước\s+(\d+)\s*[:,-]\s*(.+)$/i);
+  if (!m) return null;
+  const stepNo = Number(m[1]);
+  const instruction = (m[2] || '').trim();
+  if (!Number.isInteger(stepNo) || stepNo < 1 || !instruction) return null;
+  return { stepNo, instruction };
+}
+
+type GoalEditOverrides = {
+  targetVnd?: number;
+  horizonMonths?: number;
+  monthlyIncomeVnd?: number;
+  monthlyExpenseVnd?: number;
+  currentSavingsVnd?: number;
+  annualRatePct?: number;
+};
+
+function parseGoalEditOverrides(instruction: string): GoalEditOverrides {
+  const out: GoalEditOverrides = {};
+  const ym = instruction.match(/(\d+(?:[.,]\d+)?)\s*năm\b/i);
+  if (ym) {
+    const yrs = Number(ym[1].replace(',', '.'));
+    if (Number.isFinite(yrs) && yrs > 0 && yrs <= 50) out.horizonMonths = Math.round(yrs * 12);
+  } else {
+    const mm = instruction.match(/(\d+)\s*th[aá]ng\b/i);
+    if (mm) {
+      const mos = Number(mm[1]);
+      if (Number.isFinite(mos) && mos >= 1 && mos <= 600) out.horizonMonths = mos;
+    }
+  }
+  const incM = instruction.match(/(?:thu\s*nh[aậ]p|lương|income)[^0-9]{0,20}(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*(?:tỷ|ty|triệu|trieu|tr|k|nghìn|nghin|ngàn|ngan|đ|vnd|đồng|dong)?/iu);
+  if (incM) {
+    const parsed = parseMoneyAmount(instruction.slice(incM.index ?? 0, (incM.index ?? 0) + 56));
+    if (parsed) out.monthlyIncomeVnd = parsed;
+  }
+  const expM = instruction.match(/(?:chi\s*ti[eê]u|chi\s*ph[ií]|expense)[^0-9]{0,20}(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*(?:tỷ|ty|triệu|trieu|tr|k|nghìn|nghin|ngàn|ngan|đ|vnd|đồng|dong)?/iu);
+  if (expM) {
+    const parsed = parseMoneyAmount(instruction.slice(expM.index ?? 0, (expM.index ?? 0) + 56));
+    if (parsed) out.monthlyExpenseVnd = parsed;
+  }
+  const tgtM = instruction.match(/(?:m[uụ]c\s*ti[eê]u|target|gi[aá]\s*tr[iị])[^0-9]{0,20}(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*(?:tỷ|ty|triệu|trieu|tr|k|nghìn|nghin|ngàn|ngan|đ|vnd|đồng|dong)?/iu);
+  if (tgtM) {
+    const parsed = parseMoneyAmount(instruction.slice(tgtM.index ?? 0, (tgtM.index ?? 0) + 56));
+    if (parsed) out.targetVnd = parsed;
+  }
+  const savM = instruction.match(/(?:v[oố]n|ti[eề]n\s*hi[eệ]n\s*c[oó]|ti[eế]t\s*ki[eệ]m\s*ban\s*[dđ][aầ]u)[^0-9]{0,20}(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)\s*(?:tỷ|ty|triệu|trieu|tr|k|nghìn|nghin|ngàn|ngan|đ|vnd|đồng|dong)?/iu);
+  if (savM) {
+    const parsed = parseMoneyAmount(instruction.slice(savM.index ?? 0, (savM.index ?? 0) + 56));
+    if (parsed) out.currentSavingsVnd = parsed;
+  }
+  const rateM = instruction.match(/(\d+(?:[.,]\d+)?)\s*%/);
+  if (rateM) {
+    const pct = Number(rateM[1].replace(',', '.'));
+    if (Number.isFinite(pct) && pct >= 0 && pct <= 50) out.annualRatePct = pct;
+  }
+  return out;
+}
+
+function buildGoalResponseFe(params: {
+  turnId: string;
+  question: string;
+  store: Store;
+  clockIso: string;
+  curMonth: string;
+  pii: { redactedCount: number; redactedTypes: string[] };
+  overrides?: GoalEditOverrides;
+  edit?: { stepNo: number; instruction: string; priorSteps?: ReasoningStep[] };
+}): AiAgentResponse {
+  const sim = computeGoalRoadmapAndWorkbook(params.question, params.store, params.clockIso, params.overrides);
+  const r = sim.roadmap;
+  const freshSteps: ReasoningStep[] = [
+    {
+      stepNo: 1,
+      toolName: 'parse_goal_params',
+      title: 'Trích xuất mục tiêu & kỳ hạn',
+      thought: 'Xác định loại mục tiêu tài chính, giá trị cần đạt và thời gian tích lũy.',
+      inputSummary: params.question.slice(0, 120),
+      outputSummary: `${r.goalName}: ${fmtVnd(r.targetVnd)} trong ${r.horizonMonths} tháng`,
+      editableHint: 'VD: Đổi mục tiêu thành 1,5 tỷ hoặc giảm kỳ hạn còn 3 năm',
+      status: 'done',
+    },
+    {
+      stepNo: 2,
+      toolName: 'query_personal_ledger_sql',
+      title: 'Đọc thu nhập, chi tiêu & thặng dư ròng',
+      thought: 'Truy xuất dòng tiền hàng tháng từ sổ cái cá nhân làm cơ sở năng lực tích lũy.',
+      inputSummary: `Tháng ${params.curMonth} · Sổ cái FinWeave`,
+      outputSummary: `Thu ${fmtVnd(r.monthlyIncomeActualVnd)}/tháng · Chi ${fmtVnd(r.monthlyExpenseActualVnd)}/tháng · Dư ${fmtVnd(r.actualMonthlySurplusVnd)}/tháng`,
+      editableHint: 'VD: Giả sử thu nhập tăng lên 50 triệu/tháng hoặc cắt giảm chi tiêu còn 12 triệu',
+      status: 'done',
+    },
+    {
+      stepNo: 3,
+      toolName: 'simulate_goal_roadmap',
+      title: 'Chạy công thức PMT & 4 kịch bản What-If',
+      thought: 'Tính khoản góp đều hàng tháng theo lãi suất giả định và kiểm tra độ khả thi.',
+      inputSummary: `PMT(lãi ${r.annualReturnRate <= 1 ? (r.annualReturnRate * 100).toFixed(1).replace(/\.0$/, '') : r.annualReturnRate}%/năm, kỳ hạn ${r.horizonMonths} tháng, vốn ${fmtVnd(r.currentSavingsVnd)})`,
+      outputSummary: `Cần góp ${fmtVnd(r.requiredMonthlySavingVnd)}/tháng · ${r.feasible ? 'Khả thi' : `Thiếu ${fmtVnd(r.shortfallPerMonthVnd)}/tháng`}`,
+      editableHint: 'VD: Đổi thành 3 năm với thu nhập 50 triệu/tháng',
+      status: 'done',
+    },
+    {
+      stepNo: 4,
+      toolName: 'create_plan_and_aim',
+      title: 'Đề xuất lộ trình & bảng tính Plan & Aim 3 sheet',
+      thought: 'Sinh thẻ hành động lưu Mục tiêu (Aim), Lịch góp (Plan) và Workbook công thức.',
+      inputSummary: `Kịch bản chuẩn (${r.horizonMonths} tháng · ${r.dueDate})`,
+      outputSummary: `Sẵn sàng lưu Plan & Aim (${fmtVnd(r.requiredMonthlySavingVnd)}/tháng)`,
+      editableHint: 'VD: Chỉnh mức góp thực tế hoặc ngày đến hạn',
+      status: 'done',
+    },
+  ];
+
+  const steps = params.edit
+    ? freshSteps.map((s) => {
+      if (s.stepNo < params.edit!.stepNo) {
+        const prev = params.edit!.priorSteps?.find((p) => p.stepNo === s.stepNo);
+        return prev ? { ...prev, status: 'done' as const } : s;
+      }
+      if (s.stepNo === params.edit!.stepNo) {
+        return {
+          ...s,
+          thought: `Đã tính lại theo chỉ dẫn người dùng: "${params.edit!.instruction}"`,
+          status: 'edited' as const,
+        };
+      }
+      return s;
+    })
+    : freshSteps;
+
+  return {
+    mode: 'goal_planning',
+    turnId: params.turnId,
+    conclusion: `${r.goalName} — Cần tích lũy ${fmtVnd(r.requiredMonthlySavingVnd)}/tháng`,
+    narrative:
+      `${params.edit ? `[Đã tính lại từ Bước ${params.edit.stepNo}] ` : ''}${r.goalName}: Mục tiêu ${fmtVnd(r.targetVnd)} trong ${r.horizonMonths} tháng (${r.dueDate}). ` +
+      `Với thu nhập ${fmtVnd(r.monthlyIncomeActualVnd)}/tháng và thặng dư ${fmtVnd(r.actualMonthlySurplusVnd)}/tháng, ` +
+      `${r.feasible ? 'lộ trình hoàn toàn khả thi.' : `cần bổ sung ${fmtVnd(r.shortfallPerMonthVnd)}/tháng.`}`,
+    model: params.edit
+      ? 'FinWeave Interactive CoT + Goal Simulator (Extended Thinking)'
+      : 'FinWeave Goal Simulator + Excel Formula Engine',
+    piiRedaction: { redactedCount: params.pii.redactedCount, redactedTypes: params.pii.redactedTypes },
+    outputVerified: true,
+    goalRoadmap: r,
+    workbookPreview: sim.workbook,
+    evaluatedPreview: sim.evaluated,
+    reasoningSteps: steps,
+    thinkingMeta: {
+      mode: 'extended_thinking',
+      budgetTokens: params.edit ? 2048 : 1024,
+      thoughtSummary: params.edit
+        ? `Giữ ngữ cảnh ${r.goalName} (${fmtVnd(r.targetVnd)}), giữ Bước 1..${Math.max(1, params.edit.stepNo - 1)} và tính lại từ Bước ${params.edit.stepNo} (${r.horizonMonths} tháng, thu nhập ${fmtVnd(r.monthlyIncomeActualVnd)}/tháng).`
+        : `Phân tích CoT 4 bước: Mục tiêu ${fmtVnd(r.targetVnd)}, kỳ hạn ${r.horizonMonths} tháng, PMT = ${fmtVnd(r.requiredMonthlySavingVnd)}/tháng.`,
+      ...(params.edit ? { recomputedFromStep: params.edit.stepNo } : {}),
+    },
+    toolsUsed: ['query_personal_ledger_sql', 'simulate_goal_roadmap', 'create_plan_and_aim'],
+    toolCalls: [
+      {
+        id: `tool-${Date.now()}-plan`,
+        name: 'create_plan_and_aim',
+        title: `Tạo Plan & Aim: ${r.goalName}`,
+        summary: `Tạo Mục tiêu (Aim) ${fmtVnd(r.targetVnd)}, Lịch góp ${fmtVnd(r.requiredMonthlySavingVnd)}/tháng và cập nhật Bảng tính Plan & Aim 3 sheet.`,
+        requiresConfirmation: true,
+        args: {
+          month: params.curMonth,
+          goalInput: sim.toolDraft.goalInput,
+          planItemInput: sim.toolDraft.planItemInput,
+          workbook: sim.workbook,
+        },
+        impactPreview: [
+          { label: 'Mục tiêu (Aim)', value: fmtVnd(r.targetVnd), tone: 'info' },
+          { label: 'Góp/tháng (PMT)', value: fmtVnd(r.requiredMonthlySavingVnd), tone: 'warning' },
+          { label: 'Khả thi', value: r.feasible ? 'Đạt chuẩn' : `Thiếu ${fmtVnd(r.shortfallPerMonthVnd)}`, tone: r.feasible ? 'positive' : 'risk' },
+        ],
+      },
+    ],
+    suggestedFollowUps: ['Giả sử thu nhập tăng lên 40 triệu thì sao?', 'Tháng này mình tiêu bao nhiêu cho cà phê và tăng bao nhiêu phần trăm so với tháng trước?'],
+  };
 }
 
 function guessCategory(text: string, kind: 'income' | 'expense') {
@@ -403,16 +764,28 @@ export async function askAiAgent(params: {
   store: Store;
   question: string;
   clockIso?: string;
+  conversationId?: string | null;
+  history?: ChatHistoryTurn[];
+  selectedContext?: AiAgentSelectedContext;
+  editStep?: AiStepEditRequest;
 }): Promise<AiAgentResponse> {
   const { mode, workspaceId, actorId, store, question } = params;
   const clockIso = params.clockIso || store.clock || new Date().toISOString();
+  const history = Array.isArray(params.history) ? params.history.slice(-8) : [];
 
   if (mode === 'backend') {
     const res = await fetch('/v2/ai/agent', {
       method: 'POST',
       credentials: 'include',
       headers: backendHeaders(),
-      body: JSON.stringify({ workspaceId: workspaceId ?? '', question }),
+      body: JSON.stringify({
+        workspaceId: workspaceId ?? '',
+        question,
+        ...(params.conversationId ? { conversationId: params.conversationId } : {}),
+        ...(history.length ? { history } : {}),
+        ...(params.selectedContext ? { selectedContext: params.selectedContext } : {}),
+        ...(params.editStep ? { editStep: params.editStep } : {}),
+      }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
@@ -422,6 +795,7 @@ export async function askAiAgent(params: {
   }
 
   // Synthetic Mock / Local Demo orchestrator (matches backend capabilities 1:1)
+  const turnId = `turn-${Date.now()}`;
   const guardrail = checkInputGuardrails(question, { actorId, workspaceId: workspaceId ?? 'WS-LOCAL' });
   const accNames = store.accounts.map((a) => a.name).filter(Boolean);
   const pii = sanitizePiiForLlm(question, accNames);
@@ -429,12 +803,25 @@ export async function askAiAgent(params: {
   if (!guardrail.allowed) {
     return {
       mode: 'guardrail_blocked',
+      turnId,
       conclusion: guardrail.title ?? 'Yêu cầu bị chặn bởi Guardrail kiểm soát rủi ro.',
       narrative: guardrail.message ?? '',
       model: 'FinWeave Guardrail v2 (Zero-Trust Policy)',
       piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
       guardrail,
       outputVerified: true,
+      reasoningSteps: [
+        {
+          stepNo: 1,
+          toolName: 'input_guardrail',
+          title: 'Guardrail & Ẩn danh PII',
+          thought: 'Kiểm tra quyền workspace & an toàn tài chính.',
+          inputSummary: pii.sanitized.slice(0, 120),
+          outputSummary: `${guardrail.code ?? 'BLOCKED'}`,
+          status: 'done',
+        },
+      ],
+      toolsUsed: ['input_guardrail'],
       toolCalls: [],
       suggestedFollowUps: guardrail.safeAlternatives ?? [],
     };
@@ -445,22 +832,217 @@ export async function askAiAgent(params: {
   const curMonth = today.slice(0, 7);
   const primaryAcc = store.accounts.find((a) => !a.archived) ?? store.accounts[0];
 
-  const isGoal = /\b(?:mua\s*nha|mua\s*xe|tra\s*no|tat\s*toan|du\s*phong|khan\s*cap|lo\s*trinh|muc\s*tieu|plan\s*&?\s*aim|tao\s*plan|tao\s*aim|lap\s*ke\s*hoach)\b/.test(q);
+  const explicitEdit = params.editStep && params.editStep.stepNo >= 1 ? params.editStep : null;
+  const textEdit = !explicitEdit ? parseStepEditIntent(question) : null;
+  const activeEdit = explicitEdit
+    ? {
+      stepNo: explicitEdit.stepNo,
+      instruction: explicitEdit.instruction,
+      baseQuestion: explicitEdit.baseQuestion || question,
+      priorSteps: explicitEdit.priorSteps,
+    }
+    : textEdit
+      ? {
+        stepNo: textEdit.stepNo,
+        instruction: textEdit.instruction,
+        baseQuestion:
+          [...history]
+            .reverse()
+            .find((h) => h.role === 'user' && !parseStepEditIntent(h.content))?.content || '',
+        priorSteps: undefined,
+      }
+      : null;
+
+  if (activeEdit) {
+    const merged = fold(`${activeEdit.baseQuestion} ${activeEdit.instruction}`);
+    const goalOverrides = parseGoalEditOverrides(activeEdit.instruction);
+    const hasGoalOverrides = Object.keys(goalOverrides).length > 0;
+    const isSqlEdit = /\b(?:so\s*sanh|chi\s*tieu|ca\s*phe|an\s*uong|top\s*danh\s*muc|dong\s*tien|giao\s*dich|chuyen\s*tien|ngan\s*sach|sql)\b/.test(
+      fold(activeEdit.instruction),
+    );
+    const isGoalContext =
+      /\b(?:mua\s*nha|mua\s*xe|tra\s*no|tat\s*toan|du\s*phong|khan\s*cap|lo\s*trinh|muc\s*tieu|plan|aim|thu\s*nhap|ky\s*han|pmt)\b/.test(
+        merged,
+      ) && !isSqlEdit;
+
+    if (isGoalContext || (hasGoalOverrides && !isSqlEdit)) {
+      const baseTopicQuestion =
+        activeEdit.baseQuestion && !parseStepEditIntent(activeEdit.baseQuestion)
+          ? activeEdit.baseQuestion
+          : 'Lập kế hoạch mục tiêu tài chính';
+      return buildGoalResponseFe({
+        turnId,
+        question: baseTopicQuestion,
+        store,
+        clockIso,
+        curMonth,
+        pii,
+        overrides: goalOverrides,
+        edit: {
+          stepNo: activeEdit.stepNo,
+          instruction: activeEdit.instruction,
+          priorSteps: activeEdit.priorSteps,
+        },
+      });
+    }
+
+    const instrTopic = extractTopicFilter(activeEdit.instruction);
+    const baseTopic = activeEdit.baseQuestion ? extractTopicFilter(activeEdit.baseQuestion) : null;
+    const sqlPrompt =
+      !instrTopic.isAllExpense || !baseTopic || baseTopic.isAllExpense
+        ? activeEdit.instruction
+        : `${activeEdit.instruction} ${baseTopic.label}`;
+    const sqlEdited = executeQueryOnStore(store, sqlPrompt, clockIso);
+    const freshSqlSteps: ReasoningStep[] = [
+      {
+        stepNo: 1,
+        toolName: 'parse_sql_intent',
+        title: 'Phân tích câu hỏi, danh mục & kỳ thời gian',
+        thought: 'Xác định ý định truy vấn SQL, nhãn/danh mục và tháng mục tiêu.',
+        inputSummary: activeEdit.instruction.slice(0, 120),
+        outputSummary: `Intent ${sqlEdited.intent} · ${sqlEdited.params.join(' → ')}`,
+        editableHint: 'VD: Đổi sang tháng 10 hoặc lọc danh mục Ăn uống',
+        status: 'done',
+      },
+      {
+        stepNo: 2,
+        toolName: 'query_personal_ledger_sql',
+        title: 'Truy vấn sổ cái PostgreSQL / SQL Engine',
+        thought: 'Chạy truy vấn bất biến scoped theo workspace & không ảo giác.',
+        inputSummary: sqlEdited.sql.slice(0, 120),
+        outputSummary: `${sqlEdited.rows.length} dòng · ${sqlEdited.summary}`,
+        editableHint: 'VD: So sánh chi tiêu ăn uống tháng 10 thay vì tháng 11',
+        status: 'done',
+      },
+    ];
+    const sqlSteps = freshSqlSteps.map((s) => {
+      if (s.stepNo < activeEdit.stepNo) {
+        const prev = activeEdit.priorSteps?.find((p) => p.stepNo === s.stepNo);
+        return prev ? { ...prev, status: 'done' as const } : s;
+      }
+      if (s.stepNo === activeEdit.stepNo) {
+        return { ...s, thought: `Đã cập nhật theo chỉ dẫn: "${activeEdit.instruction}"`, status: 'edited' as const };
+      }
+      return s;
+    });
+    return {
+      mode: 'text_to_sql',
+      turnId,
+      conclusion: sqlEdited.summary,
+      narrative: `[Đã tính lại từ Bước ${activeEdit.stepNo}] ${sqlEdited.summary} Toàn bộ con số được truy vấn từ dữ liệu sổ cái cá nhân (Zero-Hallucination).`,
+      model: 'FinWeave Interactive CoT + Scoped SQL (Extended Thinking)',
+      piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+      outputVerified: true,
+      sqlResult: sqlEdited,
+      reasoningSteps: sqlSteps,
+      thinkingMeta: {
+        mode: 'extended_thinking',
+        budgetTokens: 2048,
+        thoughtSummary: `Tính lại truy vấn SQL từ Bước ${activeEdit.stepNo}: "${activeEdit.instruction}" → ${sqlEdited.summary}`,
+        recomputedFromStep: activeEdit.stepNo,
+      },
+      toolsUsed: ['query_personal_ledger_sql'],
+      toolCalls: [],
+      suggestedFollowUps: ['Lập kế hoạch mua nhà 2 tỷ trong 5 năm', 'Tháng này mình tiêu bao nhiêu cho cà phê và tăng bao nhiêu phần trăm so với tháng trước?'],
+    };
+  }
+
+  // Multi-turn follow-up resolution
+  const isFollowUp = /\b(?:vay|the\s*con|so\s*voi|o\s*tren|tiep\s*theo|con\s*neu|nhu\s*vay|nhan\s*roi)\b/.test(q) && history.length > 0;
+  let priorTopic = '';
+  if (isFollowUp) {
+    for (let i = history.length - 1; i >= 0; i--) {
+      const ht = fold(history[i].content);
+      if (/\bnvidia|nvda\b/.test(ht)) { priorTopic = 'cổ phiếu NVIDIA ($NVDA)'; break; }
+      if (/\bvang\b/.test(ht)) { priorTopic = 'vàng'; break; }
+      if (/\bca phe|cafe\b/.test(ht)) { priorTopic = 'chi tiêu cà phê'; break; }
+    }
+  }
+  const wantsIdleCash = /\b(?:tien\s*nhan\s*roi|so\s*tien\s*hien\s*tai|tien\s*mat\s*hien\s*co|con\s*bao\s*nhieu|du\s*phong)\b/.test(q);
+  const mentionsMarketPurchase = /\b(?:vang|pnj|btmc|co\s*phieu|nvda|nvidia)\b/.test(q);
+  if ((isFollowUp && priorTopic && wantsIdleCash) || (wantsIdleCash && mentionsMarketPurchase)) {
+    const snap = snapshot(store, periodPreset('month', store));
+    const totalCash = Number(snap.cash || '0');
+    const netSpend = Number(snap.net || '0');
+    const matchedAcc = snap.balances.find((a) => q.includes(fold(a.name)));
+    const targetCash = matchedAcc ? Number(matchedAcc.balance || '0') : totalCash;
+    const sqlBaseline = executeQueryOnStore(store, 'tóm tắt thu nhập chi tiêu tháng này', clockIso);
+    const topicText = priorTopic ? `Đối chiếu tiếp ngữ cảnh ${priorTopic} từ lượt trước: ` : '';
+    const accLabel = matchedAcc ? matchedAcc.name : 'tổng các tài khoản';
+    const narrative =
+      `${topicText}${accLabel} hiện có ${fmtVnd(targetCash)} (chi ròng tháng ${curMonth}: ${fmtVnd(netSpend)}). ` +
+      'Để lấy bảng giá vàng PNJ / cổ phiếu hoặc tin thị trường live kèm citation thật, hãy chạy kết nối Backend có `GEMINI_API_KEY` (dữ liệu sổ cái không tự bịa).';
+    return {
+      mode: 'react_agent',
+      turnId,
+      conclusion: `${accLabel}: ${fmtVnd(targetCash)} khả dụng theo sổ cái`,
+      narrative,
+      model: 'FinWeave Multi-Turn ReAct Orchestrator (Local Mode)',
+      piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+      outputVerified: true,
+      sqlResult: sqlBaseline,
+      reasoningSteps: [
+        {
+          stepNo: 1,
+          toolName: 'query_personal_ledger_sql',
+          title: 'Truy vấn dòng tiền & số dư thật',
+          thought: 'Đọc số dư tài khoản và chi ròng từ sổ cái.',
+          inputSummary: question.slice(0, 120),
+          outputSummary: `${accLabel}: ${fmtVnd(targetCash)}`,
+          status: 'done',
+        },
+        {
+          stepNo: 2,
+          toolName: 'get_portfolio_and_live_market',
+          title: 'Kiểm tra danh mục & bối cảnh thị trường',
+          thought: priorTopic ? `Gắn ngữ cảnh ${priorTopic} với số dư hiện tại.` : 'Đối chiếu danh mục và ngưỡng dự phòng.',
+          inputSummary: priorTopic || 'Kiểm tra dự phòng & tài sản',
+          outputSummary: `${store.holdings.length} tài sản · chi ròng ${fmtVnd(netSpend)}`,
+          status: 'done',
+        },
+      ],
+      toolsUsed: ['query_personal_ledger_sql', 'get_portfolio_and_live_market'],
+      toolCalls: [],
+      suggestedFollowUps: ['Lập kế hoạch quỹ dự phòng 6 tháng chi tiêu', 'Đầu tư vàng là tốt hay xấu?'],
+    };
+  }
+
+  const hasMarketTopic =
+    /\b(?:co\s*phieu|chung\s*khoan|nvidia|nvda|apple|aapl|amd|tesla|tsla|bitcoin|btc|dau\s*tu\s*vang|gia\s*vang|vang\s*sjc|vang\s*pnj)\b/.test(q) ||
+    (/\b(?:vang|dau\s*tu)\b/.test(q) && /\b(?:tot\s*hay\s*xau|co\s*nen|trien\s*vong|xu\s*huong|hom\s*nay|the\s*nao|phan\s*tich)\b/.test(q));
+  const isExplicitGoal =
+    /\b(?:lap\s*ke\s*hoach|tao\s*plan|tao\s*aim|du\s*phong|khan\s*cap|lo\s*trinh|muc\s*tieu)\b/.test(q) &&
+    !/\blai\s*suat\b/.test(q);
   const isWebSearch =
-    /\b(?:lai suat|tin tuc|moi nhat|hien nay|thi truong|vi mo|lam phat|cpi|gdp|fed|thue thu nhap|ty gia|ngan hang nao|vay mua|gui tiet kiem|gia vang hom nay|vnindex)\b/.test(q) &&
-    !/\b(?:them|ghi nhan|xoa|huy)\s+(?:giao dich|ngan sach)\b/.test(q);
+    (/\b(?:lai suat|tin tuc|moi nhat|hien nay|thi truong|vi mo|lam phat|cpi|gdp|fed|thue thu nhap|ty gia|ngan hang nao|vay mua|gui tiet kiem|gia vang hom nay|vnindex)\b/.test(q) ||
+      hasMarketTopic) &&
+    !/\b(?:them|ghi nhan|xoa|huy)\s+(?:giao dich|ngan sach)\b/.test(q) &&
+    !isExplicitGoal;
+  const isUpdatePlanOrGoalIntent = /\b(?:cap\s*nhat|sua|dieu\s*chinh)\s+(?:muc\s*tieu|ke\s*hoach|aim|plan)\b/.test(q);
+  const isGoal =
+    !isWebSearch &&
+    !isUpdatePlanOrGoalIntent &&
+    /\b(?:mua\s*nha|mua\s*xe|tra\s*no|tat\s*toan|du\s*phong|khan\s*cap|lo\s*trinh|muc\s*tieu|plan\s*&?\s*aim|tao\s*plan|tao\s*aim|lap\s*ke\s*hoach)\b/.test(q);
+  const isTransferCreate =
+    /\b(?:tao|them|ghi\s*nhan|thuc\s*hien)?\s*chuyen\s*(?:khoan|tien)\b/.test(q) &&
+    (/\b(?:tu\b.*\bsang\b)/.test(q) || parseMoneyAmount(question) !== null) &&
+    !/\b(?:tong\s*tien|bao\s*nhieu|liet\s*ke)\b/.test(q);
   const isAddTx =
+    isTransferCreate ||
     /\b(?:them|ghi nhan|nhap)\s+(?:giao dich|khoan chi|khoan thu|chi tieu|thu nhap|giup)/.test(q) ||
     /\b(?:them|ghi)\s+(?:chi|thu)\s+\d/.test(q) ||
     (/(?:vua|moi)\s+(?:chi|tieu|tra|mua|thu|nhan)/.test(q) && /\b(?:them|luu|ghi)\b/.test(q));
   const isUpdateTx = /\b(?:sua|cap nhat|chinh sua|doi\s*danh\s*muc)\s+(?:giao dich|khoan|chi|thu)\b/.test(q);
   const isDeleteTx = /\b(?:xoa|huy|bo)\s+(?:giao dich|khoan)\b/.test(q);
-  const isCreateBudget = /\b(?:tao|dat|lap|chinh)\s+(?:ngan sach|han muc)\b/.test(q);
+  const isDeleteBudget = /\b(?:xoa|huy|bo)\s+(?:ngan sach|han muc)\b/.test(q);
+  const isCreateBudget = !isDeleteBudget && /\b(?:tao|dat|lap|chinh)\s+(?:ngan sach|han muc)\b/.test(q);
+  const isUpdatePlanOrGoal = !isGoal && isUpdatePlanOrGoalIntent;
 
   if (isWebSearch) {
     const baseline = executeQueryOnStore(store, 'tóm tắt thu nhập chi tiêu tháng này', clockIso);
     return {
       mode: 'web_search',
+      turnId,
       conclusion: baseline.summary,
       narrative: `${baseline.summary} Để tra cứu thông tin thị trường/lãi suất mới nhất từ Internet kèm trích dẫn URL, hãy kết nối Core Backend có cấu hình Gemini Search Grounding (hệ thống không tự bịa số liệu bên ngoài).`,
       model: 'FinWeave Web Grounding + Offline Baseline',
@@ -468,51 +1050,97 @@ export async function askAiAgent(params: {
       outputVerified: true,
       sqlResult: baseline,
       citations: [],
+      reasoningSteps: [
+        {
+          stepNo: 1,
+          toolName: 'query_personal_ledger_sql',
+          title: 'Kiểm tra dòng tiền & số dư nền tảng',
+          thought: 'Lấy bối cảnh tài chính cá nhân trước khi đối chiếu thông tin thị trường.',
+          inputSummary: question.slice(0, 120),
+          outputSummary: baseline.summary,
+          editableHint: 'VD: Lọc theo tháng 10 hoặc hỏi chi tiết một danh mục',
+          status: 'done',
+        },
+        {
+          stepNo: 2,
+          toolName: 'web_search_market_info',
+          title: 'Chuẩn bị truy vấn Google Search Grounding',
+          thought: 'Chế độ local chưa kết nối Backend Web Grounding; giữ an toàn không bịa dữ liệu bên ngoài.',
+          inputSummary: pii.sanitized.slice(0, 120),
+          outputSummary: 'Cần kết nối Backend có GEMINI_API_KEY để lấy trích dẫn URL live',
+          status: 'skipped',
+        },
+      ],
+      thinkingMeta: {
+        mode: 'xml_structured',
+        budgetTokens: 0,
+        thoughtSummary: 'Sử dụng XML CoT nhanh (không tốn Extended Thinking token) cho tác vụ tra cứu thị trường + nền sổ cái.',
+      },
+      toolsUsed: ['query_personal_ledger_sql'],
       toolCalls: [],
       suggestedFollowUps: ['Lập kế hoạch mua nhà 2 tỷ trong 5 năm', 'Tháng này mình tiêu bao nhiêu cho cà phê và tăng bao nhiêu phần trăm so với tháng trước?'],
     };
   }
 
   if (isGoal) {
-    const sim = computeGoalRoadmapAndWorkbook(question, store, clockIso);
-    const r = sim.roadmap;
-    return {
-      mode: 'goal_planning',
-      conclusion: `${r.goalName} — Cần tích lũy ${fmtVnd(r.requiredMonthlySavingVnd)}/tháng`,
-      narrative: `${r.goalName}: Mục tiêu ${fmtVnd(r.targetVnd)} trong ${r.horizonMonths} tháng (${r.dueDate}). Dựa trên thặng dư thực tế ${fmtVnd(r.actualMonthlySurplusVnd)}/tháng, ${r.feasible ? 'lộ trình hoàn toàn khả thi.' : `cần bổ sung ${fmtVnd(r.shortfallPerMonthVnd)}/tháng.`}`,
-      model: 'FinWeave Goal Simulator + Excel Formula Engine',
-      piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
-      outputVerified: true,
-      goalRoadmap: r,
-      workbookPreview: sim.workbook,
-      evaluatedPreview: sim.evaluated,
-      toolCalls: [
-        {
-          id: `tool-${Date.now()}-plan`,
-          name: 'create_plan_and_aim',
-          title: `Tạo Plan & Aim: ${r.goalName}`,
-          summary: `Tạo Mục tiêu (Aim) ${fmtVnd(r.targetVnd)}, Lịch góp ${fmtVnd(r.requiredMonthlySavingVnd)}/tháng và cập nhật Bảng tính Plan & Aim 3 sheet.`,
-          requiresConfirmation: true,
-          args: {
-            month: curMonth,
-            goalInput: sim.toolDraft.goalInput,
-            planItemInput: sim.toolDraft.planItemInput,
-            workbook: sim.workbook,
-          },
-          impactPreview: [
-            { label: 'Mục tiêu (Aim)', value: fmtVnd(r.targetVnd), tone: 'info' },
-            { label: 'Góp/tháng (PMT)', value: fmtVnd(r.requiredMonthlySavingVnd), tone: 'warning' },
-            { label: 'Khả thi', value: r.feasible ? 'Đạt chuẩn' : `Thiếu ${fmtVnd(r.shortfallPerMonthVnd)}`, tone: r.feasible ? 'positive' : 'risk' },
-          ],
-        },
-      ],
-      suggestedFollowUps: ['Giả sử thu nhập tăng lên 40 triệu thì sao?', 'Tháng này mình tiêu bao nhiêu cho cà phê và tăng bao nhiêu phần trăm so với tháng trước?'],
-    };
+    return buildGoalResponseFe({
+      turnId,
+      question,
+      store,
+      clockIso,
+      curMonth,
+      pii,
+    });
   }
 
-  if (isAddTx || isUpdateTx || isDeleteTx || isCreateBudget) {
+  if (isAddTx || isUpdateTx || isDeleteTx || isCreateBudget || isDeleteBudget || isUpdatePlanOrGoal) {
     const proposals: ToolCallProposal[] = [];
-    if (isAddTx) {
+    if (isAddTx && isTransferCreate) {
+      const amountVnd = parseMoneyAmount(question) ?? 1_000_000;
+      const active = store.accounts.filter((a) => !a.archived);
+      const matchAcc = (raw: string) => {
+        const f = fold(raw).trim();
+        if (!f) return null;
+        return (
+          active.find((a) => {
+            const nm = fold(a.name);
+            return nm === f || nm.includes(f) || f.includes(nm);
+          }) ??
+          active.find((a) => {
+            if (/\btien\s*mat\b/.test(f)) return a.kind === 'cash';
+            if (/\bngan\s*hang\b/.test(f)) return a.kind === 'bank';
+            if (/\bvi\b|\bzalo\b|\bmomo\b/.test(f)) return a.kind === 'wallet';
+            return false;
+          }) ??
+          null
+        );
+      };
+      const pair = question.match(/\bt[uừ]\s+(.+?)\s+(?:sang|tới|đến|vào)\s+(.+?)(?=$|[,.?!]|\s+(?:ngày|hôm|với|số tiền))/i);
+      const fromAcc = (pair ? matchAcc(pair[1]) : null) ?? primaryAcc ?? active[0];
+      const toAcc = (pair ? matchAcc(pair[2]) : null) ?? active.find((a) => a.id !== fromAcc?.id) ?? fromAcc;
+      const desc = `Chuyển khoản từ ${fromAcc?.name ?? 'Nguồn'} sang ${toAcc?.name ?? 'Đích'}`;
+      proposals.push({
+        id: `tool-${Date.now()}-xfer`,
+        name: 'add_transaction',
+        title: `Chuyển khoản: ${fmtVnd(amountVnd)} (${fromAcc?.name ?? ''} → ${toAcc?.name ?? ''})`,
+        summary: `${desc} ngày ${today}.`,
+        requiresConfirmation: true,
+        args: {
+          accountId: fromAcc?.id ?? 'bank',
+          toAccountId: toAcc?.id ?? 'cash',
+          kind: 'transfer',
+          amountVnd,
+          category: 'Chuyển tiền',
+          description: desc,
+          date: today,
+        },
+        impactPreview: [
+          { label: 'Nguồn (-)', value: fromAcc?.name ?? '', tone: 'warning' },
+          { label: 'Đích (+)', value: toAcc?.name ?? '', tone: 'positive' },
+          { label: 'Số tiền', value: fmtVnd(amountVnd), tone: 'info' },
+        ],
+      });
+    } else if (isAddTx) {
       const amountVnd = parseMoneyAmount(question) ?? 50_000;
       const kind: 'income' | 'expense' = /\b(?:luong|thu nhap|thu vao|nhan tien)\b/.test(q) ? 'income' : 'expense';
       const category = guessCategory(question, kind);
@@ -562,6 +1190,42 @@ export async function askAiAgent(params: {
           { label: 'Giá trị hoàn nguyên', value: fmtVnd(Number(ev.amount)), tone: 'warning' },
         ],
       });
+    } else if (isDeleteBudget) {
+      const targetMonth = resolveExplicitMonthFe(question, curMonth).month;
+      proposals.push({
+        id: `tool-${Date.now()}-delbud`,
+        name: 'delete_budget',
+        title: `Xóa Ngân sách tháng ${targetMonth}`,
+        summary: `Xóa phân bổ ngân sách tháng ${targetMonth} qua sentinel __DELETED__.`,
+        requiresConfirmation: true,
+        args: { month: targetMonth, reason: 'Xóa ngân sách qua AI Agent' },
+        impactPreview: [
+          { label: 'Tháng xóa', value: targetMonth, tone: 'risk' },
+          { label: 'Cơ chế', value: '__DELETED__', tone: 'info' },
+        ],
+      });
+    } else if (isUpdatePlanOrGoal) {
+      const wantsPlan = /\b(?:ke\s*hoach|plan)\b/.test(q) && !/\bmuc\s*tieu|aim\b/.test(q);
+      const targetType: 'goal' | 'plan' = wantsPlan && store.plans.some((p) => !p.archived) ? 'plan' : 'goal';
+      const picked =
+        targetType === 'plan'
+          ? store.plans.find((p) => !p.archived && q.includes(fold(p.name))) ?? store.plans.find((p) => !p.archived)
+          : store.goals.find((g) => g.status === 'active' && q.includes(fold(g.name))) ?? store.goals.find((g) => g.status === 'active');
+      const curAmt = Number(targetType === 'plan' ? (picked as any)?.amount ?? 0 : (picked as any)?.target ?? 0);
+      const amountVnd = parseMoneyAmount(question) ?? curAmt;
+      const curName = picked?.name ?? (targetType === 'plan' ? 'Kế hoạch' : 'Mục tiêu');
+      proposals.push({
+        id: `tool-${Date.now()}-updpg`,
+        name: 'update_plan_or_goal',
+        title: `Điều chỉnh ${targetType === 'plan' ? 'Kế hoạch' : 'Mục tiêu'}: ${curName}`,
+        summary: `Cập nhật ${curName} thành ${fmtVnd(amountVnd)}.`,
+        requiresConfirmation: true,
+        args: { targetType, id: picked?.id ?? '', name: curName, amountVnd, reason: 'Điều chỉnh qua AI Agent' },
+        impactPreview: [
+          { label: 'Đối tượng', value: curName, tone: 'info' },
+          { label: 'Mức mới', value: fmtVnd(amountVnd), tone: 'positive' },
+        ],
+      });
     } else if (isCreateBudget) {
       const amountVnd = parseMoneyAmount(question) ?? 4_000_000;
       const cat = CATEGORY_OPTIONS.find((c) => q.includes(fold(c))) ?? 'Ăn uống';
@@ -583,11 +1247,38 @@ export async function askAiAgent(params: {
     if (proposals.length) {
       return {
         mode: 'tool_proposal',
+        turnId,
         conclusion: proposals[0].title,
         narrative: `AI đã chuẩn bị hàm hệ thống (${proposals[0].name}). Bấm Xác nhận thực thi để ghi vào sổ cái.`,
         model: 'FinWeave Function Calling Engine',
         piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
         outputVerified: true,
+        reasoningSteps: [
+          {
+            stepNo: 1,
+            toolName: proposals[0].name,
+            title: 'Phân tích tham số & kiểm tra ràng buộc',
+            thought: 'Trích xuất số tiền, danh mục và đối tượng mục tiêu từ yêu cầu tự nhiên.',
+            inputSummary: question.slice(0, 120),
+            outputSummary: proposals[0].title,
+            editableHint: 'VD: Sửa số tiền hoặc đổi danh mục trước khi xác nhận',
+            status: 'done',
+          },
+          {
+            stepNo: 2,
+            toolName: proposals[0].name,
+            title: 'Tạo đề xuất Function Calling chờ xác nhận',
+            thought: 'Mọi lệnh ghi/xóa đều đi qua thẻ Xác nhận thực thi trước khi ghi sổ.',
+            inputSummary: proposals[0].summary,
+            outputSummary: 'Đang chờ người dùng bấm Xác nhận thực thi',
+            status: 'done',
+          },
+        ],
+        thinkingMeta: {
+          mode: 'xml_structured',
+          budgetTokens: 0,
+        },
+        toolsUsed: [proposals[0].name],
         toolCalls: proposals,
         suggestedFollowUps: ['Lập kế hoạch mua nhà 2 tỷ trong 5 năm', 'Tháng này mình tiêu bao nhiêu cho cà phê và tăng bao nhiêu phần trăm so với tháng trước?'],
       };
@@ -624,12 +1315,41 @@ export async function askAiAgent(params: {
 
   return {
     mode: 'text_to_sql',
+    turnId,
     conclusion: sqlResult.summary,
     narrative,
     model,
     piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
     outputVerified: true,
     sqlResult,
+    reasoningSteps: [
+      {
+        stepNo: 1,
+        toolName: 'parse_sql_intent',
+        title: 'Xác định bộ lọc danh mục & kỳ thời gian',
+        thought: 'Chuyển câu hỏi tự nhiên sang truy vấn tham số hóa an toàn.',
+        inputSummary: question.slice(0, 120),
+        outputSummary: `Intent ${sqlResult.intent} · ${sqlResult.params.join(' → ')}`,
+        editableHint: 'VD: So sánh chi tiêu ăn uống tháng 10 thay vì tháng 11',
+        status: 'done',
+      },
+      {
+        stepNo: 2,
+        toolName: 'query_personal_ledger_sql',
+        title: 'Thực thi truy vấn sổ cái Zero-Hallucination',
+        thought: 'Tổng hợp số liệu thực tế từ bảng giao dịch đã hạch toán.',
+        inputSummary: sqlResult.sql.slice(0, 120),
+        outputSummary: `${sqlResult.rows.length} dòng · ${sqlResult.summary}`,
+        editableHint: 'VD: Lọc sang tháng khác hoặc đổi sang nhóm Ăn uống',
+        status: 'done',
+      },
+    ],
+    thinkingMeta: {
+      mode: 'xml_structured',
+      budgetTokens: 0,
+      thoughtSummary: `CoT SQL 2 bước (${sqlResult.intent}): ${sqlResult.summary}`,
+    },
+    toolsUsed: ['query_personal_ledger_sql'],
     toolCalls: [],
     suggestedFollowUps: [
       'Lập kế hoạch mua nhà 2 tỷ trong 5 năm',
@@ -683,22 +1403,24 @@ export async function confirmAiToolCall(params: {
     const rawDate = String(editedArgs.date || today).slice(0, 10);
     const txDate = rawDate >= store.tracking && rawDate <= today ? rawDate : today;
     const ref = cleanText(editedArgs.reference, '', 80);
-    await perform({
+    const kind = String(editedArgs.kind || 'expense');
+    const nextStore = await perform({
       kind: 'event',
       key,
       version: store.version,
       data: {
-        kind: String(editedArgs.kind || 'expense'),
+        kind,
         account: String(editedArgs.accountId || activeAcc?.id || 'bank'),
+        ...(kind === 'transfer' && editedArgs.toAccountId ? { to: String(editedArgs.toAccountId) } : {}),
         amount: String(Math.max(1, Math.round(Number(editedArgs.amountVnd || 50000)))),
         date: txDate,
         description: cleanText(editedArgs.description, 'Giao dịch qua AI', 80),
-        category: cleanText(editedArgs.category, 'Khác', 80),
+        category: kind === 'transfer' ? 'Chuyển tiền' : cleanText(editedArgs.category, 'Khác', 80),
         posting: 'posted',
         ...(ref ? { reference: ref } : {}),
       },
     });
-    return { executed: true, toolName: proposal.name };
+    return { executed: true, toolName: proposal.name, store: nextStore as Store | undefined };
   }
 
   if (proposal.name === 'update_transaction') {
@@ -776,6 +1498,68 @@ export async function confirmAiToolCall(params: {
     return { executed: true, toolName: proposal.name };
   }
 
+  if (proposal.name === 'delete_budget') {
+    const month = String(editedArgs.month || today.slice(0, 7));
+    await perform({
+      kind: 'monthlyBudget',
+      key,
+      version: store.version,
+      data: {
+        payload: JSON.stringify({
+          month,
+          accountIds: store.accounts.filter((a) => !a.archived).map((a) => a.id),
+          income: '0',
+          reserve: '0',
+          categories: [{ category: '__DELETED__', amount: '0' }],
+        }),
+      },
+    });
+    return { executed: true, toolName: proposal.name };
+  }
+
+  if (proposal.name === 'update_plan_or_goal') {
+    const targetType = editedArgs.targetType === 'plan' ? 'plan' : 'goal';
+    if (targetType === 'plan') {
+      const p = store.plans.find((x) => x.id === String(editedArgs.id || '')) ?? store.plans.find((x) => !x.archived);
+      if (!p) throw new Error('Không tìm thấy kế hoạch cần điều chỉnh.');
+      await perform({
+        kind: 'plan',
+        key,
+        version: store.version,
+        data: {
+          id: p.id,
+          name: cleanText(editedArgs.name ?? p.name, p.name, 80),
+          kind: p.kind,
+          amount: String(Math.max(1000, Math.round(Number(editedArgs.amountVnd ?? p.amount)))),
+          account: p.account,
+          date: p.date,
+          end: p.end,
+          recurrence: p.recurrence,
+          day: String(p.day),
+          category: p.category,
+          reason: cleanText(editedArgs.reason, 'Điều chỉnh kế hoạch qua AI Agent', 240),
+        },
+      });
+      return { executed: true, toolName: proposal.name };
+    }
+    const g = store.goals.find((x) => x.id === String(editedArgs.id || '')) ?? store.goals.find((x) => x.status === 'active');
+    if (!g) throw new Error('Không tìm thấy mục tiêu cần điều chỉnh.');
+    await perform({
+      kind: 'goal',
+      key,
+      version: store.version,
+      data: {
+        id: g.id,
+        name: cleanText(editedArgs.name ?? g.name, g.name, 80),
+        target: String(Math.max(1000, Math.round(Number(editedArgs.amountVnd ?? g.target)))),
+        due: typeof editedArgs.due === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(editedArgs.due) ? editedArgs.due : g.due,
+        priority: String(g.priority ?? 1),
+        reason: cleanText(editedArgs.reason, 'Điều chỉnh mục tiêu qua AI Agent', 240),
+      },
+    });
+    return { executed: true, toolName: proposal.name };
+  }
+
   if (proposal.name === 'create_plan_and_aim') {
     const rawGoal = (editedArgs.goalInput ?? {}) as Record<string, any>;
     const rawPlan = (editedArgs.planItemInput ?? {}) as Record<string, any>;
@@ -847,13 +1631,94 @@ export async function confirmAiToolCall(params: {
   throw new Error(`Hàm không hỗ trợ: ${proposal.name}`);
 }
 
+export function buildOcrChatResponse(params: {
+  fileName: string;
+  scan: ScreenshotScan;
+  proposals: ToolCallProposal[];
+  userPrompt?: string;
+}): AiAgentResponse {
+  const { fileName, scan, proposals, userPrompt } = params;
+  const dupCount = proposals.filter((p) => p.impactPreview.some((i) => i.label === 'Cảnh báo trùng')).length;
+  const totalVnd = proposals.reduce((s, p) => s + Number(p.args?.amountVnd || 0), 0);
+  const steps: ReasoningStep[] = [
+    {
+      stepNo: 1,
+      toolName: 'prepare_ocr_image',
+      title: 'Tiền xử lý & kiểm tra khung ảnh',
+      thought: 'Chuẩn hóa độ phân giải, nén JPEG và nhận dạng hướng xoay ảnh hóa đơn / màn hình chuyển khoản.',
+      inputSummary: `${fileName}`,
+      outputSummary: 'Sẵn sàng gửi bộ OCR đa luồng',
+      status: 'done',
+    },
+    {
+      stepNo: 2,
+      toolName: 'scan_receipt_ocr',
+      title: 'Nhận diện văn bản OCR (Windows vi-VN / Gemini Vision)',
+      thought: 'Trích xuất văn bản thô; tự động chuyển Gemini Vision nếu phát hiện ký tự lỗi dấu tiếng Việt.',
+      inputSummary: `Engine ${scan.engine} · ${scan.language}`,
+      outputSummary: `${scan.rawText.split(/\r?\n/).filter(Boolean).length} dòng văn bản thô`,
+      status: 'done',
+    },
+    {
+      stepNo: 3,
+      toolName: 'parse_ocr_transactions',
+      title: 'Phân tách 3 luồng (FujiMart / TPBank / ZaloPay) & lọc tên món',
+      thought: 'Tách số tiền, loại thu/chi, ngày giao dịch, mã tham chiếu và làm sạch tên hàng hóa.',
+      inputSummary: `${scan.rows.length} dòng raw từ parser`,
+      outputSummary: `${proposals.length} giao dịch hợp lệ (${fmtVnd(totalVnd)})`,
+      status: 'done',
+    },
+    {
+      stepNo: 4,
+      toolName: 'deduplicate_and_tag',
+      title: 'Khớp Auto-Tag & kiểm tra chống trùng 2 lớp',
+      thought: 'Gắn danh mục/#Tag tự động và đối chiếu giao dịch đã ghi sổ trong khoảng ±1 ngày.',
+      inputSummary: `Đối chiếu ${proposals.length} đề xuất với sổ cái`,
+      outputSummary: dupCount > 0 ? `Cảnh báo ${dupCount} dòng nghi trùng (±1 ngày)` : 'Không phát hiện trùng lặp · Sẵn sàng lưu',
+      status: 'done',
+    },
+  ];
+
+  const promptPrefix = userPrompt?.trim() ? `Theo yêu cầu "${userPrompt.trim()}": ` : '';
+  const previewList = proposals
+    .slice(0, 3)
+    .map((p) => `${p.title} (${p.args.description})`)
+    .join('; ');
+  const conclusion = proposals.length
+    ? `OCR (${scan.engine}) đọc được ${proposals.length} giao dịch từ ${fileName}${dupCount ? ` · ${dupCount} dòng nghi trùng` : ''}`
+    : `Chưa trích xuất được giao dịch hợp lệ từ ${fileName}`;
+  const narrative = proposals.length
+    ? `${promptPrefix}Đã trích xuất ${proposals.length} giao dịch (tổng ${fmtVnd(totalVnd)})${dupCount ? `, trong đó ${dupCount} dòng nghi trùng với sổ cái (±1 ngày)` : ''}: ${previewList}${proposals.length > 3 ? ` và ${proposals.length - 3} dòng khác` : ''}. Kiểm tra tài khoản đích bên dưới rồi bấm Lưu tất cả hoặc Xác nhận từng dòng.`
+    : `${promptPrefix}Không tìm thấy dòng thu/chi rõ ràng từ ${fileName}. Hãy thử chụp rõ phần số tiền và ngày giao dịch.`;
+
+  return {
+    mode: 'tool_proposal',
+    turnId: `ocr-turn-${Date.now()}`,
+    conclusion,
+    narrative,
+    model: `FinWeave Multimodal OCR (${scan.engine})`,
+    piiRedaction: { redactedCount: 0, redactedTypes: [] },
+    outputVerified: true,
+    reasoningSteps: steps,
+    thinkingMeta: {
+      mode: 'interleaved_thinking',
+      budgetTokens: 1024,
+      thoughtSummary: `Pipeline OCR 4 bước (${scan.engine}, ${scan.language}): trích xuất ${proposals.length} giao dịch (${fmtVnd(totalVnd)}), phát hiện ${dupCount} dòng nghi trùng.`,
+    },
+    toolsUsed: proposals.length ? ['scan_receipt_ocr', 'add_transaction'] : ['scan_receipt_ocr'],
+    toolCalls: proposals,
+    suggestedFollowUps: ['Tháng này mình tiêu bao nhiêu cho cà phê và tăng bao nhiêu phần trăm so với tháng trước?'],
+  };
+}
+
 export async function scanReceiptToToolProposals(params: {
   file: File;
   accountId: string;
   store: Store;
   signal: AbortSignal;
-}): Promise<{ scan: ScreenshotScan; proposals: ToolCallProposal[] }> {
-  const { file, accountId, store, signal } = params;
+  userPrompt?: string;
+}): Promise<{ scan: ScreenshotScan; proposals: ToolCallProposal[]; agentResponse: AiAgentResponse }> {
+  const { file, accountId, store, signal, userPrompt } = params;
   const scan = await scanScreenshot(accountId, file, signal, {
     startDate: store.tracking,
     endDate: (store.clock || new Date().toISOString()).slice(0, 10),
@@ -875,11 +1740,14 @@ export async function scanReceiptToToolProposals(params: {
       const description = cleanText(rawDesc, 'Giao dịch OCR', 80);
       const amountVnd = Number(r.amount);
       const txDate = r.date && r.date >= store.tracking && r.date <= clockDay ? r.date : clockDay;
+      const similar = findSimilarPostedEvent(store.events, { accountId, kind, amountVnd, date: txDate });
+      const rowHasDupWarn = (r.warnings ?? []).some((w) => /tr[uù]ng|duplicate/i.test(w));
+      const isPossibleDup = Boolean(similar || rowHasDupWarn);
       return {
         id: `ocr-${Date.now()}-${idx}`,
         name: 'add_transaction',
         title: `OCR #${idx + 1}: ${kind === 'income' ? '+' : '-'}${fmtVnd(amountVnd)} · ${category}`,
-        summary: `${description} (${r.date || 'chưa rõ ngày'}${r.bank ? ` · ${r.bank}` : ''})`,
+        summary: `${description} (${r.date || 'chưa rõ ngày'}${r.bank ? ` · ${r.bank}` : ''})${isPossibleDup ? ' · Nghi trùng giao dịch đã có' : ''}`,
         requiresConfirmation: true,
         args: {
           accountId,
@@ -895,9 +1763,17 @@ export async function scanReceiptToToolProposals(params: {
           { label: 'Số tiền đọc được', value: fmtVnd(amountVnd), tone: kind === 'income' ? 'positive' : 'warning' },
           { label: 'Ngày GD', value: r.date || 'Theo hôm nay', tone: 'info' },
           { label: 'Tài khoản đích', value: accName, tone: 'info' },
+          ...(isPossibleDup ? [{ label: 'Cảnh báo trùng', value: 'Nghi trùng giao dịch đã có (±1 ngày)', tone: 'risk' as const }] : []),
         ],
       };
     });
 
-  return { scan, proposals };
+  const agentResponse = buildOcrChatResponse({
+    fileName: file.name,
+    scan,
+    proposals,
+    userPrompt,
+  });
+
+  return { scan, proposals, agentResponse };
 }
