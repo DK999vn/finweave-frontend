@@ -3,6 +3,7 @@ import { goldQuote, marketCollector } from './market-data.ts';
 import Fastify from 'fastify';
 import { Pool } from 'pg';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import type { Config } from './config.ts';
@@ -515,6 +516,102 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     } catch {
       fail('VALIDATION', 400);
     }
+  });
+  app.get('/v2/commerce/wishlist', async (http) => {
+    if (config.profile !== 'user' || (http.headers.origin !== undefined && http.headers.origin !== config.origin)) {
+      fail('FORBIDDEN', 403);
+    }
+    const query = (http.query ?? {}) as { workspaceId?: string };
+    return unitOfWork(pool, async (tx) => {
+      const actor = await identity.actor(tx, endpointEnvelope(false), http);
+      let wsId = typeof query?.workspaceId === 'string' ? query.workspaceId.trim() : '';
+      if (!wsId) wsId = (await ownedWorkspaceIds(tx, actor.identity.id))[0] ?? '';
+      if (!wsId) fail('NOT_FOUND', 404);
+      const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
+      await tx.context(actor.identity.id, w.id);
+      const rows = (
+        await tx.query(
+          `SELECT id, title, tier, category, current_price_vnd, target_price_vnd, source_url, merchant_name, purchase_context, auto_alert_enabled, status, created_at, updated_at
+           FROM fw_commerce.shopping_watchlist
+           WHERE workspace_id = $1 AND status <> 'dismissed'
+           ORDER BY updated_at DESC LIMIT 50`,
+          [w.id],
+        )
+      ).rows;
+      return {
+        items: rows.map((r: any) => ({
+          id: r.id,
+          title: r.title,
+          tier: r.tier,
+          category: r.category,
+          currentPriceVnd: Number(r.current_price_vnd),
+          targetPriceVnd: r.target_price_vnd !== null ? Number(r.target_price_vnd) : null,
+          sourceUrl: r.source_url,
+          merchantName: r.merchant_name,
+          purchaseContext: r.purchase_context,
+          autoAlertEnabled: Boolean(r.auto_alert_enabled),
+          status: r.status,
+        })),
+      };
+    });
+  });
+  app.post('/v2/commerce/wishlist', async (http) => {
+    if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    const body = (http.body ?? {}) as {
+      workspaceId?: string;
+      title?: string;
+      tier?: string;
+      category?: string;
+      currentPriceVnd?: number;
+      targetPriceVnd?: number | null;
+      sourceUrl?: string;
+      merchantName?: string;
+      autoAlertEnabled?: boolean;
+    };
+    const title = typeof body?.title === 'string' ? body.title.trim().slice(0, 160) : '';
+    const currentPriceVnd = Math.round(Number(body?.currentPriceVnd ?? 0));
+    if (!title || !Number.isFinite(currentPriceVnd) || currentPriceVnd <= 0) fail('VALIDATION', 400);
+    const tier = ['tier1_retail', 'tier2_lifestyle_travel', 'tier3_major_asset'].includes(String(body?.tier))
+      ? String(body?.tier)
+      : 'tier1_retail';
+    const targetPriceVnd =
+      body?.targetPriceVnd && Number.isFinite(Number(body.targetPriceVnd)) && Number(body.targetPriceVnd) > 0
+        ? Math.round(Number(body.targetPriceVnd))
+        : Math.round(currentPriceVnd * 0.9);
+    return unitOfWork(pool, async (tx) => {
+      const actor = await identity.actor(tx, endpointEnvelope(true), http);
+      const limited = await identity.rate(tx, 'commerce-wishlist:' + actor.identity.id, 30, 60);
+      if (limited) throw limited;
+      const requestedWs = typeof body?.workspaceId === 'string' ? body.workspaceId.trim() : '';
+      const wsId = requestedWs || (await ownedWorkspaceIds(tx, actor.identity.id))[0] || '';
+      if (!wsId) fail('NOT_FOUND', 404);
+      const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
+      await tx.context(actor.identity.id, w.id);
+      const id = randomUUID();
+      await tx.query(
+        `INSERT INTO fw_commerce.shopping_watchlist(
+           workspace_id, id, title, tier, category, current_price_vnd, target_price_vnd, source_url, merchant_name, auto_alert_enabled
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [
+          w.id,
+          id,
+          title,
+          tier,
+          String(body?.category || 'Mua sắm').slice(0, 80),
+          currentPriceVnd,
+          targetPriceVnd,
+          String(body?.sourceUrl || '').slice(0, 400),
+          String(body?.merchantName || '').slice(0, 120),
+          body?.autoAlertEnabled !== false,
+        ],
+      );
+      await tx.query(
+        `INSERT INTO fw_commerce.wishlist_price_history(workspace_id, id, watchlist_id, observed_price_vnd, source)
+         VALUES ($1, $2, $3, $4, 'assistant_copilot')`,
+        [w.id, randomUUID(), id, currentPriceVnd],
+      );
+      return { saved: true, id, title, currentPriceVnd, targetPriceVnd, autoAlertEnabled: body?.autoAlertEnabled !== false };
+    });
   });
   app.get('/v2/plan-aim/workbook', async (http) => {
     if (config.profile !== 'user' || (http.headers.origin !== undefined && http.headers.origin !== config.origin)) {

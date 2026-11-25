@@ -1,0 +1,736 @@
+import { computeProactiveBriefing } from './ai-briefing';
+import { calcPmt } from './plan-aim-engine';
+
+export type PurchaseTier = 'tier1_retail' | 'tier2_lifestyle_travel' | 'tier3_major_asset';
+export type PriceSignalVerdict = 'great_deal_buy_now' | 'fair_price' | 'overpriced_wait';
+
+export interface PriceSignalAnalysis {
+  verdict: PriceSignalVerdict;
+  label: string;
+  currentPriceVnd: number;
+  median90dVnd: number;
+  min90dVnd: number;
+  deltaVsMedianPct: number;
+  recommendation: string;
+}
+
+export interface PaymentPerkRule {
+  id: string;
+  providerName: string;
+  title: string;
+  categoryScope: string;
+  cashbackRate: number;
+  maxDiscountVnd: number;
+  minSpendVnd: number;
+}
+
+export interface BestPerkRecommendation {
+  providerName: string;
+  title: string;
+  estimatedSavingVnd: number;
+  netPriceVnd: number;
+}
+
+export interface ShoppingProductOption {
+  id: string;
+  title: string;
+  category: string;
+  merchantName: string;
+  priceVnd: number;
+  sourceUrl: string;
+  pros: string[];
+  cons: string[];
+  priceHistory90d: number[];
+  priceSignal: PriceSignalAnalysis;
+  bestPerk: BestPerkRecommendation;
+  tier: PurchaseTier;
+}
+
+export interface PurchaseOptionScenario {
+  id: 'pay_now' | 'installment_0pct' | 'save_and_wait';
+  label: string;
+  upfrontVnd: number;
+  monthlyPaymentVnd: number;
+  months: number;
+  totalCostVnd: number;
+  conversionFeeVnd: number;
+  effectiveAprPct: number;
+  postPurchaseSafeToSpendVnd: number;
+  goalDelayDays: number;
+  recommended: boolean;
+  note: string;
+}
+
+export interface Tier3TcoBreakdown {
+  listPriceVnd: number;
+  rollingPriceVnd: number;
+  estimatedMonthlyTcoVnd: number;
+  loanPrincipalVnd: number;
+  monthlyLoanPaymentVnd: number;
+  projectedDtiPct: number;
+  dtiSafe: boolean;
+}
+
+export interface PurchaseDecisionSimulation {
+  tier: PurchaseTier;
+  itemTitle: string;
+  priceVnd: number;
+  netPriceVnd: number;
+  affordabilityScore: number;
+  verdictLabel: string;
+  verdictTone: 'positive' | 'warning' | 'risk';
+  scoreBreakdown: {
+    liquidityPts: number;
+    budgetPts: number;
+    dtiPts: number;
+    goalDelayPts: number;
+  };
+  safeToSpendBeforeVnd: number;
+  safeToSpendAfterVnd: number;
+  monthlyIncomeVnd: number;
+  goalDelayDays: number;
+  installmentMonths: number;
+  downPaymentPct: number;
+  conversionFeePct: number;
+  options: PurchaseOptionScenario[];
+  tco?: Tier3TcoBreakdown;
+  bestPerk: BestPerkRecommendation;
+  disclaimer: string;
+}
+
+export interface ShoppingDecisionPayload {
+  query: string;
+  budgetCapVnd: number | null;
+  tier: PurchaseTier;
+  tierLabel: string;
+  products: ShoppingProductOption[];
+  selectedProductId: string;
+  simulation: PurchaseDecisionSimulation;
+}
+
+const DEFAULT_PAYMENT_PERKS: readonly PaymentPerkRule[] = [
+  {
+    id: 'perk-momo-tmdt',
+    providerName: 'Ví MoMo',
+    title: 'Hoàn tiền / Voucher MoMo 3% đơn mua sắm & dịch vụ',
+    categoryScope: 'Mua sắm',
+    cashbackRate: 0.03,
+    maxDiscountVnd: 150_000,
+    minSpendVnd: 200_000,
+  },
+  {
+    id: 'perk-tpbank-tech',
+    providerName: 'Thẻ tín dụng Cashback 5%',
+    title: 'Hoàn tiền 5% TMĐT & Điện tử (tối đa 300k)',
+    categoryScope: 'Mua sắm',
+    cashbackRate: 0.05,
+    maxDiscountVnd: 300_000,
+    minSpendVnd: 500_000,
+  },
+  {
+    id: 'perk-travel-card',
+    providerName: 'Thẻ Du lịch 4%',
+    title: 'Hoàn tiền 4% Vé máy bay & Khách sạn (tối đa 500k)',
+    categoryScope: 'Giải trí',
+    cashbackRate: 0.04,
+    maxDiscountVnd: 500_000,
+    minSpendVnd: 1_000_000,
+  },
+];
+
+const foldText = (s: string): string =>
+  String(s ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .toLowerCase();
+
+const fmtVnd = (n: number): string => `${new Intl.NumberFormat('vi-VN').format(Math.round(n))} ₫`;
+
+export function tierDisplayLabel(tier: PurchaseTier): string {
+  if (tier === 'tier3_major_asset') return 'Tier 3 — Tài sản lớn (> 50 triệu)';
+  if (tier === 'tier2_lifestyle_travel') return 'Tier 2 — Thiết bị & Du lịch (5–50 triệu)';
+  return 'Tier 1 — Tiêu dùng & TMĐT (< 5 triệu)';
+}
+
+export function classifyPurchaseTier(priceVnd: number, query = ''): PurchaseTier {
+  const q = foldText(query);
+  if (
+    priceVnd >= 50_000_000 ||
+    /\b(?:o\s*to|xe\s*hoi|xe\s*may|vinfast|mazda|toyota|honda\s*cr|sh\s*350|lan\s*banh)\b/.test(q)
+  ) {
+    return 'tier3_major_asset';
+  }
+  if (
+    priceVnd >= 5_000_000 ||
+    /\b(?:ve\s*may\s*bay|du\s*lich|khach\s*san|laptop|macbook|iphone|ipad|dien\s*thoai|tai\s*nghe|may\s*anh|sony|bose|marshall)\b/.test(
+      q,
+    )
+  ) {
+    return 'tier2_lifestyle_travel';
+  }
+  return 'tier1_retail';
+}
+
+export function analyzePriceSignal(
+  currentPriceVnd: number,
+  priceHistory90d: readonly number[],
+): PriceSignalAnalysis {
+  const history = priceHistory90d.filter((x) => Number.isFinite(x) && x > 0);
+  const series = history.length > 0 ? [...history].sort((a, b) => a - b) : [currentPriceVnd];
+  const min90dVnd = series[0];
+  const midIdx = Math.floor(series.length / 2);
+  const median90dVnd =
+    series.length % 2 === 1 ? series[midIdx] : Math.round((series[midIdx - 1] + series[midIdx]) / 2);
+  const p25Idx = Math.max(0, Math.floor((series.length - 1) * 0.25));
+  const p25 = series[p25Idx];
+  const deltaVsMedianPct =
+    median90dVnd > 0 ? Math.round(((currentPriceVnd - median90dVnd) / median90dVnd) * 1000) / 10 : 0;
+
+  if (currentPriceVnd <= p25 || deltaVsMedianPct <= -6) {
+    return {
+      verdict: 'great_deal_buy_now',
+      label: 'Sale xịn — Mua ngay',
+      currentPriceVnd,
+      median90dVnd,
+      min90dVnd,
+      deltaVsMedianPct,
+      recommendation: `Giá thấp hơn ${Math.abs(deltaVsMedianPct)}% so với trung vị 90 ngày (${fmtVnd(median90dVnd)}). Đáng cân nhắc mua ở vùng đáy.`,
+    };
+  }
+  if (deltaVsMedianPct >= 10) {
+    return {
+      verdict: 'overpriced_wait',
+      label: 'Giá cao / Sale ảo — Nên đợi',
+      currentPriceVnd,
+      median90dVnd,
+      min90dVnd,
+      deltaVsMedianPct,
+      recommendation: `Đang cao hơn trung vị 90 ngày +${deltaVsMedianPct}% (${fmtVnd(median90dVnd)}). Nên lưu Wishlist canh đợt sale kế tiếp.`,
+    };
+  }
+  return {
+    verdict: 'fair_price',
+    label: 'Giá hợp lý',
+    currentPriceVnd,
+    median90dVnd,
+    min90dVnd,
+    deltaVsMedianPct,
+    recommendation: `Giá sát mặt bằng 90 ngày (${fmtVnd(median90dVnd)}, đáy ${fmtVnd(min90dVnd)}).`,
+  };
+}
+
+export function pickBestPaymentPerk(
+  priceVnd: number,
+  category: string,
+  customPerks: readonly PaymentPerkRule[] = [],
+): BestPerkRecommendation {
+  const catFold = foldText(category);
+  const rules = [...customPerks, ...DEFAULT_PAYMENT_PERKS];
+  let best: BestPerkRecommendation = {
+    providerName: 'Thanh toán trực tiếp',
+    title: 'Chưa có ưu đãi hoàn tiền phù hợp',
+    estimatedSavingVnd: 0,
+    netPriceVnd: priceVnd,
+  };
+  for (const r of rules) {
+    if (priceVnd < r.minSpendVnd) continue;
+    const scopeFold = foldText(r.categoryScope);
+    const scopeMatch =
+      scopeFold === 'all' ||
+      catFold.includes(scopeFold) ||
+      (scopeFold === 'giai tri' && /\b(du lich|ve|khach san)\b/.test(catFold)) ||
+      (scopeFold === 'mua sam' && /\b(mua sam|dien tu|thoi trang|tai nghe|gia dung)\b/.test(catFold));
+    const multiplier = scopeMatch ? 1 : 0.4;
+    const rawSaving = Math.round(priceVnd * r.cashbackRate * multiplier);
+    const saving = Math.min(rawSaving, r.maxDiscountVnd > 0 ? r.maxDiscountVnd : rawSaving);
+    if (saving > best.estimatedSavingVnd) {
+      best = {
+        providerName: r.providerName,
+        title: r.title,
+        estimatedSavingVnd: saving,
+        netPriceVnd: Math.max(0, priceVnd - saving),
+      };
+    }
+  }
+  return best;
+}
+
+function estimateMonthlyIncome(factsOrStore: any, asOfDate: string): number {
+  const currentMonth = asOfDate.slice(0, 7);
+  const budgets = factsOrStore?.budgets ?? factsOrStore?.monthlyBudgets ?? [];
+  const activeBudget = budgets.find((b: any) => (b.payload?.month ?? b.month) === currentMonth);
+  const budgetInc = Number(activeBudget?.payload?.income ?? activeBudget?.income ?? 0);
+  if (budgetInc > 0) return budgetInc;
+
+  const monthlyIncome = new Map<string, number>();
+  for (const raw of factsOrStore?.events ?? []) {
+    const p = raw.payload ?? raw;
+    if ((p.posting ?? 'posted') !== 'posted' || p.kind !== 'income' || p.reversalOf) continue;
+    const d = String(p.date ?? '');
+    if (d.length < 7) continue;
+    const m = d.slice(0, 7);
+    monthlyIncome.set(m, (monthlyIncome.get(m) ?? 0) + Number(p.amount?.value ?? p.amount ?? 0));
+  }
+  if (monthlyIncome.size === 0) return 20_000_000;
+  return Math.max(...monthlyIncome.values());
+}
+
+function categoryRemainingBudget(factsOrStore: any, asOfDate: string, category: string): number | null {
+  const currentMonth = asOfDate.slice(0, 7);
+  const budgets = factsOrStore?.budgets ?? factsOrStore?.monthlyBudgets ?? [];
+  const activeBudget = budgets.find((b: any) => (b.payload?.month ?? b.month) === currentMonth);
+  const bp = activeBudget?.payload ?? activeBudget;
+  if (!bp || !Array.isArray(bp.categories)) return null;
+  const catFold = foldText(category);
+  const matched = bp.categories.find((c: any) => c?.category && foldText(c.category) === catFold);
+  if (!matched) return null;
+  const limit = Number(matched.amount ?? 0);
+  if (limit <= 0) return null;
+  let spent = 0;
+  for (const raw of factsOrStore?.events ?? []) {
+    const p = raw.payload ?? raw;
+    if ((p.posting ?? 'posted') !== 'posted' || p.kind !== 'expense' || p.reversalOf) continue;
+    const d = String(p.date ?? '');
+    if (d.startsWith(currentMonth) && foldText(String(p.category ?? '')) === catFold) {
+      spent += Number(p.amount?.value ?? p.amount ?? 0);
+    }
+  }
+  return limit - spent;
+}
+
+export function simulatePurchaseDecision(
+  factsOrStore: any,
+  item: { title: string; priceVnd: number; category?: string; query?: string },
+  options: {
+    clockIso?: string;
+    installmentMonths?: number;
+    conversionFeePct?: number;
+    downPaymentPct?: number;
+    perks?: readonly PaymentPerkRule[];
+  } = {},
+): PurchaseDecisionSimulation {
+  const clockIso = options.clockIso || factsOrStore?.clock || new Date().toISOString();
+  const briefing = computeProactiveBriefing(factsOrStore, clockIso);
+  const tier = classifyPurchaseTier(item.priceVnd, `${item.query ?? ''} ${item.title}`);
+  const category = item.category || 'Mua sắm';
+  const bestPerk = pickBestPaymentPerk(item.priceVnd, category, options.perks);
+  const netPriceVnd = bestPerk.netPriceVnd;
+
+  const months = Math.max(3, Math.min(tier === 'tier3_major_asset' ? 60 : 24, Math.round(options.installmentMonths ?? (tier === 'tier3_major_asset' ? 48 : 6))));
+  const conversionFeePct = Math.max(0, Math.min(12, Number(options.conversionFeePct ?? (tier === 'tier3_major_asset' ? 0 : 3.5))));
+  const downPaymentPct = tier === 'tier3_major_asset' ? Math.max(10, Math.min(80, Number(options.downPaymentPct ?? 30))) : 0;
+
+  const monthlyIncomeVnd = estimateMonthlyIncome(factsOrStore, briefing.asOfDate);
+  const monthlyExpenseBaseline = Math.max(5_000_000, briefing.weightedDailyBurnVnd * 30);
+  const monthlySurplusVnd = Math.max(1_000_000, monthlyIncomeVnd - monthlyExpenseBaseline);
+  const dailySurplusVnd = Math.max(50_000, Math.round(monthlySurplusVnd / 30));
+
+  const safeBefore = briefing.safeToSpendVnd;
+  const upfrontInstallment =
+    tier === 'tier3_major_asset' ? Math.round(item.priceVnd * (downPaymentPct / 100)) : 0;
+  const feeVnd = Math.round(netPriceVnd * (conversionFeePct / 100));
+  const financedPrincipal = tier === 'tier3_major_asset' ? Math.max(0, Math.round(item.priceVnd * 1.11) - upfrontInstallment) : netPriceVnd;
+
+  const monthlyInstallmentVnd =
+    tier === 'tier3_major_asset'
+      ? Math.round(Math.abs(calcPmt(0.095 / 12, months, financedPrincipal)))
+      : Math.round((netPriceVnd + feeVnd) / months);
+
+  const effectiveAprPct =
+    conversionFeePct > 0 && months > 0
+      ? Math.round((((feeVnd / Math.max(1, netPriceVnd)) * (24 / (months + 1))) * 100) * 10) / 10
+      : tier === 'tier3_major_asset'
+        ? 9.5
+        : 0;
+
+  const cashAfterPayNow = safeBefore - netPriceVnd;
+  const emergencyBuffer = monthlyExpenseBaseline * 3;
+
+  let liquidityPts = 0;
+  if (cashAfterPayNow >= emergencyBuffer) liquidityPts = 35;
+  else if (cashAfterPayNow >= monthlyExpenseBaseline) liquidityPts = 26;
+  else if (cashAfterPayNow >= 0) liquidityPts = 16;
+  else if (safeBefore - monthlyInstallmentVnd >= 0 && tier !== 'tier1_retail') liquidityPts = 10;
+
+  let budgetPts = 20;
+  const catRem = categoryRemainingBudget(factsOrStore, briefing.asOfDate, category);
+  if (catRem !== null) {
+    const spendNow = tier === 'tier1_retail' ? netPriceVnd : monthlyInstallmentVnd;
+    if (catRem >= spendNow) budgetPts = 25;
+    else if (catRem >= 0) budgetPts = 12;
+    else budgetPts = 4;
+  } else {
+    const ratio = netPriceVnd / Math.max(1, safeBefore || monthlyIncomeVnd);
+    budgetPts = ratio <= 0.1 ? 25 : ratio <= 0.35 ? 18 : ratio <= 0.8 ? 10 : 4;
+  }
+
+  const monthlyTco = tier === 'tier3_major_asset' ? (item.priceVnd >= 150_000_000 ? 7_500_000 : 1_200_000) : 0;
+  const totalNewMonthlyDebt = monthlyInstallmentVnd + monthlyTco;
+  const projectedDtiPct = Math.round(((briefing.upcomingBills30dTotalVnd + totalNewMonthlyDebt) / Math.max(1, monthlyIncomeVnd)) * 1000) / 10;
+  let dtiPts = 20;
+  if (tier === 'tier1_retail' && netPriceVnd < safeBefore * 0.15) dtiPts = 20;
+  else if (projectedDtiPct <= 25) dtiPts = 20;
+  else if (projectedDtiPct <= 35) dtiPts = 14;
+  else if (projectedDtiPct <= 45) dtiPts = 7;
+  else dtiPts = 2;
+
+  const impactAmount = cashAfterPayNow >= 0 ? Math.min(netPriceVnd, safeBefore) : netPriceVnd;
+  const goalDelayDays = Math.min(1800, Math.ceil(impactAmount / dailySurplusVnd));
+  let goalDelayPts = 20;
+  if (goalDelayDays <= 3) goalDelayPts = 20;
+  else if (goalDelayDays <= 14) goalDelayPts = 15;
+  else if (goalDelayDays <= 45) goalDelayPts = 9;
+  else goalDelayPts = 3;
+
+  const affordabilityScore = Math.max(0, Math.min(100, liquidityPts + budgetPts + dtiPts + goalDelayPts));
+  const verdictTone: PurchaseDecisionSimulation['verdictTone'] =
+    affordabilityScore >= 75 ? 'positive' : affordabilityScore >= 45 ? 'warning' : 'risk';
+  const verdictLabel =
+    affordabilityScore >= 75
+      ? 'An toàn để mua ngay'
+      : affordabilityScore >= 45
+        ? 'Cân nhắc trả góp / giãn nhịp'
+        : 'Rủi ro dòng tiền — Nên tiết kiệm đợi';
+
+  const waitMonths = Math.max(1, Math.ceil(Math.max(0, netPriceVnd - Math.max(0, safeBefore * 0.25)) / monthlySurplusVnd));
+  const payNowRecommended = affordabilityScore >= 75;
+  const installmentRecommended = !payNowRecommended && affordabilityScore >= 45;
+  const waitRecommended = !payNowRecommended && !installmentRecommended;
+
+  const optionsMatrix: PurchaseOptionScenario[] = [
+    {
+      id: 'pay_now',
+      label: 'Trả thẳng 100%',
+      upfrontVnd: netPriceVnd,
+      monthlyPaymentVnd: 0,
+      months: 1,
+      totalCostVnd: netPriceVnd,
+      conversionFeeVnd: 0,
+      effectiveAprPct: 0,
+      postPurchaseSafeToSpendVnd: cashAfterPayNow,
+      goalDelayDays,
+      recommended: payNowRecommended,
+      note:
+        cashAfterPayNow >= 0
+          ? `Sau mua còn ${fmtVnd(cashAfterPayNow)} Safe-to-Spend (${bestPerk.providerName} tiết kiệm ${fmtVnd(bestPerk.estimatedSavingVnd)}).`
+          : `Thiếu ${fmtVnd(Math.abs(cashAfterPayNow))} Safe-to-Spend — sẽ ăn vào quỹ dự phòng/mục tiêu.`,
+    },
+    {
+      id: 'installment_0pct',
+      label: tier === 'tier3_major_asset' ? `Vay / Trả góp ${months} tháng (${downPaymentPct}% trả trước)` : `Trả góp 0% (${months} tháng)`,
+      upfrontVnd: upfrontInstallment,
+      monthlyPaymentVnd: monthlyInstallmentVnd,
+      months,
+      totalCostVnd: upfrontInstallment + monthlyInstallmentVnd * months,
+      conversionFeeVnd: feeVnd,
+      effectiveAprPct,
+      postPurchaseSafeToSpendVnd: safeBefore - upfrontInstallment - monthlyInstallmentVnd,
+      goalDelayDays: Math.max(1, Math.round(goalDelayDays / Math.max(2, months / 2))),
+      recommended: installmentRecommended,
+      note:
+        conversionFeePct > 0
+          ? `Phí chuyển đổi ${conversionFeePct}% = ${fmtVnd(feeVnd)} (lãi suất thực ~${effectiveAprPct}%/năm). Góp ${fmtVnd(monthlyInstallmentVnd)}/tháng.`
+          : `Góp ${fmtVnd(monthlyInstallmentVnd)}/tháng (${months} kỳ), DTI dự kiến ${projectedDtiPct}%.`,
+    },
+    {
+      id: 'save_and_wait',
+      label: `Tiết kiệm đợi ${waitMonths} tháng`,
+      upfrontVnd: 0,
+      monthlyPaymentVnd: Math.round(netPriceVnd / waitMonths),
+      months: waitMonths,
+      totalCostVnd: netPriceVnd,
+      conversionFeeVnd: 0,
+      effectiveAprPct: 0,
+      postPurchaseSafeToSpendVnd: safeBefore,
+      goalDelayDays: 0,
+      recommended: waitRecommended,
+      note: `Tích lũy ${fmtVnd(Math.round(netPriceVnd / waitMonths))}/tháng vào mục tiêu Plan & Aim để mua không trễ hạn mục tiêu chính.`,
+    },
+  ];
+
+  const tco: Tier3TcoBreakdown | undefined =
+    tier === 'tier3_major_asset'
+      ? {
+          listPriceVnd: item.priceVnd,
+          rollingPriceVnd: Math.round(item.priceVnd * 1.11),
+          estimatedMonthlyTcoVnd: monthlyTco,
+          loanPrincipalVnd: financedPrincipal,
+          monthlyLoanPaymentVnd: monthlyInstallmentVnd,
+          projectedDtiPct,
+          dtiSafe: projectedDtiPct <= 35,
+        }
+      : undefined;
+
+  return {
+    tier,
+    itemTitle: item.title,
+    priceVnd: item.priceVnd,
+    netPriceVnd,
+    affordabilityScore,
+    verdictLabel,
+    verdictTone,
+    scoreBreakdown: { liquidityPts, budgetPts, dtiPts, goalDelayPts },
+    safeToSpendBeforeVnd: safeBefore,
+    safeToSpendAfterVnd: cashAfterPayNow,
+    monthlyIncomeVnd,
+    goalDelayDays,
+    installmentMonths: months,
+    downPaymentPct,
+    conversionFeePct,
+    options: optionsMatrix,
+    tco,
+    bestPerk,
+    disclaimer:
+      tier === 'tier3_major_asset'
+        ? 'Phân tích TCO & DTI tham chiếu khách quan theo sổ cái thật; FinWeave không ký hợp đồng tín dụng hay giao dịch hộ.'
+        : 'Giá tham chiếu thời điểm tra cứu; luôn kiểm tra điều kiện bảo hành và phí chuyển đổi thực tế trước khi thanh toán.',
+  };
+}
+
+export function extractBudgetCapVnd(text: string): number | null {
+  const f = foldText(text);
+  const m = f.match(
+    /(?:duoi|toi\s*da|khoang|tam|ngan\s*sach|chi\s*tim|gia|<|<=)\s*(\d+(?:[.,]\d+)?)\s*(ty|ti|trieu|tr|k|nghin|ngan)\b/i,
+  );
+  if (m) {
+    const num = Number(m[1].replace(',', '.'));
+    if (!Number.isFinite(num) || num <= 0) return null;
+    const unit = m[2].toLowerCase();
+    const mul = unit === 'ty' || unit === 'ti' ? 1_000_000_000 : unit === 'trieu' || unit === 'tr' ? 1_000_000 : 1_000;
+    return Math.round(num * mul);
+  }
+  const plainVnd = f.match(/(?:duoi|toi\s*da|khoang|<)\s*(\d{1,3}(?:[.,]\d{3})+)/i);
+  if (plainVnd) {
+    const val = Number(plainVnd[1].replace(/[.,]/g, ''));
+    return Number.isFinite(val) && val > 0 ? val : null;
+  }
+  return null;
+}
+
+export function isShoppingDecisionQuery(question: string): boolean {
+  const q = foldText(question);
+  if (!q) return false;
+  if (/\b(?:them|ghi\s*nhan|xoa|huy|sua)\s+(?:giao\s*dich|ngan\s*sach)\b/.test(q)) return false;
+  if (/\b(?:mua\s*nha|quy\s*du\s*phong|tra\s*no|doc\s*lap\s*tai\s*chinh)\b/.test(q)) return false;
+  if (/\b(?:lap\s*ke\s*hoach|tao\s*plan|tao\s*aim|lo\s*trinh|ke\s*hoach)\b/.test(q) && !/\b(?:tai\s*nghe|ve\s*may\s*bay|du\s*lich|dien\s*thoai|laptop|ao\s*khoac|giay|o\s*to)\b/.test(q)) {
+    return false;
+  }
+  const hasShoppingSignal =
+    /\b(?:tim\s*giup|goi\s*y\s*mua|tu\s*van\s*mua|dang\s*mua\s*nhat|mua\s*noi\s*khong|du\s*tien\s*mua|co\s*nen\s*mua|lem\s*ngan\s*sach|sale\s*ao|so\s*sanh\s*gia|tra\s*gop\s*0%)\b/.test(
+      q,
+    ) ||
+    (/\b(?:tai\s*nghe|ve\s*may\s*bay|khach\s*san|du\s*lich|laptop|macbook|iphone|ipad|ao\s*khoac|giay|tui\s*xach|o\s*to|xe\s*may)\b/.test(
+      q,
+    ) &&
+      /\b(?:mua|tim|gia|khoang|duoi|trieu|ngan|ngan\s*sach|vi|tra\s*gop|nen|so\s*sanh)\b/.test(q));
+  return hasShoppingSignal;
+}
+
+interface RawCatalogSeed {
+  id: string;
+  title: string;
+  category: string;
+  merchantName: string;
+  priceVnd: number;
+  sourceUrl: string;
+  pros: string[];
+  cons: string[];
+  priceHistory90d: number[];
+}
+
+export function buildCuratedShoppingCatalog(
+  query: string,
+  budgetCapVnd: number | null = null,
+  customPerks: readonly PaymentPerkRule[] = [],
+): ShoppingProductOption[] {
+  const q = foldText(query);
+  let pool: RawCatalogSeed[];
+
+  if (/\b(?:o\s*to|xe\s*hoi|mazda|vinfast|toyota)\b/.test(q)) {
+    pool = [
+      {
+        id: 'car-vf5',
+        title: 'VinFast VF 5 Plus (Kèm pin)',
+        category: 'Mua sắm',
+        merchantName: 'VinFast Auto',
+        priceVnd: 540_000_000,
+        sourceUrl: 'https://vinfastauto.com/vn_vi/vf-5',
+        pros: ['Chi phí sạc điện thấp hơn xăng ~60%', 'Miễn lệ phí trước bạ xe điện'],
+        cons: ['Không gian cốp sau vừa phải cho đi xa'],
+        priceHistory90d: [548_000_000, 545_000_000, 540_000_000],
+      },
+      {
+        id: 'car-cx5',
+        title: 'Mazda CX-5 2.0 Deluxe',
+        category: 'Mua sắm',
+        merchantName: 'Mazda Việt Nam',
+        priceVnd: 749_000_000,
+        sourceUrl: 'https://mazdamotors.vn/san-pham/mazda-cx-5',
+        pros: ['Giữ giá tốt, chi phí bảo dưỡng phổ thông', 'Thiết kế và trang bị an toàn đầy đủ'],
+        cons: ['Giá lăn bánh + bảo hiểm thân vỏ cần thêm ~11%'],
+        priceHistory90d: [759_000_000, 749_000_000, 749_000_000],
+      },
+      {
+        id: 'car-yaris',
+        title: 'Toyota Yaris Cross Xăng',
+        category: 'Mua sắm',
+        merchantName: 'Toyota Việt Nam',
+        priceVnd: 650_000_000,
+        sourceUrl: 'https://www.toyota.com.vn/yaris-cross',
+        pros: ['Tiết kiệm nhiên liệu (~5.9L/100km)', 'Độ bền và thanh khoản cao'],
+        cons: ['Cách âm gầm ở tốc độ cao mức khá'],
+        priceHistory90d: [665_000_000, 655_000_000, 650_000_000],
+      },
+    ];
+  } else if (/\b(?:ve\s*may\s*bay|du\s*lich|khach\s*san|phu\s*quoc|da\s*nang)\b/.test(q)) {
+    pool = [
+      {
+        id: 'fly-vna',
+        title: 'Combo Vé khứ hồi Vietnam Airlines + 2N1Đ Khách sạn 4*',
+        category: 'Giải trí',
+        merchantName: 'Traveloka VN',
+        priceVnd: 4_450_000,
+        sourceUrl: 'https://www.traveloka.com/vi-vn/flight',
+        pros: ['Bao gồm 23kg hành lý ký gửi, giờ bay đẹp', 'Đặt trước 21–45 ngày giữ vùng giá đáy 90 ngày'],
+        cons: ['Phụ thu cuối tuần cao hơn ngày thường ~18%'],
+        priceHistory90d: [5_100_000, 4_850_000, 4_600_000, 4_450_000],
+      },
+      {
+        id: 'fly-vj',
+        title: 'Vé máy bay khứ hồi Vietjet Air (Eco)',
+        category: 'Giải trí',
+        merchantName: 'Vietjet Air',
+        priceVnd: 2_390_000,
+        sourceUrl: 'https://www.vietjetair.com/vi',
+        pros: ['Giá vé cơ bản rẻ nhất, phù hợp ngân sách < 2,5 triệu', 'Nhiều khung giờ bay trong ngày'],
+        cons: ['Chưa gồm hành lý ký gửi & có thể delay nhẹ'],
+        priceHistory90d: [2_650_000, 2_500_000, 2_390_000],
+      },
+      {
+        id: 'fly-bamboo',
+        title: 'Vé khứ hồi Bamboo Airways + Phòng Boutique',
+        category: 'Giải trí',
+        merchantName: 'Traveloka VN',
+        priceVnd: 3_680_000,
+        sourceUrl: 'https://www.traveloka.com/vi-vn/packages',
+        pros: ['Tỷ lệ đúng giờ tốt, dịch vụ ổn', 'Cân bằng giữa giá vé và trải nghiệm'],
+        cons: ['Tần suất chuyến ít hơn ngày thấp điểm'],
+        priceHistory90d: [3_500_000, 3_600_000, 3_680_000],
+      },
+    ];
+  } else if (/\b(?:ao\s*khoac|quan\s*ao|giay|thoi\s*trang|gia\s*dung|uniqlo|adidas|nike)\b/.test(q)) {
+    pool = [
+      {
+        id: 'ret-uniqlo',
+        title: 'Áo khoác chống nắng & gió Uniqlo Pocketable',
+        category: 'Mua sắm',
+        merchantName: 'Uniqlo Việt Nam',
+        priceVnd: 784_000,
+        sourceUrl: 'https://www.uniqlo.com/vn/vi/',
+        pros: ['Gọn nhẹ, chống tia UV & trượt nước tốt', 'Đang giảm từ giá gốc 980k (đáy 90 ngày)'],
+        cons: ['Ít túi khóa kéo bên trong'],
+        priceHistory90d: [980_000, 980_000, 890_000, 784_000],
+      },
+      {
+        id: 'ret-shoe',
+        title: 'Giày chạy bộ Adidas Duramo SL',
+        category: 'Mua sắm',
+        merchantName: 'Adidas Official Shopee Mall',
+        priceVnd: 1_290_000,
+        sourceUrl: 'https://shopee.vn/search?keyword=adidas%20duramo',
+        pros: ['Đệm Lightmotion êm cho đi bộ & chạy bộ hằng ngày', 'Áp được voucher MoMo + freeship'],
+        cons: ['Giá đang nhỉnh hơn đợt sale ngày đôi ~12%'],
+        priceHistory90d: [1_090_000, 1_150_000, 1_290_000],
+      },
+      {
+        id: 'ret-canifa',
+        title: 'Áo khoác gió 2 lớp Canifa Casual',
+        category: 'Mua sắm',
+        merchantName: 'Canifa Official',
+        priceVnd: 549_000,
+        sourceUrl: 'https://canifa.com/',
+        pros: ['Mức giá dễ chịu, bảo hành đổi size 30 ngày', 'Không gây áp lực ngân sách Mua sắm tháng'],
+        cons: ['Khả năng cản mưa rào nhẹ ở mức cơ bản'],
+        priceHistory90d: [649_000, 599_000, 549_000],
+      },
+    ];
+  } else {
+    pool = [
+      {
+        id: 'anc-sony-ult',
+        title: 'Sony WH-ULT900N Chống ồn ANC',
+        category: 'Mua sắm',
+        merchantName: 'CellphoneS',
+        priceVnd: 3_890_000,
+        sourceUrl: 'https://cellphones.com.vn/tai-nghe-chup-tai-sony-ult-wear.html',
+        pros: ['Chống ồn chủ động tốt hàng đầu tầm 4 triệu, pin 30h', 'Đang giảm sâu -13% so với trung vị 90 ngày (Sale xịn)'],
+        cons: ['Hộp đựng hơi lớn khi bỏ balo nhỏ'],
+        priceHistory90d: [4_490_000, 4_490_000, 4_290_000, 3_890_000],
+      },
+      {
+        id: 'anc-bose-qc',
+        title: 'Bose QuietComfort SC Wireless',
+        category: 'Mua sắm',
+        merchantName: 'Mai Nguyên Official',
+        priceVnd: 4_590_000,
+        sourceUrl: 'https://www.mainguyen.vn/search?q=bose+quietcomfort',
+        pros: ['Đeo êm nhất cho làm việc nhiều giờ, ANC tự nhiên', 'Kết nối đa điểm mượt laptop + điện thoại'],
+        cons: ['Giá đang cao hơn trung vị 90 ngày (+11% — nên đợi sale)'],
+        priceHistory90d: [3_990_000, 4_150_000, 4_190_000, 4_590_000],
+      },
+      {
+        id: 'anc-sony-ch720',
+        title: 'Sony WH-CH720N Chống ồn ANC nhẹ 192g',
+        category: 'Mua sắm',
+        merchantName: 'Hoàng Hà Mobile',
+        priceVnd: 2_290_000,
+        sourceUrl: 'https://hoanghamobile.com/tai-nghe/tai-nghe-chup-tai-sony-wh-ch720n-chinh-hang',
+        pros: ['Chip V1 chống ồn tốt nhất phân khúc dưới 2,5 triệu', 'Pin tới 35h, siêu nhẹ giữ nguyên mục tiêu Plan & Aim'],
+        cons: ['Không gập gọn khớp bản lề được'],
+        priceHistory90d: [2_690_000, 2_590_000, 2_450_000, 2_290_000],
+      },
+      {
+        id: 'anc-soundcore-l4nc',
+        title: 'Anker Soundcore Liberty 4 NC',
+        category: 'Mua sắm',
+        merchantName: 'Anker Flagship Shopee Mall',
+        priceVnd: 1_890_000,
+        sourceUrl: 'https://shopee.vn/search?keyword=soundcore%20liberty%204%20nc',
+        pros: ['In-ear nhỏ gọn, chống ồn Adaptive ANC 2.0, sạc không dây', 'Dư hơn 2 triệu so với ngưỡng 4M để giữ quỹ dự phòng'],
+        cons: ['Micro gọi ngoài gió lớn ở mức khá'],
+        priceHistory90d: [2_190_000, 1_990_000, 1_890_000],
+      },
+      {
+        id: 'anc-jbl-670nc',
+        title: 'JBL Live 670NC True Adaptive ANC',
+        category: 'Mua sắm',
+        merchantName: 'CellphoneS',
+        priceVnd: 2_450_000,
+        sourceUrl: 'https://cellphones.com.vn/tai-nghe-chup-tai-jbl-live-670nc.html',
+        pros: ['Pin kỷ lục 50h bật ANC, gập gọn tiện di chuyển', 'Chất âm sôi động, hỗ trợ sạc nhanh 5 phút dùng 4h'],
+        cons: ['Đệm tai ôm hơi chặt với người đầu lớn'],
+        priceHistory90d: [2_690_000, 2_590_000, 2_450_000],
+      },
+    ];
+  }
+
+  let selectedPool = pool;
+  if (budgetCapVnd && budgetCapVnd > 0) {
+    const withinBudget = pool.filter((p) => p.priceVnd <= budgetCapVnd);
+    if (withinBudget.length >= 1) {
+      selectedPool = withinBudget;
+    } else {
+      selectedPool = [...pool].sort((a, b) => a.priceVnd - b.priceVnd).slice(0, 3);
+    }
+  } else {
+    selectedPool = pool.slice(0, 3);
+  }
+
+  return selectedPool.slice(0, 3).map((item) => ({
+    ...item,
+    tier: classifyPurchaseTier(item.priceVnd, `${query} ${item.title}`),
+    priceSignal: analyzePriceSignal(item.priceVnd, item.priceHistory90d),
+    bestPerk: pickBestPaymentPerk(item.priceVnd, item.category, customPerks),
+  }));
+}

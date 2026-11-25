@@ -35,6 +35,15 @@ import {
   type GoalRoadmapResult,
   type PlanAimWorkbook,
 } from './ai-planning-engine.ts';
+import {
+  buildCuratedShoppingCatalog,
+  extractBudgetCapVnd,
+  isShoppingDecisionQuery,
+  simulatePurchaseDecision,
+  tierDisplayLabel,
+  type PaymentPerkRule,
+  type ShoppingDecisionPayload,
+} from './shopping-decision.ts';
 
 export type AiToolName =
   | 'add_transaction'
@@ -112,7 +121,7 @@ export interface AiStepEditRequest {
 }
 
 export interface AiAgentResponse {
-  mode: 'guardrail_blocked' | 'text_to_sql' | 'goal_planning' | 'tool_proposal' | 'web_search' | 'react_agent' | 'qa_general';
+  mode: 'guardrail_blocked' | 'text_to_sql' | 'goal_planning' | 'shopping_decision' | 'tool_proposal' | 'web_search' | 'react_agent' | 'qa_general';
   turnId?: string;
   conclusion: string;
   narrative: string;
@@ -125,6 +134,7 @@ export interface AiAgentResponse {
   outputVerified: boolean;
   sqlResult?: StructuredQueryResult;
   goalRoadmap?: GoalRoadmapResult;
+  shoppingDecision?: ShoppingDecisionPayload;
   workbookPreview?: PlanAimWorkbook;
   evaluatedPreview?: EvaluatedWorkbook;
   citations?: AiCitation[];
@@ -300,6 +310,51 @@ export const REACT_TOOL_DECLARATIONS = [
       properties: {
         note: { type: 'STRING', description: 'Ghi chú ngữ cảnh hóa đơn' },
       },
+    },
+  },
+  {
+    name: 'search_shopping_products',
+    description:
+      'Tìm kiếm và so sánh 3 sản phẩm/vé máy bay/mẫu xe uy tín theo nhu cầu và ngưỡng ngân sách, kèm lịch sử giá Sale-Ảo và ưu đãi hoàn tiền thẻ/ví.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        query: { type: 'STRING', description: 'Sản phẩm/dịch vụ cần mua sắm' },
+        budgetCapVnd: { type: 'NUMBER', description: 'Ngân sách tối đa VND (tùy chọn)' },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    name: 'evaluate_purchase_affordability',
+    description:
+      'Đối chiếu giá sản phẩm với Safe-to-Spend, ngân sách tháng, mục tiêu Plan & Aim để tính Affordability Score (0-100) và Ma trận 3 phương án (Trả thẳng / Trả góp 0% / Tiết kiệm đợi).',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        title: { type: 'STRING' },
+        priceVnd: { type: 'NUMBER' },
+        category: { type: 'STRING' },
+        installmentMonths: { type: 'NUMBER' },
+      },
+      required: ['title', 'priceVnd'],
+    },
+  },
+  {
+    name: 'manage_wishlist',
+    description:
+      'Lưu hoặc cập nhật sản phẩm vào Wishlist theo dõi biến động giá và cảnh báo khi chạm giá mục tiêu.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        title: { type: 'STRING' },
+        currentPriceVnd: { type: 'NUMBER' },
+        targetPriceVnd: { type: 'NUMBER' },
+        category: { type: 'STRING' },
+        merchantName: { type: 'STRING' },
+        sourceUrl: { type: 'STRING' },
+      },
+      required: ['title', 'currentPriceVnd'],
     },
   },
 ] as const;
@@ -1712,6 +1767,28 @@ export async function runAiAgentOrchestrator(params: {
       ) ||
         /\b(?:nam|thang|thu\s*nhap|muc\s*tieu)\b/.test(fold(instruction)));
 
+    const isShoppingContext =
+      !isSqlInstruction &&
+      !isGoalContext &&
+      (isShoppingDecisionQuery(baseQuestion) || extractBudgetCapVnd(instruction) !== null);
+
+    if (isShoppingContext) {
+      const budgetCapVnd = extractBudgetCapVnd(instruction) ?? extractBudgetCapVnd(baseQuestion);
+      const customPerks = await loadWorkspacePaymentPerks(tx ?? null, workspaceId);
+      const res = buildBackendShoppingResponse({
+        turnId,
+        query: baseQuestion,
+        budgetCapVnd,
+        factsPayload,
+        clockIso,
+        pii,
+        customPerks,
+        baseGuardrailStep,
+        edit: { stepNo, instruction, priorSteps },
+      });
+      return res;
+    }
+
     if (isGoalContext) {
       const overrides = parseGoalEditOverrides(instruction);
       const sim = computeGoalRoadmapAndWorkbook(baseQuestion, factsPayload, clockIso, overrides);
@@ -1820,6 +1897,21 @@ export async function runAiAgentOrchestrator(params: {
 
   const resolvedContext = resolveMultiTurnQuestion(question, history);
   const effectiveQuestion = resolvedContext.enrichedQuestion;
+
+  if (isShoppingDecisionQuery(effectiveQuestion)) {
+    const budgetCapVnd = extractBudgetCapVnd(effectiveQuestion);
+    const customPerks = await loadWorkspacePaymentPerks(tx ?? null, workspaceId);
+    return buildBackendShoppingResponse({
+      turnId,
+      query: effectiveQuestion,
+      budgetCapVnd,
+      factsPayload,
+      clockIso,
+      pii,
+      customPerks,
+      baseGuardrailStep,
+    });
+  }
 
   // 2. Try Agentic Multi-Tool ReAct Loop when Gemini API or mock reactFetcher is enabled
   const shouldTryReAct =
@@ -2684,4 +2776,120 @@ export async function executeConfirmedToolCall(params: {
 
 function aNow(actor: Actor): number {
   return Number.isFinite(actor.now) ? actor.now : Date.now();
+}
+
+async function loadWorkspacePaymentPerks(tx: Tx | null, workspaceId: string): Promise<PaymentPerkRule[]> {
+  if (!tx) return [];
+  try {
+    const res = await tx.query(
+      `SELECT id, provider_name, title, category_scope, cashback_rate, max_discount_vnd, min_spend_vnd
+       FROM fw_commerce.payment_perks
+       WHERE workspace_id = $1 AND active = true`,
+      [workspaceId],
+    );
+    return res.rows.map((r: any) => ({
+      id: r.id,
+      providerName: r.provider_name,
+      title: r.title,
+      categoryScope: r.category_scope ?? 'all',
+      cashbackRate: Number(r.cashback_rate ?? 0),
+      maxDiscountVnd: Number(r.max_discount_vnd ?? 0),
+      minSpendVnd: Number(r.min_spend_vnd ?? 0),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+function buildBackendShoppingResponse(params: {
+  turnId: string;
+  query: string;
+  budgetCapVnd: number | null;
+  factsPayload: any;
+  clockIso: string;
+  pii: { redactedCount: number; redactedTypes: string[] };
+  customPerks: readonly PaymentPerkRule[];
+  baseGuardrailStep: ReasoningStep;
+  edit?: { stepNo: number; instruction: string; priorSteps: ReasoningStep[] };
+}): AiAgentResponse {
+  const { turnId, query, budgetCapVnd, factsPayload, clockIso, pii, customPerks, baseGuardrailStep, edit } = params;
+  const products = buildCuratedShoppingCatalog(query, budgetCapVnd, customPerks);
+  const picked = products[0];
+  const simulation = simulatePurchaseDecision(factsPayload, picked, { clockIso, perks: customPerks });
+  const tier = simulation.tier;
+  const tierLabel = tierDisplayLabel(tier);
+
+  const steps: ReasoningStep[] = [
+    ...(edit?.priorSteps.filter((s) => s.stepNo < Math.min(edit.stepNo, 2)) ?? [baseGuardrailStep]),
+    {
+      stepNo: 2,
+      toolName: 'search_shopping_products',
+      title: `Tìm & so sánh sản phẩm (${tierLabel})`,
+      thought: `Lọc ${products.length} lựa chọn${budgetCapVnd ? ` dưới ngưỡng ${fmtVnd(budgetCapVnd)}` : ''}, đối chiếu lịch sử giá 90 ngày (Sale xịn / Sale ảo) và ưu đãi thẻ/ví.`,
+      inputSummary: `${query.slice(0, 90)}${budgetCapVnd ? ` · Trần ${fmtVnd(budgetCapVnd)}` : ''}`,
+      outputSummary: `${picked.title} (${fmtVnd(picked.priceVnd)}) · ${picked.priceSignal.label}`,
+      editableHint: 'VD: Chỉ tìm dưới 2,5 triệu',
+      status: edit && edit.stepNo === 2 ? 'edited' : 'done',
+    },
+    {
+      stepNo: 3,
+      toolName: 'evaluate_purchase_affordability',
+      title: edit ? 'Đối chiếu Safe-to-Spend & Mục tiêu (Đã chỉnh)' : 'Đối chiếu Safe-to-Spend & Plan & Aim',
+      thought: edit
+        ? `Áp dụng chỉ dẫn "${edit.instruction}" và tính lại Affordability Score (0–100) + Ma trận 3 phương án từ sổ cái thật.`
+        : 'Kiểm tra thanh khoản Safe-to-Spend, hạn mức danh mục, gánh nặng trả góp và số ngày trễ mục tiêu.',
+      inputSummary: `${picked.title} (${fmtVnd(picked.priceVnd)})`,
+      outputSummary: `Điểm an toàn ${simulation.affordabilityScore}/100 (${simulation.verdictLabel}) · Trễ mục tiêu ~${simulation.goalDelayDays} ngày`,
+      editableHint: 'Chỉ tìm dưới 2,5 triệu để không chậm mục tiêu',
+      status: edit && edit.stepNo >= 3 ? 'edited' : 'done',
+    },
+    {
+      stepNo: 4,
+      toolName: 'manage_wishlist',
+      title: 'Tạo Shopping & Decision Card tương tác',
+      thought: 'Cho phép kéo thanh trượt số tháng trả góp hoặc lưu Wishlist canh giá ngay trong hội thoại.',
+      inputSummary: `Ưu đãi tốt nhất: ${simulation.bestPerk.providerName} (-${fmtVnd(simulation.bestPerk.estimatedSavingVnd)})`,
+      outputSummary: 'Sẵn sàng trên thẻ quyết định bên dưới',
+      status: 'done',
+    },
+  ];
+
+  const conclusion = `${picked.title} (${fmtVnd(picked.priceVnd)}) — Điểm an toàn ${simulation.affordabilityScore}/100: ${simulation.verdictLabel}.`;
+  const narrativePrefix = edit ? `[Đã tính lại từ Bước ${edit.stepNo}${budgetCapVnd ? ` · Trần ${fmtVnd(budgetCapVnd)}` : ''}] ` : '';
+  const rawNarrative =
+    `${narrativePrefix}Đã phân tích ${products.length} lựa chọn thuộc ${tierLabel}. ` +
+    `Lựa chọn nổi bật: ${picked.title} (${fmtVnd(picked.priceVnd)} · ${picked.priceSignal.label}), ` +
+    `tiết kiệm thêm ${fmtVnd(picked.bestPerk.estimatedSavingVnd)} khi trả qua ${picked.bestPerk.providerName}. ` +
+    `Đối chiếu sổ cái thực tế: Safe-to-Spend hiện có ${fmtVnd(simulation.safeToSpendBeforeVnd)}, điểm an toàn ${simulation.affordabilityScore}/100 (có thể làm chậm mục tiêu khoảng ${simulation.goalDelayDays} ngày nếu trả thẳng).`;
+  const checkedOut = validateOutputGuardrails(rawNarrative);
+
+  return {
+    mode: 'shopping_decision',
+    turnId,
+    conclusion,
+    narrative: checkedOut.text,
+    model: edit ? 'FinWeave Interactive Shopping CoT' : 'FinWeave Shopping Copilot (3 Tiers + Grounding)',
+    piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+    outputVerified: checkedOut.verified,
+    citations: products.map((p) => ({ title: `${p.merchantName} · ${p.title}`, url: p.sourceUrl })),
+    shoppingDecision: {
+      query,
+      budgetCapVnd,
+      tier,
+      tierLabel,
+      products,
+      selectedProductId: picked.id,
+      simulation,
+    },
+    reasoningSteps: steps,
+    thinkingMeta: {
+      mode: edit ? 'interleaved_thinking' : 'extended_thinking',
+      budgetTokens: 1024,
+      thoughtSummary: `Tầng ${tier} · Safe-to-Spend ${fmtVnd(simulation.safeToSpendBeforeVnd)} · Score ${simulation.affordabilityScore}/100`,
+      ...(edit ? { recomputedFromStep: edit.stepNo } : {}),
+    },
+    toolsUsed: ['search_shopping_products', 'evaluate_purchase_affordability'],
+    toolCalls: [],
+    suggestedFollowUps: ['Chỉ tìm dưới 2,5 triệu để không chậm mục tiêu mua nhà', 'Lập kế hoạch mua nhà 2 tỷ trong 5 năm'],
+  };
 }

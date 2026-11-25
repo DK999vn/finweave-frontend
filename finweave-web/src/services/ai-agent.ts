@@ -10,6 +10,15 @@ import {
 } from '../domain/plan-aim-engine';
 import { CATEGORY_OPTIONS, formatDescriptionWithTag, loadTagRules, matchTagRule } from '../domain/tag-rules';
 import { periodPreset, snapshot } from '../domain/selectors';
+import {
+  buildCuratedShoppingCatalog,
+  extractBudgetCapVnd,
+  isShoppingDecisionQuery,
+  simulatePurchaseDecision,
+  tierDisplayLabel,
+  type ShoppingDecisionPayload,
+  type ShoppingProductOption,
+} from '../domain/shopping-decision';
 import { API_REVISION } from './real-transport';
 import { savePlanAimWorkbook } from './plan-aim';
 import { scanScreenshot, type ScreenshotScan } from './screenshots';
@@ -123,7 +132,7 @@ export interface AiStepEditRequest {
 }
 
 export interface AiAgentResponse {
-  mode: 'guardrail_blocked' | 'text_to_sql' | 'goal_planning' | 'tool_proposal' | 'web_search' | 'react_agent' | 'qa_general';
+  mode: 'guardrail_blocked' | 'text_to_sql' | 'goal_planning' | 'shopping_decision' | 'tool_proposal' | 'web_search' | 'react_agent' | 'qa_general';
   turnId?: string;
   conclusion: string;
   narrative: string;
@@ -133,6 +142,7 @@ export interface AiAgentResponse {
   outputVerified: boolean;
   sqlResult?: StructuredQueryResult;
   goalRoadmap?: GoalRoadmapResult;
+  shoppingDecision?: ShoppingDecisionPayload;
   workbookPreview?: PlanAimWorkbook;
   evaluatedPreview?: EvaluatedWorkbook;
   citations?: AiCitation[];
@@ -865,6 +875,33 @@ export async function askAiAgent(params: {
         merged,
       ) && !isSqlEdit;
 
+    const isShoppingContext =
+      !isSqlEdit &&
+      !isGoalContext &&
+      !hasGoalOverrides &&
+      (isShoppingDecisionQuery(activeEdit.baseQuestion || '') || extractBudgetCapVnd(activeEdit.instruction) !== null);
+
+    if (isShoppingContext) {
+      const baseQ =
+        activeEdit.baseQuestion && !parseStepEditIntent(activeEdit.baseQuestion)
+          ? activeEdit.baseQuestion
+          : 'Tìm sản phẩm mua sắm phù hợp ngân sách';
+      const cap = extractBudgetCapVnd(activeEdit.instruction) ?? extractBudgetCapVnd(baseQ);
+      return buildShoppingResponseFe({
+        turnId,
+        query: baseQ,
+        budgetCapVnd: cap,
+        store,
+        clockIso,
+        pii,
+        edit: {
+          stepNo: activeEdit.stepNo,
+          instruction: activeEdit.instruction,
+          priorSteps: activeEdit.priorSteps,
+        },
+      });
+    }
+
     if (isGoalContext || (hasGoalOverrides && !isSqlEdit)) {
       const baseTopicQuestion =
         activeEdit.baseQuestion && !parseStepEditIntent(activeEdit.baseQuestion)
@@ -1005,6 +1042,17 @@ export async function askAiAgent(params: {
       toolCalls: [],
       suggestedFollowUps: ['Lập kế hoạch quỹ dự phòng 6 tháng chi tiêu', 'Đầu tư vàng là tốt hay xấu?'],
     };
+  }
+
+  if (isShoppingDecisionQuery(question)) {
+    return buildShoppingResponseFe({
+      turnId,
+      query: question,
+      budgetCapVnd: extractBudgetCapVnd(question),
+      store,
+      clockIso,
+      pii,
+    });
   }
 
   const hasMarketTopic =
@@ -1776,4 +1824,178 @@ export async function scanReceiptToToolProposals(params: {
   });
 
   return { scan, proposals, agentResponse };
+}
+
+function buildShoppingResponseFe(params: {
+  turnId: string;
+  query: string;
+  budgetCapVnd: number | null;
+  store: Store;
+  clockIso: string;
+  pii: { redactedCount: number; redactedTypes: string[] };
+  edit?: { stepNo: number; instruction: string; priorSteps?: ReasoningStep[] };
+}): AiAgentResponse {
+  const { turnId, query, budgetCapVnd, store, clockIso, pii, edit } = params;
+  const products = buildCuratedShoppingCatalog(query, budgetCapVnd);
+  const picked = products[0];
+  const simulation = simulatePurchaseDecision(store, picked, { clockIso });
+  const tier = simulation.tier;
+  const tierLabel = tierDisplayLabel(tier);
+
+  const steps: ReasoningStep[] = [
+    ...(edit?.priorSteps?.filter((s) => s.stepNo < Math.min(edit.stepNo, 2)) ?? [
+      {
+        stepNo: 1,
+        toolName: 'input_guardrail',
+        title: 'Guardrail & Ẩn danh PII',
+        thought: `Kiểm tra phân quyền workspace và ẩn danh ${pii.redactedCount} trường nhạy cảm trước khi tìm sản phẩm.`,
+        inputSummary: query.slice(0, 120),
+        outputSummary: 'Hợp lệ',
+        status: 'done',
+      },
+    ]),
+    {
+      stepNo: 2,
+      toolName: 'search_shopping_products',
+      title: `Tìm & so sánh sản phẩm (${tierLabel})`,
+      thought: `Lọc ${products.length} lựa chọn${budgetCapVnd ? ` dưới ${fmtVnd(budgetCapVnd)}` : ''}, đối chiếu lịch sử giá 90 ngày (Sale xịn / Sale ảo) và ưu đãi thẻ/ví.`,
+      inputSummary: `${query.slice(0, 90)}${budgetCapVnd ? ` · Trần ${fmtVnd(budgetCapVnd)}` : ''}`,
+      outputSummary: `${picked.title} (${fmtVnd(picked.priceVnd)}) · ${picked.priceSignal.label}`,
+      editableHint: 'VD: Chỉ tìm dưới 2,5 triệu',
+      status: edit && edit.stepNo === 2 ? 'edited' : 'done',
+    },
+    {
+      stepNo: 3,
+      toolName: 'evaluate_purchase_affordability',
+      title: edit ? 'Đối chiếu Safe-to-Spend & Mục tiêu (Đã chỉnh)' : 'Đối chiếu Safe-to-Spend & Plan & Aim',
+      thought: edit
+        ? `Áp dụng chỉ dẫn "${edit.instruction}" và tính lại Affordability Score (0–100) + Ma trận 3 phương án từ sổ cái thật.`
+        : 'Kiểm tra thanh khoản Safe-to-Spend, hạn mức danh mục, gánh nặng trả góp và số ngày trễ mục tiêu.',
+      inputSummary: `${picked.title} (${fmtVnd(picked.priceVnd)})`,
+      outputSummary: `Điểm an toàn ${simulation.affordabilityScore}/100 (${simulation.verdictLabel}) · Trễ mục tiêu ~${simulation.goalDelayDays} ngày`,
+      editableHint: 'Chỉ tìm dưới 2,5 triệu để không chậm mục tiêu',
+      status: edit && edit.stepNo >= 3 ? 'edited' : 'done',
+    },
+    {
+      stepNo: 4,
+      toolName: 'manage_wishlist',
+      title: 'Tạo Shopping & Decision Card tương tác',
+      thought: 'Cho phép kéo thanh trượt số tháng trả góp hoặc lưu Wishlist canh giá ngay trong hội thoại.',
+      inputSummary: `Ưu đãi tốt nhất: ${simulation.bestPerk.providerName} (-${fmtVnd(simulation.bestPerk.estimatedSavingVnd)})`,
+      outputSummary: 'Sẵn sàng trên thẻ quyết định bên dưới',
+      status: 'done',
+    },
+  ];
+
+  const narrativePrefix = edit ? `[Đã tính lại từ Bước ${edit.stepNo}${budgetCapVnd ? ` · Trần ${fmtVnd(budgetCapVnd)}` : ''}] ` : '';
+  return {
+    mode: 'shopping_decision',
+    turnId,
+    conclusion: `${picked.title} (${fmtVnd(picked.priceVnd)}) — Điểm an toàn ${simulation.affordabilityScore}/100: ${simulation.verdictLabel}.`,
+    narrative:
+      `${narrativePrefix}Đã phân tích ${products.length} lựa chọn thuộc ${tierLabel}. ` +
+      `Lựa chọn nổi bật: ${picked.title} (${fmtVnd(picked.priceVnd)} · ${picked.priceSignal.label}), ` +
+      `tiết kiệm thêm ${fmtVnd(picked.bestPerk.estimatedSavingVnd)} qua ${picked.bestPerk.providerName}. ` +
+      `Safe-to-Spend hiện có ${fmtVnd(simulation.safeToSpendBeforeVnd)}, điểm an toàn ${simulation.affordabilityScore}/100 (có thể làm chậm mục tiêu ~${simulation.goalDelayDays} ngày nếu trả thẳng).`,
+    model: edit ? 'FinWeave Interactive Shopping CoT' : 'FinWeave Shopping Copilot (3 Tiers)',
+    piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+    outputVerified: true,
+    citations: products.map((p) => ({ title: `${p.merchantName} · ${p.title}`, url: p.sourceUrl })),
+    shoppingDecision: {
+      query,
+      budgetCapVnd,
+      tier,
+      tierLabel,
+      products,
+      selectedProductId: picked.id,
+      simulation,
+    },
+    reasoningSteps: steps,
+    thinkingMeta: {
+      mode: edit ? 'interleaved_thinking' : 'extended_thinking',
+      budgetTokens: 1024,
+      thoughtSummary: `Tầng ${tier} · Safe-to-Spend ${fmtVnd(simulation.safeToSpendBeforeVnd)} · Score ${simulation.affordabilityScore}/100`,
+      ...(edit ? { recomputedFromStep: edit.stepNo } : {}),
+    },
+    toolsUsed: ['search_shopping_products', 'evaluate_purchase_affordability'],
+    toolCalls: [],
+    suggestedFollowUps: ['Chỉ tìm dưới 2,5 triệu để không chậm mục tiêu mua nhà', 'Lập kế hoạch mua nhà 2 tỷ trong 5 năm'],
+  };
+}
+
+const WISHLIST_STORAGE_KEY = 'finweave.wishlist.v1';
+
+export interface SavedWishlistEntry {
+  id: string;
+  title: string;
+  tier: string;
+  category: string;
+  currentPriceVnd: number;
+  targetPriceVnd: number;
+  merchantName: string;
+  sourceUrl: string;
+  autoAlertEnabled: boolean;
+  savedAt: string;
+}
+
+export function loadLocalWishlist(): SavedWishlistEntry[] {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(WISHLIST_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveShoppingWishlistItem(params: {
+  mode: 'backend' | 'synthetic_mock';
+  item: ShoppingProductOption;
+  targetPriceVnd?: number;
+  autoAlertEnabled?: boolean;
+}): Promise<SavedWishlistEntry> {
+  const targetPriceVnd =
+    params.targetPriceVnd && params.targetPriceVnd > 0
+      ? Math.round(params.targetPriceVnd)
+      : Math.round(params.item.priceVnd * 0.9);
+  const entry: SavedWishlistEntry = {
+    id: `wl-${params.item.id}-${Date.now()}`,
+    title: params.item.title,
+    tier: params.item.tier,
+    category: params.item.category,
+    currentPriceVnd: params.item.priceVnd,
+    targetPriceVnd,
+    merchantName: params.item.merchantName,
+    sourceUrl: params.item.sourceUrl,
+    autoAlertEnabled: params.autoAlertEnabled !== false,
+    savedAt: new Date().toISOString(),
+  };
+
+  if (params.mode === 'backend') {
+    const res = await fetch('/v2/commerce/wishlist', {
+      method: 'POST',
+      credentials: 'include',
+      headers: backendHeaders(),
+      body: JSON.stringify({
+        title: entry.title,
+        tier: entry.tier,
+        category: entry.category,
+        currentPriceVnd: entry.currentPriceVnd,
+        targetPriceVnd: entry.targetPriceVnd,
+        sourceUrl: entry.sourceUrl,
+        merchantName: entry.merchantName,
+        autoAlertEnabled: entry.autoAlertEnabled,
+      }),
+    });
+    if (!res.ok) throw new Error(`Không thể lưu Wishlist (HTTP ${res.status})`);
+  }
+
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const prev = loadLocalWishlist().filter((x) => x.title !== entry.title);
+      localStorage.setItem(WISHLIST_STORAGE_KEY, JSON.stringify([entry, ...prev].slice(0, 30)));
+    }
+  } catch {}
+  return entry;
 }

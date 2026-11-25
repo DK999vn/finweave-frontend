@@ -228,8 +228,8 @@ flowchart LR
      - Kéo thanh trượt số tháng trả góp (`3–24 tháng`) hoặc chọn sản phẩm khác → điểm an toàn (`0–100`), `Safe-to-Spend`, `goalDelayDays` tự tính lại tức thì.
      - Tích hợp trọn vẹn với **Interactive CoT**: user bấm `Chỉnh bước` đổi ngân sách (VD *"Chỉ tìm dưới 3 triệu"*) để AI lọc & tính lại.
 - **🚦 GATE M2:**
-  - [ ] Backend + Frontend Unit Test cho cả 3 Tier: (1) Quần áo/gia dụng `800k` + phân loại `Sale xịn / Nên đợi`, (2) Tai nghe/vé máy bay `4,5 triệu` (3 phương án + điểm `0–100` + `goalDelayDays`), (3) Ô tô `700 triệu` (giá lăn bánh + TCO + DTI + nối `Plan & Aim`).
-  - [ ] Playwright E2E xác nhận kéo thanh trượt trả góp trên `AiShoppingDecisionCard`, lưu Wishlist & đặt ngưỡng canh giá thành công, và tuân thủ Privacy Mask (`•••••• ₫`).
+  - [x] Backend + Frontend Unit Test cho cả 3 Tier: (1) Quần áo/gia dụng `800k` + phân loại `Sale xịn / Nên đợi`, (2) Tai nghe/vé máy bay `4,5 triệu` (3 phương án + điểm `0–100` + `goalDelayDays`), (3) Ô tô `700 triệu` (giá lăn bánh + TCO + DTI + nối `Plan & Aim`).
+  - [x] Playwright E2E xác nhận kéo thanh trượt trả góp trên `AiShoppingDecisionCard`, lưu Wishlist & đặt ngưỡng canh giá thành công, và tuân thủ Privacy Mask (`•••••• ₫`).
 
 ---
 
@@ -307,7 +307,7 @@ flowchart LR
 | :---: | :--- | :--- | :---: |
 | **Sprint M0** | Schema `017_momo_ai_core.sql`, 5 nhóm dữ liệu thống nhất, `receipt_line_items` tách đa danh mục, chuẩn hóa Merchant 2 tầng & tự học sửa tay | `verify-pins` PASS; tách 6 món FujiMart đa danh mục; tự học `merchant_aliases`; chặn outlier OCR; `hygiene-scan` PASS | ✅ PASS (GATE M0) |
 | **Sprint M1** | AI-First Workspace + Live HUD (`Safe-to-Spend`) + Proactive Briefing & Weekly Recap + Dual-Path Voice (`vi-VN`) + Demo Preset | E2E desktop/mobile `390px` PASS; Privacy Mask sạch; `Safe-to-Spend` khớp sổ cái; Voice 2 lớp hoạt động | ✅ PASS (GATE M1) |
-| **Sprint M2** | Universal Shopping Copilot (3 Tiers) + `Sale Ảo / Pros-Cons` + `simulatePurchaseDecision()` + Interactive Shopping Card + Price-Drop Trigger | Unit test đủ 3 Tier (`800k`, `4.5M`, `700M`) & nhãn giá; slider & Wishlist canh giá E2E PASS | ☐ Chưa bắt đầu |
+| **Sprint M2** | Universal Shopping Copilot (3 Tiers) + `Sale Ảo / Pros-Cons` + `simulatePurchaseDecision()` + Interactive Shopping Card + Price-Drop Trigger | Unit test đủ 3 Tier (`800k`, `4.5M`, `700M`) & nhãn giá; slider & Wishlist canh giá E2E PASS | ✅ PASS (GATE M2) |
 | **Sprint M3** | 3-Way Hybrid RAG (`pgvector` Personal Memory + 5 Knowledge Docs chuẩn VN + Vector→SQL) | Câu hỏi ngữ nghĩa cộng tổng sai số `0 ₫`; trích dẫn 2 nguồn; 0 rò rỉ PII | ☐ Chưa bắt đầu |
 | **Sprint M4** | 7 Mô hình Dự báo (+ Price-Creep) + Ví Ủy Quyền AI (5 lớp Policy, One-Time Token, AP2 Passkey, VietQR & SePay/Casso Bank Webhook) | Chặn ngoài whitelist/quá hạn mức/replay token; Passkey step-up, Webhook đối soát & Sandbox Pay E2E PASS | ☐ Chưa bắt đầu |
 | **Sprint M5** | 4 Trụ cột Data Governance Center (Open Banking scope/revoke) + Deploy Full-Stack Live HTTPS + Demo 3 phút | Full Backend + Vitest + Build + Playwright PASS; URL Live smoke test 0 lỗi | ☐ Chưa bắt đầu |
