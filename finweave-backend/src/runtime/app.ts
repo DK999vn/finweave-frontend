@@ -54,6 +54,14 @@ import {
   evaluateWorkbookFormulas,
   type PlanAimWorkbook,
 } from './ai-planning-engine.ts';
+import {
+  applyWorkspaceHygiene,
+  scanWorkspaceHygiene,
+  undoHygieneAudit,
+  upsertLearnedMerchantAlias,
+  type HygieneApplyAction,
+} from './hygiene-service.ts';
+import type { NeedTier } from './data-hygiene.ts';
 
 export async function buildApp(config: Config, pool: Pool, mail: MailSink, telemetry: (event: SafeEvent) => void = () => { }, ports: { recognizeScreenshot?: ScreenshotRecognizer; converse?: ConversationModel } = {}) {
   if (!['user', 'ops'].includes(config.profile)) throw Error('WORKER_HAS_NO_PUBLIC_HTTP');
@@ -386,6 +394,85 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
         runtimeStateDir,
         toolName,
         args: (body?.args ?? {}) as Record<string, unknown>,
+      });
+    });
+  });
+  app.post('/v2/ai/hygiene-scan', async (http) => {
+    if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    const body = (http.body ?? {}) as { workspaceId?: string };
+    const requestedWs = typeof body?.workspaceId === 'string' ? body.workspaceId.trim() : '';
+    return unitOfWork(pool, async (tx) => {
+      const actor = await identity.actor(tx, endpointEnvelope(true), http);
+      const limited = await identity.rate(tx, 'ai-hygiene:' + actor.identity.id, 30, 60);
+      if (limited) throw limited;
+      const wsId = requestedWs || (await ownedWorkspaceIds(tx, actor.identity.id))[0] || '';
+      if (!wsId) fail('NOT_FOUND', 404);
+      const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
+      await tx.context(actor.identity.id, w.id);
+      const factRow = await loadWorkspaceFacts(tx, w);
+      return scanWorkspaceHygiene(tx, w.id, factRow.payload, new Date(actor.now).toISOString());
+    });
+  });
+  app.post('/v2/ai/hygiene-apply', async (http) => {
+    if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    const body = (http.body ?? {}) as { workspaceId?: string; actions?: HygieneApplyAction[] };
+    const requestedWs = typeof body?.workspaceId === 'string' ? body.workspaceId.trim() : '';
+    const actions = Array.isArray(body?.actions) ? body.actions : [];
+    return unitOfWork(pool, async (tx) => {
+      const actor = await identity.actor(tx, endpointEnvelope(true), http);
+      const limited = await identity.rate(tx, 'ai-hygiene:' + actor.identity.id, 20, 60);
+      if (limited) throw limited;
+      const wsId = requestedWs || (await ownedWorkspaceIds(tx, actor.identity.id))[0] || '';
+      if (!wsId) fail('NOT_FOUND', 404);
+      const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
+      await tx.context(actor.identity.id, w.id);
+      return applyWorkspaceHygiene(tx, actor, w, actions, new Date(actor.now).toISOString());
+    });
+  });
+  app.post('/v2/ai/hygiene-undo', async (http) => {
+    if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    const body = (http.body ?? {}) as { workspaceId?: string; auditId?: string };
+    const requestedWs = typeof body?.workspaceId === 'string' ? body.workspaceId.trim() : '';
+    const auditId = typeof body?.auditId === 'string' ? body.auditId.trim() : '';
+    if (!auditId) fail('VALIDATION', 400);
+    return unitOfWork(pool, async (tx) => {
+      const actor = await identity.actor(tx, endpointEnvelope(true), http);
+      const limited = await identity.rate(tx, 'ai-hygiene:' + actor.identity.id, 20, 60);
+      if (limited) throw limited;
+      const wsId = requestedWs || (await ownedWorkspaceIds(tx, actor.identity.id))[0] || '';
+      if (!wsId) fail('NOT_FOUND', 404);
+      const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
+      await tx.context(actor.identity.id, w.id);
+      return undoHygieneAudit(tx, actor, w, auditId);
+    });
+  });
+  app.post('/v2/ai/merchant-learn', async (http) => {
+    if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    const body = (http.body ?? {}) as {
+      workspaceId?: string;
+      rawPattern?: string;
+      canonicalName?: string;
+      defaultCategory?: string;
+      needTier?: NeedTier;
+    };
+    const requestedWs = typeof body?.workspaceId === 'string' ? body.workspaceId.trim() : '';
+    const rawPattern = typeof body?.rawPattern === 'string' ? body.rawPattern.trim() : '';
+    const canonicalName = typeof body?.canonicalName === 'string' ? body.canonicalName.trim() : '';
+    if (!rawPattern || !canonicalName) fail('VALIDATION', 400);
+    return unitOfWork(pool, async (tx) => {
+      const actor = await identity.actor(tx, endpointEnvelope(true), http);
+      const limited = await identity.rate(tx, 'ai-hygiene:' + actor.identity.id, 30, 60);
+      if (limited) throw limited;
+      const wsId = requestedWs || (await ownedWorkspaceIds(tx, actor.identity.id))[0] || '';
+      if (!wsId) fail('NOT_FOUND', 404);
+      const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
+      await tx.context(actor.identity.id, w.id);
+      return upsertLearnedMerchantAlias(tx, w.id, {
+        rawPattern,
+        canonicalName,
+        defaultCategory: typeof body?.defaultCategory === 'string' ? body.defaultCategory.trim() : undefined,
+        needTier: body?.needTier,
+        nowIso: new Date(actor.now).toISOString(),
       });
     });
   });

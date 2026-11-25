@@ -64,7 +64,7 @@ WITH ledger_transactions AS (
     ON a2.workspace_id = e.workspace_id AND a2.id = e.payload->>'toAccountId'
   LEFT JOIN fw_business.links l
     ON l.workspace_id = e.workspace_id AND l.event_family = e.family AND l.active = true
-  LEFT JOIN fw_business.holdings h
+  LEFT JOIN fw_finance.holdings h
     ON h.workspace_id = e.workspace_id AND h.id = e.payload->>'holdingId'
   WHERE e.workspace_id = $1
     AND e.payload->>'posting' = 'posted'
@@ -94,6 +94,26 @@ monthly_budgets AS (
     b.payload->'categories' AS categories_json
   FROM fw_business.budgets b
   WHERE b.workspace_id = $1
+),
+receipt_line_items AS (
+  SELECT
+    li.id,
+    li.event_id,
+    (e.payload->>'date')::date AS date,
+    li.line_no,
+    li.sku_code,
+    li.item_name,
+    li.normalized_item,
+    li.category,
+    li.need_tier,
+    li.quantity,
+    li.unit_price_vnd,
+    li.line_total_vnd,
+    li.order_status
+  FROM fw_commerce.receipt_line_items li
+  LEFT JOIN fw_finance.event_heads e
+    ON e.workspace_id = li.workspace_id AND e.id = li.event_id
+  WHERE li.workspace_id = $1
 )
 `.trim();
 
@@ -114,17 +134,17 @@ export function validateSafeLedgerSql(sql: string): SafeSqlValidation {
   if (!/^(?:WITH\s+[a-z_][a-z0-9_]*\s+AS\s*\([\s\S]+\)\s*)?SELECT\b/i.test(normalizedSql)) {
     return { valid: false, reason: 'Chỉ cho phép câu lệnh SELECT.', normalizedSql };
   }
-  if (!/\b(?:ledger_transactions|account_balances|monthly_budgets)\b/i.test(normalizedSql)) {
+  if (!/\b(?:ledger_transactions|account_balances|monthly_budgets|receipt_line_items)\b/i.test(normalizedSql)) {
     return {
       valid: false,
-      reason: 'SQL bắt buộc phải truy vấn từ view an toàn ledger_transactions, account_balances hoặc monthly_budgets.',
+      reason: 'SQL bắt buộc phải truy vấn từ view an toàn ledger_transactions, account_balances, monthly_budgets hoặc receipt_line_items.',
       normalizedSql,
     };
   }
   if (/[;]|--|\/\*/.test(normalizedSql)) {
     return { valid: false, reason: 'Cấm dấu chấm phẩy hoặc SQL comment.', normalizedSql };
   }
-  const forbidden = /\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|GRANT|REVOKE|COPY|EXECUTE|CALL|DO|SET|SHOW|EXPLAIN|VACUUM|LOCK|PG_[A-Z0-9_]*|INFORMATION_SCHEMA|FW_AUTH|FW_OPS|FW_CONTROL|FW_DISPATCH|FW_ASYNC|FW_FINANCE|FW_BUSINESS|DBLINK|LO_[A-Z0-9_]*|CHR\s*\()\b/i;
+  const forbidden = /\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|GRANT|REVOKE|COPY|EXECUTE|CALL|DO|SET|SHOW|EXPLAIN|VACUUM|LOCK|PG_[A-Z0-9_]*|INFORMATION_SCHEMA|FW_AUTH|FW_OPS|FW_CONTROL|FW_DISPATCH|FW_ASYNC|FW_FINANCE|FW_BUSINESS|FW_COMMERCE|FW_AI|DBLINK|LO_[A-Z0-9_]*|CHR\s*\()\b/i;
   const hit = normalizedSql.match(forbidden);
   if (hit) {
     return { valid: false, reason: `Từ khóa không được phép trong truy vấn AI: ${hit[1]}`, normalizedSql };
@@ -360,6 +380,7 @@ export async function generateAdHocSqlWithGemini(
     `- ledger_transactions(id, date, kind, amount_vnd, category, description, account_name, to_account_name, tag, plan_id, holding_name, posting, reference)\n` +
     `- account_balances(account_id, account_name, account_kind, balance_vnd)\n` +
     `- monthly_budgets(month, income_vnd, reserve_vnd, categories_json)\n` +
+    `- receipt_line_items(id, event_id, date, line_no, sku_code, item_name, normalized_item, category, need_tier, quantity, unit_price_vnd, line_total_vnd, order_status)\n` +
     `Hôm nay là ${clockIso.slice(0, 10)}. Chỉ dùng SELECT ... LIMIT 50.${errorHint}\nCâu hỏi: ${sanitizedQuestion}`;
   try {
     const res = await (options.fetcher ?? fetch)(

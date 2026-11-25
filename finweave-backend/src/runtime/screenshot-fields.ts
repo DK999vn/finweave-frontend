@@ -463,3 +463,135 @@ export function parseScreenshot(input:string,context?:{startDate:string;endDate:
   return {index,amount,kind,date,time,description,reference,bankAccount,bank:sourceBank(block,money),warnings};
  });
 }
+
+export interface ParsedReceiptLineItem {
+ lineNo:number;
+ skuCode:string;
+ itemName:string;
+ normalizedItem:string;
+ category:string;
+ needTier:'needs'|'wants'|'unexpected';
+ quantity:number;
+ unitPriceVnd:number;
+ lineTotalVnd:number;
+ confidenceScore:number;
+}
+
+function classifyReceiptLineItem(itemName:string):{category:string;needTier:'needs'|'wants'|'unexpected'} {
+ const f=fold(itemName);
+ if(/\b(?:nuoc rua chen|sunlight|giay ve sinh|khan giay|bot giat|nuoc giat|omo|comfort|xa phong|hop nhua|ban chai|tui rac|choi|moc ao)\b/.test(f)){
+  return {category:'Mua sắm',needTier:'needs'};
+ }
+ if(/\b(?:thuoc|khau trang|dau goi|sua tam|kem danh rang|vitamin|bong bang|sat khuan)\b/.test(f)){
+  return {category:'Sức khỏe',needTier:'needs'};
+ }
+ if(/\b(?:tra\s*thai|tra\s*bi\s*dao|tra\s*sua|banh\s*quy|socola|keo|cool\s*air|snack|ca\s*phe|coffee|nuoc\s*ngot|sting|coca|pepsi)\b/.test(f)){
+  return {category:'Ăn uống',needTier:'wants'};
+ }
+ return {category:'Ăn uống',needTier:'needs'};
+}
+
+/**
+ * Extracts structured SKU line items with per-item category & Need/Want tier
+ * from retail/supermarket OCR text without altering ScreenshotRow contract shape.
+ */
+export function parseReceiptLineItems(rawText:string,totalAmountVnd?:number):ParsedReceiptLineItem[] {
+ const repaired=repairReceiptDates(normalize(rawText)).replace(/\r/g,'').trim();
+ if(!repaired)return [];
+ const n=fold(repaired);
+ const cues=[
+  /\b(?:sieu\s*t(?:hi|ill|h1)|fujimart|winmart|coopmart|co\.opmart|aeon|bach\s*hoa\s*xanh|circle\s*k|gs25|highlands|phuc\s*long)\b/,
+  /\b(?:phieu\s*tinh\s*tien|hoa\s*don(?:\s*gtgt|\s*ban\s*le)?|bien\s*lai)\b/,
+  /\b(?:t[68do0]ng\s*c[+oea][^\n]{0,6}ng|tong\s*thanh\s*toan|tong\s*tien)\b/,
+ ];
+ const lines=repaired.split('\n').map(l=>l.trim()).filter(Boolean);
+ const skuMatches:number[]=[];
+ for(let i=0;i<lines.length;i++){
+  if(/^\d{5,7}\s+.+$/.test(lines[i]))skuMatches.push(i);
+ }
+ if(skuMatches.length===0)return [];
+ if(cues.filter(re=>re.test(n)).length<1&&skuMatches.length<2)return [];
+
+ const drafts:{lineNo:number;skuCode:string;itemName:string;normalizedItem:string;category:string;needTier:'needs'|'wants'|'unexpected';quantity:number;unitPriceVnd:number;lineTotalVnd:number;hasExplicitPrice:boolean}[]=[];
+ for(let idx=0;idx<skuMatches.length;idx++){
+  const lineIdx=skuMatches[idx];
+  const line=lines[lineIdx];
+  const m=line.match(/^(\d{5,7})\s+(.+)$/);
+  if(!m)continue;
+  const skuCode=m[1];
+  const rest=m[2];
+  const itemName=cleanRetailItemName(rest);
+  if(itemName.length<2)continue;
+  const {category,needTier}=classifyReceiptLineItem(itemName);
+  const normalizedItem=fold(itemName).replace(/[^a-z0-9+]+/g,' ').trim();
+
+  let quantity=1;
+  let unitPriceVnd=0;
+  let lineTotalVnd=0;
+  let hasExplicitPrice=false;
+
+  const sameLinePrices=[...rest.matchAll(/\b(\d{1,3}(?:[.,]\d{3})+)\b/g)].map(pm=>Number(pm[1].replace(/[.,]/g,''))).filter(v=>Number.isFinite(v)&&v>=500);
+  const qtyInline=rest.match(/\b(\d+(?:[.,]\d+)?)\s*(?:[xX*]|\s+(?:CHA|HOP|CH|H|G|KG|CAI|GOI)\b)/i);
+  if(qtyInline){
+   const q=Number(qtyInline[1].replace(',','.'));
+   if(Number.isFinite(q)&&q>0&&q<=999)quantity=q;
+  }
+  if(sameLinePrices.length>=2){
+   unitPriceVnd=sameLinePrices[0];
+   lineTotalVnd=sameLinePrices[sameLinePrices.length-1];
+   hasExplicitPrice=true;
+  }else if(sameLinePrices.length===1){
+   lineTotalVnd=sameLinePrices[0];
+   unitPriceVnd=Math.round(lineTotalVnd/Math.max(1,quantity));
+   hasExplicitPrice=true;
+  }else{
+   const nextLine=lines[lineIdx+1]??'';
+   if(nextLine&&!/^\d{5,7}\s+/.test(nextLine)&&!/t[68do0]ng/i.test(fold(nextLine))){
+    const nextDetail=nextLine.match(/^\s*(?:(\d+(?:[.,]\d+)?)\s*[xX*]?\s+)?(\d{1,3}(?:[.,]\d{3})+)(?:\s+(\d{1,3}(?:[.,]\d{3})+))?\s*$/);
+    if(nextDetail){
+     if(nextDetail[1]){
+      const q=Number(nextDetail[1].replace(',','.'));
+      if(Number.isFinite(q)&&q>0&&q<=999)quantity=q;
+     }
+     const p1=Number(nextDetail[2].replace(/[.,]/g,''));
+     const p2=nextDetail[3]?Number(nextDetail[3].replace(/[.,]/g,'')):0;
+     if(p2>=500){unitPriceVnd=p1;lineTotalVnd=p2;hasExplicitPrice=true;}
+     else if(p1>=500){unitPriceVnd=p1;lineTotalVnd=Math.round(p1*quantity);hasExplicitPrice=true;}
+    }
+   }
+  }
+
+  drafts.push({
+   lineNo:drafts.length+1,
+   skuCode,
+   itemName,
+   normalizedItem,
+   category,
+   needTier,
+   quantity,
+   unitPriceVnd,
+   lineTotalVnd,
+   hasExplicitPrice,
+  });
+ }
+
+ const total=Number(totalAmountVnd??0);
+ const missing=drafts.filter(d=>!d.hasExplicitPrice);
+ if(missing.length>0&&Number.isFinite(total)&&total>0){
+  const explicitSum=drafts.reduce((s,d)=>s+(d.hasExplicitPrice?d.lineTotalVnd:0),0);
+  const remainder=Math.max(0,Math.round(total-explicitSum));
+  const each=Math.floor(remainder/missing.length);
+  let distributed=0;
+  missing.forEach((item,i)=>{
+   const share=i===missing.length-1?remainder-distributed:each;
+   distributed+=share;
+   item.lineTotalVnd=share;
+   item.unitPriceVnd=Math.round(share/Math.max(1,item.quantity));
+  });
+ }
+
+ return drafts.map(({hasExplicitPrice,...rest})=>({
+  ...rest,
+  confidenceScore:hasExplicitPrice?0.92:0.72,
+ }));
+}

@@ -33,7 +33,7 @@ export async function beginErasure(pool:Pool,subject:string,pepper:Buffer) {
 }
 async function scopedTables(pool:Pool,subject:string) {
   const request=(await pool.query('SELECT * FROM fw_control.erasures WHERE subject_id=$1',[subject])).rows[0];if(!request)throw Error('ERASURE_REQUEST_REQUIRED');
-  const rows=(await pool.query("SELECT c.table_schema,c.table_name,array_agg(c.column_name::text) AS columns FROM information_schema.columns c JOIN information_schema.tables t ON t.table_schema=c.table_schema AND t.table_name=c.table_name AND t.table_type='BASE TABLE' WHERE c.table_schema IN('fw_auth','fw_finance','fw_dispatch','fw_async','fw_business','fw_assistant','fw_ops_private') GROUP BY c.table_schema,c.table_name ORDER BY c.table_schema,c.table_name")).rows;
+  const rows=(await pool.query("SELECT c.table_schema,c.table_name,array_agg(c.column_name::text) AS columns FROM information_schema.columns c JOIN information_schema.tables t ON t.table_schema=c.table_schema AND t.table_name=c.table_name AND t.table_type='BASE TABLE' WHERE c.table_schema IN('fw_auth','fw_finance','fw_dispatch','fw_async','fw_business','fw_assistant','fw_commerce','fw_ai','fw_ops_private') GROUP BY c.table_schema,c.table_name ORDER BY c.table_schema,c.table_name")).rows;
   return {request,tables:rows.map(t=>{
     if(!/^[a-z0-9_]+$/.test(t.table_schema+t.table_name))throw Error('ERASURE_IDENTIFIER_INVALID');
     const cols=t.columns as string[],conditions:string[]=[],args:unknown[]=[];

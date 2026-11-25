@@ -9,7 +9,7 @@ import {applyFinance} from './finance.ts';
 import {command} from './replay.ts';
 import {token,sha,jcs} from './crypto.ts';
 import {fail,ApiError} from './errors.ts';
-import {parseScreenshot} from './screenshot-parser.ts';
+import {parseScreenshot,parseReceiptLineItems} from './screenshot-parser.ts';
 import {recognizeScreenshot,decodeScreenshot,type OcrResult} from './screenshot-ocr.ts';
 import {bankIdentity,accountCompatible} from './screenshot-identity.ts';
 export type ScreenshotRecognizer=(bytes:Buffer)=>Promise<OcrResult>;
@@ -71,6 +71,15 @@ export async function screenshotOperation(tx:Tx,config:Config,a:Actor,req:Envelo
    const result=await applyFinance(tx,a,{...w,version:currentVersion},{...req,operationId:'createEvent',input:{...event,evidenceIds:[evidenceId],screenshotId:scan.id,sourceId:'screenshot-owner',occurredTime:row.time},mutation:{...req.mutation!,expectedObjectVersions:{[account.id]:current.version}}});
    currentVersion=result.version;const eventId=result.data.affectedIds.find((id:string)=>id!==account.id);
    await tx.query('INSERT INTO fw_business.evidence VALUES($1,$2,$3)',[w.id,evidenceId,{id:evidenceId,sourceId:'screenshot-owner',kind:'import',recordedAt:new Date(a.now).toISOString(),observedDate:row.date,reference:row.reference||null,subjectRefs:[{type:'event',id:eventId},{type:'account',id:account.id}],content:{format:'normalized_event',normalizedFields:{...row,accountId:account.id,scanId:scan.id,imageDigest:scan.imageDigest,rawText:scan.rawText,engine:scan.engine,language:scan.language,mode:i.mode,parserVersion:preview!.payload.parserVersion??'bidv-v1',original}}}]);
+   const lineItems=parseReceiptLineItems(scan.rawText,Number(row.amount));
+   if(lineItems.length>0&&eventId){
+    for(const item of lineItems){
+     await tx.query(
+      'INSERT INTO fw_commerce.receipt_line_items(workspace_id,id,event_id,line_no,sku_code,item_name,normalized_item,category,need_tier,quantity,unit_price_vnd,line_total_vnd,confidence_score) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)',
+      [w.id,token(),eventId,item.lineNo,item.skuCode,item.itemName,item.normalizedItem,item.category,item.needTier,item.quantity,item.unitPriceVnd,item.lineTotalVnd,item.confidenceScore],
+     );
+    }
+   }
    for(const key of [scanFingerprint,imageFingerprint,fingerprint])await tx.query('INSERT INTO fw_business.import_dedupe VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING',[w.id,account.id,key,eventId]);
    saved.push({index:row.index,eventId});
   }
