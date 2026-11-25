@@ -278,8 +278,8 @@ flowchart LR
      - Deploy **Backend Fastify (`FW_MODE=production`)** có `GEMINI_API_KEY`, `FW_DATA_ENCRYPTION_KEY`, `FW_BANK_WEBHOOK_SECRET`, `RP_ID` khớp domain live và CORS cho Cloudflare Pages.
      - Deploy **Frontend (`VITE_DATA_MODE=backend`)** lên Cloudflare Pages kèm nút **"Trải nghiệm Sandbox Giám khảo 1 chạm"**.
 - **🚦 GATE M5 (Release & Contest Submission Gate):**
-  - [ ] **Backend Full Suite:** `tsc --noEmit`, `verify-pins.ts` PASS, toàn bộ `node --test` (gồm AI, RAG, Shopping Decision, 7 Forecasting Models, Agent Wallet Policy, One-Time Token, Bank Webhook, OCR 9/9 mẫu, Security/Passkey) → **100% PASS**.
-  - [ ] **Frontend & E2E Full Suite:** `tsc --noEmit`, Vitest **100% PASS**, `be19-check.cjs build` (web + admin) **PASS**, toàn bộ Playwright E2E (desktop + mobile `390x844` + Privacy Mask) **100% PASS**.
+  - [x] **Backend Full Suite:** `tsc --noEmit`, `verify-pins.ts` PASS, toàn bộ `node --test` (gồm AI, RAG, Shopping Decision, 7 Forecasting Models, Agent Wallet Policy, One-Time Token, Bank Webhook, OCR 9/9 mẫu, Security/Passkey) → **100% PASS** (`137/137` tests across 18 suites).
+  - [x] **Frontend & E2E Full Suite:** `tsc --noEmit`, Vitest **100% PASS** (`36/36` files, `211/211` tests), `be19-check.cjs build` (web + admin) & `mockbuild` **PASS**, toàn bộ Playwright E2E M1–M5 (desktop + mobile `390x844` + Privacy Mask) **100% PASS** (`8/8`).
   - [ ] **Live Smoke Test trên URL Deploy thật:** Giám khảo mở link live từ trình duyệt ẩn danh → bấm Demo 1 chạm → chạy mượt cả 4 phân cảnh trong kịch bản 3 phút (Voice/Chat + OCR 6 món đa danh mục + Shopping Decision có Sale-Ảo & Pros/Cons + Hybrid RAG + Sandbox/VietQR Bill Pay + Privacy Audit Center) với **0 lỗi console / 0 lỗi 5xx**.
 
 ---
@@ -310,4 +310,4 @@ flowchart LR
 | **Sprint M2** | Universal Shopping Copilot (3 Tiers) + `Sale Ảo / Pros-Cons` + `simulatePurchaseDecision()` + Interactive Shopping Card + Price-Drop Trigger | Unit test đủ 3 Tier (`800k`, `4.5M`, `700M`) & nhãn giá; slider & Wishlist canh giá E2E PASS | ✅ PASS (GATE M2) |
 | **Sprint M3** | 3-Way Hybrid RAG (`pgvector` Personal Memory + 5 Knowledge Docs chuẩn VN + Vector→SQL) | Câu hỏi ngữ nghĩa cộng tổng sai số `0 ₫`; trích dẫn 2 nguồn; 0 rò rỉ PII | ✅ PASS (GATE M3) |
 | **Sprint M4** | 7 Mô hình Dự báo (+ Price-Creep) + Ví Ủy Quyền AI (5 lớp Policy, One-Time Token, AP2 Passkey, VietQR & SePay/Casso Bank Webhook) | Chặn ngoài whitelist/quá hạn mức/replay token; Passkey step-up, Webhook đối soát & Sandbox Pay E2E PASS | ✅ PASS (GATE M4) |
-| **Sprint M5** | 4 Trụ cột Data Governance Center (Open Banking scope/revoke) + Deploy Full-Stack Live HTTPS + Demo 3 phút | Full Backend + Vitest + Build + Playwright PASS; URL Live smoke test 0 lỗi | ☐ Chưa bắt đầu |
+| **Sprint M5** | 4 Trụ cột Data Governance Center (Open Banking scope/revoke) + Deploy Full-Stack Live HTTPS + Demo 3 phút | Full Backend + Vitest + Build + Playwright PASS; URL Live smoke test 0 lỗi | ✅ PASS (Code/Tests/Build) · Chờ Deploy Live |

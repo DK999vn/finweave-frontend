@@ -15,6 +15,15 @@ import {
   verifyBankWebhookAuth,
   type BankWebhookPayload,
 } from './agent-wallet.ts';
+import {
+  executeRightToBeForgotten,
+  exportWorkspaceDataBundle,
+  getGovernanceOverview,
+  updateAiPermissionTier,
+  updateDataConsents,
+  type AiPermissionTier,
+  type ConsentPurpose,
+} from './data-governance.ts';
 import { dirname, resolve } from 'node:path';
 import type { Config } from './config.ts';
 import { parse, reply, contract, revision, validator, type Envelope } from './contracts.ts';
@@ -734,6 +743,109 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     const payload = (http.body ?? {}) as BankWebhookPayload;
     return unitOfWork(pool, async (tx) => {
       return processBankWebhook({ tx, payload });
+    });
+  });
+  app.get('/v2/privacy/overview', async (http) => {
+    if (config.profile !== 'user' || (http.headers.origin !== undefined && http.headers.origin !== config.origin)) {
+      fail('FORBIDDEN', 403);
+    }
+    const query = (http.query ?? {}) as { workspaceId?: string };
+    return unitOfWork(pool, async (tx) => {
+      const actor = await identity.actor(tx, endpointEnvelope(false), http);
+      const wsId =
+        typeof query?.workspaceId === 'string' && query.workspaceId.trim()
+          ? query.workspaceId.trim()
+          : (await ownedWorkspaceIds(tx, actor.identity.id))[0] ?? '';
+      if (!wsId) fail('NOT_FOUND', 404);
+      const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
+      await tx.context(actor.identity.id, w.id);
+      const factRow = await loadWorkspaceFacts(tx, w);
+      return getGovernanceOverview(tx, w.id, factRow.payload, new Date(actor.now).toISOString().slice(0, 7));
+    });
+  });
+  app.post('/v2/privacy/consents', async (http) => {
+    if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    const body = (http.body ?? {}) as { workspaceId?: string; purposes?: ConsentPurpose[] };
+    const purposes = Array.isArray(body?.purposes) ? body.purposes : [];
+    return unitOfWork(pool, async (tx) => {
+      const actor = await identity.actor(tx, endpointEnvelope(true), http);
+      const limited = await identity.rate(tx, 'privacy:' + actor.identity.id, 30, 60);
+      if (limited) throw limited;
+      const wsId =
+        typeof body?.workspaceId === 'string' && body.workspaceId.trim()
+          ? body.workspaceId.trim()
+          : (await ownedWorkspaceIds(tx, actor.identity.id))[0] ?? '';
+      if (!wsId) fail('NOT_FOUND', 404);
+      const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
+      await tx.context(actor.identity.id, w.id);
+      return updateDataConsents(tx, w.id, actor.identity.id, purposes);
+    });
+  });
+  app.post('/v2/privacy/ai-permission', async (http) => {
+    if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    const body = (http.body ?? {}) as {
+      workspaceId?: string;
+      tier?: AiPermissionTier;
+      expiresInDays?: number;
+      revoke?: boolean;
+    };
+    return unitOfWork(pool, async (tx) => {
+      const actor = await identity.actor(tx, endpointEnvelope(true), http);
+      const limited = await identity.rate(tx, 'privacy:' + actor.identity.id, 30, 60);
+      if (limited) throw limited;
+      const wsId =
+        typeof body?.workspaceId === 'string' && body.workspaceId.trim()
+          ? body.workspaceId.trim()
+          : (await ownedWorkspaceIds(tx, actor.identity.id))[0] ?? '';
+      if (!wsId) fail('NOT_FOUND', 404);
+      const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
+      await tx.context(actor.identity.id, w.id);
+      return updateAiPermissionTier(tx, w.id, actor.identity.id, {
+        tier: body?.tier,
+        expiresInDays: body?.expiresInDays,
+        revoke: body?.revoke,
+        curMonth: new Date(actor.now).toISOString().slice(0, 7),
+      });
+    });
+  });
+  app.get('/v2/privacy/export', async (http) => {
+    if (config.profile !== 'user' || (http.headers.origin !== undefined && http.headers.origin !== config.origin)) {
+      fail('FORBIDDEN', 403);
+    }
+    const query = (http.query ?? {}) as { workspaceId?: string };
+    return unitOfWork(pool, async (tx) => {
+      const actor = await identity.actor(tx, endpointEnvelope(false), http);
+      const wsId =
+        typeof query?.workspaceId === 'string' && query.workspaceId.trim()
+          ? query.workspaceId.trim()
+          : (await ownedWorkspaceIds(tx, actor.identity.id))[0] ?? '';
+      if (!wsId) fail('NOT_FOUND', 404);
+      const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
+      await tx.context(actor.identity.id, w.id);
+      const factRow = await loadWorkspaceFacts(tx, w);
+      return exportWorkspaceDataBundle(tx, w.id, factRow.payload);
+    });
+  });
+  app.post('/v2/privacy/forget', async (http) => {
+    if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    const body = (http.body ?? {}) as { workspaceId?: string };
+    return unitOfWork(pool, async (tx) => {
+      const actor = await identity.actor(tx, endpointEnvelope(true), http);
+      const limited = await identity.rate(tx, 'privacy-forget:' + actor.identity.id, 10, 60);
+      if (limited) throw limited;
+      const wsId =
+        typeof body?.workspaceId === 'string' && body.workspaceId.trim()
+          ? body.workspaceId.trim()
+          : (await ownedWorkspaceIds(tx, actor.identity.id))[0] ?? '';
+      if (!wsId) fail('NOT_FOUND', 404);
+      const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
+      await tx.context(actor.identity.id, w.id);
+      return executeRightToBeForgotten(
+        tx,
+        w.id,
+        actor.identity.id,
+        new Date(actor.now).toISOString().slice(0, 7),
+      );
     });
   });
   app.post('/v2/ai/rag/sync', async (http) => {

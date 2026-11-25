@@ -270,3 +270,20 @@ Với mô hình này:
 - [ ] File `.env`, `docker-user-secret.json`, `~/.finweave-backup.env` đều `chmod 600` và KHÔNG nằm trong `git status`.
 - [ ] Đã chạy thử `backup-b2.sh` VÀ đã thử `pg_restore` thành công sang một database tạm.
 - [ ] Đã bật HTTPS + Security Headers (`X-Content-Type-Options`, `X-Frame-Options`, CORS strict origin) và cảnh báo Grafana Cloud.
+
+---
+
+## 6. MoMo TechDay Contest Deploy & Demo 3-Phút Checklist
+
+1. **PostgreSQL + Vector Migration (Neon Cloud PostgreSQL 16):**
+   - Chạy lần lượt `finweave-backend/database/runtime/001..017_momo_ai_core.sql` và bật `CREATE EXTENSION IF NOT EXISTS vector;` để kích hoạt cột `vector(768)` trên `fw_ai.memory_chunks` & `fw_ai.knowledge_chunks`.
+2. **Backend Environment (`FW_MODE=production`, `FW_PROFILE=user`):**
+   - Bắt buộc cấu hình trong `FW_SECRET_FILE` + environment: `GEMINI_API_KEY`, `GEMINI_EMBEDDING_MODEL=gemini-embedding-001`, `FW_DATA_ENCRYPTION_KEY`, `FW_BANK_WEBHOOK_SECRET`, `RP_ID` khớp domain HTTPS thực tế và `origin` khớp Cloudflare Pages.
+3. **Frontend Production Build (`VITE_DATA_MODE=backend`):**
+   - Build `finweave-web` (`node scripts/be19-check.cjs build`) kiểm tra zero error cả `dist` lẫn `dist-admin`.
+4. **Kịch bản Smoke Test 3 phút sau khi Deploy Live:**
+   - Mở URL ẩn danh → bấm **Nạp Demo MoMo (3 tháng)** → kiểm tra Safe-to-Spend & Weekly Recap.
+   - Quét / dán hóa đơn 6 món FujiMart hoặc hỏi Shopping Copilot (3 Tier + Sale-Ảo + slider).
+   - Hỏi Hybrid RAG (*"đồ uống giải khát"* / *"thuế TNCN"* / *"trả góp 0% phí chuyển đổi 5%"*).
+   - Bấm **Chuẩn bị thanh toán VietQR** → **Xác thực Passkey** → **Thanh toán Sandbox & Ghi sổ kép**.
+   - Vào `/privacy-center` → chạy **AI Dọn sạch sổ cái**, **Hoàn tác Undo**, **Export JSON/CSV** và kiểm tra Privacy Mask `•••••• ₫`.

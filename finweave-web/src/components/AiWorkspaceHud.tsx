@@ -80,6 +80,9 @@ export function AiWorkspaceHud({
             <Button variant="ghost" onClick={() => onNavigate('/plan')}>
               Kế hoạch
             </Button>
+            <Button variant="ghost" onClick={() => onNavigate('/privacy-center')}>
+              Quản trị &amp; Bảo mật
+            </Button>
           </div>
         </div>
 

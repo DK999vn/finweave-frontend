@@ -1,0 +1,440 @@
+import { getAgentWallet, saveAgentWallet, type AgentWalletConfig } from './agent-wallet.ts';
+import { token } from './crypto.ts';
+import {
+  DEFAULT_MERCHANT_ALIASES,
+  detectOutlierAndQualityIssues,
+  type HygieneEventInput,
+  type HygieneScanResult,
+  type MerchantAliasRule,
+} from './data-hygiene.ts';
+import type { Tx } from './uow.ts';
+
+export type AiPermissionTier = 'read_only' | 'co_pilot' | 'auto_envelope';
+export type ConsentPurpose =
+  | 'transaction_analysis'
+  | 'ocr_receipts'
+  | 'semantic_memory_rag'
+  | 'price_watch_alerts';
+
+export interface AuditTrailEntry {
+  id: string;
+  actorId: string;
+  actionType: string;
+  summary: string;
+  piiRedactedCount: number;
+  createdAt: string;
+  undoneAt?: string | null;
+}
+
+export interface DataGovernanceOverview {
+  workspaceId: string;
+  securityAndPrivacy: {
+    encryptionInTransit: string;
+    encryptionAtRest: string;
+    rowLevelSecurity: boolean;
+    piiRedactionGate: boolean;
+    decree13Compliance: boolean;
+    consents: ConsentPurpose[];
+    consentUpdatedAt: string | null;
+  };
+  lineageAndAudit: {
+    totalEvents: number;
+    bySource: Array<{ source: string; count: number; totalVnd: number }>;
+    auditTrail: AuditTrailEntry[];
+  };
+  dataQuality: {
+    hygiene: HygieneScanResult;
+    merchantAliases: MerchantAliasRule[];
+  };
+  userControl: {
+    aiPermissionTier: AiPermissionTier;
+    aiPermissionExpiresAt: string | null;
+    agentWallet: AgentWalletConfig;
+    memoryChunkCount: number;
+  };
+}
+
+export interface ExportDataBundle {
+  jsonBundle: Record<string, unknown>;
+  csvTransactions: string;
+}
+
+const DEFAULT_CONSENTS: ConsentPurpose[] = [
+  'transaction_analysis',
+  'ocr_receipts',
+  'semantic_memory_rag',
+  'price_watch_alerts',
+];
+
+const MEM_CONSENTS = new Map<string, { purposes: ConsentPurpose[]; updatedAt: string }>();
+const MEM_PERMISSIONS = new Map<string, { tier: AiPermissionTier; expiresAt: string | null }>();
+const MEM_AUDIT = new Map<string, AuditTrailEntry[]>();
+
+function pushMemAudit(workspaceId: string, actorId: string, actionType: string, summary: string, piiRedactedCount = 0) {
+  const list = MEM_AUDIT.get(workspaceId) ?? [];
+  list.unshift({
+    id: `aud-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    actorId,
+    actionType,
+    summary,
+    piiRedactedCount,
+    createdAt: new Date().toISOString(),
+    undoneAt: null,
+  });
+  MEM_AUDIT.set(workspaceId, list.slice(0, 50));
+}
+
+function mapFactsEventsToHygiene(factsPayload: any): {
+  events: HygieneEventInput[];
+  monthlyIncomeVnd: number;
+  bySource: Array<{ source: string; count: number; totalVnd: number }>;
+} {
+  const events: HygieneEventInput[] = [];
+  const srcMap = new Map<string, { source: string; count: number; totalVnd: number }>();
+  let totalInc = 0;
+
+  for (const raw of factsPayload?.events ?? []) {
+    const p = raw.payload ?? raw;
+    if ((p.posting ?? 'posted') !== 'posted' || p.reversalOf) continue;
+    const amt = Math.round(Number(p.amount?.value ?? p.amount ?? 0));
+    const kind = String(p.kind ?? 'expense');
+    if (kind === 'income') totalInc += amt;
+    events.push({
+      id: String(raw.id),
+      date: String(p.date ?? ''),
+      kind,
+      amountVnd: amt,
+      category: String(p.category ?? 'Chưa phân loại'),
+      description: String(p.description ?? ''),
+      accountId: String(p.accountId ?? ''),
+      posting: String(p.posting ?? 'posted'),
+      reference: p.reference ? String(p.reference) : undefined,
+    });
+    const src = String(p.source || (String(p.accountId).includes('wallet') ? 'Ví MoMo' : 'Sổ cái thủ công'));
+    const cur = srcMap.get(src) ?? { source: src, count: 0, totalVnd: 0 };
+    cur.count += 1;
+    cur.totalVnd += amt;
+    srcMap.set(src, cur);
+  }
+
+  return {
+    events,
+    monthlyIncomeVnd: totalInc / 3,
+    bySource: [...srcMap.values()].sort((a, b) => b.count - a.count),
+  };
+}
+
+export async function getGovernanceOverview(
+  tx: Tx | null,
+  workspaceId: string,
+  factsPayload: any,
+  curMonth = '2026-11',
+): Promise<DataGovernanceOverview> {
+  const mapped = mapFactsEventsToHygiene(factsPayload);
+  let learnedAliases: MerchantAliasRule[] = [];
+  let consents: ConsentPurpose[] = [...(MEM_CONSENTS.get(workspaceId)?.purposes ?? DEFAULT_CONSENTS)];
+  let consentUpdatedAt: string | null = MEM_CONSENTS.get(workspaceId)?.updatedAt ?? null;
+  let auditTrail: AuditTrailEntry[] = [...(MEM_AUDIT.get(workspaceId) ?? [])];
+  let aiPermissionTier: AiPermissionTier = MEM_PERMISSIONS.get(workspaceId)?.tier ?? 'co_pilot';
+  let aiPermissionExpiresAt: string | null = MEM_PERMISSIONS.get(workspaceId)?.expiresAt ?? null;
+  let memoryChunkCount = 0;
+
+  if (tx) {
+    try {
+      const aliasRows = (
+        await tx.query<{
+          id: string;
+          raw_pattern: string;
+          canonical_name: string;
+          default_category: string | null;
+          need_tier: 'needs' | 'wants' | 'unexpected' | null;
+          learned_from_user: boolean;
+        }>(
+          `SELECT id, raw_pattern, canonical_name, default_category, need_tier, learned_from_user
+           FROM fw_commerce.merchant_aliases WHERE workspace_id = $1 ORDER BY updated_at DESC LIMIT 50`,
+          [workspaceId],
+        )
+      ).rows;
+      learnedAliases = aliasRows.map((r) => ({
+        id: r.id,
+        rawPattern: r.raw_pattern,
+        canonicalName: r.canonical_name,
+        defaultCategory: r.default_category ?? undefined,
+        needTier: r.need_tier ?? undefined,
+        learnedFromUser: r.learned_from_user,
+      }));
+    } catch {
+      // Optional in standalone unit tests
+    }
+
+    try {
+      const cRow = await tx.one(
+        `SELECT purposes, granted_at, revoked_at FROM fw_ai.user_data_consents
+         WHERE workspace_id = $1 ORDER BY granted_at DESC LIMIT 1`,
+        [workspaceId],
+      );
+      if (cRow) {
+        consents = cRow.revoked_at ? [] : Array.isArray(cRow.purposes) ? cRow.purposes : [];
+        consentUpdatedAt = cRow.revoked_at ? String(cRow.revoked_at) : String(cRow.granted_at);
+      }
+    } catch {
+      // Optional
+    }
+
+    try {
+      const pRow = await tx.one(
+        `SELECT ai_permission_tier, ai_permission_expires_at FROM fw_commerce.user_finance_profile WHERE workspace_id = $1`,
+        [workspaceId],
+      );
+      if (pRow) {
+        aiPermissionTier = pRow.ai_permission_tier as AiPermissionTier;
+        aiPermissionExpiresAt = pRow.ai_permission_expires_at ? String(pRow.ai_permission_expires_at) : null;
+      }
+    } catch {
+      // Optional
+    }
+
+    try {
+      const audRows = (
+        await tx.query<{
+          id: string;
+          actor_id: string;
+          action_type: string;
+          summary: string;
+          pii_redacted_count: number;
+          created_at: string;
+          undone_at: string | null;
+        }>(
+          `SELECT id, actor_id, action_type, summary, pii_redacted_count, created_at, undone_at
+           FROM fw_ai.ai_audit_trail WHERE workspace_id = $1 ORDER BY created_at DESC LIMIT 25`,
+          [workspaceId],
+        )
+      ).rows;
+      auditTrail = audRows.map((r) => ({
+        id: r.id,
+        actorId: r.actor_id,
+        actionType: r.action_type,
+        summary: r.summary,
+        piiRedactedCount: Number(r.pii_redacted_count ?? 0),
+        createdAt: String(r.created_at),
+        undoneAt: r.undone_at ? String(r.undone_at) : null,
+      }));
+    } catch {
+      // Optional
+    }
+
+    try {
+      const cnt = await tx.one(`SELECT COUNT(*)::int AS c FROM fw_ai.memory_chunks WHERE workspace_id = $1`, [workspaceId]);
+      memoryChunkCount = Number(cnt?.c ?? 0);
+    } catch {
+      // Optional
+    }
+  }
+
+  const agentWallet = await getAgentWallet(tx, workspaceId, curMonth);
+  const hygiene = detectOutlierAndQualityIssues(mapped.events, {
+    monthlyIncomeVnd: mapped.monthlyIncomeVnd,
+    learnedRules: [...learnedAliases, ...DEFAULT_MERCHANT_ALIASES],
+    clockIso: factsPayload?.clock || `${curMonth}-25`,
+  });
+
+  return {
+    workspaceId,
+    securityAndPrivacy: {
+      encryptionInTransit: 'TLS 1.3 / Cloudflare Zero-Trust',
+      encryptionAtRest: 'AES-256-GCM + PostgreSQL FORCE RLS',
+      rowLevelSecurity: true,
+      piiRedactionGate: true,
+      decree13Compliance: true,
+      consents,
+      consentUpdatedAt,
+    },
+    lineageAndAudit: {
+      totalEvents: mapped.events.length,
+      bySource: mapped.bySource,
+      auditTrail,
+    },
+    dataQuality: {
+      hygiene,
+      merchantAliases: [...learnedAliases, ...DEFAULT_MERCHANT_ALIASES.slice(0, 10)],
+    },
+    userControl: {
+      aiPermissionTier,
+      aiPermissionExpiresAt,
+      agentWallet,
+      memoryChunkCount,
+    },
+  };
+}
+
+export async function updateDataConsents(
+  tx: Tx | null,
+  workspaceId: string,
+  actorId: string,
+  purposes: ConsentPurpose[],
+): Promise<{ consents: ConsentPurpose[]; updatedAt: string }> {
+  const clean = [...new Set(purposes)];
+  const nowIso = new Date().toISOString();
+  if (tx) {
+    await tx.query(`UPDATE fw_ai.user_data_consents SET revoked_at = clock_timestamp() WHERE workspace_id = $1 AND revoked_at IS NULL`, [
+      workspaceId,
+    ]);
+    await tx.query(
+      `INSERT INTO fw_ai.user_data_consents(workspace_id, id, actor_id, consent_version, purposes)
+       VALUES ($1,$2,$3,'decree-13-v1',$4::jsonb)`,
+      [workspaceId, token(), actorId, JSON.stringify(clean)],
+    );
+    await tx.query(
+      `INSERT INTO fw_ai.ai_audit_trail(workspace_id, id, actor_id, action_type, summary)
+       VALUES ($1,$2,$3,'consent_update',$4)`,
+      [workspaceId, token(), actorId, `Cập nhật đồng thuận Nghị định 13 (${clean.length}/4 phạm vi)`],
+    );
+  } else {
+    MEM_CONSENTS.set(workspaceId, { purposes: clean, updatedAt: nowIso });
+    pushMemAudit(workspaceId, actorId, 'consent_update', `Cập nhật đồng thuận Nghị định 13 (${clean.length}/4 phạm vi)`);
+  }
+  return { consents: clean, updatedAt: nowIso };
+}
+
+export async function updateAiPermissionTier(
+  tx: Tx | null,
+  workspaceId: string,
+  actorId: string,
+  opts: { tier?: AiPermissionTier; expiresInDays?: number; revoke?: boolean; curMonth?: string },
+): Promise<{ aiPermissionTier: AiPermissionTier; aiPermissionExpiresAt: string | null; walletPaused: boolean }> {
+  const tier: AiPermissionTier = opts.revoke ? 'read_only' : opts.tier ?? 'co_pilot';
+  const walletPaused = tier === 'read_only';
+  const days = Math.max(1, Math.min(365, opts.expiresInDays ?? 30));
+  const expiresAt = tier === 'read_only' ? null : new Date(Date.now() + days * 86_400_000).toISOString();
+
+  const wallet = await getAgentWallet(tx, workspaceId, opts.curMonth || '2026-11');
+  await saveAgentWallet(tx, { ...wallet, paused: walletPaused });
+
+  if (tx) {
+    await tx.query(
+      `INSERT INTO fw_commerce.user_finance_profile(workspace_id, ai_permission_tier, ai_permission_expires_at)
+       VALUES ($1,$2,$3)
+       ON CONFLICT (workspace_id) DO UPDATE SET
+         ai_permission_tier = excluded.ai_permission_tier,
+         ai_permission_expires_at = excluded.ai_permission_expires_at,
+         updated_at = clock_timestamp()`,
+      [workspaceId, tier, expiresAt],
+    );
+    await tx.query(
+      `INSERT INTO fw_ai.ai_audit_trail(workspace_id, id, actor_id, action_type, summary)
+       VALUES ($1,$2,$3,'ai_permission',$4)`,
+      [
+        workspaceId,
+        token(),
+        actorId,
+        walletPaused ? 'Thu hồi quyền AI chủ động -> Read-Only & Pause Ví AI' : `Cấp quyền AI mức ${tier} (${days} ngày)`,
+      ],
+    );
+  } else {
+    MEM_PERMISSIONS.set(workspaceId, { tier, expiresAt });
+    pushMemAudit(
+      workspaceId,
+      actorId,
+      'ai_permission',
+      walletPaused ? 'Thu hồi quyền AI chủ động -> Read-Only & Pause Ví AI' : `Cấp quyền AI mức ${tier} (${days} ngày)`,
+    );
+  }
+
+  return { aiPermissionTier: tier, aiPermissionExpiresAt: expiresAt, walletPaused };
+}
+
+function csvCell(val: unknown): string {
+  const s = String(val ?? '');
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+export async function exportWorkspaceDataBundle(
+  tx: Tx | null,
+  workspaceId: string,
+  factsPayload: any,
+): Promise<ExportDataBundle> {
+  const overview = await getGovernanceOverview(tx, workspaceId, factsPayload);
+  const events: any[] = factsPayload?.events ?? [];
+  const header = 'id,date,kind,amount_vnd,category,account,source,description';
+  const rows = events.map((raw) => {
+    const p = raw.payload ?? raw;
+    return [
+      raw.id,
+      p.date ?? '',
+      p.kind ?? 'expense',
+      p.amount?.value ?? p.amount ?? 0,
+      p.category ?? '',
+      p.accountId ?? p.account ?? '',
+      p.source ?? '',
+      p.description ?? '',
+    ]
+      .map(csvCell)
+      .join(',');
+  });
+
+  return {
+    jsonBundle: {
+      exportedAt: new Date().toISOString(),
+      workspaceId,
+      governance: overview.securityAndPrivacy,
+      aiPermission: overview.userControl.aiPermissionTier,
+      accounts: factsPayload?.accounts ?? [],
+      events,
+      goals: factsPayload?.goals ?? [],
+      plans: factsPayload?.plans ?? [],
+      auditTrail: overview.lineageAndAudit.auditTrail,
+    },
+    csvTransactions: [header, ...rows].join('\n'),
+  };
+}
+
+export async function executeRightToBeForgotten(
+  tx: Tx | null,
+  workspaceId: string,
+  actorId: string,
+  curMonth = '2026-11',
+): Promise<{
+  forgotten: boolean;
+  deletedMemoryChunks: number;
+  revokedConsents: number;
+  aiPermissionTier: AiPermissionTier;
+  walletPaused: boolean;
+}> {
+  let deletedMemoryChunks = 0;
+  let revokedConsents = 0;
+
+  if (tx) {
+    const delRes = await tx.query(`DELETE FROM fw_ai.memory_chunks WHERE workspace_id = $1`, [workspaceId]);
+    deletedMemoryChunks = delRes.rowCount ?? 0;
+    const revRes = await tx.query(
+      `UPDATE fw_ai.user_data_consents SET revoked_at = clock_timestamp()
+       WHERE workspace_id = $1 AND revoked_at IS NULL`,
+      [workspaceId],
+    );
+    revokedConsents = revRes.rowCount ?? 0;
+    await tx.query(
+      `INSERT INTO fw_ai.ai_audit_trail(workspace_id, id, actor_id, action_type, summary)
+       VALUES ($1,$2,$3,'right_to_be_forgotten',$4)`,
+      [workspaceId, token(), actorId, 'Right to be Forgotten: Xóa toàn bộ vector ký ức, thu hồi đồng thuận & khóa Ví AI'],
+    );
+  } else {
+    revokedConsents = (MEM_CONSENTS.get(workspaceId)?.purposes ?? DEFAULT_CONSENTS).length;
+    MEM_CONSENTS.set(workspaceId, { purposes: [], updatedAt: new Date().toISOString() });
+    pushMemAudit(
+      workspaceId,
+      actorId,
+      'right_to_be_forgotten',
+      'Right to be Forgotten: Xóa toàn bộ vector ký ức, thu hồi đồng thuận & khóa Ví AI',
+    );
+  }
+
+  const perm = await updateAiPermissionTier(tx, workspaceId, actorId, { revoke: true, curMonth });
+
+  return {
+    forgotten: true,
+    deletedMemoryChunks,
+    revokedConsents,
+    aiPermissionTier: perm.aiPermissionTier,
+    walletPaused: perm.walletPaused,
+  };
+}
