@@ -62,6 +62,8 @@ import {
   type HygieneApplyAction,
 } from './hygiene-service.ts';
 import type { NeedTier } from './data-hygiene.ts';
+import { computeProactiveBriefing } from './ai-briefing.ts';
+import { transcribeAudioWithGemini } from './ai-voice.ts';
 
 export async function buildApp(config: Config, pool: Pool, mail: MailSink, telemetry: (event: SafeEvent) => void = () => { }, ports: { recognizeScreenshot?: ScreenshotRecognizer; converse?: ConversationModel } = {}) {
   if (!['user', 'ops'].includes(config.profile)) throw Error('WORKER_HAS_NO_PUBLIC_HTTP');
@@ -475,6 +477,44 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
         nowIso: new Date(actor.now).toISOString(),
       });
     });
+  });
+  app.get('/v2/ai/briefing', async (http) => {
+    if (config.profile !== 'user' || (http.headers.origin !== undefined && http.headers.origin !== config.origin)) {
+      fail('FORBIDDEN', 403);
+    }
+    const query = (http.query ?? {}) as { workspaceId?: string };
+    return unitOfWork(pool, async (tx) => {
+      const actor = await identity.actor(tx, endpointEnvelope(false), http);
+      const limited = await identity.rate(tx, 'ai-briefing:' + actor.identity.id, 30, 60);
+      if (limited) throw limited;
+      let wsId = typeof query?.workspaceId === 'string' ? query.workspaceId.trim() : '';
+      if (!wsId) {
+        wsId = (await ownedWorkspaceIds(tx, actor.identity.id))[0] ?? '';
+      }
+      if (!wsId) fail('NOT_FOUND', 404);
+      const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
+      await tx.context(actor.identity.id, w.id);
+      const factRow = await loadWorkspaceFacts(tx, w);
+      return computeProactiveBriefing(factRow.payload, new Date(actor.now).toISOString());
+    });
+  });
+  app.post('/v2/ai/transcribe', { bodyLimit: 6 * 1024 * 1024 }, async (http) => {
+    if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    await unitOfWork(pool, async (tx) => {
+      const actor = await identity.actor(tx, endpointEnvelope(true), http);
+      const limited = await identity.rate(tx, 'ai-voice:' + actor.identity.id, 15, 60);
+      if (limited) throw limited;
+      return actor.identity.id;
+    });
+    const body = (http.body ?? {}) as { audioBase64?: string; mimeType?: string };
+    const audioBase64 = typeof body?.audioBase64 === 'string' ? body.audioBase64.trim() : '';
+    const mimeType = typeof body?.mimeType === 'string' ? body.mimeType.trim() : 'audio/webm';
+    if (!audioBase64) fail('VALIDATION', 400);
+    try {
+      return await transcribeAudioWithGemini({ audioBase64, mimeType });
+    } catch {
+      fail('VALIDATION', 400);
+    }
   });
   app.get('/v2/plan-aim/workbook', async (http) => {
     if (config.profile !== 'user' || (http.headers.origin !== undefined && http.headers.origin !== config.origin)) {

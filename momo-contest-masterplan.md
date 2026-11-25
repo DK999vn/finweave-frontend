@@ -207,8 +207,8 @@ flowchart LR
      - Component `VoiceInputButton.tsx`: ưu tiên `SpeechRecognition` (`vi-VN`), tự fallback sang `MediaRecorder` → `POST /v2/ai/transcribe` (Gemini Multimodal Audio) trên Safari/Firefox, ẩn sạch khi trình duyệt không hỗ trợ.
   4. Tạo **Demo Contest Seed Preset (`F-MOMO-DEMO`)** chứa 3 tháng giao dịch đa kênh, hóa đơn 6 món đa danh mục, gói định kỳ có dấu hiệu tăng phí, Wishlist có lịch sử giá 90 ngày, thẻ ưu đãi cashback và hóa đơn sắp đến hạn.
 - **🚦 GATE M1:**
-  - [ ] Playwright E2E xác nhận mở app thấy ngay AI Copilot + Live Financial HUD (có `Safe-to-Spend`) + Proactive Briefing & Weekly Recap hiển thị số liệu khớp 100% với sổ cái, responsive mobile `390x844` không tràn ngang (`scrollWidth <= innerWidth`), Privacy Mask che sạch HUD & Briefing.
-  - [ ] Unit & mock test cho Dual-Path Voice (`SpeechRecognition` mock + `/v2/ai/transcribe` audio endpoint).
+  - [x] Playwright E2E xác nhận mở app thấy ngay AI Copilot + Live Financial HUD (có `Safe-to-Spend`) + Proactive Briefing & Weekly Recap hiển thị số liệu khớp 100% với sổ cái, responsive mobile `390x844` không tràn ngang (`scrollWidth <= innerWidth`), Privacy Mask che sạch HUD & Briefing.
+  - [x] Unit & mock test cho Dual-Path Voice (`SpeechRecognition` mock + `/v2/ai/transcribe` audio endpoint).
 
 ---
 
@@ -306,7 +306,7 @@ flowchart LR
 | Sprint | Phạm vi chính | Tiêu chí qua Gateway (`PASS Criteria`) | Trạng thái |
 | :---: | :--- | :--- | :---: |
 | **Sprint M0** | Schema `017_momo_ai_core.sql`, 5 nhóm dữ liệu thống nhất, `receipt_line_items` tách đa danh mục, chuẩn hóa Merchant 2 tầng & tự học sửa tay | `verify-pins` PASS; tách 6 món FujiMart đa danh mục; tự học `merchant_aliases`; chặn outlier OCR; `hygiene-scan` PASS | ✅ PASS (GATE M0) |
-| **Sprint M1** | AI-First Workspace + Live HUD (`Safe-to-Spend`) + Proactive Briefing & Weekly Recap + Dual-Path Voice (`vi-VN`) + Demo Preset | E2E desktop/mobile `390px` PASS; Privacy Mask sạch; `Safe-to-Spend` khớp sổ cái; Voice 2 lớp hoạt động | ☐ Chưa bắt đầu |
+| **Sprint M1** | AI-First Workspace + Live HUD (`Safe-to-Spend`) + Proactive Briefing & Weekly Recap + Dual-Path Voice (`vi-VN`) + Demo Preset | E2E desktop/mobile `390px` PASS; Privacy Mask sạch; `Safe-to-Spend` khớp sổ cái; Voice 2 lớp hoạt động | ✅ PASS (GATE M1) |
 | **Sprint M2** | Universal Shopping Copilot (3 Tiers) + `Sale Ảo / Pros-Cons` + `simulatePurchaseDecision()` + Interactive Shopping Card + Price-Drop Trigger | Unit test đủ 3 Tier (`800k`, `4.5M`, `700M`) & nhãn giá; slider & Wishlist canh giá E2E PASS | ☐ Chưa bắt đầu |
 | **Sprint M3** | 3-Way Hybrid RAG (`pgvector` Personal Memory + 5 Knowledge Docs chuẩn VN + Vector→SQL) | Câu hỏi ngữ nghĩa cộng tổng sai số `0 ₫`; trích dẫn 2 nguồn; 0 rò rỉ PII | ☐ Chưa bắt đầu |
 | **Sprint M4** | 7 Mô hình Dự báo (+ Price-Creep) + Ví Ủy Quyền AI (5 lớp Policy, One-Time Token, AP2 Passkey, VietQR & SePay/Casso Bank Webhook) | Chặn ngoài whitelist/quá hạn mức/replay token; Passkey step-up, Webhook đối soát & Sandbox Pay E2E PASS | ☐ Chưa bắt đầu |
