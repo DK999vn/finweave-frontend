@@ -5,6 +5,7 @@ import { Pool } from 'pg';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
+import { hybridRetrieveMemory, indexWorkspaceMemory, searchKnowledgeBase, syncKnowledgeBaseToDb } from './ai-rag.ts';
 import { dirname, resolve } from 'node:path';
 import type { Config } from './config.ts';
 import { parse, reply, contract, revision, validator, type Envelope } from './contracts.ts';
@@ -611,6 +612,61 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
         [w.id, randomUUID(), id, currentPriceVnd],
       );
       return { saved: true, id, title, currentPriceVnd, targetPriceVnd, autoAlertEnabled: body?.autoAlertEnabled !== false };
+    });
+  });
+  app.post('/v2/ai/rag/sync', async (http) => {
+    if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    const body = (http.body ?? {}) as { workspaceId?: string };
+    const requestedWs = typeof body?.workspaceId === 'string' ? body.workspaceId.trim() : '';
+    return unitOfWork(pool, async (tx) => {
+      const actor = await identity.actor(tx, endpointEnvelope(true), http);
+      const limited = await identity.rate(tx, 'ai-rag-sync:' + actor.identity.id, 20, 60);
+      if (limited) throw limited;
+      const wsId = requestedWs || (await ownedWorkspaceIds(tx, actor.identity.id))[0] || '';
+      if (!wsId) fail('NOT_FOUND', 404);
+      const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
+      await tx.context(actor.identity.id, w.id);
+      const factRow = await loadWorkspaceFacts(tx, w);
+      const mem = await indexWorkspaceMemory({
+        tx,
+        workspaceId: w.id,
+        factsPayload: factRow.payload,
+        sensitiveNames: actor.identity.name ? [actor.identity.name] : [],
+      });
+      const kbCount = await syncKnowledgeBaseToDb(tx);
+      return {
+        synced: true,
+        memoryChunks: mem.indexedCount,
+        knowledgeChunks: kbCount,
+        redactedPiiCount: mem.totalPiiRedacted,
+      };
+    });
+  });
+  app.post('/v2/ai/rag/search', async (http) => {
+    if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    const body = (http.body ?? {}) as { workspaceId?: string; query?: string; topK?: number };
+    const requestedWs = typeof body?.workspaceId === 'string' ? body.workspaceId.trim() : '';
+    const query = typeof body?.query === 'string' ? body.query.trim().slice(0, 400) : '';
+    if (!query) fail('VALIDATION', 400);
+    return unitOfWork(pool, async (tx) => {
+      const actor = await identity.actor(tx, endpointEnvelope(true), http);
+      const limited = await identity.rate(tx, 'ai-rag-search:' + actor.identity.id, 30, 60);
+      if (limited) throw limited;
+      const wsId = requestedWs || (await ownedWorkspaceIds(tx, actor.identity.id))[0] || '';
+      if (!wsId) fail('NOT_FOUND', 404);
+      const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
+      await tx.context(actor.identity.id, w.id);
+      const factRow = await loadWorkspaceFacts(tx, w);
+      const memorySearch = await hybridRetrieveMemory({
+        tx,
+        workspaceId: w.id,
+        factsPayload: factRow.payload,
+        query,
+        sensitiveNames: actor.identity.name ? [actor.identity.name] : [],
+        topK: typeof body?.topK === 'number' ? Math.max(1, Math.min(20, body.topK)) : 10,
+      });
+      const knowledgeHits = await searchKnowledgeBase(query, { tx, topK: 3 });
+      return { query, memorySearch, knowledgeHits };
     });
   });
   app.get('/v2/plan-aim/workbook', async (http) => {

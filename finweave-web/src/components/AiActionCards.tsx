@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  BookOpen,
   Bot,
   CheckCircle2,
   ChevronDown,
@@ -587,18 +588,27 @@ export function AiWebCitationsCard({ response }: { response: AiAgentResponse }) 
         <div className="stack" style={{ gap: 6 }}>
           <span className="meta muted">Nguồn trích dẫn kiểm chứng:</span>
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-            {citations.map((c) => (
-              <a
-                key={c.url}
-                href={c.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="ai-citation-link"
-              >
-                <span>{c.title}</span>
-                <ExternalLink size={12} />
-              </a>
-            ))}
+            {citations.map((c) =>
+              c.sourceType === 'knowledge_base' ? (
+                <div key={c.url} className="ai-rag-kb-pill">
+                  <Badge tone="planned">[Tri thức FinWeave]</Badge>
+                  <span>{c.title.replace(/^\[Tri thức FinWeave\]\s*/, '')}</span>
+                  {c.effectiveDate ? <span className="meta muted">({c.effectiveDate})</span> : null}
+                </div>
+              ) : (
+                <a
+                  key={c.url}
+                  href={c.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="ai-citation-link"
+                >
+                  <Badge>[Web URL]</Badge>
+                  <span>{c.title}</span>
+                  <ExternalLink size={12} />
+                </a>
+              ),
+            )}
           </div>
         </div>
       ) : (
@@ -871,6 +881,89 @@ export function AiShoppingDecisionCard({
       <p className="meta muted" style={{ margin: 0 }}>
         {sim.disclaimer}
       </p>
+    </section>
+  );
+}
+
+export function AiRagEvidenceCard({ response, masked = false }: { response: AiAgentResponse; masked?: boolean }) {
+  const rag = response.ragEvidence;
+  if (!rag) return null;
+
+  const fmt = (n: number) => (masked ? '•••••• ₫' : fmtVnd(n));
+
+  return (
+    <section className="ai-rag-card" aria-label="Bằng chứng truy xuất Hybrid RAG">
+      <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <div className="row" style={{ gap: 6 }}>
+          <BookOpen size={16} />
+          <strong>
+            {rag.kind === 'personal_memory'
+              ? '3-Way Hybrid RAG · Vector → SQL Ký ức chi tiêu'
+              : 'Hybrid Knowledge RAG · Tri thức Tài chính Chuẩn VN'}
+          </strong>
+        </div>
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+          <Badge tone="planned">{rag.embeddingEngine}</Badge>
+          {rag.redactedPiiCount > 0 && <Badge tone="warning">Đã ẩn {rag.redactedPiiCount} PII</Badge>}
+        </div>
+      </div>
+
+      {rag.memorySearch && (
+        <div className="stack" style={{ gap: 8 }}>
+          <div className="ai-rag-summary-bar">
+            <span>
+              Khớp: <strong>{rag.memorySearch.aggregation.matchCount} khoản</strong>
+            </span>
+            <span>
+              Tổng cộng SQL (0 ₫ sai số): <strong>{fmt(rag.memorySearch.aggregation.totalAmountVnd)}</strong>
+            </span>
+            {rag.memorySearch.aggregation.topItem && (
+              <span>
+                Nhiều nhất:{' '}
+                <strong>
+                  {rag.memorySearch.aggregation.topItem.label} ({rag.memorySearch.aggregation.topItem.count} lần)
+                </strong>
+              </span>
+            )}
+          </div>
+          <div className="ai-rag-hit-list">
+            {rag.memorySearch.hits.slice(0, 8).map((h) => (
+              <div key={`${h.sourceType}:${h.sourceRefId}`} className="ai-rag-hit">
+                <div className="stack" style={{ gap: 2, minWidth: 0 }}>
+                  <strong>{h.label}</strong>
+                  <span className="meta muted">
+                    {h.category} · {h.date || 'gần đây'} ·{' '}
+                    {h.sourceType === 'receipt_line_item' ? 'Món hóa đơn OCR' : 'Giao dịch sổ cái'}
+                  </span>
+                </div>
+                <strong style={{ whiteSpace: 'nowrap' }}>{fmt(h.amountVnd)}</strong>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {rag.computedCalculator && (
+        <div className="ai-rag-calc-box">
+          <strong>{rag.computedCalculator.summary}</strong>
+        </div>
+      )}
+
+      {rag.knowledgeHits && rag.knowledgeHits.length > 0 && (
+        <div className="ai-rag-hit-list">
+          {rag.knowledgeHits.map((k) => (
+            <div key={k.id} className="ai-rag-kb-item">
+              <div className="row between" style={{ gap: 6, flexWrap: 'wrap' }}>
+                <strong>[Tri thức FinWeave] {k.title}</strong>
+                <span className="meta muted">
+                  {k.docId} · Hiệu lực {k.effectiveDate}
+                </span>
+              </div>
+              <span className="small muted">{k.sectionTitle} — {k.sourceReference}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

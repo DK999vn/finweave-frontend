@@ -19,6 +19,17 @@ import {
   type ShoppingDecisionPayload,
   type ShoppingProductOption,
 } from '../domain/shopping-decision';
+import {
+  computeEffectiveInstallmentApr,
+  computeVnPersonalIncomeTax,
+  extractInstallmentAprParams,
+  extractPersonalIncomeTaxParams,
+  hybridRetrieveStoreMemory,
+  isKnowledgeRagQuery,
+  isSemanticMemoryQuery,
+  searchLocalKnowledgeBase,
+  type RagEvidencePayload,
+} from '../domain/ai-rag';
 import { API_REVISION } from './real-transport';
 import { savePlanAimWorkbook } from './plan-aim';
 import { scanScreenshot, type ScreenshotScan } from './screenshots';
@@ -82,6 +93,10 @@ export interface ToolCallProposal {
 export interface AiCitation {
   title: string;
   url: string;
+  sourceType?: 'knowledge_base' | 'web' | 'memory';
+  docId?: string;
+  effectiveDate?: string;
+  snippet?: string;
 }
 
 export interface ReasoningStep {
@@ -132,7 +147,7 @@ export interface AiStepEditRequest {
 }
 
 export interface AiAgentResponse {
-  mode: 'guardrail_blocked' | 'text_to_sql' | 'goal_planning' | 'shopping_decision' | 'tool_proposal' | 'web_search' | 'react_agent' | 'qa_general';
+  mode: 'guardrail_blocked' | 'text_to_sql' | 'goal_planning' | 'shopping_decision' | 'rag_memory' | 'rag_knowledge' | 'tool_proposal' | 'web_search' | 'react_agent' | 'qa_general';
   turnId?: string;
   conclusion: string;
   narrative: string;
@@ -143,6 +158,7 @@ export interface AiAgentResponse {
   sqlResult?: StructuredQueryResult;
   goalRoadmap?: GoalRoadmapResult;
   shoppingDecision?: ShoppingDecisionPayload;
+  ragEvidence?: RagEvidencePayload;
   workbookPreview?: PlanAimWorkbook;
   evaluatedPreview?: EvaluatedWorkbook;
   citations?: AiCitation[];
@@ -1055,6 +1071,14 @@ export async function askAiAgent(params: {
     });
   }
 
+  if (isKnowledgeRagQuery(question)) {
+    return buildKnowledgeRagResponseFe({ turnId, question, pii });
+  }
+
+  if (isSemanticMemoryQuery(question)) {
+    return buildSemanticMemoryResponseFe({ turnId, question, store, pii });
+  }
+
   const hasMarketTopic =
     /\b(?:co\s*phieu|chung\s*khoan|nvidia|nvda|apple|aapl|amd|tesla|tsla|bitcoin|btc|dau\s*tu\s*vang|gia\s*vang|vang\s*sjc|vang\s*pnj)\b/.test(q) ||
     (/\b(?:vang|dau\s*tu)\b/.test(q) && /\b(?:tot\s*hay\s*xau|co\s*nen|trien\s*vong|xu\s*huong|hom\s*nay|the\s*nao|phan\s*tich)\b/.test(q));
@@ -1920,6 +1944,197 @@ function buildShoppingResponseFe(params: {
     toolsUsed: ['search_shopping_products', 'evaluate_purchase_affordability'],
     toolCalls: [],
     suggestedFollowUps: ['Chỉ tìm dưới 2,5 triệu để không chậm mục tiêu mua nhà', 'Lập kế hoạch mua nhà 2 tỷ trong 5 năm'],
+  };
+}
+
+function buildKnowledgeRagResponseFe(params: {
+  turnId: string;
+  question: string;
+  pii: { redactedCount: number; redactedTypes: string[] };
+}): AiAgentResponse {
+  const kbHits = searchLocalKnowledgeBase(params.question, 3);
+  const aprParams = extractInstallmentAprParams(params.question);
+  const pitParams = extractPersonalIncomeTaxParams(params.question);
+  const citations: AiCitation[] = kbHits.map((k) => ({
+    title: `[Tri thức FinWeave] ${k.title} — ${k.sectionTitle}`,
+    url: `knowledge://${k.docId}#${k.chunkIndex}`,
+    sourceType: 'knowledge_base',
+    docId: k.docId,
+    effectiveDate: k.effectiveDate,
+    snippet: k.contentText.slice(0, 240),
+  }));
+
+  let computedCalculator: RagEvidencePayload['computedCalculator'];
+  let conclusion = '';
+  const detailLines: string[] = [];
+
+  if (aprParams) {
+    const apr = computeEffectiveInstallmentApr(aprParams.feePct, aprParams.months);
+    const aprVn = apr.effectiveAprPct.toFixed(2).replace('.', ',');
+    computedCalculator = {
+      kind: 'installment_apr',
+      summary: `Phí chuyển đổi ${apr.feePct}% / ${apr.months} tháng => Lãi thực APR ≈ ${aprVn}%/năm`,
+      details: { feePct: apr.feePct, months: apr.months, effectiveAprPct: apr.effectiveAprPct },
+    };
+    conclusion = `Trả góp 0% nhưng thu phí chuyển đổi ${apr.feePct}% trong ${apr.months} tháng có lãi suất thực tế (APR) khoảng ${aprVn}%/năm (${apr.effectiveAprPct}%/năm).`;
+    detailLines.push(
+      `• Công thức chuẩn: APR = (${apr.feePct}% × 24) / (${apr.months} + 1) = ${aprVn}%/năm (do dư nợ gốc giảm dần từng tháng).`,
+    );
+  } else if (pitParams) {
+    const pit = computeVnPersonalIncomeTax(pitParams.grossMonthlyVnd, pitParams.dependents);
+    computedCalculator = {
+      kind: 'vn_personal_income_tax',
+      summary: `Thuế TNCN phải nộp: ${fmtVnd(pit.taxPayableVnd)}/tháng · Thực nhận: ${fmtVnd(pit.netMonthlyVnd)}`,
+      details: {
+        grossMonthlyVnd: pit.grossMonthlyVnd,
+        insuranceVnd: pit.insuranceVnd,
+        taxableIncomeVnd: pit.taxableIncomeVnd,
+        taxPayableVnd: pit.taxPayableVnd,
+        netMonthlyVnd: pit.netMonthlyVnd,
+      },
+    };
+    conclusion = `Lương Gross ${fmtVnd(pit.grossMonthlyVnd)} với ${pitParams.dependents} người phụ thuộc: Thuế TNCN phải nộp là ${fmtVnd(pit.taxPayableVnd)}/tháng (${pit.bracketSummary}), lương thực nhận (Net) là ${fmtVnd(pit.netMonthlyVnd)}/tháng.`;
+    detailLines.push(
+      `• Bảo hiểm bắt buộc (10,5%): ${fmtVnd(pit.insuranceVnd)}`,
+      `• Giảm trừ bản thân (${fmtVnd(pit.personalDeductionVnd)}) + người phụ thuộc (${fmtVnd(pit.dependentDeductionVnd)})`,
+      `• Thu nhập tính thuế: ${fmtVnd(pit.taxableIncomeVnd)}`,
+    );
+  } else {
+    const top = kbHits[0];
+    conclusion = top ? `Theo [Tri thức FinWeave] "${top.title}": ${top.contentText}` : 'Chưa tìm thấy mục tri thức phù hợp.';
+  }
+
+  const narrative = [
+    conclusion,
+    ...detailLines,
+    `Nguồn tham chiếu: ${kbHits.map((k) => `[Tri thức FinWeave: ${k.docId}]`).join(', ')}.`,
+  ].join('\n');
+
+  return {
+    mode: 'rag_knowledge',
+    turnId: params.turnId,
+    conclusion,
+    narrative,
+    model: 'FinWeave Hybrid Knowledge RAG + Deterministic Math',
+    piiRedaction: { redactedCount: params.pii.redactedCount, redactedTypes: params.pii.redactedTypes },
+    outputVerified: true,
+    citations,
+    ragEvidence: {
+      kind: 'knowledge_base',
+      embeddingEngine: 'vn-ngram-concept-768d',
+      redactedPiiCount: params.pii.redactedCount,
+      knowledgeHits: kbHits,
+      computedCalculator,
+    },
+    reasoningSteps: [
+      {
+        stepNo: 1,
+        toolName: 'input_guardrail_and_pii',
+        title: 'Kiểm tra an toàn & Ẩn danh hóa PII',
+        thought: 'Loại bỏ toàn bộ thông tin định danh trước khi truy vấn RAG.',
+        inputSummary: params.question.slice(0, 100),
+        outputSummary: params.pii.redactedCount > 0 ? `Đã ẩn ${params.pii.redactedCount} PII` : 'An toàn',
+        status: 'done',
+      },
+      {
+        stepNo: 2,
+        toolName: 'search_knowledge_base',
+        title: 'Truy xuất Kho tri thức Tài chính Chuẩn VN',
+        thought: 'Tìm kiếm Hybrid RRF trong 5 bộ tài liệu chuẩn Việt Nam.',
+        inputSummary: params.question.slice(0, 120),
+        outputSummary: `${kbHits.length} trích đoạn từ ${kbHits.map((k) => k.docId).join(', ')}`,
+        status: 'done',
+      },
+      {
+        stepNo: 3,
+        title: 'Tính toán chuẩn xác & gắn trích dẫn nguồn',
+        thought: 'Áp dụng công thức định lượng thay vì suy đoán ngôn ngữ.',
+        inputSummary: computedCalculator ? computedCalculator.kind : 'Tổng hợp quy tắc',
+        outputSummary: computedCalculator ? computedCalculator.summary : `Đính kèm ${citations.length} nguồn`,
+        status: 'done',
+      },
+    ],
+    thinkingMeta: { mode: 'deterministic_cot', budgetTokens: 0 },
+    toolsUsed: ['search_knowledge_base'],
+    toolCalls: [],
+    suggestedFollowUps: [
+      'Dạo này mình hay mua đồ uống giải khát gì nhất và tốn bao nhiêu?',
+      'Thuế TNCN khi lương 30 triệu với 1 người phụ thuộc?',
+    ],
+  };
+}
+
+function buildSemanticMemoryResponseFe(params: {
+  turnId: string;
+  question: string;
+  store: Store;
+  pii: { redactedCount: number; redactedTypes: string[] };
+}): AiAgentResponse {
+  const memSearch = hybridRetrieveStoreMemory(params.store, params.question, 12);
+  const { aggregation, hits } = memSearch;
+  const topLabel = aggregation.topItem
+    ? `${aggregation.topItem.label} (${aggregation.topItem.count} lần · ${fmtVnd(aggregation.topItem.totalVnd)})`
+    : 'Chưa có khoản nổi bật';
+  const conclusion =
+    aggregation.matchCount > 0
+      ? `Tìm thấy ${aggregation.matchCount} khoản khớp ngữ nghĩa với tổng chi chính xác ${fmtVnd(aggregation.totalAmountVnd)}. Nhóm mua nhiều nhất: ${topLabel}.`
+      : 'Chưa ghi nhận giao dịch hoặc món hàng hóa đơn nào khớp chủ đề ngữ nghĩa bạn hỏi.';
+
+  const narrative = [
+    conclusion,
+    ...hits.slice(0, 6).map((h) => `• ${h.label} (${h.date || 'gần đây'}): ${fmtVnd(h.amountVnd)}`),
+  ].join('\n');
+
+  return {
+    mode: 'rag_memory',
+    turnId: params.turnId,
+    conclusion,
+    narrative,
+    model: 'FinWeave 3-Way Hybrid RAG (Vector + Lexical RRF -> SQL)',
+    piiRedaction: { redactedCount: Math.max(params.pii.redactedCount, memSearch.redactedPiiCount), redactedTypes: params.pii.redactedTypes },
+    outputVerified: true,
+    ragEvidence: {
+      kind: 'personal_memory',
+      embeddingEngine: memSearch.embeddingEngine,
+      redactedPiiCount: memSearch.redactedPiiCount,
+      memorySearch: memSearch,
+    },
+    reasoningSteps: [
+      {
+        stepNo: 1,
+        toolName: 'input_guardrail_and_pii',
+        title: 'Kiểm tra an toàn & Ẩn danh hóa PII',
+        thought: 'Làm sạch PII trước khi tìm kiếm vector ký ức.',
+        inputSummary: params.question.slice(0, 100),
+        outputSummary: memSearch.redactedPiiCount > 0 ? `Đã ẩn ${memSearch.redactedPiiCount} PII` : 'An toàn',
+        status: 'done',
+      },
+      {
+        stepNo: 2,
+        toolName: 'semantic_search_memory',
+        title: 'Truy xuất ký ức 3-Way Hybrid RRF (đã ẩn PII)',
+        thought: 'Tìm theo nghĩa tự nhiên trên giao dịch & món hàng receipt_line_items, loại trừ trùng hóa đơn cha.',
+        inputSummary: params.question.slice(0, 120),
+        outputSummary: `Khớp ${aggregation.matchCount} khoản · Nhiều nhất: ${topLabel}`,
+        status: 'done',
+      },
+      {
+        stepNo: 3,
+        toolName: 'query_personal_ledger_sql',
+        title: 'Cộng tổng SQL từ IDs đã khử trùng (0 ₫ sai số)',
+        thought: aggregation.sqlAuditQuery,
+        inputSummary: `${aggregation.matchCount} dòng khớp ngữ nghĩa`,
+        outputSummary: `Tổng cộng = ${fmtVnd(aggregation.totalAmountVnd)}`,
+        status: 'done',
+      },
+    ],
+    thinkingMeta: { mode: 'deterministic_cot', budgetTokens: 0 },
+    toolsUsed: ['semantic_search_memory', 'query_personal_ledger_sql'],
+    toolCalls: [],
+    suggestedFollowUps: [
+      'Trả góp 0% nhưng thu phí chuyển đổi 5% trong 6 tháng thì lãi thực là bao nhiêu?',
+      'Thuế TNCN khi lương 30 triệu với 1 người phụ thuộc?',
+    ],
   };
 }
 

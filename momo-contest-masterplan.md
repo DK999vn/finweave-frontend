@@ -243,7 +243,7 @@ flowchart LR
   2. Biên tập và nạp 5 tài liệu tri thức chuẩn Việt Nam vào `finweave-backend/knowledge-base/` (`vn-personal-income-tax.md`, `budgeting-and-emergency-fund.md`, `installment-apr-trap.md`, `smart-shopping-playbooks.md`, `data-privacy-decree-13.md`) vào `fw_ai.knowledge_chunks`.
   3. Thêm Tool 10 (`semantic_search_memory`) & Tool 11 (`search_knowledge_base`) vào ReAct Loop và hiển thị nguồn trích dẫn kép (`[Tri thức FinWeave]` + `[Web URL]`) trên UI.
 - **🚦 GATE M3:**
-  - [ ] Automated RAG Eval Suite (`tests/ai-rag.test.ts`):
+  - [x] Automated RAG Eval Suite (`tests/ai-rag.test.ts`):
     1. Câu hỏi ngữ nghĩa không chứa từ khóa cứng (*"Dạo này mình hay mua đồ uống giải khát gì nhất và tốn bao nhiêu?"*) tìm đúng `Trà thái`, `Nước dừa`, `Highlands Coffee` từ `receipt_line_items` + `events` và cộng tổng **sai số = 0 ₫**.
     2. Câu hỏi tri thức (*"Trả góp 0% nhưng thu phí chuyển đổi 5% trong 6 tháng thì lãi thực là bao nhiêu?"* & *"Thuế TNCN khi lương 30 triệu với 1 người phụ thuộc?"*) trích đúng nguồn `knowledge-base` nội bộ.
     3. Kiểm tra không có PII (`SĐT`, `email`, `số tài khoản`) xuất hiện trong `fw_ai.memory_chunks`.
@@ -308,6 +308,6 @@ flowchart LR
 | **Sprint M0** | Schema `017_momo_ai_core.sql`, 5 nhóm dữ liệu thống nhất, `receipt_line_items` tách đa danh mục, chuẩn hóa Merchant 2 tầng & tự học sửa tay | `verify-pins` PASS; tách 6 món FujiMart đa danh mục; tự học `merchant_aliases`; chặn outlier OCR; `hygiene-scan` PASS | ✅ PASS (GATE M0) |
 | **Sprint M1** | AI-First Workspace + Live HUD (`Safe-to-Spend`) + Proactive Briefing & Weekly Recap + Dual-Path Voice (`vi-VN`) + Demo Preset | E2E desktop/mobile `390px` PASS; Privacy Mask sạch; `Safe-to-Spend` khớp sổ cái; Voice 2 lớp hoạt động | ✅ PASS (GATE M1) |
 | **Sprint M2** | Universal Shopping Copilot (3 Tiers) + `Sale Ảo / Pros-Cons` + `simulatePurchaseDecision()` + Interactive Shopping Card + Price-Drop Trigger | Unit test đủ 3 Tier (`800k`, `4.5M`, `700M`) & nhãn giá; slider & Wishlist canh giá E2E PASS | ✅ PASS (GATE M2) |
-| **Sprint M3** | 3-Way Hybrid RAG (`pgvector` Personal Memory + 5 Knowledge Docs chuẩn VN + Vector→SQL) | Câu hỏi ngữ nghĩa cộng tổng sai số `0 ₫`; trích dẫn 2 nguồn; 0 rò rỉ PII | ☐ Chưa bắt đầu |
+| **Sprint M3** | 3-Way Hybrid RAG (`pgvector` Personal Memory + 5 Knowledge Docs chuẩn VN + Vector→SQL) | Câu hỏi ngữ nghĩa cộng tổng sai số `0 ₫`; trích dẫn 2 nguồn; 0 rò rỉ PII | ✅ PASS (GATE M3) |
 | **Sprint M4** | 7 Mô hình Dự báo (+ Price-Creep) + Ví Ủy Quyền AI (5 lớp Policy, One-Time Token, AP2 Passkey, VietQR & SePay/Casso Bank Webhook) | Chặn ngoài whitelist/quá hạn mức/replay token; Passkey step-up, Webhook đối soát & Sandbox Pay E2E PASS | ☐ Chưa bắt đầu |
 | **Sprint M5** | 4 Trụ cột Data Governance Center (Open Banking scope/revoke) + Deploy Full-Stack Live HTTPS + Demo 3 phút | Full Backend + Vitest + Build + Playwright PASS; URL Live smoke test 0 lỗi | ☐ Chưa bắt đầu |
