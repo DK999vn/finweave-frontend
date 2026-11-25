@@ -1,7 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import * as echarts from 'echarts/core';
+import { LineChart } from 'echarts/charts';
+import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components';
+import { SVGRenderer } from 'echarts/renderers';
 import {
   AlertTriangle,
   ArrowRight,
+  BellRing,
   BookOpen,
   Bot,
   CheckCircle2,
@@ -9,25 +14,33 @@ import {
   ChevronUp,
   Database,
   ExternalLink,
+  EyeOff,
   FileSpreadsheet,
+  Fingerprint,
   Globe,
   Heart,
   Lock,
+  QrCode,
+  Shield,
   ShieldAlert,
   ShieldCheck,
   ShoppingBag,
   SlidersHorizontal,
   Sparkles,
   Tag,
+  TrendingUp,
   Wrench,
 } from 'lucide-react';
 import { fmtVnd } from '../domain/plan-aim-engine';
 import { simulatePurchaseDecision, tierDisplayLabel, type ShoppingProductOption } from '../domain/shopping-decision';
+import type { PaymentIntentCardPayload } from '../domain/agent-wallet';
 import type { Store } from '../domain/model';
 import { CATEGORY_OPTIONS } from '../domain/tag-rules';
 import type { AiAgentResponse, ReasoningStep, ToolCallProposal } from '../services/ai-agent';
 import { Badge, Button } from './ui';
 import './ai-cards.css';
+
+echarts.use([LineChart, GridComponent, TooltipComponent, LegendComponent, SVGRenderer]);
 
 function maskMoneyInText(value: string): string {
   return value.replace(
@@ -962,6 +975,250 @@ export function AiRagEvidenceCard({ response, masked = false }: { response: AiAg
               <span className="small muted">{k.sectionTitle} — {k.sourceReference}</span>
             </div>
           ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function AiForecastRadarCard({
+  response,
+  masked = false,
+  onPrepareBill,
+}: {
+  response: AiAgentResponse;
+  masked?: boolean;
+  onPrepareBill?: (merchant: string, amountVnd: number) => void;
+}) {
+  const radar = response.forecastRadar;
+  const chartRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!radar || masked || !chartRef.current || !radar.cashflowForecast.points.length) return;
+    const chart = echarts.init(chartRef.current, undefined, { renderer: 'svg' });
+    const pts = radar.cashflowForecast.points;
+    chart.setOption({
+      animation: false,
+      tooltip: {
+        trigger: 'axis',
+        formatter: (params: any) => {
+          const list = Array.isArray(params) ? params : [params];
+          return list
+            .map((p: any) => `${p.seriesName}: ${Math.round(Number(p.value)).toLocaleString('vi-VN')} ₫`)
+            .join('<br/>');
+        },
+      },
+      legend: { data: ['P10 Thận trọng', 'P50 Trung vị', 'P90 Lạc quan'], bottom: 0, textStyle: { fontSize: 11 } },
+      grid: { left: 52, right: 16, top: 16, bottom: 38 },
+      xAxis: { type: 'category', data: pts.map((p) => p.label), axisLabel: { fontSize: 11 } },
+      yAxis: { type: 'value', axisLabel: { fontSize: 11, formatter: (v: number) => `${Math.round(v / 1e6)}tr` } },
+      series: [
+        { name: 'P10 Thận trọng', type: 'line', data: pts.map((p) => p.p10Vnd), lineStyle: { type: 'dashed', color: '#d97706' } },
+        { name: 'P50 Trung vị', type: 'line', data: pts.map((p) => p.p50Vnd), smooth: true, lineStyle: { width: 3, color: '#0f766e' } },
+        { name: 'P90 Lạc quan', type: 'line', data: pts.map((p) => p.p90Vnd), lineStyle: { type: 'dotted', color: '#0284c7' } },
+      ],
+    });
+    const ro = new ResizeObserver(() => chart.resize());
+    ro.observe(chartRef.current);
+    return () => {
+      ro.disconnect();
+      chart.dispose();
+    };
+  }, [radar, masked]);
+
+  if (!radar) return null;
+  const fmt = (n: number) => (masked ? '•••••• ₫' : fmtVnd(n));
+
+  return (
+    <section className="ai-forecast-card" aria-label="Radar 7 Mô hình Dự báo Tài chính">
+      <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <span className="row" style={{ gap: 6 }}>
+          <TrendingUp size={16} />
+          <strong>Radar 7 Mô hình Dự báo Chủ động</strong>
+        </span>
+        <Badge tone={radar.runway.riskLevel === 'safe' ? 'planned' : radar.runway.riskLevel === 'watch' ? 'warning' : 'error'}>
+          Runway: {radar.runway.runwayDays} ngày (đến {radar.runway.zeroBalanceDate})
+        </Badge>
+      </div>
+
+      {masked ? (
+        <div key="privacy" className="privacy-placeholder">
+          <EyeOff size={18} /> Biểu đồ dự báo đã ẩn cùng số tiền
+        </div>
+      ) : (
+        <div key="chart" className="ai-forecast-chart" ref={chartRef} aria-label="Biểu đồ dự báo dòng tiền P10 P50 P90" />
+      )}
+
+      <div className="ai-forecast-grid">
+        <div className="ai-forecast-box">
+          <strong>1–2. Cashflow & Runway</strong>
+          <span className="small">Safe-to-Spend: <strong>{fmt(radar.cashflowForecast.safeToSpendVnd)}</strong></span>
+          <span className="small">Đốt tiền BQ/ngày: {fmt(radar.runway.weightedDailyBurnVnd)}</span>
+        </div>
+
+        <div className="ai-forecast-box">
+          <strong>3. Hóa đơn định kỳ & Price-Creep</strong>
+          {radar.recurringBills.upcoming30d.slice(0, 2).map((b) => (
+            <div key={b.id} className="stack" style={{ gap: 4 }}>
+              <span className="small">
+                {b.merchant}: <strong>{fmt(b.expectedAmountVnd)}</strong> ({b.dueDate})
+              </span>
+              {onPrepareBill && (
+                <Button disabled={masked} onClick={() => onPrepareBill(b.merchant, b.expectedAmountVnd)}>
+                  <QrCode size={13} /> Chuẩn bị thanh toán VietQR
+                </Button>
+              )}
+            </div>
+          ))}
+          {radar.recurringBills.priceCreepAlerts.map((pc) => (
+            <span key={pc.merchant} className="small" style={{ color: '#b45309' }}>
+              Tăng phí ẩn: {pc.merchant} +{pc.increasePct}% ({fmt(pc.previousMedianVnd)} → {fmt(pc.latestAmountVnd)})
+            </span>
+          ))}
+        </div>
+
+        <div className="ai-forecast-box">
+          <strong>4–5. Chu kỳ Mua lại & Mùa vụ</strong>
+          {radar.repurchaseAlerts.slice(0, 2).map((rep) => (
+            <span key={rep.itemName} className="small">
+              <BellRing size={12} /> {rep.itemName}: còn {rep.daysUntilDepletion} ngày ({fmt(rep.estimatedCostVnd)})
+            </span>
+          ))}
+          {radar.seasonalAlerts.slice(0, 1).map((sa) => (
+            <span key={sa.eventName} className="small">
+              Mùa vụ {sa.eventName}: dự phòng +{sa.expectedSurgePct}% ({fmt(sa.recommendedReserveVnd)})
+            </span>
+          ))}
+        </div>
+
+        <div className="ai-forecast-box">
+          <strong>6–7. Wishlist & Đạt mục tiêu</strong>
+          {radar.wishlistSignals.slice(0, 2).map((wl) => (
+            <span key={wl.title} className="small">
+              {wl.title}: {fmt(wl.currentPriceVnd)} ({wl.label})
+            </span>
+          ))}
+          {radar.goalForecasts.slice(0, 1).map((gf) => (
+            <span key={gf.goalId} className="small">
+              {gf.goalName}: dự kiến {gf.projectedCompletionDate} ({gf.onTrack ? 'Đúng tiến độ' : `Trễ ${gf.delayDays} ngày`})
+            </span>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+export function AiPaymentIntentCard({
+  response,
+  masked = false,
+  onSettle,
+}: {
+  response: AiAgentResponse;
+  masked?: boolean;
+  onSettle?: (intent: NonNullable<PaymentIntentCardPayload['intent']>, passkeyVerified: boolean) => Promise<void> | void;
+}) {
+  const pi = response.paymentIntent;
+  const [passkeyOk, setPasskeyOk] = useState(false);
+  const [settling, setSettling] = useState(false);
+  const [settled, setSettled] = useState(pi?.intent?.status === 'settled');
+
+  if (!pi) return null;
+  const fmt = (n: number) => (masked ? '•••••• ₫' : fmtVnd(n));
+
+  return (
+    <section className="ai-payment-card" aria-label="Ví Ủy Quyền AI & VietQR Thanh toán">
+      <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <span className="row" style={{ gap: 6 }}>
+          <Shield size={16} />
+          <strong>Ví Ủy Quyền AI (5-Layer Spend Envelope)</strong>
+        </span>
+        {pi.allowed && pi.intent ? (
+          <Badge tone={settled ? 'planned' : pi.intent.requiresPasskey && !passkeyOk ? 'warning' : 'planned'}>
+            {settled
+              ? 'PAID · Đã hạch toán Double-Entry'
+              : pi.intent.requiresPasskey && !passkeyOk
+                ? 'Yêu cầu xác thực Passkey (AP2)'
+                : 'Sẵn sàng thanh toán'}
+          </Badge>
+        ) : (
+          <Badge tone="error">Bị chặn: {pi.blockCode}</Badge>
+        )}
+      </div>
+
+      <div className="ai-payment-layers">
+        {pi.policyLayers.map((l) => (
+          <span key={l.layer} className={`ai-policy-pill ${l.passed ? 'ok' : 'blocked'}`}>
+            {l.layer}: {l.detail}
+          </span>
+        ))}
+      </div>
+
+      {!pi.allowed || !pi.intent ? (
+        <div className="notice error" role="alert">
+          {pi.blockReason || 'Giao dịch bị từ chối bởi chính sách bảo mật Ví Ủy Quyền AI.'}
+        </div>
+      ) : (
+        <div className="stack" style={{ gap: 10 }}>
+          <div className="ai-payment-summary">
+            <div>
+              <div className="small muted">Đơn vị nhận (Merchant Whitelist)</div>
+              <strong>{pi.intent.merchantCanonical}</strong>
+            </div>
+            <div>
+              <div className="small muted">Số tiền khóa cứng · Mã đối soát</div>
+              <strong>
+                {fmt(pi.intent.amountVnd)} · {pi.intent.billCode}
+              </strong>
+            </div>
+          </div>
+
+          {pi.intent.passkeyReasons.length > 0 && (
+            <p className="small muted" style={{ margin: 0 }}>
+              Lý do yêu cầu Passkey: {pi.intent.passkeyReasons.join('; ')}
+            </p>
+          )}
+
+          <div className="ai-vietqr-box">
+            <div className="row" style={{ gap: 6 }}>
+              <QrCode size={15} />
+              <strong>VietQR EMVCo Động (BIN {pi.intent.bankBin} · Memo {pi.intent.billCode})</strong>
+            </div>
+            <code className="ai-vietqr-code">{masked ? '•••••• (Ẩn mã VietQR)' : pi.intent.vietQrPayload}</code>
+          </div>
+
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            {pi.intent.requiresPasskey && !settled && (
+              <Button
+                disabled={masked || passkeyOk}
+                onClick={() => setPasskeyOk(true)}
+              >
+                <Fingerprint size={14} />
+                {passkeyOk ? 'Passkey đã xác thực' : 'Xác thực Passkey (AP2)'}
+              </Button>
+            )}
+            <Button
+              variant="primary"
+              disabled={masked || settling || settled || (pi.intent.requiresPasskey && !passkeyOk)}
+              onClick={async () => {
+                if (!onSettle || !pi.intent || settling || settled) return;
+                setSettling(true);
+                try {
+                  await onSettle(pi.intent, passkeyOk || !pi.intent.requiresPasskey);
+                  setSettled(true);
+                } finally {
+                  setSettling(false);
+                }
+              }}
+            >
+              <CheckCircle2 size={14} />
+              {settled
+                ? 'PAID · Đã ghi sổ kép'
+                : settling
+                  ? 'Đang hạch toán...'
+                  : 'Thanh toán Sandbox & Ghi sổ kép'}
+            </Button>
+          </div>
         </div>
       )}
     </section>

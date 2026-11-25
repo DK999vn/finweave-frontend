@@ -55,6 +55,17 @@ import {
   searchKnowledgeBase,
   type RagEvidencePayload,
 } from './ai-rag.ts';
+import {
+  computeFinancialForecastRadar,
+  isForecastRadarQuery,
+  type FinancialForecastRadar,
+} from './ai-forecasting.ts';
+import {
+  getAgentWallet,
+  isBillPaymentIntentQuery,
+  prepareBillOrCheckout,
+  type PaymentIntentCardPayload,
+} from './agent-wallet.ts';
 
 export type AiToolName =
   | 'add_transaction'
@@ -136,7 +147,19 @@ export interface AiStepEditRequest {
 }
 
 export interface AiAgentResponse {
-  mode: 'guardrail_blocked' | 'text_to_sql' | 'goal_planning' | 'shopping_decision' | 'rag_memory' | 'rag_knowledge' | 'tool_proposal' | 'web_search' | 'react_agent' | 'qa_general';
+  mode:
+    | 'guardrail_blocked'
+    | 'text_to_sql'
+    | 'goal_planning'
+    | 'shopping_decision'
+    | 'rag_memory'
+    | 'rag_knowledge'
+    | 'forecast_radar'
+    | 'payment_intent'
+    | 'tool_proposal'
+    | 'web_search'
+    | 'react_agent'
+    | 'qa_general';
   turnId?: string;
   conclusion: string;
   narrative: string;
@@ -151,6 +174,8 @@ export interface AiAgentResponse {
   goalRoadmap?: GoalRoadmapResult;
   shoppingDecision?: ShoppingDecisionPayload;
   ragEvidence?: RagEvidencePayload;
+  forecastRadar?: FinancialForecastRadar;
+  paymentIntent?: PaymentIntentCardPayload;
   workbookPreview?: PlanAimWorkbook;
   evaluatedPreview?: EvaluatedWorkbook;
   citations?: AiCitation[];
@@ -398,6 +423,31 @@ export const REACT_TOOL_DECLARATIONS = [
       required: ['query'],
     },
   },
+  {
+    name: 'forecast_financial_radar',
+    description:
+      'Chạy Radar 7 mô hình dự báo tài chính chủ động: Dòng tiền P10/P50/P90, Ngày cháy túi (Runway), Hóa đơn định kỳ & Price-Creep, Chu kỳ mua lại tiêu dùng, Mùa vụ, Wishlist Sale-Ảo và Mục tiêu.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        horizonMonths: { type: 'NUMBER', description: 'Số tháng dự báo (mặc định 6)' },
+      },
+    },
+  },
+  {
+    name: 'prepare_bill_or_checkout',
+    description:
+      'Kiểm tra 5 lớp chính sách Ví Ủy Quyền AI (Kill-Switch, Whitelist/Anti-P2P, Monthly Cap, Price-Drop Guard, Passkey Step-Up), cấp One-Time Token 10 phút và sinh mã VietQR EMVCo động.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        merchantCanonical: { type: 'STRING', description: 'Tên đơn vị nhận thanh toán chuẩn hóa (VD: EVN Điện lực, VNPT Internet)' },
+        amountVnd: { type: 'NUMBER', description: 'Số tiền thanh toán VND' },
+        category: { type: 'STRING' },
+      },
+      required: ['merchantCanonical', 'amountVnd'],
+    },
+  },
 ] as const;
 
 const fold = (s: string) =>
@@ -587,7 +637,14 @@ function summarizeHoldingsContext(factsPayload: any): string {
 }
 
 export function needsWebSearch(question: string): boolean {
-  if (isKnowledgeRagQuery(question) || isSemanticMemoryQuery(question)) return false;
+  if (
+    isKnowledgeRagQuery(question) ||
+    isSemanticMemoryQuery(question) ||
+    isForecastRadarQuery(question) ||
+    isBillPaymentIntentQuery(question)
+  ) {
+    return false;
+  }
   const q = fold(question);
   const hasMacroOrRateTopic =
     /\b(?:lai suat|tin tuc|moi nhat|hien nay|thi truong|vi mo|lam phat|cpi|gdp|fed|thue thu nhap|ty gia|ngan hang nao|vay mua|gui tiet kiem|gia vang hom nay|vnindex|nasdaq|sp500)\b/.test(
@@ -1596,6 +1653,34 @@ export async function runGeminiReActLoop(params: {
             excerpt: k.contentText.slice(0, 320),
           })),
         };
+      } else if (name === 'forecast_financial_radar') {
+        const radar = await computeFinancialForecastRadar(params.factsPayload, {
+          tx: params.tx,
+          workspaceId: params.workspaceId,
+          clockIso: params.clockIso,
+        });
+        title = 'Radar 7 Mô hình Dự báo Tài chính Chủ động';
+        summary = `Runway ${radar.runway.runwayDays} ngày (${radar.runway.zeroBalanceDate}), ${radar.recurringBills.upcoming30d.length} hóa đơn sắp tới.`;
+        outputPayload = {
+          safeToSpendVnd: radar.cashflowForecast.safeToSpendVnd,
+          runwayDays: radar.runway.runwayDays,
+          upcomingBills: radar.recurringBills.upcoming30d.length,
+          priceCreepCount: radar.recurringBills.priceCreepAlerts.length,
+          repurchaseCount: radar.repurchaseAlerts.length,
+        };
+      } else if (name === 'prepare_bill_or_checkout') {
+        const merchantCanonical = String(args.merchantCanonical ?? 'EVN Điện lực');
+        const amountVnd = Number(args.amountVnd ?? 865_000);
+        const pi = await prepareBillOrCheckout({
+          tx: params.tx,
+          workspaceId: params.workspaceId,
+          merchantCanonical,
+          amountVnd,
+          category: typeof args.category === 'string' ? args.category : 'Hóa đơn',
+        });
+        title = 'Chuẩn bị One-Time Token & VietQR Ví Ủy Quyền AI';
+        summary = pi.allowed && pi.intent ? `Phát hành ${pi.intent.billCode} (${fmtVnd(pi.intent.amountVnd)})` : `Bị chặn: ${pi.blockCode}`;
+        outputPayload = pi as unknown as Record<string, unknown>;
       }
 
       reasoningSteps.push({
@@ -2194,6 +2279,131 @@ export async function runAiAgentOrchestrator(params: {
       suggestedFollowUps: [
         'Thuế TNCN khi lương 30 triệu với 1 người phụ thuộc?',
         'Trả góp 0% nhưng thu phí chuyển đổi 5% trong 6 tháng thì lãi thực là bao nhiêu?',
+      ],
+    };
+  }
+
+  if (isBillPaymentIntentQuery(effectiveQuestion)) {
+    const radar = await computeFinancialForecastRadar(factsPayload, { tx, workspaceId, clockIso });
+    const qBillFold = fold(effectiveQuestion);
+    const parsedMoney = parseMoneyAmount(effectiveQuestion);
+    let merchantCanonical = 'EVN Điện lực';
+    let amountVnd = parsedMoney ?? 865_000;
+    let expectedBaselineVnd: number | undefined;
+
+    if (/\b(?:p2p|nguyen |tran |le |ca nhan|chuyen khoan cho)\b/.test(qBillFold)) {
+      const mName = effectiveQuestion.match(/(?:cho|toi)\s+([A-Za-zÀ-ỹ\s]{3,40})/i);
+      merchantCanonical = mName ? mName[1].trim() : 'Chuyển khoản cá nhân P2P';
+    } else if (/\b(?:vnpt|internet|mang)\b/.test(qBillFold)) {
+      const creep = radar.recurringBills.priceCreepAlerts.find((a) => fold(a.merchant).includes('vnpt'));
+      merchantCanonical = 'VNPT Internet';
+      amountVnd = parsedMoney ?? creep?.latestAmountVnd ?? 265_000;
+      expectedBaselineVnd = creep?.previousMedianVnd ?? 220_000;
+    } else {
+      const evnBill = radar.recurringBills.upcoming30d.find((b) => fold(b.merchant).includes('evn'));
+      merchantCanonical = evnBill?.merchant ?? 'EVN Điện lực';
+      amountVnd = parsedMoney ?? evnBill?.expectedAmountVnd ?? 865_000;
+    }
+
+    const wallet = await getAgentWallet(tx ?? null, workspaceId, clockIso.slice(0, 7));
+    const paymentIntent = await prepareBillOrCheckout({
+      tx,
+      workspaceId,
+      walletOverride: wallet,
+      merchantCanonical,
+      category: 'Hóa đơn',
+      amountVnd,
+      expectedBaselineVnd,
+    });
+
+    const conclusion = paymentIntent.allowed && paymentIntent.intent
+      ? `Đã chuẩn bị lệnh thanh toán ${paymentIntent.intent.billCode} cho ${paymentIntent.intent.merchantCanonical} số tiền khóa cứng ${fmtVnd(paymentIntent.intent.amountVnd)}${paymentIntent.intent.requiresPasskey ? ' (yêu cầu xác thực WebAuthn Passkey)' : ''}.`
+      : `Lệnh thanh toán cho "${merchantCanonical}" bị chặn bởi chính sách bảo mật Ví Ủy Quyền AI (${paymentIntent.blockCode}): ${paymentIntent.blockReason}`;
+
+    const checkedOut = validateOutputGuardrails(conclusion);
+    return {
+      mode: 'payment_intent',
+      turnId,
+      conclusion,
+      narrative: checkedOut.text,
+      model: 'FinWeave Agent Spend Envelope (5-Layer Policy + VietQR)',
+      piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+      outputVerified: checkedOut.verified,
+      paymentIntent,
+      reasoningSteps: [
+        baseGuardrailStep,
+        {
+          stepNo: 2,
+          toolName: 'forecast_financial_radar',
+          title: 'Xác minh hóa đơn đến hạn & lịch sử giá',
+          thought: 'Đối chiếu hóa đơn sắp đến hạn trong 30 ngày và ngưỡng tăng phí bất thường.',
+          inputSummary: merchantCanonical,
+          outputSummary: `Số tiền dự kiến ${fmtVnd(amountVnd)}${expectedBaselineVnd ? ` (nền trước ${fmtVnd(expectedBaselineVnd)})` : ''}`,
+          status: 'done',
+        },
+        {
+          stepNo: 3,
+          toolName: 'prepare_bill_or_checkout',
+          title: 'Kiểm tra 5 lớp Policy & Cấp One-Time Token + VietQR',
+          thought: 'Áp dụng Kill-Switch, Anti-P2P Whitelist, Monthly Cap, Price-Drop Guard & Passkey Step-Up.',
+          inputSummary: `${merchantCanonical} · ${fmtVnd(amountVnd)}`,
+          outputSummary: paymentIntent.allowed && paymentIntent.intent ? `${paymentIntent.intent.billCode} (${paymentIntent.intent.requiresPasskey ? 'Passkey Required' : 'Auto-Ready'})` : `BLOCKED: ${paymentIntent.blockCode}`,
+          status: 'done',
+        },
+      ],
+      thinkingMeta: { mode: 'deterministic_cot', budgetTokens: 0 },
+      toolsUsed: ['forecast_financial_radar', 'prepare_bill_or_checkout'],
+      toolCalls: [],
+      suggestedFollowUps: [
+        'Dự báo dòng tiền, ngày cháy túi và hóa đơn sắp đến hạn',
+        'Thử chuyển khoản P2P cho Nguyen Van B 300k bằng Ví Ủy Quyền AI',
+      ],
+    };
+  }
+
+  if (isForecastRadarQuery(effectiveQuestion)) {
+    const forecastRadar = await computeFinancialForecastRadar(factsPayload, { tx, workspaceId, clockIso });
+    const billsCount = forecastRadar.recurringBills.upcoming30d.length;
+    const firstBill = forecastRadar.recurringBills.upcoming30d[0];
+    const firstRepurchase = forecastRadar.repurchaseAlerts[0];
+    const firstCreep = forecastRadar.recurringBills.priceCreepAlerts[0];
+
+    const conclusion = `Radar 7 Mô hình Dự báo: Safe-to-Spend ${fmtVnd(forecastRadar.cashflowForecast.safeToSpendVnd)} · Runway ${forecastRadar.runway.runwayDays} ngày (đến ${forecastRadar.runway.zeroBalanceDate}) · ${billsCount} hóa đơn sắp đến hạn${firstBill ? ` (${firstBill.merchant} ${fmtVnd(firstBill.expectedAmountVnd)})` : ''}.`;
+    const lines = [
+      conclusion,
+      firstCreep ? `• Cảnh báo tăng phí: ${firstCreep.merchant} tăng +${firstCreep.increasePct}% (${fmtVnd(firstCreep.previousMedianVnd)} → ${fmtVnd(firstCreep.latestAmountVnd)}).` : null,
+      firstRepurchase ? `• Chu kỳ mua lại: ${firstRepurchase.itemName} dự kiến hết sau ${firstRepurchase.daysUntilDepletion} ngày (${firstRepurchase.nextExpectedDate}).` : null,
+      forecastRadar.seasonalAlerts[0] ? `• Mùa vụ: ${forecastRadar.seasonalAlerts[0].eventName} — ${forecastRadar.seasonalAlerts[0].note}` : null,
+    ].filter(Boolean) as string[];
+    const checkedOut = validateOutputGuardrails(lines.join('\n'));
+
+    return {
+      mode: 'forecast_radar',
+      turnId,
+      conclusion,
+      narrative: checkedOut.text,
+      model: 'FinWeave 7-Model Proactive Forecasting Radar',
+      piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+      outputVerified: checkedOut.verified,
+      forecastRadar,
+      reasoningSteps: [
+        baseGuardrailStep,
+        {
+          stepNo: 2,
+          toolName: 'forecast_financial_radar',
+          title: 'Chạy 7 Mô hình Dự báo (Cashflow P10/P50/P90, Runway, Hóa đơn, Mua lại)',
+          thought: 'Tổng hợp dòng tiền thực tế, chu kỳ tiêu dùng receipt_line_items và lịch sử Wishlist.',
+          inputSummary: `Số dư khả dụng ${fmtVnd(forecastRadar.runway.availableCashVnd)}`,
+          outputSummary: `Runway ${forecastRadar.runway.runwayDays} ngày · ${forecastRadar.repurchaseAlerts.length} nhắc mua lại · ${forecastRadar.seasonalAlerts.length} mùa vụ`,
+          status: 'done',
+        },
+      ],
+      thinkingMeta: { mode: 'deterministic_cot', budgetTokens: 0 },
+      toolsUsed: ['forecast_financial_radar'],
+      toolCalls: [],
+      suggestedFollowUps: [
+        'Thanh toán hóa đơn điện EVN sắp đến hạn bằng Ví Ủy Quyền AI',
+        'Tìm giúp mình tai nghe chống ồn khoảng 4 triệu đáng mua nhất?',
       ],
     };
   }

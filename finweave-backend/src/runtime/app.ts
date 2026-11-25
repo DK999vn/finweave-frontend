@@ -6,6 +6,15 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { hybridRetrieveMemory, indexWorkspaceMemory, searchKnowledgeBase, syncKnowledgeBaseToDb } from './ai-rag.ts';
+import {
+  getAgentWallet,
+  prepareBillOrCheckout,
+  processBankWebhook,
+  saveAgentWallet,
+  settlePaymentIntent,
+  verifyBankWebhookAuth,
+  type BankWebhookPayload,
+} from './agent-wallet.ts';
 import { dirname, resolve } from 'node:path';
 import type { Config } from './config.ts';
 import { parse, reply, contract, revision, validator, type Envelope } from './contracts.ts';
@@ -612,6 +621,119 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
         [w.id, randomUUID(), id, currentPriceVnd],
       );
       return { saved: true, id, title, currentPriceVnd, targetPriceVnd, autoAlertEnabled: body?.autoAlertEnabled !== false };
+    });
+  });
+  app.get('/v2/commerce/agent-wallet', async (http) => {
+    if (config.profile !== 'user' || (http.headers.origin !== undefined && http.headers.origin !== config.origin)) {
+      fail('FORBIDDEN', 403);
+    }
+    const query = (http.query ?? {}) as { workspaceId?: string };
+    return unitOfWork(pool, async (tx) => {
+      const actor = await identity.actor(tx, endpointEnvelope(false), http);
+      const wsId = typeof query?.workspaceId === 'string' && query.workspaceId.trim()
+        ? query.workspaceId.trim()
+        : (await ownedWorkspaceIds(tx, actor.identity.id))[0] ?? '';
+      if (!wsId) fail('NOT_FOUND', 404);
+      const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
+      await tx.context(actor.identity.id, w.id);
+      const curMonth = new Date(actor.now).toISOString().slice(0, 7);
+      return getAgentWallet(tx, w.id, curMonth);
+    });
+  });
+  app.post('/v2/commerce/agent-wallet', async (http) => {
+    if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    const body = (http.body ?? {}) as {
+      workspaceId?: string;
+      enabled?: boolean;
+      paused?: boolean;
+      monthlyCapVnd?: number;
+      perTxLimitVnd?: number;
+      merchantWhitelist?: string[];
+    };
+    return unitOfWork(pool, async (tx) => {
+      const actor = await identity.actor(tx, endpointEnvelope(true), http);
+      const limited = await identity.rate(tx, 'agent-wallet:' + actor.identity.id, 30, 60);
+      if (limited) throw limited;
+      const wsId = typeof body?.workspaceId === 'string' && body.workspaceId.trim()
+        ? body.workspaceId.trim()
+        : (await ownedWorkspaceIds(tx, actor.identity.id))[0] ?? '';
+      if (!wsId) fail('NOT_FOUND', 404);
+      const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
+      await tx.context(actor.identity.id, w.id);
+      const curMonth = new Date(actor.now).toISOString().slice(0, 7);
+      const current = await getAgentWallet(tx, w.id, curMonth);
+      return saveAgentWallet(tx, {
+        ...current,
+        ...(typeof body.enabled === 'boolean' ? { enabled: body.enabled } : {}),
+        ...(typeof body.paused === 'boolean' ? { paused: body.paused } : {}),
+        ...(typeof body.monthlyCapVnd === 'number' ? { monthlyCapVnd: body.monthlyCapVnd } : {}),
+        ...(typeof body.perTxLimitVnd === 'number' ? { perTxLimitVnd: body.perTxLimitVnd } : {}),
+        ...(Array.isArray(body.merchantWhitelist) ? { merchantWhitelist: body.merchantWhitelist.map(String) } : {}),
+      });
+    });
+  });
+  app.post('/v2/commerce/payment-intents', async (http) => {
+    if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    const body = (http.body ?? {}) as {
+      workspaceId?: string;
+      merchantCanonical?: string;
+      amountVnd?: number;
+      category?: string;
+      expectedBaselineVnd?: number;
+    };
+    const merchantCanonical = typeof body?.merchantCanonical === 'string' ? body.merchantCanonical.trim() : '';
+    const amountVnd = Math.round(Number(body?.amountVnd ?? 0));
+    if (!merchantCanonical || !Number.isFinite(amountVnd) || amountVnd <= 0) fail('VALIDATION', 400);
+    return unitOfWork(pool, async (tx) => {
+      const actor = await identity.actor(tx, endpointEnvelope(true), http);
+      const wsId = typeof body?.workspaceId === 'string' && body.workspaceId.trim()
+        ? body.workspaceId.trim()
+        : (await ownedWorkspaceIds(tx, actor.identity.id))[0] ?? '';
+      if (!wsId) fail('NOT_FOUND', 404);
+      const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
+      await tx.context(actor.identity.id, w.id);
+      return prepareBillOrCheckout({
+        tx,
+        workspaceId: w.id,
+        merchantCanonical,
+        amountVnd,
+        category: typeof body?.category === 'string' ? body.category : 'Hóa đơn',
+        expectedBaselineVnd: typeof body?.expectedBaselineVnd === 'number' ? body.expectedBaselineVnd : undefined,
+        nowMs: actor.now,
+      });
+    });
+  });
+  app.post('/v2/commerce/payment-intents/settle', async (http) => {
+    if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    const body = (http.body ?? {}) as { workspaceId?: string; intentToken?: string; passkeyVerified?: boolean };
+    const intentToken = typeof body?.intentToken === 'string' ? body.intentToken.trim() : '';
+    if (!intentToken) fail('VALIDATION', 400);
+    return unitOfWork(pool, async (tx) => {
+      const actor = await identity.actor(tx, endpointEnvelope(true), http);
+      const wsId = typeof body?.workspaceId === 'string' && body.workspaceId.trim()
+        ? body.workspaceId.trim()
+        : (await ownedWorkspaceIds(tx, actor.identity.id))[0] ?? '';
+      if (!wsId) fail('NOT_FOUND', 404);
+      const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
+      await tx.context(actor.identity.id, w.id);
+      return settlePaymentIntent({
+        tx,
+        workspaceId: w.id,
+        intentToken,
+        passkeyVerified: Boolean(body?.passkeyVerified),
+        nowMs: actor.now,
+      });
+    });
+  });
+  app.post('/v2/commerce/bank-webhook', async (http) => {
+    const secret = process.env.FW_BANK_WEBHOOK_SECRET?.trim() || process.env.BANK_WEBHOOK_SECRET?.trim() || '';
+    const rawBody = JSON.stringify(http.body ?? {});
+    if (!verifyBankWebhookAuth(http.headers as Record<string, string | string[] | undefined>, rawBody, secret)) {
+      fail('UNAUTHORIZED', 401);
+    }
+    const payload = (http.body ?? {}) as BankWebhookPayload;
+    return unitOfWork(pool, async (tx) => {
+      return processBankWebhook({ tx, payload });
     });
   });
   app.post('/v2/ai/rag/sync', async (http) => {

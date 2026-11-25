@@ -260,8 +260,8 @@ flowchart LR
      - Tool 13 (`prepare_bill_or_checkout`): phát hành **One-Time Payment Intent Token** (`expires_at = +10m`, khóa cứng `amount` + `merchant` + `FW-BILL-xxxx`), tạo **mã VietQR EMVCo động** và luồng **Sandbox Settlement** yêu cầu **WebAuthn Passkey** khi vượt `perTxLimit`, lệch số tiền `> 20%`, hoặc mua sắm mới.
      - Tạo endpoint **`POST /v2/commerce/bank-webhook`** (xác thực chữ ký/secret kiểu **SePay / Casso**) tự khớp mã chuyển khoản `FW-BILL-xxxx` với Payment Intent đang chờ → tự chuyển trạng thái `PAID`, ghi bút toán Double-Entry vào sổ cái và tự link `PlanItem`.
 - **🚦 GATE M4:**
-  - [ ] Unit test kiểm chứng cả 7 mô hình dự báo (đúng ngày cháy túi Runway, phát hiện đúng hóa đơn lặp 30 ngày + cảnh báo tăng phí `> 10%`, nhắc mua lại nước khoáng từ `receipt_line_items`, phân loại đúng `Sale xịn / Nên đợi`).
-  - [ ] Security & Automation Test: chặn tuyệt đối thanh toán P2P ngoài whitelist, chặn vượt `monthlyCap`, chặn replay `oneTimeIntentToken` đã dùng/hết hạn, bắt buộc step-up Passkey khi vượt `perTxLimit` hoặc hóa đơn tăng bất thường `> 20%`, test webhook `POST /v2/commerce/bank-webhook` khớp `FW-BILL-xxxx` tự hạch toán sổ cái, và Playwright E2E trọn luồng *Phát hiện hóa đơn → Preview/Passkey → Thanh toán Sandbox/VietQR → Tự hạch toán Double-Entry*.
+  - [x] Unit test kiểm chứng cả 7 mô hình dự báo (đúng ngày cháy túi Runway, phát hiện đúng hóa đơn lặp 30 ngày + cảnh báo tăng phí `> 10%`, nhắc mua lại nước khoáng từ `receipt_line_items`, phân loại đúng `Sale xịn / Nên đợi`).
+  - [x] Security & Automation Test: chặn tuyệt đối thanh toán P2P ngoài whitelist, chặn vượt `monthlyCap`, chặn replay `oneTimeIntentToken` đã dùng/hết hạn, bắt buộc step-up Passkey khi vượt `perTxLimit` hoặc hóa đơn tăng bất thường `> 20%`, test webhook `POST /v2/commerce/bank-webhook` khớp `FW-BILL-xxxx` tự hạch toán sổ cái, và Playwright E2E trọn luồng *Phát hiện hóa đơn → Preview/Passkey → Thanh toán Sandbox/VietQR → Tự hạch toán Double-Entry*.
 
 ---
 
@@ -309,5 +309,5 @@ flowchart LR
 | **Sprint M1** | AI-First Workspace + Live HUD (`Safe-to-Spend`) + Proactive Briefing & Weekly Recap + Dual-Path Voice (`vi-VN`) + Demo Preset | E2E desktop/mobile `390px` PASS; Privacy Mask sạch; `Safe-to-Spend` khớp sổ cái; Voice 2 lớp hoạt động | ✅ PASS (GATE M1) |
 | **Sprint M2** | Universal Shopping Copilot (3 Tiers) + `Sale Ảo / Pros-Cons` + `simulatePurchaseDecision()` + Interactive Shopping Card + Price-Drop Trigger | Unit test đủ 3 Tier (`800k`, `4.5M`, `700M`) & nhãn giá; slider & Wishlist canh giá E2E PASS | ✅ PASS (GATE M2) |
 | **Sprint M3** | 3-Way Hybrid RAG (`pgvector` Personal Memory + 5 Knowledge Docs chuẩn VN + Vector→SQL) | Câu hỏi ngữ nghĩa cộng tổng sai số `0 ₫`; trích dẫn 2 nguồn; 0 rò rỉ PII | ✅ PASS (GATE M3) |
-| **Sprint M4** | 7 Mô hình Dự báo (+ Price-Creep) + Ví Ủy Quyền AI (5 lớp Policy, One-Time Token, AP2 Passkey, VietQR & SePay/Casso Bank Webhook) | Chặn ngoài whitelist/quá hạn mức/replay token; Passkey step-up, Webhook đối soát & Sandbox Pay E2E PASS | ☐ Chưa bắt đầu |
+| **Sprint M4** | 7 Mô hình Dự báo (+ Price-Creep) + Ví Ủy Quyền AI (5 lớp Policy, One-Time Token, AP2 Passkey, VietQR & SePay/Casso Bank Webhook) | Chặn ngoài whitelist/quá hạn mức/replay token; Passkey step-up, Webhook đối soát & Sandbox Pay E2E PASS | ✅ PASS (GATE M4) |
 | **Sprint M5** | 4 Trụ cột Data Governance Center (Open Banking scope/revoke) + Deploy Full-Stack Live HTTPS + Demo 3 phút | Full Backend + Vitest + Build + Playwright PASS; URL Live smoke test 0 lỗi | ☐ Chưa bắt đầu |

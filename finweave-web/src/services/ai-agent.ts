@@ -30,6 +30,17 @@ import {
   searchLocalKnowledgeBase,
   type RagEvidencePayload,
 } from '../domain/ai-rag';
+import {
+  computeStoreForecastRadar,
+  isForecastRadarQuery,
+  type FinancialForecastRadar,
+} from '../domain/ai-forecasting';
+import {
+  createLocalPaymentIntent,
+  isBillPaymentIntentQuery,
+  settleLocalPaymentIntent,
+  type PaymentIntentCardPayload,
+} from '../domain/agent-wallet';
 import { API_REVISION } from './real-transport';
 import { savePlanAimWorkbook } from './plan-aim';
 import { scanScreenshot, type ScreenshotScan } from './screenshots';
@@ -147,7 +158,19 @@ export interface AiStepEditRequest {
 }
 
 export interface AiAgentResponse {
-  mode: 'guardrail_blocked' | 'text_to_sql' | 'goal_planning' | 'shopping_decision' | 'rag_memory' | 'rag_knowledge' | 'tool_proposal' | 'web_search' | 'react_agent' | 'qa_general';
+  mode:
+    | 'guardrail_blocked'
+    | 'text_to_sql'
+    | 'goal_planning'
+    | 'shopping_decision'
+    | 'rag_memory'
+    | 'rag_knowledge'
+    | 'forecast_radar'
+    | 'payment_intent'
+    | 'tool_proposal'
+    | 'web_search'
+    | 'react_agent'
+    | 'qa_general';
   turnId?: string;
   conclusion: string;
   narrative: string;
@@ -159,6 +182,8 @@ export interface AiAgentResponse {
   goalRoadmap?: GoalRoadmapResult;
   shoppingDecision?: ShoppingDecisionPayload;
   ragEvidence?: RagEvidencePayload;
+  forecastRadar?: FinancialForecastRadar;
+  paymentIntent?: PaymentIntentCardPayload;
   workbookPreview?: PlanAimWorkbook;
   evaluatedPreview?: EvaluatedWorkbook;
   citations?: AiCitation[];
@@ -1077,6 +1102,14 @@ export async function askAiAgent(params: {
 
   if (isSemanticMemoryQuery(question)) {
     return buildSemanticMemoryResponseFe({ turnId, question, store, pii });
+  }
+
+  if (isBillPaymentIntentQuery(question)) {
+    return buildPaymentIntentResponseFe({ turnId, question, store, pii });
+  }
+
+  if (isForecastRadarQuery(question)) {
+    return buildForecastRadarResponseFe({ turnId, question, store, pii });
   }
 
   const hasMarketTopic =
@@ -2137,6 +2170,136 @@ function buildSemanticMemoryResponseFe(params: {
     ],
   };
 }
+
+function buildPaymentIntentResponseFe(params: {
+  turnId: string;
+  question: string;
+  store: Store;
+  pii: { redactedCount: number; redactedTypes: string[] };
+}): AiAgentResponse {
+  const radar = computeStoreForecastRadar(params.store);
+  const qFold = fold(params.question);
+  const parsedMoney = parseMoneyAmount(params.question);
+  let merchantCanonical = 'EVN Điện lực';
+  let amountVnd = parsedMoney ?? 865_000;
+  let expectedBaselineVnd: number | undefined;
+
+  if (/\b(?:p2p|nguyen |tran |le |ca nhan|chuyen khoan cho)\b/.test(qFold)) {
+    const mName = params.question.match(/(?:cho|toi)\s+([A-Za-zÀ-ỹ\s]{3,40})/i);
+    merchantCanonical = mName ? mName[1].trim() : 'Chuyển khoản cá nhân P2P';
+  } else if (/\b(?:vnpt|internet|mang)\b/.test(qFold)) {
+    const creep = radar.recurringBills.priceCreepAlerts.find((a) => fold(a.merchant).includes('vnpt'));
+    merchantCanonical = 'VNPT Internet';
+    amountVnd = parsedMoney ?? creep?.latestAmountVnd ?? 265_000;
+    expectedBaselineVnd = creep?.previousMedianVnd ?? 220_000;
+  } else {
+    const evnBill = radar.recurringBills.upcoming30d.find((b) => fold(b.merchant).includes('evn'));
+    merchantCanonical = evnBill?.merchant ?? 'EVN Điện lực';
+    amountVnd = parsedMoney ?? evnBill?.expectedAmountVnd ?? 865_000;
+  }
+
+  const paymentIntent = createLocalPaymentIntent({
+    merchantCanonical,
+    category: 'Hóa đơn',
+    amountVnd,
+    expectedBaselineVnd,
+  });
+
+  const conclusion =
+    paymentIntent.allowed && paymentIntent.intent
+      ? `Đã chuẩn bị lệnh thanh toán ${paymentIntent.intent.billCode} cho ${paymentIntent.intent.merchantCanonical} số tiền ${fmtVnd(paymentIntent.intent.amountVnd)}${paymentIntent.intent.requiresPasskey ? ' (yêu cầu xác thực WebAuthn Passkey)' : ''}.`
+      : `Lệnh thanh toán cho "${merchantCanonical}" bị chặn (${paymentIntent.blockCode}): ${paymentIntent.blockReason}`;
+
+  return {
+    mode: 'payment_intent',
+    turnId: params.turnId,
+    conclusion,
+    narrative: conclusion,
+    model: 'FinWeave Agent Spend Envelope (5-Layer Policy + VietQR)',
+    piiRedaction: { redactedCount: params.pii.redactedCount, redactedTypes: params.pii.redactedTypes },
+    outputVerified: true,
+    paymentIntent,
+    reasoningSteps: [
+      {
+        stepNo: 1,
+        toolName: 'forecast_financial_radar',
+        title: 'Xác minh hóa đơn sắp đến hạn',
+        thought: 'Đối chiếu số tiền hóa đơn dự kiến và kiểm tra bất thường > 20%.',
+        inputSummary: merchantCanonical,
+        outputSummary: fmtVnd(amountVnd),
+        status: 'done',
+      },
+      {
+        stepNo: 2,
+        toolName: 'prepare_bill_or_checkout',
+        title: 'Kiểm tra 5 lớp Policy & Cấp One-Time Token + VietQR',
+        thought: 'Áp dụng Kill-Switch, Anti-P2P Whitelist, Monthly Cap, Price-Drop Guard & Passkey Step-Up.',
+        inputSummary: `${merchantCanonical} · ${fmtVnd(amountVnd)}`,
+        outputSummary: paymentIntent.allowed && paymentIntent.intent ? paymentIntent.intent.billCode : `BLOCKED: ${paymentIntent.blockCode}`,
+        status: 'done',
+      },
+    ],
+    thinkingMeta: { mode: 'deterministic_cot', budgetTokens: 0 },
+    toolsUsed: ['forecast_financial_radar', 'prepare_bill_or_checkout'],
+    toolCalls: [],
+    suggestedFollowUps: [
+      'Dự báo dòng tiền, ngày cháy túi và hóa đơn sắp đến hạn',
+      'Thử chuyển khoản P2P cho Nguyen Van B 300k bằng Ví Ủy Quyền AI',
+    ],
+  };
+}
+
+function buildForecastRadarResponseFe(params: {
+  turnId: string;
+  question: string;
+  store: Store;
+  pii: { redactedCount: number; redactedTypes: string[] };
+}): AiAgentResponse {
+  const forecastRadar = computeStoreForecastRadar(params.store);
+  const firstBill = forecastRadar.recurringBills.upcoming30d[0];
+  const firstCreep = forecastRadar.recurringBills.priceCreepAlerts[0];
+  const firstRepurchase = forecastRadar.repurchaseAlerts[0];
+  const conclusion = `Radar 7 Mô hình Dự báo: Safe-to-Spend ${fmtVnd(forecastRadar.cashflowForecast.safeToSpendVnd)} · Runway ${forecastRadar.runway.runwayDays} ngày (${forecastRadar.runway.zeroBalanceDate}) · ${forecastRadar.recurringBills.upcoming30d.length} hóa đơn sắp đến hạn.`;
+  const narrative = [
+    conclusion,
+    firstBill ? `• Hóa đơn tới hạn: ${firstBill.merchant} ~${fmtVnd(firstBill.expectedAmountVnd)} (còn ${firstBill.daysUntilDue} ngày).` : null,
+    firstCreep ? `• Cảnh báo tăng phí: ${firstCreep.merchant} tăng +${firstCreep.increasePct}% (${fmtVnd(firstCreep.previousMedianVnd)} → ${fmtVnd(firstCreep.latestAmountVnd)}).` : null,
+    firstRepurchase ? `• Chu kỳ mua lại: ${firstRepurchase.itemName} dự kiến hết sau ${firstRepurchase.daysUntilDepletion} ngày.` : null,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return {
+    mode: 'forecast_radar',
+    turnId: params.turnId,
+    conclusion,
+    narrative,
+    model: 'FinWeave 7-Model Proactive Forecasting Radar',
+    piiRedaction: { redactedCount: params.pii.redactedCount, redactedTypes: params.pii.redactedTypes },
+    outputVerified: true,
+    forecastRadar,
+    reasoningSteps: [
+      {
+        stepNo: 1,
+        toolName: 'forecast_financial_radar',
+        title: 'Chạy Radar 7 Mô hình Dự báo (P10/P50/P90, Runway, Mua lại, Mùa vụ)',
+        thought: 'Kết hợp Monte Carlo dòng tiền, hóa đơn lặp 30 ngày, chu kỳ receipt_line_items & Wishlist.',
+        inputSummary: `Khả dụng ${fmtVnd(forecastRadar.runway.availableCashVnd)}`,
+        outputSummary: `Runway ${forecastRadar.runway.runwayDays} ngày · ${forecastRadar.repurchaseAlerts.length} nhắc mua lại`,
+        status: 'done',
+      },
+    ],
+    thinkingMeta: { mode: 'deterministic_cot', budgetTokens: 0 },
+    toolsUsed: ['forecast_financial_radar'],
+    toolCalls: [],
+    suggestedFollowUps: [
+      'Thanh toán hóa đơn điện EVN sắp đến hạn bằng Ví Ủy Quyền AI',
+      'Tìm giúp mình tai nghe chống ồn khoảng 4 triệu đáng mua nhất?',
+    ],
+  };
+}
+
+export { settleLocalPaymentIntent };
 
 const WISHLIST_STORAGE_KEY = 'finweave.wishlist.v1';
 
