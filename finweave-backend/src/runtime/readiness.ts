@@ -1,10 +1,13 @@
 import type { Pool } from 'pg';
 import type { Config } from './config.ts';
+// fw_ai_sql (migration 018) is a NOLOGIN, NOINHERIT role with no standing privileges: the user runtime only
+// SET LOCAL ROLEs into it to run AI-generated SQL against per-transaction temp views, so it widens nothing.
+const allowedSubRoles=(profile:Config['profile'])=>profile==='user'?['fw_ai_sql']:[];
 export async function readiness(pool:Pool,config:Config) {
   const role=(await pool.query(`SELECT r.rolsuper,r.rolbypassrls,r.rolcreaterole,r.rolcreatedb,r.rolreplication,
     pg_has_role(current_user,$1,'member') AS member,
-    EXISTS(SELECT 1 FROM pg_roles x WHERE x.rolname<>$1 AND x.rolname<>current_user AND pg_has_role(current_user,x.oid,'member')) AS combined
-    FROM pg_roles r WHERE r.rolname=current_user`,['fw_runtime_'+config.profile])).rows[0];
+    EXISTS(SELECT 1 FROM pg_roles x WHERE x.rolname<>$1 AND x.rolname<>current_user AND x.rolname<>ALL($2::text[]) AND pg_has_role(current_user,x.oid,'member')) AS combined
+    FROM pg_roles r WHERE r.rolname=current_user`,['fw_runtime_'+config.profile,allowedSubRoles(config.profile)])).rows[0];
   if(!role?.member)throw Error('PROCESS_DB_CAPABILITY_MISMATCH');
   if(role.combined||role.rolsuper||role.rolbypassrls||role.rolcreaterole||role.rolcreatedb||role.rolreplication)throw Error('PROCESS_DB_CAPABILITY_MISMATCH');
   const state=(await pool.query('SELECT * FROM fw_control.read_state()')).rows[0];

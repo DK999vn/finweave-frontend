@@ -510,19 +510,35 @@ export function simulatePurchaseDecision(
 /**
  * Extracts an explicit VND budget ceiling from queries/step edits like "dưới 2,5 triệu", "tối đa 4tr", "< 900k".
  */
-export function extractBudgetCapVnd(text: string): number | null {
+const UNIT_MULTIPLIER = (unit: string): number =>
+  unit === 'ty' || unit === 'ti' ? 1_000_000_000 : unit === 'trieu' || unit === 'tr' || unit === 'cu' ? 1_000_000 : 1_000;
+
+/**
+ * Budget cap from a shopping question. Accepts "dưới 3 triệu", "tầm 800k", bare "3 triệu", "1tr5",
+ * "2,5 triệu" and "12.000.000đ". With strict=true only keyword-led amounts ("dưới/khoảng/tầm …") count.
+ */
+export function extractBudgetCapVnd(text: string, opts: { strict?: boolean } = {}): number | null {
   const f = foldText(text);
-  const m = f.match(
-    /(?:duoi|toi\s*da|khoang|tam|ngan\s*sach|chi\s*tim|gia|<|<=)\s*(\d+(?:[.,]\d+)?)\s*(ty|ti|trieu|tr|k|nghin|ngan)\b/i,
-  );
-  if (m) {
-    const num = Number(m[1].replace(',', '.'));
+  const keyword = '(?:duoi|toi\\s*da|khoang|tam|ngan\\s*sach|chi\\s*tim|gia|<|<=)\\s*';
+  const unitRe = '(\\d+(?:[.,]\\d+)?)\\s*(ty|ti|trieu|tr|cu|k|nghin|ngan)(\\d)?\\b';
+  const pick = (m: RegExpMatchArray | null): number | null => {
+    if (!m) return null;
+    let num = Number(m[1].replace(',', '.'));
+    if (m[3] && (m[2] === 'tr' || m[2] === 'trieu' || m[2] === 'cu')) num += Number(m[3]) / 10; // 1tr5 = 1.5 triệu
     if (!Number.isFinite(num) || num <= 0) return null;
-    const unit = m[2].toLowerCase();
-    const mul = unit === 'ty' || unit === 'ti' ? 1_000_000_000 : unit === 'trieu' || unit === 'tr' ? 1_000_000 : 1_000;
-    return Math.round(num * mul);
+    return Math.round(num * UNIT_MULTIPLIER(m[2].toLowerCase()));
+  };
+  const keyed = pick(f.match(new RegExp(keyword + unitRe, 'i')));
+  if (keyed) return keyed;
+  const plainKeyed = f.match(/(?:duoi|toi\s*da|khoang|tam|<)\s*(\d{1,3}(?:[.,]\d{3})+)/i);
+  if (plainKeyed) {
+    const val = Number(plainKeyed[1].replace(/[.,]/g, ''));
+    if (Number.isFinite(val) && val > 0) return val;
   }
-  const plainVnd = f.match(/(?:duoi|toi\s*da|khoang|<)\s*(\d{1,3}(?:[.,]\d{3})+)/i);
+  if (opts.strict) return null;
+  const bare = pick(f.match(new RegExp(unitRe, 'i')));
+  if (bare) return bare;
+  const plainVnd = f.match(/(\d{1,3}(?:[.,]\d{3}){2,})\s*(?:d|vnd|dong)?\b/i);
   if (plainVnd) {
     const val = Number(plainVnd[1].replace(/[.,]/g, ''));
     return Number.isFinite(val) && val > 0 ? val : null;
@@ -862,39 +878,42 @@ export function buildCuratedShoppingCatalog(
       ? budgetCapVnd
       : extractBudgetCapVnd(query) ?? 2_000_000;
     const encodedKw = encodeURIComponent(cleanedSubject);
+    const fmt = (n: number) => `${new Intl.NumberFormat('vi-VN').format(Math.round(n))} ₫`;
+    const estimateNote = 'Đây là khoảng giá tham khảo theo ngân sách bạn nêu, chưa phải một sản phẩm cụ thể — mở link để xem hàng thật.';
+    const tierPrice = (k: number) => Math.max(50_000, Math.round((anchorPrice * k) / 1000) * 1000);
     pool = [
       {
         id: 'dyn-balanced',
-        title: `${cleanedSubject} — Phiên bản Cân bằng Chính hãng`,
+        title: `${cleanedSubject} · tầm ${fmt(tierPrice(0.9))}`,
         category: 'Mua sắm',
-        merchantName: 'Tiki Trading / Mall Chính hãng',
-        priceVnd: Math.max(50_000, Math.round(anchorPrice * 0.9)),
+        merchantName: 'Tìm trên Tiki',
+        priceVnd: tierPrice(0.9),
         sourceUrl: `https://tiki.vn/search?q=${encodedKw}`,
-        pros: ['Cân bằng hiệu năng & chi phí, áp được mã giảm MoMo', 'Đang thấp hơn mức trần ngân sách ~10%'],
-        cons: ['Cần kiểm tra đánh giá người mua thực tế trước khi chốt'],
-        priceHistory90d: [Math.round(anchorPrice * 1.05), Math.round(anchorPrice * 0.98), Math.max(50_000, Math.round(anchorPrice * 0.9))],
+        pros: ['Thấp hơn trần ngân sách khoảng 10%'],
+        cons: [estimateNote],
+        priceHistory90d: [tierPrice(0.9)],
       },
       {
         id: 'dyn-value',
-        title: `${cleanedSubject} — Phiên bản Tiết kiệm (Value)`,
+        title: `${cleanedSubject} · tầm ${fmt(tierPrice(0.65))}`,
         category: 'Mua sắm',
-        merchantName: 'Shopee Mall Chính hãng',
-        priceVnd: Math.max(50_000, Math.round(anchorPrice * 0.65)),
+        merchantName: 'Tìm trên Shopee',
+        priceVnd: tierPrice(0.65),
         sourceUrl: `https://shopee.vn/search?keyword=${encodedKw}`,
-        pros: ['Tiết kiệm ~35% so với ngân sách tối đa, giữ an toàn Safe-to-Spend', 'Gần như không làm chậm tiến độ mục tiêu Plan & Aim'],
-        cons: ['Ít tính năng phụ nâng cao hơn bản cao cấp'],
-        priceHistory90d: [Math.round(anchorPrice * 0.78), Math.round(anchorPrice * 0.72), Math.max(50_000, Math.round(anchorPrice * 0.65))],
+        pros: ['Tiết kiệm khoảng 35% so với ngân sách, giữ an toàn Safe-to-Spend'],
+        cons: [estimateNote],
+        priceHistory90d: [tierPrice(0.65)],
       },
       {
         id: 'dyn-pro',
-        title: `${cleanedSubject} — Phiên bản Cao cấp (Pro)`,
+        title: `${cleanedSubject} · tầm ${fmt(tierPrice(1.15))}`,
         category: 'Mua sắm',
-        merchantName: 'Đại lý Ủy quyền Chính hãng',
-        priceVnd: Math.max(50_000, Math.round(anchorPrice * 1.15)),
-        sourceUrl: `https://www.thegioididong.com/tim-kiem?key=${encodedKw}`,
-        pros: ['Thông số & bảo hành chính hãng dài nhất phân khúc'],
-        cons: ['Giá nhỉnh hơn ngân sách ~15% — nên cân nhắc trả góp 0% không phí hoặc đợi sale'],
-        priceHistory90d: [Math.round(anchorPrice * 1.05), Math.round(anchorPrice * 1.08), Math.max(50_000, Math.round(anchorPrice * 1.15))],
+        merchantName: 'Tìm trên Google Shopping',
+        priceVnd: tierPrice(1.15),
+        sourceUrl: `https://www.google.com/search?tbm=shop&q=${encodedKw}`,
+        pros: ['Phân khúc cao hơn, thường bảo hành dài hơn'],
+        cons: ['Vượt ngân sách khoảng 15%', estimateNote],
+        priceHistory90d: [tierPrice(1.15)],
       },
     ];
   }
@@ -913,12 +932,52 @@ export function buildCuratedShoppingCatalog(
     selectedPool = pool.slice(0, 3);
   }
 
-  return selectedPool.slice(0, 3).map((item) => ({
+  return finalizeShoppingOptions(query, selectedPool, customPerks);
+}
+
+export interface GroundedProductSeed {
+  title: string;
+  priceVnd: number;
+  merchantName: string;
+  sourceUrl: string;
+  pros?: string[];
+  cons?: string[];
+}
+
+export function finalizeShoppingOptions(
+  query: string,
+  seeds: readonly RawCatalogSeed[],
+  customPerks: readonly PaymentPerkRule[] = [],
+): ShoppingProductOption[] {
+  return seeds.slice(0, 3).map((item) => ({
     ...item,
     tier: classifyPurchaseTier(item.priceVnd, `${query} ${item.title}`),
     priceSignal: analyzePriceSignal(item.priceVnd, item.priceHistory90d),
     bestPerk: pickBestPaymentPerk(item.priceVnd, item.category, customPerks),
   }));
+}
+
+/** Converts Gemini-grounded products into catalog options (no invented price history). */
+export function groundedProductsToOptions(
+  query: string,
+  products: readonly GroundedProductSeed[],
+  customPerks: readonly PaymentPerkRule[] = [],
+): ShoppingProductOption[] {
+  const seeds: RawCatalogSeed[] = products
+    .filter((p) => p.title && Number.isFinite(p.priceVnd) && p.priceVnd >= 1000 && /^https:\/\//.test(p.sourceUrl))
+    .slice(0, 3)
+    .map((p, i) => ({
+      id: `gnd-${i + 1}`,
+      title: p.title.slice(0, 140),
+      category: 'Mua sắm',
+      merchantName: (p.merchantName || new URL(p.sourceUrl).hostname).slice(0, 80),
+      priceVnd: Math.round(p.priceVnd),
+      sourceUrl: p.sourceUrl.slice(0, 400),
+      pros: (p.pros ?? []).slice(0, 2).map((x) => String(x).slice(0, 160)),
+      cons: (p.cons ?? []).slice(0, 1).map((x) => String(x).slice(0, 160)),
+      priceHistory90d: [Math.round(p.priceVnd)],
+    }));
+  return finalizeShoppingOptions(query, seeds, customPerks);
 }
 
 /**

@@ -14,6 +14,8 @@ export interface AdminPagesEnv {
   ALLOWED_ORIGIN?: string;
   UPSTREAM_OPS_BACKEND_URL?: string;
   UPSTREAM_BACKEND_URL?: string;
+  /** Shared with the Ops backend's FW_EDGE_SHARED_SECRET so it can trust X-FW-Client-IP. */
+  EDGE_SHARED_SECRET?: string;
   ASSETS: { fetch(request: Request): Promise<Response> };
 }
 
@@ -110,9 +112,17 @@ export default {
       }
 
       const targetUrl = new URL(url.pathname + url.search, upstream);
+      const proxyHeaders = new Headers(request.headers);
+      proxyHeaders.delete('X-FW-Client-IP');
+      proxyHeaders.delete('X-FW-Edge-Auth');
+      const visitorIp = request.headers.get('CF-Connecting-IP');
+      if (env.EDGE_SHARED_SECRET && visitorIp) {
+        proxyHeaders.set('X-FW-Client-IP', visitorIp);
+        proxyHeaders.set('X-FW-Edge-Auth', env.EDGE_SHARED_SECRET);
+      }
       const proxyReq = new Request(targetUrl.toString(), {
         method: request.method,
-        headers: new Headers(request.headers),
+        headers: proxyHeaders,
         body: request.method === 'GET' || request.method === 'HEAD' ? undefined : request.body,
         redirect: 'manual',
         duplex: 'half',

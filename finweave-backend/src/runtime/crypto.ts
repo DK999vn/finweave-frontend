@@ -8,12 +8,12 @@ export const sha = (value: string|Buffer) => createHash('sha256').update(value).
 export const digest = (key: Buffer, purpose: string, value: string) => createHmac('sha256', key).update(purpose+'\0'+value).digest('hex');
 export const equal = (a: string, b: string) => { const x=Buffer.from(a), y=Buffer.from(b); return x.length === y.length && timingSafeEqual(x,y); };
 export function seal(key: Buffer, value: unknown, aad: string): string {
-  const nonce=randomBytes(12), c=createCipheriv('aes-256-gcm',key,nonce); c.setAAD(Buffer.from(aad));
+  const nonce=randomBytes(12), c=createCipheriv('aes-256-gcm',key,nonce,{authTagLength:16}); c.setAAD(Buffer.from(aad));
   const bytes=Buffer.concat([c.update(jcs(value),'utf8'),c.final()]);
   return Buffer.concat([nonce,c.getAuthTag(),bytes]).toString('base64url');
 }
 export function open<T>(key: Buffer, value: string, aad: string): T {
-  const b=Buffer.from(value,'base64url'), c=createDecipheriv('aes-256-gcm',key,b.subarray(0,12));
+  const b=Buffer.from(value,'base64url'), c=createDecipheriv('aes-256-gcm',key,b.subarray(0,12),{authTagLength:16});
   c.setAAD(Buffer.from(aad)); c.setAuthTag(b.subarray(12,28));
   return JSON.parse(Buffer.concat([c.update(b.subarray(28)),c.final()]).toString());
 }

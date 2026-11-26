@@ -12,10 +12,13 @@ import {fail,ApiError} from './errors.ts';
 import {parseScreenshot,parseReceiptLineItems} from './screenshot-parser.ts';
 import {recognizeScreenshot,decodeScreenshot,type OcrResult} from './screenshot-ocr.ts';
 import {bankIdentity,accountCompatible} from './screenshot-identity.ts';
+import {hasConsentPurpose} from './data-governance.ts';
 export type ScreenshotRecognizer=(bytes:Buffer)=>Promise<OcrResult>;
 export async function screenshotOperation(tx:Tx,config:Config,a:Actor,req:Envelope,recognize:ScreenshotRecognizer=recognizeScreenshot):Promise<any> {
  const w=await authorizeWorkspace(tx,a,req),i=req.input;
  if(req.operationId==='scanScreenshot'){
+  await tx.context(a.identity.id,w.id);
+  if(!(await hasConsentPurpose(tx,w.id,'ocr_receipts'))||!(await hasConsentPurpose(tx,w.id,'source_ocr')))fail('ACTION_NOT_ALLOWED');
   const account=await object(tx,w.id,'accounts',i.accountId);if(account.payload.archived)fail('ACTION_NOT_ALLOWED');
   const bytes=decodeScreenshot(i.imageBase64,i.mimeType),ocr=await recognize(bytes),id=token();
   const rows=parseScreenshot(ocr.text,{startDate:account.payload.openingDate>w.tracking_start?account.payload.openingDate:w.tracking_start,endDate:new Date(a.now+7*3600000).toISOString().slice(0,10)}).map(r=>({...r,warnings:[...r.warnings,...(ocr.warnings??[])]})),output={id,accountId:account.id,engine:ocr.engine,language:ocr.language,imageDigest:sha(bytes),rawText:ocr.text,expiresAt:new Date(a.now+86400000).toISOString(),rows};

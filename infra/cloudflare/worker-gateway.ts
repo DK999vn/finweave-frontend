@@ -23,6 +23,8 @@ export interface Env {
   APP_ENV?: string;
   ALLOWED_ORIGIN?: string;
   UPSTREAM_BACKEND_URL?: string;
+  /** Shared with the backend's FW_EDGE_SHARED_SECRET so it can trust X-FW-Client-IP. */
+  EDGE_SHARED_SECRET?: string;
   FINWEAVE_D1?: D1DatabaseLike;
 }
 
@@ -230,6 +232,14 @@ export default {
 
     const targetUrl = new URL(url.pathname + url.search, env.UPSTREAM_BACKEND_URL);
     const proxyHeaders = new Headers(request.headers);
+    // Never let a client spoof the trusted edge headers; set them only from Cloudflare's own view.
+    proxyHeaders.delete('X-FW-Client-IP');
+    proxyHeaders.delete('X-FW-Edge-Auth');
+    const visitorIp = request.headers.get('CF-Connecting-IP');
+    if (env.EDGE_SHARED_SECRET && visitorIp) {
+      proxyHeaders.set('X-FW-Client-IP', visitorIp);
+      proxyHeaders.set('X-FW-Edge-Auth', env.EDGE_SHARED_SECRET);
+    }
     const proxyReq = new Request(targetUrl.toString(), {
       method: request.method,
       headers: proxyHeaders,

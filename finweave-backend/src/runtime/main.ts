@@ -16,7 +16,7 @@ import { readiness } from './readiness.ts';
 // connection URLs or dependency messages. Supervisor sees only an opaque code.
 process.on('uncaughtException',()=>{console.error('{"safeCode":"PROCESS_CRASH"}');process.exit(1);});
 process.on('unhandledRejection',()=>{console.error('{"safeCode":"PROCESS_FAILURE"}');process.exit(1);});
-const config=await loadConfig(),pool=new Pool({connectionString:config.databaseUrl,max:config.profile==='user'?12:4,connectionTimeoutMillis:5000});
+const config=await loadConfig(),pool=new Pool({connectionString:config.databaseUrl,max:config.profile==='user'?20:4,connectionTimeoutMillis:5000});
 pool.on('error',()=>console.error('{"safeCode":"DATABASE_CONNECTION_LOST"}'));
 try {await readiness(pool,config);}catch(e){await pool.end();throw e;}
 if(config.mode==='production'&&config.profile==='market')throw Error('SYNTHETIC_MARKET_WORKER_DISABLED: real collector runs in the user service');

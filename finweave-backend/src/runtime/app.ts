@@ -4,6 +4,7 @@ import Fastify from 'fastify';
 import { Pool } from 'pg';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
+import { ipBucket } from './client-ip.ts';
 import { tmpdir } from 'node:os';
 import { hybridRetrieveMemory, indexWorkspaceMemory, searchKnowledgeBase, syncKnowledgeBaseToDb } from './ai-rag.ts';
 import {
@@ -14,6 +15,7 @@ import {
   settlePaymentIntent,
   verifyBankWebhookAuth,
   type BankWebhookPayload,
+  vnMonth,
 } from './agent-wallet.ts';
 import {
   executeRightToBeForgotten,
@@ -31,7 +33,7 @@ import type { Config } from './config.ts';
 import { parse, reply, contract, revision, validator, type Envelope } from './contracts.ts';
 
 import { Identity, sessionCookies } from './identity.ts';
-import { digest, hashPassword, open, seal } from './crypto.ts';
+import { digest, hashPassword, open, seal, token } from './crypto.ts';
 import { issueWebAuthnChallengeDb, consumeWebAuthnChallengeDb, loadPasskeys, savePasskeys, syntheticCredentialId, verifyWebAuthnRegistration, verifyWebAuthnAssertion } from './webauthn.ts';
 import { unitOfWork, safeSubquery } from './uow.ts';
 import { ApiError, fail } from './errors.ts';
@@ -294,7 +296,10 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     let lastError = 'Upstream Gemini API error';
     let lastStatus = 502;
     let allTimedOut = true;
+    const chatDeadline = Date.now() + 22_000;
     for (const model of geminiModels) {
+      const remainingMs = chatDeadline - Date.now();
+      if (remainingMs < 1500) break;
       try {
         const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
           method: 'POST',
@@ -303,7 +308,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
             contents: [{ role: 'user', parts: [{ text: prompt }] }],
             generationConfig: { temperature: 0.25, maxOutputTokens: 700 },
           }),
-          signal: AbortSignal.timeout(8000),
+          signal: AbortSignal.timeout(Math.min(8000, remainingMs)),
         });
         allTimedOut = false;
         const json: any = await r.json().catch(() => null);
@@ -363,14 +368,20 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
           }))
       : undefined;
 
-    return unitOfWork(pool, async (tx) => {
+    // Rate limit in its own short transaction: holding the counter row lock for the whole AI call
+    // would serialise every request of the same user behind the slowest Gemini response.
+    await unitOfWork(pool, async (tx) => {
       const actor = await identity.actor(tx, endpointEnvelope(true), http);
       const limited = await identity.rate(tx, 'ai-agent:' + actor.identity.id, 30, 60);
       if (limited) throw limited;
+    });
+    return unitOfWork(pool, async (tx) => {
+      const actor = await identity.actor(tx, endpointEnvelope(true), http);
       const wsId = requestedWs || (await ownedWorkspaceIds(tx, actor.identity.id))[0] || '';
       if (!wsId) fail('NOT_FOUND', 404);
       const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
       await tx.context(actor.identity.id, w.id);
+      if (!(await hasConsentPurpose(tx, w.id, 'transaction_analysis'))) fail('ACTION_NOT_ALLOWED', 403);
       const factRow = await loadWorkspaceFacts(tx, w);
       return runAiAgentOrchestrator({
         tx,
@@ -411,6 +422,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       'create_plan_and_aim',
       'manage_debts_shared_funds',
       'manage_automation_rules',
+      'configure_agent_wallet',
     ];
     if (!allowedTools.includes(toolName)) fail('VALIDATION', 400);
 
@@ -698,7 +710,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       if (!wsId) fail('NOT_FOUND', 404);
       const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
       await tx.context(actor.identity.id, w.id);
-      const curMonth = new Date(actor.now).toISOString().slice(0, 7);
+      const curMonth = vnMonth(actor.now);
       return getAgentWallet(tx, w.id, curMonth);
     });
   });
@@ -722,7 +734,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       if (!wsId) fail('NOT_FOUND', 404);
       const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
       await tx.context(actor.identity.id, w.id);
-      const curMonth = new Date(actor.now).toISOString().slice(0, 7);
+      const curMonth = vnMonth(actor.now);
       const current = await getAgentWallet(tx, w.id, curMonth);
       return saveAgentWallet(tx, {
         ...current,
@@ -796,15 +808,30 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       }
       let proofValid = false;
       if (typeof body?.passkeyProofToken === 'string' && body.passkeyProofToken.trim()) {
+        let claims: { kind: string; sub: string; exp: number; nonce?: string; intent?: string } | null = null;
         try {
-          const claims = open<{ kind: string; sub: string; exp: number }>(
+          claims = open<{ kind: string; sub: string; exp: number; nonce?: string; intent?: string }>(
             config.replayKey,
             body.passkeyProofToken.trim(),
             'ap2-step-up',
           );
-          proofValid = claims.kind === 'ap2_step_up' && claims.sub === actor.identity.id && claims.exp >= actor.now;
         } catch {
-          proofValid = false;
+          claims = null;
+        }
+        proofValid =
+          !!claims &&
+          claims.kind === 'ap2_step_up' &&
+          claims.sub === actor.identity.id &&
+          claims.exp >= actor.now &&
+          typeof claims.nonce === 'string' &&
+          (!claims.intent || claims.intent === intentToken);
+        if (proofValid) {
+          // A step-up proof authorises exactly one settlement.
+          const used = await tx.query(
+            "INSERT INTO fw_auth.nonces(principal,nonce,expires_at) VALUES($1,$2,clock_timestamp()+interval '10 minutes') ON CONFLICT DO NOTHING",
+            ['ap2:' + actor.identity.id, claims!.nonce],
+          );
+          if ((used.rowCount ?? 0) === 0) proofValid = false;
         }
       }
       const passkeyVerified = config.mode === 'production' ? proofValid : proofValid || Boolean(body?.passkeyVerified);
@@ -843,7 +870,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
       await tx.context(actor.identity.id, w.id);
       const factRow = await loadWorkspaceFacts(tx, w);
-      return getGovernanceOverview(tx, w.id, factRow.payload, new Date(actor.now).toISOString().slice(0, 7));
+      return getGovernanceOverview(tx, w.id, factRow.payload, vnMonth(actor.now));
     });
   });
   app.post('/v2/privacy/consents', async (http) => {
@@ -887,7 +914,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
         tier: body?.tier,
         expiresInDays: body?.expiresInDays,
         revoke: body?.revoke,
-        curMonth: new Date(actor.now).toISOString().slice(0, 7),
+        curMonth: vnMonth(actor.now),
       });
     });
   });
@@ -927,7 +954,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
         tx,
         w.id,
         actor.identity.id,
-        new Date(actor.now).toISOString().slice(0, 7),
+        vnMonth(actor.now),
       );
     });
   });
@@ -1107,8 +1134,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     const body = (http.body ?? {}) as Record<string, unknown>;
     const delivery = await unitOfWork(pool, async tx => {
       const recovery = await identity.control(tx);
-      const prefix = http.ip.includes('.') ? http.ip.split('.').slice(0, 3).join('.') : http.ip.split(':').slice(0, 4).join(':');
-      const limited = await identity.rate(tx, 'ip:' + prefix, 30);
+      const limited = await identity.rate(tx, 'ip:' + ipBucket(http), 30);
       if (limited) throw limited;
       const pending = await consumeWebAuthnChallengeDb(tx, body.challengeId, 'authenticate');
       if (pending.synthetic || !pending.subjectId) fail('CHALLENGE_INVALID', 401);
@@ -1168,9 +1194,10 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       const newSignCount = verifyWebAuthnAssertion(body, pending.challenge, config.origin, target);
       const updated = records.map((r, i) => (i === idx ? { ...r, signCount: newSignCount } : r));
       await savePasskeys(tx, runtimeStateDir, config.replayKey, config.pepper, config.profile, actor.identity.id, actor.identity.epoch, updated);
+      const boundIntent = typeof body.intentToken === 'string' && /^fw_pi_[0-9a-f]{32}$/.test(body.intentToken) ? body.intentToken : undefined;
       const passkeyProofToken = seal(
         config.replayKey,
-        { kind: 'ap2_step_up', sub: actor.identity.id, exp: actor.now + 300_000 },
+        { kind: 'ap2_step_up', sub: actor.identity.id, exp: actor.now + 300_000, nonce: token(), ...(boundIntent ? { intent: boundIntent } : {}) },
         'ap2-step-up',
       );
       return { verified: true, passkeyProofToken };
@@ -1183,29 +1210,26 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     if (!sandboxAllowed) fail('FORBIDDEN', 403);
     const result = await unitOfWork(pool, async (tx) => {
       const recovery = await identity.control(tx);
-      const prefix = http.ip.includes('.') ? http.ip.split('.').slice(0, 3).join('.') : http.ip.split(':').slice(0, 4).join(':');
-      const limited = await identity.rate(tx, 'demo-sandbox:' + prefix, 20, 300);
+      const limited = await identity.rate(tx, 'demo-sandbox:' + ipBucket(http), 10, 300);
       if (limited) throw limited;
       const now = await tx.now();
       const today = new Date(now + 7 * 3600000).toISOString().slice(0, 10);
       const daysAgo = (d: number) => new Date(now + 7 * 3600000 - d * 86_400_000).toISOString().slice(0, 10);
-      const demoEmail = 'momo-judge@finweave.demo';
-      await tx.lock('sandbox:' + demoEmail);
-      let ident = await tx.one(`SELECT * FROM fw_auth.identities WHERE email=$1 FOR UPDATE`, [demoEmail]);
-      if (!ident) {
-        const demoId = 'id-momo-judge-demo';
-        const demoPass = await hashPassword('FinWeaveMoMoJudge!2026');
-        await tx.query(
-          `INSERT INTO fw_auth.identities(id, email, name, password, state, epoch) VALUES ($1,$2,$3,$4,'active',0)
-           ON CONFLICT (email) DO NOTHING`,
-          [demoId, demoEmail, 'Giám khảo MoMo Sandbox', demoPass],
-        );
-        ident = await tx.one(`SELECT * FROM fw_auth.identities WHERE email=$1 FOR UPDATE`, [demoEmail]);
-      }
-      const subjectId = String(ident!.id);
+      // Every click gets its own throw-away identity and workspace, freshly seeded relative to today,
+      // so judges never share state (forget/wallet changes) and data never goes stale.
+      const globalLimited = await identity.rate(tx, 'demo-sandbox:global', 300, 3600);
+      if (globalLimited) throw globalLimited;
+      const suffix = randomUUID().replace(/-/g, '').slice(0, 16);
+      const subjectId = 'sbx-' + suffix;
+      const demoEmail = `judge-${suffix}@sandbox.finweave.demo`;
+      await tx.query(
+        `INSERT INTO fw_auth.identities(id, email, name, password, state, epoch) VALUES ($1,$2,$3,$4,'active',0)`,
+        [subjectId, demoEmail, 'Giám khảo MoMo Sandbox', await hashPassword(token() + 'Aa1!')],
+      );
+      const ident = await tx.one(`SELECT * FROM fw_auth.identities WHERE id=$1 FOR UPDATE`, [subjectId]);
       await tx.context(subjectId, null);
-      let ws = await tx.one(`SELECT * FROM fw_finance.workspaces WHERE subject_id=$1 AND NOT blocked ORDER BY id LIMIT 1`, [subjectId]);
-      const wsId = ws ? String(ws.id) : 'ws-momo-demo';
+      const ws: { id: string } | null = null;
+      const wsId = 'ws-sbx-' + suffix;
       let seeded = false;
       if (!ws) {
         const trackingStart = daysAgo(120);
@@ -1412,8 +1436,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
         }
         let delivery: Delivery | ApiError;
         if (config.profile === 'user' && ['registerIdentity', 'signIn', 'verifyIdentityChallenge', 'verifyNativeIdentityChallenge', 'requestPasswordReset', 'resetIdentityPassword', 'redeemOwnerRecoveryCode'].includes(op)) {
-          const prefix = http.ip.includes('.') ? http.ip.split('.').slice(0, 3).join('.') : http.ip.split(':').slice(0, 4).join(':');
-          const limited = await identity.rate(tx, 'ip:' + prefix, 30); if (limited) return limited;
+          const limited = await identity.rate(tx, 'ip:' + ipBucket(http), 30); if (limited) return limited;
         }
         if (opsBusiness) delivery = await opsBusinessOperation(tx, config, req, http);
         else if (config.profile === 'ops') delivery = await opsOperation(tx, config, req, http, dummy);

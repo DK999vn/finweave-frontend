@@ -3,7 +3,7 @@ import type { Pool } from 'pg';
 import { sha } from './crypto.ts';
 import { unitOfWork } from './uow.ts';
 export async function migrateRuntime(pool:Pool) {
-  const migrations=await Promise.all(['001_runtime.sql','002_auth_payload_expiry.sql','003_ops_restore_gate.sql','004_job_device_fences.sql','005_financial_engine.sql','006_async_sources.sql','007_business_workflows.sql','008_assistant_planning.sql','009_agent_runtime.sql','010_ops_services.sql','011_operations.sql','012_expired_preview_retention.sql','013_gold_profiles.sql','014_stock_instruments.sql','015_stock_profile_confirmation.sql','016_monthly_budgets.sql','017_momo_ai_core.sql'].map(async name=>{const sql=await readFile(new URL('../../database/runtime/'+name,import.meta.url),'utf8');return {id:name.slice(0,3),sql,hash:sha(sql)};}));
+  const migrations=await Promise.all(['001_runtime.sql','002_auth_payload_expiry.sql','003_ops_restore_gate.sql','004_job_device_fences.sql','005_financial_engine.sql','006_async_sources.sql','007_business_workflows.sql','008_assistant_planning.sql','009_agent_runtime.sql','010_ops_services.sql','011_operations.sql','012_expired_preview_retention.sql','013_gold_profiles.sql','014_stock_instruments.sql','015_stock_profile_confirmation.sql','016_monthly_budgets.sql','017_momo_ai_core.sql','018_security_hardening.sql'].map(async name=>{const sql=await readFile(new URL('../../database/runtime/'+name,import.meta.url),'utf8');return {id:name.slice(0,3),sql,hash:sha(sql)};}));
   return unitOfWork(pool,async tx=>{
     await tx.lock('fw-runtime-migration');
     await tx.query('CREATE SCHEMA IF NOT EXISTS fw_runtime_meta');

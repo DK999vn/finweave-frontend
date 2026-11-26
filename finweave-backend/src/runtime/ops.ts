@@ -1,3 +1,4 @@
+import { ipBucket } from './client-ip.ts';
 import type { FastifyRequest } from 'fastify';
 import type { Tx } from './uow.ts';
 import type { Config } from './config.ts';
@@ -10,7 +11,7 @@ export async function opsOperation(tx:Tx,config:Config,req:Envelope,http:Fastify
   const control=await tx.one('SELECT * FROM fw_control.read_state()'); if(control!.locked)fail('RECOVERY_FENCE',503);
   const now=await tx.now(), d=(p:string,v:string)=>digest(config.pepper,p,v);
   if(['adminSignIn','adminReauthenticate'].includes(req.operationId)) {
-    const prefix=http.ip.includes('.')?http.ip.split('.').slice(0,3).join('.'):http.ip.split(':').slice(0,4).join(':');
+    const prefix=ipBucket(http as any);
     const rate=await tx.one(`INSERT INTO fw_ops.rates(key,bucket,count) VALUES($1,$2,1) ON CONFLICT(key) DO UPDATE SET bucket=excluded.bucket,count=CASE WHEN fw_ops.rates.bucket=excluded.bucket THEN fw_ops.rates.count+1 ELSE 1 END RETURNING count`,[d('ip',prefix),Math.floor(now/900000)]);
     if(rate!.count>20)return new ApiError('RATE_LIMITED',429);
   }

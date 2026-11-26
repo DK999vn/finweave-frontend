@@ -31,11 +31,11 @@ async function inventoryClient(client:{query:Pool['query']}) {
   }return out;
 }
 function encrypt(key:Buffer,bytes:Buffer,aad:string) {
-  const nonce=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,nonce);cipher.setAAD(Buffer.from(aad));
+  const nonce=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,nonce,{authTagLength:16});cipher.setAAD(Buffer.from(aad));
   const content=Buffer.concat([cipher.update(bytes),cipher.final()]);return Buffer.concat([nonce,cipher.getAuthTag(),content]);
 }
 function decrypt(key:Buffer,bytes:Buffer,aad:string) {
-  const cipher=createDecipheriv('aes-256-gcm',key,bytes.subarray(0,12));cipher.setAAD(Buffer.from(aad));cipher.setAuthTag(bytes.subarray(12,28));
+  const cipher=createDecipheriv('aes-256-gcm',key,bytes.subarray(0,12),{authTagLength:16});cipher.setAAD(Buffer.from(aad));cipher.setAuthTag(bytes.subarray(12,28));
   return Buffer.concat([cipher.update(bytes.subarray(28)),cipher.final()]);
 }
 export async function backupSynthetic(pool:Pool,url:string,scratchRoot:string,destination:string,capsulePublicPem:string,runtimeKeys:Record<string,string>):Promise<BackupReceipt> {

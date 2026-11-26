@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { getAgentWallet, saveAgentWallet, type AgentWalletConfig } from './agent-wallet.ts';
+import { vnMonth, getAgentWallet, saveAgentWallet, type AgentWalletConfig } from './agent-wallet.ts';
 import { token } from './crypto.ts';
 import {
   DEFAULT_MERCHANT_ALIASES,
@@ -165,7 +165,7 @@ function sealAuditSummary(plaintext: string, workspaceId: string): string {
 export function encryptSensitiveField(plaintext: string, aad: string, keyOverride?: string): string {
   const key = resolveAes256Key(keyOverride);
   const nonce = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', key, nonce);
+  const cipher = createCipheriv('aes-256-gcm', key, nonce, { authTagLength: 16 });
   cipher.setAAD(Buffer.from(aad, 'utf8'));
   const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
   return `aes256gcm:${Buffer.concat([nonce, cipher.getAuthTag(), encrypted]).toString('base64url')}`;
@@ -177,7 +177,7 @@ export function decryptSensitiveField(ciphertext: string, aad: string, keyOverri
   const key = resolveAes256Key(keyOverride);
   const buf = Buffer.from(clean.slice('aes256gcm:'.length), 'base64url');
   if (buf.length < 29) throw new Error('CIPHERTEXT_CORRUPTED');
-  const decipher = createDecipheriv('aes-256-gcm', key, buf.subarray(0, 12));
+  const decipher = createDecipheriv('aes-256-gcm', key, buf.subarray(0, 12), { authTagLength: 16 });
   decipher.setAAD(Buffer.from(aad, 'utf8'));
   decipher.setAuthTag(buf.subarray(12, 28));
   return Buffer.concat([decipher.update(buf.subarray(28)), decipher.final()]).toString('utf8');
@@ -235,7 +235,7 @@ export async function hasConsentPurpose(
         }
         return purposes.includes(purpose);
       },
-      true,
+      false, // fail closed: a failed consent lookup never authorises processing
     );
   }
   const mem = MEM_CONSENTS.get(workspaceId);
@@ -247,7 +247,7 @@ export async function getGovernanceOverview(
   tx: Tx | null,
   workspaceId: string,
   factsPayload: any,
-  curMonth = '2026-11',
+  curMonth = vnMonth(),
 ): Promise<DataGovernanceOverview> {
   const mapped = mapFactsEventsToHygiene(factsPayload);
   let learnedAliases: MerchantAliasRule[] = [];
@@ -465,7 +465,7 @@ export async function updateAiPermissionTier(
   const days = Math.max(1, Math.min(365, opts.expiresInDays ?? 30));
   const expiresAt = tier === 'read_only' ? null : new Date(Date.now() + days * 86_400_000).toISOString();
 
-  const wallet = await getAgentWallet(tx, workspaceId, opts.curMonth || '2026-11');
+  const wallet = await getAgentWallet(tx, workspaceId, opts.curMonth || vnMonth());
   await saveAgentWallet(tx, { ...wallet, paused: walletPaused });
 
   if (tx) {
@@ -548,7 +548,7 @@ export async function executeRightToBeForgotten(
   tx: Tx | null,
   workspaceId: string,
   actorId: string,
-  curMonth = '2026-11',
+  curMonth = vnMonth(),
 ): Promise<{
   forgotten: boolean;
   deletedMemoryChunks: number;
@@ -568,7 +568,21 @@ export async function executeRightToBeForgotten(
       [workspaceId],
     );
     revokedConsents = revRes.rowCount ?? 0;
-    const forgetSummary = 'Right to be Forgotten: Xóa toàn bộ vector ký ức, thu hồi đồng thuận & khóa Ví AI';
+    // AI-derived personal data goes too; the ledger and its receipt lines stay because they are the
+    // user's own financial records (export them first from /privacy-center if needed).
+    await tx.query(`DELETE FROM fw_commerce.merchant_aliases WHERE workspace_id = $1 AND learned_from_user = true`, [workspaceId]);
+    await tx.query(`DELETE FROM fw_commerce.wishlist_price_history WHERE workspace_id = $1`, [workspaceId]);
+    await tx.query(`DELETE FROM fw_commerce.shopping_watchlist WHERE workspace_id = $1`, [workspaceId]);
+    await tx.query(
+      `UPDATE fw_commerce.payment_intents SET status = 'cancelled' WHERE workspace_id = $1 AND status IN ('pending', 'authorized')`,
+      [workspaceId],
+    );
+    await tx.query(
+      `UPDATE fw_ai.ai_audit_trail SET before_snapshot = '{}'::jsonb, after_snapshot = '{}'::jsonb, summary = '[đã xóa theo yêu cầu]'
+       WHERE workspace_id = $1`,
+      [workspaceId],
+    );
+    const forgetSummary = 'Right to be Forgotten: Xóa vector ký ức, quy tắc tự học, wishlist, ảnh chụp nhật ký AI; hủy lệnh chờ; thu hồi đồng thuận & khóa Ví AI';
     await tx.query(
       `INSERT INTO fw_ai.ai_audit_trail(workspace_id, id, actor_id, action_type, summary)
        VALUES ($1,$2,$3,'right_to_be_forgotten',$4)`,

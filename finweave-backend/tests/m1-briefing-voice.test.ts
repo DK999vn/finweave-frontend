@@ -45,7 +45,8 @@ test('M1 Unit: computeProactiveBriefing calculates Safe-to-Spend, Runway, Price 
   assert(b.priceCreepAlerts[0].increasePct >= 20);
 
   // Safe-to-Spend deducts 30d bills (865k + VNPT 220k = 1,085,000) + goal 10,000,000
-  assert.equal(b.safeToSpendVnd, 75_345_000 - b.upcomingBills30dTotalVnd - 10_000_000);
+  assert(b.emergencyReserveVnd > 0, 'Safe-to-Spend keeps an emergency fund aside');
+  assert.equal(b.safeToSpendVnd, Math.max(0, 75_345_000 - b.upcomingBills30dTotalVnd - 10_000_000 - b.emergencyReserveVnd));
   assert(b.weightedDailyBurnVnd > 0);
   assert.equal(b.runwayDays, Math.floor(b.availableCashVnd / b.weightedDailyBurnVnd));
   assert.equal(b.weeklyRecap.thisWeekExpenseVnd, 265_000 + 320_000);

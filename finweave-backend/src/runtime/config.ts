@@ -3,7 +3,7 @@ export type Profile = 'user'|'ops'|'ingestion'|'market'|'forecast'|'agent'|'rete
 export type RuntimeMode = 'synthetic-local'|'production';
 export interface Config { profile: Profile; mode?: RuntimeMode; databaseUrl: string; opsBusinessDatabaseUrl?:string; origin: string; pepper: Buffer; replayKey: Buffer; factorKey?:Buffer; recoveryEpoch:number; local: boolean; }
 export async function loadConfig(): Promise<Config> {
-  const allowedEnv=['FW_PROFILE','FW_MODE','FW_SECRET_FILE','FW_MODEL_MANIFEST','FW_BIND_HOST','FW_CORS_ORIGIN','FW_BANK_WEBHOOK_SECRET','FW_DATA_ENCRYPTION_KEY','FW_ENABLE_DEMO_SANDBOX'];
+  const allowedEnv=['FW_PROFILE','FW_MODE','FW_SECRET_FILE','FW_MODEL_MANIFEST','FW_BIND_HOST','FW_CORS_ORIGIN','FW_BANK_WEBHOOK_SECRET','FW_DATA_ENCRYPTION_KEY','FW_ENABLE_DEMO_SANDBOX','FW_VIETQR_BANK_BIN','FW_VIETQR_ACCOUNT_NO','FW_EDGE_SHARED_SECRET'];
   if(Object.keys(process.env).some(k=>k.startsWith('FW_')&&!allowedEnv.includes(k)))throw Error('UNKNOWN_RUNTIME_ENVIRONMENT');
   const profile = process.env.FW_PROFILE as Profile;
   if (!['user','ops','ingestion','market','forecast','agent','retention'].includes(profile)) throw Error('FW_PROFILE_REQUIRED');

@@ -161,7 +161,7 @@ export function validateSafeLedgerSql(sql: string): SafeSqlValidation {
   if (/[;]|--|\/\*/.test(normalizedSql)) {
     return { valid: false, reason: 'Cấm dấu chấm phẩy hoặc SQL comment.', normalizedSql };
   }
-  const forbidden = /\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|GRANT|REVOKE|COPY|EXECUTE|CALL|DO|SET|SHOW|EXPLAIN|VACUUM|LOCK|PG_[A-Z0-9_]*|INFORMATION_SCHEMA|FW_AUTH|FW_OPS|FW_CONTROL|FW_DISPATCH|FW_ASYNC|FW_FINANCE|FW_BUSINESS|FW_COMMERCE|FW_AI|DBLINK|LO_[A-Z0-9_]*|CHR\s*\()\b/i;
+  const forbidden = /\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|GRANT|REVOKE|COPY|EXECUTE|CALL|DO|SET|SHOW|EXPLAIN|VACUUM|LOCK|PG_[A-Z0-9_]*|INFORMATION_SCHEMA|FW_AUTH|FW_OPS|FW_CONTROL|FW_DISPATCH|FW_ASYNC|FW_FINANCE|FW_BUSINESS|FW_COMMERCE|FW_AI|DBLINK|LO_[A-Z0-9_]*|CHR\s*\(|SET_CONFIG|CURRENT_SETTING|[A-Z_]*TO_XML[A-Z_]*|XMLPARSE|XPATH|QUERY_TO_[A-Z_]*|TXID_[A-Z_]*|NEXTVAL|SETVAL|CURRVAL|DBLINK_[A-Z_]*)\b/i;
   const hit = normalizedSql.match(forbidden);
   if (hit) {
     return { valid: false, reason: `Từ khóa không được phép trong truy vấn AI: ${hit[1]}`, normalizedSql };
@@ -233,7 +233,8 @@ export function extractTopicFilter(question: string): {
   if (explicitMatch) {
     const raw = explicitMatch[1].trim();
     const folded = fold(raw);
-    if (!['thang nay', 'thang truoc', 'chi tieu', 'tieu dung', 'tat ca'].includes(folded)) {
+    const timeOrGeneric = /^(?:thang|tuan|nam|ngay|nay|truoc|hom nay|hom qua|thang nay|thang truoc|tuan nay|nam nay|chi tieu|tieu dung|tat ca|danh muc)$/;
+    if (!timeOrGeneric.test(folded)) {
       return { label: raw, patterns: [raw, folded], isAllExpense: false };
     }
   }
@@ -453,6 +454,18 @@ export async function runAdHocSqlWithSelfHealing(
   }
 }
 
+const AI_SQL_VIEWS = ['ledger_transactions', 'account_balances', 'monthly_budgets', 'plan_items', 'receipt_line_items'] as const;
+
+/**
+ * Runs AI-generated or compiled ledger SQL with least privilege.
+ * 1. The safe views are materialised as session temp tables from the workspace-scoped CTEs
+ *    (still under the caller's RLS context).
+ * 2. The untrusted SELECT then runs as the privilege-less role fw_ai_sql (migration 018),
+ *    whose only reachable objects are those temp tables. Functions such as query_to_xml
+ *    therefore cannot read fw_auth or any other schema.
+ * 3. ROLLBACK TO SAVEPOINT always drops the temp tables and reverts SET LOCAL role,
+ *    search_path and statement_timeout, so nothing leaks into the rest of the request.
+ */
 export async function executeScopedLedgerSql(
   tx: Tx,
   workspaceId: string,
@@ -464,20 +477,30 @@ export async function executeScopedLedgerSql(
     throw new Error(`SQL_GUARDRAIL_REJECTED: ${validation.reason}`);
   }
   const started = performance.now();
-  const fullSql = `${LEDGER_VIEW_DDL}\n${validation.normalizedSql}`;
+  const scopedDdl = LEDGER_VIEW_DDL.replace(/\$1\b/g, "current_setting('fw.ai_ws', true)");
+  const userSql = validation.normalizedSql;
+  const paramCte = 'WITH fw_ai_param_ws AS (SELECT $1::text AS ws)';
+  const fullSql = /^WITH\s/i.test(userSql)
+    ? `${paramCte}, ${userSql.replace(/^WITH\s+/i, '')}`
+    : `${paramCte} ${userSql}`;
   await tx.query('SAVEPOINT ai_sql_ro');
   try {
     await tx.query("SET LOCAL statement_timeout = '3000ms'");
+    await tx.query("SELECT set_config('fw.ai_ws', $1, true)", [workspaceId]);
+    for (const view of AI_SQL_VIEWS) {
+      await tx.query(`CREATE TEMP TABLE ${view} ON COMMIT DROP AS ${scopedDdl}\nSELECT * FROM ${view}`);
+    }
+    await tx.query(`GRANT SELECT ON ${AI_SQL_VIEWS.join(', ')} TO fw_ai_sql`);
+    await tx.query('SET LOCAL search_path = pg_temp, pg_catalog');
+    await tx.query('SET LOCAL ROLE fw_ai_sql');
     const res = await tx.query(fullSql, [workspaceId, ...params]);
-    await tx.query('RELEASE SAVEPOINT ai_sql_ro');
     return {
       rows: res.rows ?? [],
       executionMs: Math.max(1, Math.round(performance.now() - started)),
     };
-  } catch (err) {
+  } finally {
     await tx.query('ROLLBACK TO SAVEPOINT ai_sql_ro').catch(() => {});
     await tx.query('RELEASE SAVEPOINT ai_sql_ro').catch(() => {});
-    throw err;
   }
 }
 

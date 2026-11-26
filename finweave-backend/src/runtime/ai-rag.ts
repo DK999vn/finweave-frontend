@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { sanitizePiiForLlm } from './ai-guardrails.ts';
 import { unwrapMoneyVnd } from './ai-briefing.ts';
 import { safeSubquery, type Tx } from './uow.ts';
+import { hasConsentPurpose } from './data-governance.ts';
 
 export const RAG_EMBEDDING_DIMENSIONS = 768;
 const CONCEPT_OFFSET = 640;
@@ -283,10 +284,11 @@ export async function embedText(
   if (apiKey && options.allowRemote !== false) {
     const doFetch = options.fetcher ?? fetch;
     try {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:embedContent?key=${encodeURIComponent(apiKey)}`;
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:embedContent`;
       const res = await doFetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        signal: AbortSignal.timeout(5000),
         body: JSON.stringify({
           model: `models/${model}`,
           content: { parts: [{ text: String(text ?? '').slice(0, 4000) }] },
@@ -362,6 +364,8 @@ export async function indexWorkspaceMemory(params: {
   receiptLineItems?: ReceiptLineItemInput[];
   watchlistItems?: WatchlistItemInput[];
   allowRemoteEmbedding?: boolean;
+  /** Persist chunks to fw_ai.memory_chunks (only with semantic_memory_rag consent). Default true. */
+  persist?: boolean;
 }): Promise<{ chunks: MemoryChunkRecord[]; indexedCount: number; totalPiiRedacted: number }> {
   const { tx, workspaceId, factsPayload } = params;
   const sensitiveNames = [...(params.sensitiveNames ?? [])];
@@ -568,7 +572,7 @@ export async function indexWorkspaceMemory(params: {
     });
   }
 
-  if (tx && chunks.length > 0) {
+  if (tx && params.persist !== false && chunks.length > 0) {
     for (const chunk of chunks) {
       await tx.query(
         `INSERT INTO fw_ai.memory_chunks(
@@ -634,8 +638,11 @@ export async function hybridRetrieveMemory(params: {
   sensitiveNames?: string[];
   topK?: number;
 }): Promise<RagMemorySearchResult> {
+  // Without semantic_memory_rag consent the search runs in memory only and nothing is stored.
+  const persist = params.tx ? await hasConsentPurpose(params.tx, params.workspaceId, 'semantic_memory_rag') : false;
   const indexed = await indexWorkspaceMemory({
     tx: params.tx,
+    persist,
     workspaceId: params.workspaceId,
     factsPayload: params.factsPayload,
     sensitiveNames: params.sensitiveNames,
@@ -643,10 +650,39 @@ export async function hybridRetrieveMemory(params: {
     watchlistItems: params.watchlistItems,
   });
 
-  const qEmb = await embedText(params.query);
+  // Chunks are always embedded locally (allowRemote: false), so the query must use the same vector space.
+  const qEmb = await embedText(params.query, { allowRemote: false });
   const queryConcepts = detectConcepts(params.query);
   const qFold = fold(params.query);
   const expenseOnly = /\b(?:mua|chi|tieu|ton|khoan chi|giai khat|do uong|suc khoe|an vat)\b/.test(qFold);
+
+  // Prefer pgvector cosine distance when the extension and column exist (Neon); fall back to JS cosine.
+  const pgVectorScores = new Map<string, number>();
+  if (params.tx && persist && indexed.chunks.length > 0) {
+    const tx = params.tx;
+    const rows = await safeSubquery(
+      tx,
+      'rag_pgvector_search',
+      async () => {
+        const hasVector = await tx.one(
+          `SELECT 1 AS ok FROM pg_attribute WHERE attrelid = 'fw_ai.memory_chunks'::regclass AND attname = 'embedding' AND NOT attisdropped`,
+        );
+        if (!hasVector) return [] as { id: string; score: number }[];
+        return (
+          await tx.query<{ id: string; score: number }>(
+            `SELECT id, (1 - (embedding <=> $2::vector))::float8 AS score
+             FROM fw_ai.memory_chunks
+             WHERE workspace_id = $1 AND embedding IS NOT NULL
+             ORDER BY embedding <=> $2::vector
+             LIMIT 200`,
+            [params.workspaceId, `[${qEmb.values.join(',')}]`],
+          )
+        ).rows;
+      },
+      [] as { id: string; score: number }[],
+    );
+    for (const r of rows) pgVectorScores.set(String(r.id), Number(r.score));
+  }
 
   const candidates = indexed.chunks
     .filter((c) => {
@@ -657,7 +693,7 @@ export async function hybridRetrieveMemory(params: {
       return true;
     })
     .map((c) => {
-      const vecScore = cosineSimilarity(qEmb.values, c.embedding);
+      const vecScore = pgVectorScores.get(c.id) ?? cosineSimilarity(qEmb.values, c.embedding);
       const lexScore = lexicalOverlapScore(params.query, c.contentText);
       const cConcepts = detectConcepts(c.contentText);
       const hasConceptOverlap = [...queryConcepts].some((con) => cConcepts.has(con));

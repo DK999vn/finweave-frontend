@@ -39,6 +39,9 @@ import {
 import {
   buildCuratedShoppingCatalog,
   extractBudgetCapVnd,
+  groundedProductsToOptions,
+  type GroundedProductSeed,
+  type ShoppingProductOption,
   isShoppingDecisionQuery,
   parseAgentWalletCapsFromText,
   simulatePurchaseDecision,
@@ -68,6 +71,8 @@ import {
   isBillPaymentIntentQuery,
   prepareBillOrCheckout,
   type PaymentIntentCardPayload,
+  readOnlyPaymentBlock,
+  vnMonth,
 } from './agent-wallet.ts';
 import { hasConsentPurpose, isReadOnlyAiPermission } from './data-governance.ts';
 import { classifyNeedTier, normalizeMerchantName } from './data-hygiene.ts';
@@ -81,7 +86,8 @@ export type AiToolName =
   | 'update_plan_or_goal'
   | 'create_plan_and_aim'
   | 'manage_debts_shared_funds'
-  | 'manage_automation_rules';
+  | 'manage_automation_rules'
+  | 'configure_agent_wallet';
 
 export interface ToolCallProposal {
   id: string;
@@ -705,6 +711,95 @@ export function needsWebSearch(question: string): boolean {
       q,
     ) && !hasMarketOrTickerTopic;
   return (hasMacroOrRateTopic || hasMarketOrTickerTopic) && !isPureToolWrite && !isGoalPlan && !isPersonalPortfolioOnly;
+}
+
+/**
+ * Real product search via Gemini + Google Search grounding. Returns null when no key, on timeout,
+ * or when the answer cannot be parsed into at least two priced products.
+ */
+export async function searchShoppingProductsGrounded(
+  query: string,
+  budgetCapVnd: number | null,
+  opts: { fetcher?: typeof fetch; timeoutMs?: number } = {},
+): Promise<GroundedProductSeed[] | null> {
+  const key = process.env.GEMINI_API_KEY?.trim();
+  if (!key) return null;
+  const model = process.env.GEMINI_CHAT_MODEL?.trim() || 'gemini-2.5-flash';
+  const budgetLine = budgetCapVnd ? `Ngân sách tối đa khoảng ${budgetCapVnd} VND.` : '';
+  const prompt =
+    `Dùng Google Search tìm đúng 3 sản phẩm đang được bán tại Việt Nam phù hợp yêu cầu: "${query.slice(0, 300)}". ${budgetLine}\n` +
+    'Chỉ trả về DUY NHẤT một mảng JSON, không markdown, dạng ' +
+    '[{"title":"...","priceVnd":12345000,"merchantName":"...","url":"https://...","pros":["...","..."],"cons":["..."]}]. ' +
+    'priceVnd là giá niêm yết hiện tại (số nguyên VND), url là trang sản phẩm thật bạn vừa tìm thấy. Không bịa sản phẩm.';
+  try {
+    const res = await (opts.fetcher ?? fetch)(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          tools: [{ google_search: {} }],
+          generationConfig: { temperature: 0.1, maxOutputTokens: 900 },
+        }),
+        signal: AbortSignal.timeout(opts.timeoutMs ?? 9000),
+      },
+    );
+    if (!res.ok) return null;
+    const json: any = await res.json();
+    const candidate = json?.candidates?.[0];
+    const text = (candidate?.content?.parts ?? []).map((p: any) => p?.text ?? '').join('\n');
+    const start = text.indexOf('[');
+    const end = text.lastIndexOf(']');
+    if (start < 0 || end <= start) return null;
+    const parsed = JSON.parse(text.slice(start, end + 1));
+    if (!Array.isArray(parsed)) return null;
+    const groundingUrls: string[] = (candidate?.groundingMetadata?.groundingChunks ?? [])
+      .map((c: any) => String(c?.web?.uri ?? ''))
+      .filter((u: string) => /^https:\/\//.test(u));
+    const items: GroundedProductSeed[] = parsed
+      .map((p: any, i: number) => ({
+        title: String(p?.title ?? '').trim(),
+        priceVnd: Math.round(Number(String(p?.priceVnd ?? '').toString().replace(/[^0-9]/g, ''))),
+        merchantName: String(p?.merchantName ?? '').trim(),
+        sourceUrl: /^https:\/\//.test(String(p?.url ?? '')) ? String(p.url) : groundingUrls[i] ?? '',
+        pros: Array.isArray(p?.pros) ? p.pros.map(String) : [],
+        cons: Array.isArray(p?.cons) ? p.cons.map(String) : [],
+      }))
+      .filter((p: GroundedProductSeed) => p.title && p.priceVnd >= 1000 && p.sourceUrl);
+    return items.length >= 2 ? items.slice(0, 3) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Grounded products when Gemini is available, otherwise the curated catalogue / honest price-range fallback. */
+export async function resolveShoppingOptions(
+  query: string,
+  budgetCapVnd: number | null,
+  perks: readonly PaymentPerkRule[],
+  allowGemini = true,
+): Promise<{ products: ShoppingProductOption[]; grounded: boolean }> {
+  if (allowGemini) {
+    const grounded = await searchShoppingProductsGrounded(query, budgetCapVnd);
+    if (grounded) {
+      const products = groundedProductsToOptions(query, grounded, perks);
+      if (products.length >= 2) return { products, grounded: true };
+    }
+  }
+  return { products: buildCuratedShoppingCatalog(query, budgetCapVnd, perks), grounded: false };
+}
+
+/** "tháng này tốn bao nhiêu cà phê rồi tư vấn mua máy pha cà phê 3 triệu" -> [spending clause, shopping clause]. */
+export function splitSpendingAndShopping(question: string): { spending: string; shopping: string } | null {
+  const parts = question.split(/\s*(?:,\s*)?(?:rồi|roi|sau đó|sau do|và|va|;)\s+(?=(?:tư vấn|tu van|gợi ý|goi y|có nên|co nen|nên|nen|mua|tìm|tim))/i);
+  if (parts.length < 2) return null;
+  const [spending, ...rest] = parts;
+  const f = fold(spending);
+  if (!/\b(?:ton|tieu|chi|het|bao nhieu tien)\b/.test(f)) return null;
+  const shopping = rest.join(' ').trim();
+  if (!isShoppingDecisionQuery(shopping)) return null;
+  return { spending: spending.trim(), shopping };
 }
 
 async function callGeminiWithWebSearch(params: {
@@ -1429,7 +1524,11 @@ export async function runGeminiReActLoop(params: {
         'Với thao tác tạo/sửa/xóa dữ liệu, dùng `propose_ledger_action` để người dùng xem trước và xác nhận nhằm giữ nguyên tính bất biến của sổ cái.'
       : 'Bạn là FinWeave AI Agent (tiếng Việt). Khi trả lời, dùng thẻ `<thinking>...</thinking>` cho các bước suy luận ngắn gọn và `<answer>...</answer>` cho kết luận cuối rõ ràng. Với thao tác ghi dữ liệu, gọi `propose_ledger_action` để chờ xác nhận.';
 
+  // Whole-loop budget stays below Fastify's 30 s requestTimeout so the DB transaction is never orphaned.
+  const reactDeadline = Date.now() + 20_000;
   for (let round = 0; round < MAX_REACT_STEPS; round++) {
+    const remainingMs = reactDeadline - Date.now();
+    if (remainingMs < 1500) break;
     let json: any;
     try {
       const generationConfig: Record<string, unknown> = {
@@ -1450,7 +1549,7 @@ export async function runGeminiReActLoop(params: {
             tools: [{ functionDeclarations: REACT_TOOL_DECLARATIONS }],
             generationConfig,
           }),
-          signal: AbortSignal.timeout(10000),
+          signal: AbortSignal.timeout(Math.min(10000, remainingMs)),
         },
       );
       if (!res.ok) return null;
@@ -1666,7 +1765,7 @@ export async function runGeminiReActLoop(params: {
         const subQ = String(args.query ?? params.question);
         const cap = Number(args.budgetCapVnd) > 0 ? Number(args.budgetCapVnd) : extractBudgetCapVnd(subQ);
         const perks = await loadWorkspacePaymentPerks(params.tx ?? null, params.workspaceId);
-        const products = buildCuratedShoppingCatalog(subQ, cap, perks);
+        const products = (await resolveShoppingOptions(subQ, cap, perks)).products;
         const picked = products[0];
         const simulation = simulatePurchaseDecision(params.factsPayload, picked, { clockIso: params.clockIso, perks });
         shoppingDecision = {
@@ -1726,7 +1825,8 @@ export async function runGeminiReActLoop(params: {
         const curPrice = Math.max(1000, Math.round(Number(args.currentPriceVnd ?? 0)));
         const tgtPrice = Number(args.targetPriceVnd) > 0 ? Math.round(Number(args.targetPriceVnd)) : Math.round(curPrice * 0.9);
         let saved = false;
-        if (params.tx && wlTitle && curPrice > 0) {
+        const wishlistReadOnly = params.tx ? await isReadOnlyAiPermission(params.tx, params.workspaceId) : false;
+        if (params.tx && wlTitle && curPrice > 0 && !wishlistReadOnly) {
           saved = await safeSubquery(
             params.tx,
             'react_wishlist',
@@ -1834,15 +1934,19 @@ export async function runGeminiReActLoop(params: {
           repurchaseCount: radar.repurchaseAlerts.length,
         };
       } else if (name === 'prepare_bill_or_checkout') {
-        const merchantCanonical = String(args.merchantCanonical ?? 'EVN Điện lực');
-        const amountVnd = Number(args.amountVnd ?? 865_000);
-        const pi = await prepareBillOrCheckout({
-          tx: params.tx,
-          workspaceId: params.workspaceId,
-          merchantCanonical,
-          amountVnd,
-          category: typeof args.category === 'string' ? args.category : 'Hóa đơn',
-        });
+        const merchantCanonical = String(args.merchantCanonical ?? 'EVN Điện lực').slice(0, 120);
+        const rawAmount = Math.round(Number(args.amountVnd ?? 865_000));
+        const amountVnd = Number.isFinite(rawAmount) && rawAmount > 0 ? rawAmount : 865_000;
+        const readOnly = params.tx ? await isReadOnlyAiPermission(params.tx, params.workspaceId) : false;
+        const pi = readOnly
+          ? readOnlyPaymentBlock()
+          : await prepareBillOrCheckout({
+              tx: params.tx,
+              workspaceId: params.workspaceId,
+              merchantCanonical,
+              amountVnd,
+              category: typeof args.category === 'string' ? args.category : 'Hóa đơn',
+            });
         paymentIntent = pi;
         title = 'Chuẩn bị One-Time Token & VietQR Ví Ủy Quyền AI';
         summary = pi.allowed && pi.intent ? `Phát hành ${pi.intent.billCode} (${fmtVnd(pi.intent.amountVnd)})` : `Bị chặn: ${pi.blockCode}`;
@@ -2125,6 +2229,8 @@ export async function runAiAgentOrchestrator(params: {
 }): Promise<AiAgentResponse> {
   const { tx, workspaceId, actorId, clockIso, question, factsPayload } = params;
   const turnId = `turn-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  // AI permission tier is enforced on every write-capable path (chat, ReAct, tool execution).
+  const aiReadOnly = tx ? await isReadOnlyAiPermission(tx, workspaceId) : false;
 
   // 1. Security, Tenant Isolation & Risk Compliance Guardrails
   const guardrail = checkInputGuardrails(question, { actorId, workspaceId });
@@ -2195,7 +2301,7 @@ export async function runAiAgentOrchestrator(params: {
     const isShoppingContext =
       !isSqlInstruction &&
       !isGoalContext &&
-      (isShoppingDecisionQuery(baseQuestion) || extractBudgetCapVnd(instruction) !== null);
+      (isShoppingDecisionQuery(baseQuestion) || extractBudgetCapVnd(instruction, { strict: true }) !== null);
 
     if (isShoppingContext) {
       const budgetCapVnd = extractBudgetCapVnd(instruction) ?? extractBudgetCapVnd(baseQuestion);
@@ -2324,18 +2430,50 @@ export async function runAiAgentOrchestrator(params: {
   const effectiveQuestion = resolvedContext.enrichedQuestion;
 
   if (isShoppingDecisionQuery(effectiveQuestion)) {
-    const budgetCapVnd = extractBudgetCapVnd(effectiveQuestion);
+    const compound = splitSpendingAndShopping(effectiveQuestion);
+    const shoppingQuery = compound?.shopping ?? effectiveQuestion;
+    const budgetCapVnd = extractBudgetCapVnd(shoppingQuery);
     const customPerks = await loadWorkspacePaymentPerks(tx ?? null, workspaceId);
-    return buildBackendShoppingResponse({
+    const resolved = await resolveShoppingOptions(shoppingQuery, budgetCapVnd, customPerks, params.allowGemini !== false);
+    const shoppingRes = buildBackendShoppingResponse({
       turnId,
-      query: effectiveQuestion,
+      query: shoppingQuery,
       budgetCapVnd,
       factsPayload,
       clockIso,
       pii,
       customPerks,
       baseGuardrailStep,
+      products: resolved.products,
     });
+    if (resolved.grounded) shoppingRes.model = `${shoppingRes.model} + Google Search`;
+    if (!compound) return shoppingRes;
+    // Compound question: answer the spending clause from the ledger first, then the shopping clause.
+    const spendRes = tx
+      ? await runTextToSqlQuery(tx, workspaceId, factsPayload, compound.spending, clockIso)
+      : executeQueryOnFacts(factsPayload, compound.spending, clockIso);
+    const spendSummary = sanitizePiiForLlm(spendRes.summary, sensitiveList).sanitized;
+    const shopSteps = shoppingRes.reasoningSteps ?? [];
+    return {
+      ...shoppingRes,
+      conclusion: `${spendSummary} ${shoppingRes.conclusion}`.trim(),
+      narrative: `${spendSummary}\n\n${shoppingRes.narrative}`,
+      sqlResult: spendRes,
+      reasoningSteps: [
+        ...shopSteps.slice(0, 1),
+        {
+          stepNo: 2,
+          toolName: 'query_personal_ledger_sql',
+          title: 'Tra sổ cái cho vế chi tiêu',
+          thought: 'Câu hỏi có hai ý: trả lời phần chi tiêu từ sổ cái trước, rồi mới tư vấn mua sắm.',
+          inputSummary: compound.spending.slice(0, 120),
+          outputSummary: spendSummary.slice(0, 160),
+          status: 'done',
+        },
+        ...shopSteps.slice(1).map((st, i) => ({ ...st, stepNo: i + 3 })),
+      ],
+      toolsUsed: ['query_personal_ledger_sql', ...(shoppingRes.toolsUsed ?? [])],
+    };
   }
 
   if (isKnowledgeRagQuery(effectiveQuestion)) {
@@ -2538,22 +2676,43 @@ export async function runAiAgentOrchestrator(params: {
 
   if (/^(?:cap|dat|thiet lap|doi)\s+han\s*muc\b/i.test(fold(effectiveQuestion)) && /\bvi\b/i.test(fold(effectiveQuestion))) {
     const caps = parseAgentWalletCapsFromText(effectiveQuestion);
-    const curWallet = await getAgentWallet(tx ?? null, workspaceId, clockIso.slice(0, 7));
-    const nextCfg = {
-      ...curWallet,
-      enabled: true,
-      paused: false,
-      monthlyCapVnd: caps.monthlyCapVnd ?? curWallet.monthlyCapVnd,
-      perTxLimitVnd: caps.maxSingleTxVnd ?? curWallet.perTxLimitVnd,
+    const curWallet = await getAgentWallet(tx ?? null, workspaceId, vnMonth(clockIso));
+    if (aiReadOnly) {
+      const blocked = 'Quyền AI đang ở mức Chỉ đọc (Read-Only) nên AI không được đổi cấu hình Ví Ủy Quyền. Hãy đổi quyền tại /privacy-center hoặc chỉnh trực tiếp trong phần cài đặt ví.';
+      return {
+        mode: 'payment_intent',
+        turnId,
+        conclusion: blocked,
+        narrative: blocked,
+        model: 'FinWeave Agent Wallet Configurator',
+        piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+        outputVerified: true,
+        reasoningSteps: [baseGuardrailStep],
+        toolsUsed: [],
+        toolCalls: [],
+        suggestedFollowUps: [],
+      };
+    }
+    const nextCap = caps.monthlyCapVnd ?? curWallet.monthlyCapVnd;
+    const nextPerTx = caps.maxSingleTxVnd ?? curWallet.perTxLimitVnd;
+    const prop: ToolCallProposal = {
+      id: `wallet-${Date.now()}`,
+      name: 'configure_agent_wallet',
+      title: `Cập nhật Ví Ủy Quyền AI: ${fmtVnd(nextCap)}/tháng · ${fmtVnd(nextPerTx)}/lần`,
+      summary: 'AI chỉ đề xuất. Hạn mức chỉ đổi sau khi bạn bấm Xác nhận; trạng thái tạm dừng (Kill-Switch) được giữ nguyên.',
+      requiresConfirmation: true,
+      args: { monthlyCapVnd: nextCap, perTxLimitVnd: nextPerTx },
+      impactPreview: [
+        { label: 'Hạn mức tháng', value: `${fmtVnd(curWallet.monthlyCapVnd)} → ${fmtVnd(nextCap)}`, tone: 'warning' },
+        { label: 'Tối đa mỗi lần (trước Passkey)', value: `${fmtVnd(curWallet.perTxLimitVnd)} → ${fmtVnd(nextPerTx)}`, tone: 'warning' },
+        { label: 'Kill-Switch', value: curWallet.paused ? 'Đang tạm dừng (giữ nguyên)' : 'Đang hoạt động', tone: 'info' },
+      ],
     };
-    const { saveAgentWallet } = await import('./agent-wallet.ts');
-    const savedWallet = await saveAgentWallet(tx ?? null, nextCfg);
-    const conclusion = `Đã cập nhật Ví Ủy Quyền AI: Hạn mức tháng ${fmtVnd(savedWallet.monthlyCapVnd)} · Tối đa mỗi giao dịch (trước Passkey) ${fmtVnd(savedWallet.perTxLimitVnd)}.`;
     return {
-      mode: 'payment_intent',
+      mode: 'tool_proposal',
       turnId,
-      conclusion,
-      narrative: conclusion,
+      conclusion: prop.title,
+      narrative: `AI đã chuẩn bị thay đổi hạn mức Ví Ủy Quyền. Bấm Xác nhận thực thi nếu bạn đồng ý.`,
       model: 'FinWeave Agent Wallet Configurator',
       piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
       outputVerified: true,
@@ -2563,14 +2722,14 @@ export async function runAiAgentOrchestrator(params: {
           stepNo: 2,
           toolName: 'agent_wallet_config',
           title: 'Tách hạn mức tháng & trần mỗi lần từ ngôn ngữ tự nhiên',
-          thought: 'Phân tích riêng monthlyCapVnd và maxSingleTxVnd trước khi lưu Policy.',
+          thought: 'Phân tích riêng monthlyCapVnd và maxSingleTxVnd, chờ người dùng xác nhận trước khi lưu Policy.',
           inputSummary: effectiveQuestion.slice(0, 120),
-          outputSummary: `${fmtVnd(savedWallet.monthlyCapVnd)}/tháng · ${fmtVnd(savedWallet.perTxLimitVnd)}/lần`,
+          outputSummary: `${fmtVnd(nextCap)}/tháng · ${fmtVnd(nextPerTx)}/lần (chờ xác nhận)`,
           status: 'done',
         },
       ],
       toolsUsed: ['agent_wallet_config'],
-      toolCalls: [],
+      toolCalls: [prop],
       suggestedFollowUps: ['Thanh toán hóa đơn điện EVN 865k bằng Ví Ủy Quyền AI'],
     };
   }
@@ -2732,11 +2891,12 @@ export async function runAiAgentOrchestrator(params: {
       amountVnd = parsedMoney ?? evnBill?.expectedAmountVnd ?? 865_000;
     }
 
-    const wallet = await getAgentWallet(tx ?? null, workspaceId, clockIso.slice(0, 7));
-    const paymentIntent = await prepareBillOrCheckout({
+    const wallet = await getAgentWallet(tx ?? null, workspaceId, vnMonth(clockIso));
+    const paymentIntent: PaymentIntentCardPayload = aiReadOnly ? readOnlyPaymentBlock() : await prepareBillOrCheckout({
       tx,
       workspaceId,
       walletOverride: wallet,
+      nowMs: Date.parse(clockIso) || undefined,
       merchantCanonical,
       category: 'Hóa đơn',
       amountVnd,
@@ -3287,6 +3447,18 @@ export async function executeConfirmedToolCall(params: {
   const { tx, config, actor, workspace: w, runtimeStateDir, toolName, args } = params;
   if (await isReadOnlyAiPermission(tx, w.id)) {
     fail('ACTION_NOT_ALLOWED', 403);
+  }
+  if (toolName === 'configure_agent_wallet') {
+    const month = vnMonth(new Date(actor.now).toISOString());
+    const cur = await getAgentWallet(tx, w.id, month);
+    const cap = Math.round(Number(args.monthlyCapVnd));
+    const perTx = Math.round(Number(args.perTxLimitVnd));
+    if (!Number.isFinite(cap) || cap < 0 || cap > 1_000_000_000 || !Number.isFinite(perTx) || perTx < 0 || perTx > cap) {
+      fail('VALIDATION', 400);
+    }
+    const { saveAgentWallet } = await import('./agent-wallet.ts');
+    const saved = await saveAgentWallet(tx, { ...cur, enabled: true, monthlyCapVnd: cap, perTxLimitVnd: perTx });
+    return { executed: true, toolName, wallet: saved };
   }
   const f = (await facts(tx, w)).payload;
   const versions = allVersions(f);
@@ -3853,9 +4025,10 @@ function buildBackendShoppingResponse(params: {
   customPerks: readonly PaymentPerkRule[];
   baseGuardrailStep: ReasoningStep;
   edit?: { stepNo: number; instruction: string; priorSteps: ReasoningStep[] };
+  products?: ShoppingProductOption[];
 }): AiAgentResponse {
   const { turnId, query, budgetCapVnd, factsPayload, clockIso, pii, customPerks, baseGuardrailStep, edit } = params;
-  const products = buildCuratedShoppingCatalog(query, budgetCapVnd, customPerks);
+  const products = params.products && params.products.length > 0 ? params.products : buildCuratedShoppingCatalog(query, budgetCapVnd, customPerks);
   const picked = products[0];
   const simulation = simulatePurchaseDecision(factsPayload, picked, { clockIso, perks: customPerks });
   const tier = simulation.tier;

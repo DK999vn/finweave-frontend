@@ -54,6 +54,9 @@ export interface PaymentIntentRecord {
   vietQrPayload: string;
   bankBin: string;
   accountNo: string;
+  /** true when no real receiving account is configured (FW_VIETQR_*): the QR must never be paid. */
+  demoAccount?: boolean;
+  intentKind?: 'recurring_bill' | 'shopping_checkout';
   status: 'pending' | 'authorized' | 'settled' | 'expired' | 'cancelled';
   passkeyVerifiedAt?: string | null;
   linkedEventId?: string | null;
@@ -104,7 +107,47 @@ export const DEFAULT_MERCHANT_WHITELIST = [
   'Tiền nhà',
 ];
 
-export function defaultAgentWallet(workspaceId: string, month = '2026-11'): AgentWalletConfig {
+const VN_OFFSET_MS = 7 * 3600_000;
+/** Calendar month (YYYY-MM) in Asia/Ho_Chi_Minh for an ISO string or epoch ms. */
+export function vnMonth(at: string | number = Date.now()): string {
+  const ms = typeof at === 'number' ? at : Date.parse(at);
+  return new Date((Number.isFinite(ms) ? ms : Date.now()) + VN_OFFSET_MS).toISOString().slice(0, 7);
+}
+/** Calendar date (YYYY-MM-DD) in Asia/Ho_Chi_Minh. */
+export function vnDate(at: string | number = Date.now()): string {
+  const ms = typeof at === 'number' ? at : Date.parse(at);
+  return new Date((Number.isFinite(ms) ? ms : Date.now()) + VN_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+export function readOnlyPaymentBlock(): PaymentIntentCardPayload {
+  return {
+    allowed: false,
+    blockCode: 'AI_READ_ONLY',
+    blockReason: 'Quyền AI đang ở mức Chỉ đọc (Read-Only). Hãy cấp quyền lại tại /privacy-center.',
+    policyLayers: [{ layer: '0. AI Permission Tier', passed: false, detail: 'Đang ở chế độ Read-Only' }],
+  };
+}
+
+/** Receiving account for VietQR. Without FW_VIETQR_BANK_BIN + FW_VIETQR_ACCOUNT_NO the QR is a non-payable demo. */
+export function vietQrReceiver(): { bankBin: string; accountNo: string; demoAccount: boolean } {
+  const bin = process.env.FW_VIETQR_BANK_BIN?.trim() ?? '';
+  const acc = process.env.FW_VIETQR_ACCOUNT_NO?.trim() ?? '';
+  if (/^\d{6}$/.test(bin) && /^\d{6,19}$/.test(acc)) return { bankBin: bin, accountNo: acc, demoAccount: false };
+  return { bankBin: '970400', accountNo: '0000000000', demoAccount: true };
+}
+
+/** Whitelist match: exact merchant, merchant containing a whitelisted name, or a ≥3-char prefix of one. */
+export function merchantInWhitelist(merchant: string, whitelist: string[]): boolean {
+  const m = fold(merchant).trim();
+  if (m.length < 3) return false;
+  return whitelist.some((w) => {
+    const wf = fold(w).trim();
+    if (!wf) return false;
+    return m === wf || m.includes(wf) || wf.startsWith(m) || wf.split(/\s+/).some((word) => word.length >= 3 && word === m);
+  });
+}
+
+export function defaultAgentWallet(workspaceId: string, month = vnMonth()): AgentWalletConfig {
   return {
     workspaceId,
     enabled: true,
@@ -145,8 +188,9 @@ export function buildVietQrEmvCoPayload(params: {
   amountVnd: number;
   memo: string;
 }): string {
-  const bankBin = params.bankBin || '970423';
-  const accountNo = params.accountNo || '036988886868';
+  const receiver = vietQrReceiver();
+  const bankBin = params.bankBin || receiver.bankBin;
+  const accountNo = params.accountNo || receiver.accountNo;
   const amount = String(Math.max(1000, Math.round(params.amountVnd)));
   const memo = params.memo.replace(/[^A-Za-z0-9 -]/g, '').slice(0, 32) || 'FINWEAVE';
 
@@ -181,12 +225,17 @@ const MEMORY_INTENTS = new Map<string, PaymentIntentRecord>();
 const MEMORY_BILL_TO_TOKEN = new Map<string, string>();
 export const IN_MEMORY_LEDGER_EVENTS: Array<{ workspaceId: string; eventId: string; payload: Record<string, unknown> }> = [];
 
-export async function getAgentWallet(tx: Tx | null, workspaceId: string, curMonth = '2026-11'): Promise<AgentWalletConfig> {
+export async function getAgentWallet(
+  tx: Tx | null,
+  workspaceId: string,
+  curMonth = vnMonth(),
+  opts: { forUpdate?: boolean } = {},
+): Promise<AgentWalletConfig> {
   if (tx) {
     const row = await tx.one(
       `SELECT workspace_id, enabled, paused, monthly_cap_vnd, per_tx_limit_vnd, spent_this_month_vnd, spent_month, merchant_whitelist
        FROM fw_commerce.agent_wallets
-       WHERE workspace_id = $1`,
+       WHERE workspace_id = $1${opts.forUpdate ? ' FOR UPDATE' : ''}`,
       [workspaceId],
     );
     if (row) {
@@ -221,7 +270,7 @@ export async function saveAgentWallet(tx: Tx | null, cfg: AgentWalletConfig): Pr
     monthlyCapVnd: Math.max(0, Math.round(cfg.monthlyCapVnd)),
     perTxLimitVnd: Math.max(0, Math.round(cfg.perTxLimitVnd)),
     spentThisMonthVnd: Math.max(0, Math.round(cfg.spentThisMonthVnd)),
-    spentMonth: cfg.spentMonth || '2026-11',
+    spentMonth: cfg.spentMonth || vnMonth(),
     merchantWhitelist: cfg.merchantWhitelist.length ? cfg.merchantWhitelist : [...DEFAULT_MERCHANT_WHITELIST],
   };
   if (tx) {
@@ -306,11 +355,7 @@ export function evaluateAgentPaymentPolicy(
     };
   }
 
-  const mFold = fold(req.merchantCanonical);
-  const inWhitelist = wallet.merchantWhitelist.some((w) => {
-    const wf = fold(w);
-    return mFold.includes(wf) || wf.includes(mFold);
-  });
+  const inWhitelist = merchantInWhitelist(req.merchantCanonical, wallet.merchantWhitelist);
   if (intentKind === 'recurring_bill' && !inWhitelist) {
     layers.push({ layer: '2. Whitelist & Anti-P2P', passed: false, detail: `Ngoài Merchant Whitelist: ${req.merchantCanonical}` });
     return {
@@ -416,7 +461,8 @@ export async function prepareBillOrCheckout(params: {
   bankBin?: string;
   accountNo?: string;
 }): Promise<PaymentIntentCardPayload> {
-  const wallet = params.walletOverride ?? (await getAgentWallet(params.tx ?? null, params.workspaceId));
+  const nowForMonth = params.nowMs ?? Date.now();
+  const wallet = params.walletOverride ?? (await getAgentWallet(params.tx ?? null, params.workspaceId, vnMonth(nowForMonth)));
   const evalRes = evaluateAgentPaymentPolicy(wallet, {
     merchantCanonical: params.merchantCanonical,
     amountVnd: params.amountVnd,
@@ -436,12 +482,13 @@ export async function prepareBillOrCheckout(params: {
 
   const nowMs = params.nowMs ?? Date.now();
   const ttlMs = (params.ttlSeconds ?? 600) * 1000;
-  const randHex = randomBytes(3).toString('hex').toUpperCase();
+  const randHex = randomBytes(5).toString('hex').toUpperCase();
   const billCode = `FW-BILL-${randHex}`;
   const intentToken = `fw_pi_${randomBytes(16).toString('hex')}`;
   const id = `pi-${nowMs}-${randHex.toLowerCase()}`;
-  const bankBin = params.bankBin || '970423';
-  const accountNo = params.accountNo || '036988886868';
+  const receiver = vietQrReceiver();
+  const bankBin = params.bankBin || receiver.bankBin;
+  const accountNo = params.accountNo || receiver.accountNo;
   const vietQrPayload = buildVietQrEmvCoPayload({
     bankBin,
     accountNo,
@@ -463,6 +510,8 @@ export async function prepareBillOrCheckout(params: {
     vietQrPayload,
     bankBin,
     accountNo,
+    demoAccount: !params.accountNo && receiver.demoAccount,
+    intentKind: params.intentKind ?? 'recurring_bill',
     status: 'pending',
     expiresAt: new Date(nowMs + ttlMs).toISOString(),
     createdAt: new Date(nowMs).toISOString(),
@@ -472,8 +521,8 @@ export async function prepareBillOrCheckout(params: {
     await params.tx.query(
       `INSERT INTO fw_commerce.payment_intents(
          workspace_id, id, intent_token, bill_code, merchant_canonical, amount_vnd, status,
-         requires_passkey, vietqr_payload, idempotency_key, expires_at
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+         requires_passkey, vietqr_payload, idempotency_key, expires_at, intent_kind, category
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
       [
         params.workspaceId,
         intent.id,
@@ -486,6 +535,8 @@ export async function prepareBillOrCheckout(params: {
         intent.vietQrPayload,
         `idem-${intent.id}`,
         intent.expiresAt,
+        intent.intentKind,
+        intent.category,
       ],
     );
   } else {
@@ -729,13 +780,14 @@ export async function settlePaymentIntent(params: {
         intentToken: String(row.intent_token),
         billCode: String(row.bill_code),
         merchantCanonical: String(row.merchant_canonical),
-        category: 'Hóa đơn',
+        category: String(row.category ?? 'Hóa đơn'),
+        intentKind: row.intent_kind === 'shopping_checkout' ? 'shopping_checkout' : 'recurring_bill',
         amountVnd: Number(row.amount_vnd),
         requiresPasskey: Boolean(row.requires_passkey),
         passkeyReasons: [],
         vietQrPayload: String(row.vietqr_payload),
-        bankBin: '970423',
-        accountNo: '036988886868',
+        bankBin: vietQrReceiver().bankBin,
+        accountNo: vietQrReceiver().accountNo,
         status: row.status,
         passkeyVerifiedAt: row.passkey_verified_at ? String(row.passkey_verified_at) : null,
         linkedEventId: row.linked_event_id ? String(row.linked_event_id) : null,
@@ -769,9 +821,20 @@ export async function settlePaymentIntent(params: {
     return { settled: false, code: 'PASSKEY_REQUIRED', message: 'Giao dịch yêu cầu xác thực WebAuthn Passkey.' };
   }
 
-  const wallet = params.walletOverride ?? (await getAgentWallet(params.tx ?? null, params.workspaceId));
-  if (wallet.spentThisMonthVnd + intent.amountVnd > wallet.monthlyCapVnd) {
-    return { settled: false, code: 'MONTHLY_CAP_EXCEEDED', message: 'Vượt hạn mức chi tháng của Ví Ủy Quyền AI.' };
+  // Lock the wallet row so concurrent settlements cannot both pass the monthly cap.
+  const wallet =
+    params.walletOverride ?? (await getAgentWallet(params.tx ?? null, params.workspaceId, vnMonth(nowMs), { forUpdate: true }));
+  if (params.source !== 'bank_webhook') {
+    // Re-evaluate the policy at settlement: the kill-switch or whitelist may have changed since the intent was issued.
+    if (!wallet.enabled || wallet.paused) {
+      return { settled: false, code: wallet.paused ? 'WALLET_PAUSED' : 'WALLET_DISABLED', message: 'Ví Ủy Quyền AI đang tắt hoặc tạm dừng (Kill-Switch).' };
+    }
+    if (intent.intentKind !== 'shopping_checkout' && !merchantInWhitelist(intent.merchantCanonical, wallet.merchantWhitelist)) {
+      return { settled: false, code: 'MERCHANT_NOT_WHITELISTED', message: `Đơn vị "${intent.merchantCanonical}" không còn trong Merchant Whitelist.` };
+    }
+    if (wallet.spentThisMonthVnd + intent.amountVnd > wallet.monthlyCapVnd) {
+      return { settled: false, code: 'MONTHLY_CAP_EXCEEDED', message: 'Vượt hạn mức chi tháng của Ví Ủy Quyền AI.' };
+    }
   }
 
   const nowIso = new Date(nowMs).toISOString();
@@ -782,7 +845,7 @@ export async function settlePaymentIntent(params: {
     merchantCanonical: intent.merchantCanonical,
     category: intent.category,
     amountVnd: intent.amountVnd,
-    date: nowIso.slice(0, 10),
+    date: vnDate(nowMs),
     source: params.source ?? 'agent_sandbox',
   });
 
@@ -867,62 +930,58 @@ export async function processBankWebhook(params: {
   }
 
   const transferAmount = Math.round(Number(p.transferAmount ?? p.amount ?? 0));
+  if (p.transferType === 'out') {
+    return { matched: false, status: 'IGNORED', code: 'OUTGOING_TRANSFER', billCode, message: 'Bỏ qua giao dịch chuyển đi.' };
+  }
   let intentToken: string | undefined;
-  let workspaceId = p.workspaceId || '';
+  let workspaceId = '';
 
-  if (params.tx && !workspaceId) {
-    workspaceId = await safeSubquery(
-      params.tx,
-      'webhook_find_ws',
-      async () => {
-        const wsRows = (await params.tx!.query<{ id: string }>('SELECT id FROM fw_finance.workspaces WHERE NOT blocked ORDER BY id LIMIT 1000')).rows;
-        for (const wr of wsRows) {
-          await params.tx!.context('webhook:bank', wr.id);
-          const found = await params.tx!.one(
-            `SELECT intent_token, amount_vnd, status FROM fw_commerce.payment_intents WHERE workspace_id = $1 AND bill_code = $2`,
-            [wr.id, billCode],
-          );
-          if (found) return wr.id;
+  if (params.tx) {
+    // Webhooks have no signed-in user, so RLS hides every workspace. resolve_bill_code (migration 018)
+    // maps the bill code to its workspace and owner; we then act inside that owner's RLS context.
+    // The payload's own workspaceId is never trusted.
+    const owner = await params.tx.one(`SELECT workspace_id, subject_id FROM fw_commerce.resolve_bill_code($1)`, [billCode]);
+    if (owner?.workspace_id) {
+      workspaceId = String(owner.workspace_id);
+      await params.tx.context(String(owner.subject_id), workspaceId);
+      const webhookConsentOk = await hasConsentPurpose(params.tx, workspaceId, 'source_webhook');
+      if (!webhookConsentOk) {
+        return {
+          matched: false,
+          status: 'IGNORED',
+          code: 'CONSENT_REVOKED',
+          billCode,
+          message: 'Người dùng đã tắt nguồn đồng bộ Bank Webhook tại Trung tâm Bảo mật.',
+        };
+      }
+      const row = await params.tx.one(
+        `SELECT intent_token, amount_vnd, status FROM fw_commerce.payment_intents WHERE workspace_id = $1 AND bill_code = $2 ORDER BY created_at DESC LIMIT 1`,
+        [workspaceId, billCode],
+      );
+      if (row) {
+        if (row.status === 'settled') {
+          return { matched: true, status: 'IGNORED', code: 'ALREADY_SETTLED', billCode, message: `Hóa đơn ${billCode} đã được đối soát trước đó.` };
         }
-        return '';
-      },
-      '',
-    );
-  }
-
-  if (workspaceId) {
-    const webhookConsentOk = await hasConsentPurpose(params.tx ?? null, workspaceId, 'source_webhook');
-    if (!webhookConsentOk) {
-      return {
-        matched: false,
-        status: 'IGNORED',
-        code: 'CONSENT_REVOKED',
-        billCode,
-        message: 'Người dùng đã tắt nguồn đồng bộ Bank Webhook tại Trung tâm Bảo mật.',
-      };
-    }
-  }
-
-  if (params.tx && workspaceId) {
-    await params.tx.context('webhook:bank', workspaceId);
-    const row = await params.tx.one(
-      `SELECT intent_token, amount_vnd, status FROM fw_commerce.payment_intents WHERE workspace_id = $1 AND bill_code = $2`,
-      [workspaceId, billCode],
-    );
-    if (row) {
-      if (row.status === 'settled') {
-        return { matched: true, status: 'IGNORED', code: 'ALREADY_SETTLED', billCode, message: `Hóa đơn ${billCode} đã được đối soát trước đó.` };
+        if (transferAmount < Number(row.amount_vnd)) {
+          return { matched: false, status: 'FAILED', code: 'AMOUNT_MISMATCH', billCode, message: 'Số tiền webhook nhỏ hơn số tiền khóa trên Intent.' };
+        }
+        intentToken = String(row.intent_token);
       }
-      if (transferAmount < Number(row.amount_vnd)) {
-        return { matched: false, status: 'FAILED', code: 'AMOUNT_MISMATCH', billCode, message: 'Số tiền webhook nhỏ hơn số tiền khóa trên Intent.' };
-      }
-      intentToken = String(row.intent_token);
     }
   } else if (!params.tx) {
     intentToken = MEMORY_BILL_TO_TOKEN.get(billCode);
     const memIntent = intentToken ? MEMORY_INTENTS.get(intentToken) : undefined;
     if (memIntent) {
       workspaceId = memIntent.workspaceId;
+      if (!(await hasConsentPurpose(null, workspaceId, 'source_webhook'))) {
+        return {
+          matched: false,
+          status: 'IGNORED',
+          code: 'CONSENT_REVOKED',
+          billCode,
+          message: 'Người dùng đã tắt nguồn đồng bộ Bank Webhook tại Trung tâm Bảo mật.',
+        };
+      }
       if (memIntent.status === 'settled') {
         return { matched: true, status: 'IGNORED', code: 'ALREADY_SETTLED', billCode, message: `Hóa đơn ${billCode} đã được đối soát trước đó.` };
       }

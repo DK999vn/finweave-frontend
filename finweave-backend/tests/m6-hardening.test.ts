@@ -246,6 +246,9 @@ test('M6.1 & M6.4 Bank webhook honors source_webhook consent and bumps accounts 
     },
     async one(sql: string) {
       const s = sql.replace(/\s+/g, ' ').trim();
+      if (s.includes('fw_commerce.resolve_bill_code')) {
+        return { workspace_id: 'WS-M6-WH', subject_id: 'u1' };
+      }
       if (s.includes('FROM fw_commerce.payment_intents')) {
         return {
           id: intentRes.intent!.id,
