@@ -124,7 +124,7 @@ test('M0 Unit: Outlier guard (50M OCR typo) + 4-issue hygiene scan + SQL CTE gua
 });
 
 test('M0 Integration (PostgreSQL 16): 017_momo_ai_core migration, OCR line-items CTE & Hygiene Scan/Apply/Undo/Learn HTTP endpoints', async (t) => {
-  if (process.platform !== 'win32') {
+  if (process.platform !== 'win32' && process.env.FINWEAVE_PG_INTEGRATION !== '1') {
     t.skip('Embedded PostgreSQL test targets Windows runtime');
     return;
   }

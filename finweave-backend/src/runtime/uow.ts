@@ -60,7 +60,9 @@ export async function unitOfWork<T>(pool: Pool, work: (tx: Tx)=>Promise<T>,repea
     } catch(e) {
       await client.query('ROLLBACK').catch(()=>{broken=true;});
       const code=(e as {code?:string}).code;
-      if (!committing && ['40001','40P01'].includes(code??'') && attempt<2) continue;
+      // Serialization/deadlock conflicts never committed anything: retry with jittered backoff so a burst of
+      // concurrent requests on the same rows (e.g. parallel retries from one session) converges instead of failing.
+      if (!committing && ['40001','40P01'].includes(code??'') && attempt<5) { await new Promise(r=>setTimeout(r,(attempt+1)*(10+Math.floor(Math.random()*40)))); continue; }
       if(committing && !['40001','40P01','23514','23505'].includes(code??'')) {broken=true;throw new ApiError('OUTCOME_UNKNOWN',503,'unknown');}
       throw e;
     } finally { client.release(broken);client.removeListener('error',connectionError); }
