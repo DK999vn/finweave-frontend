@@ -39,7 +39,7 @@ test('PET-02 thinking follows the request, success celebrates, cancelled and fai
  await page.getByLabel('Câu hỏi cho trợ lý').fill('Hủy câu hỏi đang chờ');
  await page.getByRole('button',{name:'Gửi câu hỏi',exact:true}).click();
  await expect(visual).toHaveAttribute('data-mascot-state','thinking');
- await page.getByRole('button',{name:'Hủy phản hồi đang chờ',exact:true}).click();
+ await page.getByRole('button',{name:'Dừng',exact:true}).click();
  await expect(visual).toHaveAttribute('data-mascot-state','idle');
  await injectFault(page,'sendAssistantMessage','status');
  await page.getByLabel('Câu hỏi cho trợ lý').fill('Nhóm chi nào lớn nhất?');
