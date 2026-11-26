@@ -1,0 +1,2 @@
+# Test-only fixture key (not a real secret)
+1c7c38da109739736b42aee325aee34c269d4c12:finweave-backend/tests/m6-hardening.test.ts:generic-api-key:429
