@@ -112,3 +112,46 @@ jobs:
             node scripts/test-$s.ts
             echo "::endgroup::"
           done
+
+  browser-e2e:
+    name: Browser E2E (Playwright, mock build)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      FW_PW_BUNDLED_CHROMIUM: '1'
+      FW_BE19_EVIDENCE_DIR: ${{ github.workspace }}/pw-evidence
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '11.25.0'
+          run_install: false
+      - name: Install frontend from lockfile
+        working-directory: finweave-web
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Install Playwright Chromium
+        working-directory: finweave-web
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Build the synthetic mock app and admin
+        working-directory: finweave-web
+        env:
+          VITE_DATA_MODE: synthetic_mock
+          VITE_ADMIN_DATA_MODE: synthetic_mock
+        run: |
+          node node_modules/vite/bin/vite.js build --outDir dist-mock
+          node node_modules/vite/bin/vite.js build --config vite.admin.config.ts --outDir ../dist-admin-mock
+      - name: Run browser tests
+        working-directory: finweave-web
+        run: pnpm exec playwright test --config playwright.be19-mock.config.ts
+      - name: Upload Playwright evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-evidence
+          path: pw-evidence
+          retention-days: 7
