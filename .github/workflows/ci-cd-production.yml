@@ -42,7 +42,7 @@ jobs:
           if [[ $BASE_SHA =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
             log_opts="$BASE_SHA..HEAD"
           fi
-          "$RUNNER_TEMP/gitleaks" git --redact=100 --no-banner --log-opts="$log_opts"
+          "$RUNNER_TEMP/gitleaks" git --redact=100 --no-banner --verbose --log-opts="$log_opts"
 
       - name: Run Semgrep static analysis
         shell: bash
