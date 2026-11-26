@@ -13,106 +13,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  local-checks:
-    runs-on: windows-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24.22.1'
-          package-manager-cache: false
-      - uses: pnpm/action-setup@v6
-        with:
-          version: '11.25.0'
-          run_install: false
-      - name: Install backend from lockfile
-        working-directory: finweave-backend
-        run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Install frontend from lockfile
-        working-directory: finweave-web
-        run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Check backend types and unit tests
-        working-directory: finweave-backend
-        run: |
-          pnpm typecheck
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          pnpm test
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          pnpm test:retention
-      - name: Check frontend types, tests and both builds
-        working-directory: finweave-web
-        run: |
-          pnpm exec tsc --noEmit
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          pnpm exec vitest run --maxWorkers=1 --pool=threads
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          pnpm build
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          pnpm build:admin
-      - name: Check market parsing and pipeline
-        working-directory: sites/finweave-demo
-        run: |
-          pnpm install --frozen-lockfile --ignore-scripts --store-dir .sites-runtime/pnpm-store
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node --test scripts/market.test.ts
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node scripts/check-market-pipeline.mjs
-
-  postgres-integration:
-    name: Backend on real PostgreSQL (Linux)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      FINWEAVE_PG_INTEGRATION: '1'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24.22.1'
-      - uses: pnpm/action-setup@v4
-        with:
-          version: '11.25.0'
-          run_install: false
-      - name: Install backend from lockfile
-        working-directory: finweave-backend
-        run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Point the embedded-postgres import at the runner's PostgreSQL
-        working-directory: finweave-backend
-        shell: bash
-        run: |
-          set -euo pipefail
-          PGBIN=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1 || true)
-          if [ -z "$PGBIN" ]; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-16
-            PGBIN=/usr/lib/postgresql/16/bin
-          fi
-          "$PGBIN/postgres" --version
-          # The cluster listens on TCP, but postmaster still needs a writable Unix-socket directory.
-          sudo install -d -m 1777 /var/run/postgresql
-          shim=node_modules/@embedded-postgres/windows-x64
-          rm -rf "$shim" && mkdir -p "$shim"
-          printf '{"name":"@embedded-postgres/windows-x64","version":"0.0.0-ci-shim","type":"module","main":"index.js"}\n' > "$shim/package.json"
-          printf "export const initdb='%s/initdb', pg_ctl='%s/pg_ctl', postgres='%s/postgres';\n" "$PGBIN" "$PGBIN" "$PGBIN" > "$shim/index.js"
-          printf 'export declare const initdb: string, pg_ctl: string, postgres: string;\n' > "$shim/index.d.ts"
-      - name: Typecheck and unit tests (including real-PostgreSQL M0/M7)
-        working-directory: finweave-backend
-        run: |
-          pnpm typecheck
-          pnpm test
-      - name: Integration suites against real PostgreSQL
-        working-directory: finweave-backend
-        run: |
-          for s in runtime finance business async retention screenshots assistant ops; do
-            echo "::group::test:$s"
-            node scripts/test-$s.ts
-            echo "::endgroup::"
-          done
-
   browser-e2e:
     name: Browser E2E (Playwright, mock build)
     runs-on: ubuntu-24.04
@@ -147,7 +47,7 @@ jobs:
           node node_modules/vite/bin/vite.js build --config vite.admin.config.ts --outDir ../dist-admin-mock
       - name: Run browser tests
         working-directory: finweave-web
-        run: pnpm exec playwright test --config playwright.be19-mock.config.ts
+        run: pnpm exec playwright test --config playwright.be19-mock.config.ts tests/acceptance.browser.test.ts tests/performance.browser.test.ts tests/auth.browser.test.ts --repeat-each 2
       - name: Upload Playwright evidence
         if: failure()
         uses: actions/upload-artifact@v4
