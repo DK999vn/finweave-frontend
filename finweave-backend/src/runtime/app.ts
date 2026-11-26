@@ -1322,6 +1322,9 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
           undefined,
         );
         await tx.query(`UPDATE fw_finance.workspaces SET version = version + 1 WHERE id = $1`, [wsId]);
+        // Run the deferred ledger seal checks now, while RLS still sees this workspace:
+        // identity.issue() below resets fw.workspace, which would hide the posting lines at COMMIT.
+        await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
         seeded = true;
       }
       const delivery = await identity.issue(tx, ident, recovery, null);
