@@ -29,6 +29,9 @@ function finweaveLocalBridgePlugin(): Plugin {
   };
 }
 
+// Ports can be shifted (tools/local-app.mjs with FINWEAVE_LOCAL_PORT_OFFSET) to run beside another local stack.
+const webPort = Number(process.env.FINWEAVE_WEB_PORT || 5173);
+const userApi = 'http://127.0.0.1:' + Number(process.env.FINWEAVE_USER_API_PORT || 4310);
 export default defineConfig({
   build: {
     chunkSizeWarningLimit: 2500,
@@ -48,16 +51,16 @@ export default defineConfig({
   cacheDir: process.env.FINWEAVE_VITE_CACHE || 'node_modules/.vite',
   plugins: [react(), finweaveLocalBridgePlugin(), wireValidatorsPlugin()],
   server: {
-    port: 5173,
+    port: webPort,
     strictPort: true,
     watch: { ignored: ['**/android/**', '**/dist*/**', '**/.local/**'] },
     proxy: {
       '/v2': {
-        target: 'http://127.0.0.1:4310',
+        target: userApi,
         changeOrigin: true,
         configure: (proxy) => proxy.on('proxyReq', (outgoing, request) => {
-          if (request.headers.origin === 'http://127.0.0.1:5173' || request.headers.origin === 'http://localhost:5173') {
-            outgoing.setHeader('Origin', 'http://127.0.0.1:4310');
+          if (request.headers.origin === 'http://127.0.0.1:' + webPort || request.headers.origin === 'http://localhost:' + webPort) {
+            outgoing.setHeader('Origin', userApi);
           }
         }),
       },
