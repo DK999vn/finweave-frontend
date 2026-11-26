@@ -1177,7 +1177,7 @@ export function AiPaymentIntentCard({
     if (dataMode === 'backend') {
       setPasskeyBusy(true);
       try {
-        const res = await verifyStepUpPasskey();
+        const res = await verifyStepUpPasskey(pi.intent?.intentToken);
         if (res.verified && res.passkeyProofToken) {
           setPasskeyProofToken(res.passkeyProofToken);
           setPasskeyOk(true);
@@ -1253,6 +1253,11 @@ export function AiPaymentIntentCard({
               <strong>VietQR EMVCo Động (BIN {pi.intent.bankBin} · Memo {pi.intent.billCode})</strong>
             </div>
             <code className="ai-vietqr-code">{masked ? '•••••• (Ẩn mã VietQR)' : pi.intent.vietQrPayload}</code>
+            {(pi.intent as { demoAccount?: boolean }).demoAccount && (
+              <p className="small" role="note" style={{ color: 'var(--color-warning)', marginTop: 6 }}>
+                Mã DEMO: chưa cấu hình tài khoản nhận thật, không chuyển tiền vào mã này.
+              </p>
+            )}
           </div>
 
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>

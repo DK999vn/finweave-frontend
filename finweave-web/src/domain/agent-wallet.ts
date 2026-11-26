@@ -49,6 +49,8 @@ export interface PaymentIntentCardPayload {
     vietQrPayload: string;
     bankBin: string;
     accountNo: string;
+    /** Mock mode never has a real receiving account: the QR must not be paid. */
+    demoAccount?: boolean;
     status: 'pending' | 'settled' | 'expired' | 'cancelled';
     expiresAt: string;
   };
@@ -96,8 +98,8 @@ export function buildVietQrEmvCoPayload(params: {
   amountVnd: number;
   memo: string;
 }): string {
-  const bankBin = params.bankBin || '970423';
-  const accountNo = params.accountNo || '036988886868';
+  const bankBin = params.bankBin || '970400';
+  const accountNo = params.accountNo || '0000000000';
   const amount = String(Math.max(1000, Math.round(params.amountVnd)));
   const memo = params.memo.replace(/[^A-Za-z0-9 -]/g, '').slice(0, 32) || 'FINWEAVE';
 
@@ -358,8 +360,9 @@ export function createLocalPaymentIntent(params: {
     requiresPasskey: evalRes.requiresPasskey,
     passkeyReasons: evalRes.passkeyReasons,
     vietQrPayload: buildVietQrEmvCoPayload({ amountVnd: params.amountVnd, memo: billCode }),
-    bankBin: '970423',
-    accountNo: '036988886868',
+    bankBin: '970400',
+    accountNo: '0000000000',
+    demoAccount: true,
     status: 'pending',
     expiresAt: new Date(now + 10 * 60_000).toISOString(),
   };

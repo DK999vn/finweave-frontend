@@ -697,6 +697,10 @@ export function PrivacyCenter() {
             <Button disabled={masked || busy} onClick={() => void handleExportCsv()}>
               <Download size={14} /> Export CSV
             </Button>
+            <p className="small muted" style={{ flexBasis: '100%', margin: 0 }}>
+              Xóa bộ nhớ AI sẽ xóa vector ký ức, quy tắc tự học, wishlist, nội dung nhật ký AI và hủy lệnh thanh toán đang chờ; quyền AI về Chỉ đọc và Ví AI bị tạm dừng.
+              Sổ cái giao dịch và các món hàng trên hóa đơn được giữ lại (hãy Export trước nếu cần).
+            </p>
             {!confirmForget ? (
               <Button variant="danger" disabled={masked || busy} onClick={() => setConfirmForget(true)}>
                 <Trash2 size={14} /> Xóa bộ nhớ AI (Right to be Forgotten)

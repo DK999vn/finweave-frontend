@@ -40,6 +40,8 @@ import {
   isBillPaymentIntentQuery,
   settleLocalPaymentIntent,
   type PaymentIntentCardPayload,
+  loadLocalAgentWallet,
+  saveLocalAgentWallet,
 } from '../domain/agent-wallet';
 import { loadGovernanceState } from '../domain/data-governance';
 import { API_REVISION, activeWorkspace } from './real-transport';
@@ -57,7 +59,8 @@ export type AiToolName =
   | 'update_plan_or_goal'
   | 'create_plan_and_aim'
   | 'manage_debts_shared_funds'
-  | 'manage_automation_rules';
+  | 'manage_automation_rules'
+  | 'configure_agent_wallet';
 
 export interface GuardrailDecision {
   allowed: boolean;
@@ -925,7 +928,7 @@ export async function askAiAgent(params: {
       !isSqlEdit &&
       !isGoalContext &&
       !hasGoalOverrides &&
-      (isShoppingDecisionQuery(activeEdit.baseQuestion || '') || extractBudgetCapVnd(activeEdit.instruction) !== null);
+      (isShoppingDecisionQuery(activeEdit.baseQuestion || '') || extractBudgetCapVnd(activeEdit.instruction, { strict: true }) !== null);
 
     if (isShoppingContext) {
       const baseQ =
@@ -1759,6 +1762,18 @@ export async function confirmAiToolCall(params: {
       const next = [{ id: `rule-${Date.now()}`, ...editedArgs, enabled: true, createdAt: today }, ...(Array.isArray(prev) ? prev : [])];
       localStorage.setItem(keyStorage, JSON.stringify(next.slice(0, 30)));
     } catch {}
+    return { executed: true, toolName: proposal.name };
+  }
+
+  if (proposal.name === 'configure_agent_wallet') {
+    const cur = loadLocalAgentWallet();
+    const cap = Math.round(Number(editedArgs.monthlyCapVnd));
+    const perTx = Math.round(Number(editedArgs.perTxLimitVnd));
+    if (!Number.isFinite(cap) || cap < 0 || !Number.isFinite(perTx) || perTx < 0 || perTx > cap) {
+      throw new Error('Hạn mức ví không hợp lệ.');
+    }
+    // Paused (Kill-Switch) stays exactly as the user left it.
+    saveLocalAgentWallet({ ...cur, enabled: true, monthlyCapVnd: cap, perTxLimitVnd: perTx });
     return { executed: true, toolName: proposal.name };
   }
 

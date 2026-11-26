@@ -161,7 +161,7 @@ export async function authenticateWithPasskey(email: string) {
   return data;
 }
 
-export async function verifyStepUpPasskey(): Promise<{ verified: boolean; passkeyProofToken: string }> {
+export async function verifyStepUpPasskey(intentToken?: string): Promise<{ verified: boolean; passkeyProofToken: string }> {
   if (typeof window === 'undefined' || !('PublicKeyCredential' in window) || !navigator.credentials?.get) {
     throw new ApiError('Trình duyệt hiện tại chưa hỗ trợ WebAuthn Passkey.', 'UNSUPPORTED');
   }
@@ -196,6 +196,7 @@ export async function verifyStepUpPasskey(): Promise<{ verified: boolean; passke
       clientDataJSON: toBase64Url(response.clientDataJSON),
       authenticatorData: toBase64Url(response.authenticatorData),
       signature: toBase64Url(response.signature),
+      ...(intentToken ? { intentToken } : {}),
     },
     true,
   );

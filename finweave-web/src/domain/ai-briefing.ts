@@ -44,6 +44,8 @@ export interface ProactiveBriefingData {
   asOfDate: string;
   availableCashVnd: number;
   safeToSpendVnd: number;
+  /** Emergency fund kept out of Safe-to-Spend (N months of average spend). */
+  emergencyReserveVnd: number;
   monthlyGoalAllocationVnd: number;
   upcomingBills7dTotalVnd: number;
   upcomingBills30dTotalVnd: number;
@@ -287,7 +289,6 @@ export function computeProactiveBriefing(factsOrStore: any, clockIso: string): P
     monthlyGoalAllocationVnd = Number(budgetPayload.reserve?.value ?? budgetPayload.reserve ?? 0);
   }
 
-  const safeToSpendVnd = Math.max(0, availableCashVnd - upcomingBills30dTotalVnd - monthlyGoalAllocationVnd);
 
   const expenseMedian = median(expenses.map((e) => e.amountVnd));
   const normalExpenses = expenses.filter((e) => expenseMedian === 0 || e.amountVnd <= Math.max(5_000_000, expenseMedian * 5));
@@ -298,6 +299,12 @@ export function computeProactiveBriefing(factsOrStore: any, clockIso: string): P
   const burn7d = spend7d / 7;
   const burn30d = spend30d / 30;
   const weightedDailyBurnVnd = Math.round(burn7d > 0 || burn30d > 0 ? 0.6 * burn7d + 0.4 * burn30d : 0);
+  // Safe-to-Spend keeps an emergency fund aside: N months (default 3) of the average monthly spend
+  // over the last 90 days, so it never reports the whole savings balance as spendable.
+  const start90d = addDaysIso(asOfDate, -89);
+  const spend90d = normalExpenses.filter((e) => e.date >= start90d && e.date <= asOfDate).reduce((s, e) => s + e.amountVnd, 0);
+  const emergencyReserveVnd = Math.round((spend90d / 3) * 3);
+  const safeToSpendVnd = Math.max(0, availableCashVnd - upcomingBills30dTotalVnd - monthlyGoalAllocationVnd - emergencyReserveVnd);
   const runwayDays = weightedDailyBurnVnd > 0 ? Math.max(0, Math.floor(availableCashVnd / weightedDailyBurnVnd)) : 999;
 
   const thisWeekTx = expenses.filter((e) => e.date >= start7d && e.date <= asOfDate);
@@ -363,6 +370,7 @@ export function computeProactiveBriefing(factsOrStore: any, clockIso: string): P
     asOfDate,
     availableCashVnd,
     safeToSpendVnd,
+    emergencyReserveVnd,
     monthlyGoalAllocationVnd,
     upcomingBills7dTotalVnd,
     upcomingBills30dTotalVnd,

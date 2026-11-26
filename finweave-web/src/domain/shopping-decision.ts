@@ -488,19 +488,35 @@ export function simulatePurchaseDecision(
   };
 }
 
-export function extractBudgetCapVnd(text: string): number | null {
+const UNIT_MULTIPLIER = (unit: string): number =>
+  unit === 'ty' || unit === 'ti' ? 1_000_000_000 : unit === 'trieu' || unit === 'tr' || unit === 'cu' ? 1_000_000 : 1_000;
+
+/**
+ * Budget cap from a shopping question. Accepts "dưới 3 triệu", "tầm 800k", bare "3 triệu", "1tr5",
+ * "2,5 triệu" and "12.000.000đ". With strict=true only keyword-led amounts ("dưới/khoảng/tầm …") count.
+ */
+export function extractBudgetCapVnd(text: string, opts: { strict?: boolean } = {}): number | null {
   const f = foldText(text);
-  const m = f.match(
-    /(?:duoi|toi\s*da|khoang|tam|ngan\s*sach|chi\s*tim|gia|<|<=)\s*(\d+(?:[.,]\d+)?)\s*(ty|ti|trieu|tr|k|nghin|ngan)\b/i,
-  );
-  if (m) {
-    const num = Number(m[1].replace(',', '.'));
+  const keyword = '(?:duoi|toi\\s*da|khoang|tam|ngan\\s*sach|chi\\s*tim|gia|<|<=)\\s*';
+  const unitRe = '(\\d+(?:[.,]\\d+)?)\\s*(ty|ti|trieu|tr|cu|k|nghin|ngan)(\\d)?\\b';
+  const pick = (m: RegExpMatchArray | null): number | null => {
+    if (!m) return null;
+    let num = Number(m[1].replace(',', '.'));
+    if (m[3] && (m[2] === 'tr' || m[2] === 'trieu' || m[2] === 'cu')) num += Number(m[3]) / 10; // 1tr5 = 1.5 triệu
     if (!Number.isFinite(num) || num <= 0) return null;
-    const unit = m[2].toLowerCase();
-    const mul = unit === 'ty' || unit === 'ti' ? 1_000_000_000 : unit === 'trieu' || unit === 'tr' ? 1_000_000 : 1_000;
-    return Math.round(num * mul);
+    return Math.round(num * UNIT_MULTIPLIER(m[2].toLowerCase()));
+  };
+  const keyed = pick(f.match(new RegExp(keyword + unitRe, 'i')));
+  if (keyed) return keyed;
+  const plainKeyed = f.match(/(?:duoi|toi\s*da|khoang|tam|<)\s*(\d{1,3}(?:[.,]\d{3})+)/i);
+  if (plainKeyed) {
+    const val = Number(plainKeyed[1].replace(/[.,]/g, ''));
+    if (Number.isFinite(val) && val > 0) return val;
   }
-  const plainVnd = f.match(/(?:duoi|toi\s*da|khoang|<)\s*(\d{1,3}(?:[.,]\d{3})+)/i);
+  if (opts.strict) return null;
+  const bare = pick(f.match(new RegExp(unitRe, 'i')));
+  if (bare) return bare;
+  const plainVnd = f.match(/(\d{1,3}(?:[.,]\d{3}){2,})\s*(?:d|vnd|dong)?\b/i);
   if (plainVnd) {
     const val = Number(plainVnd[1].replace(/[.,]/g, ''));
     return Number.isFinite(val) && val > 0 ? val : null;
@@ -865,7 +881,7 @@ export function buildCuratedShoppingCatalog(
         category: 'Mua sắm',
         merchantName: 'Đại lý Ủy quyền Chính hãng',
         priceVnd: Math.max(50_000, Math.round(anchorPrice * 1.15)),
-        sourceUrl: `https://www.thegioididong.com/tim-kiem?key=${encodedKw}`,
+        sourceUrl: `https://www.google.com/search?tbm=shop&q=${encodedKw}`,
         pros: ['Thông số & bảo hành chính hãng dài nhất phân khúc'],
         cons: ['Giá nhỉnh hơn ngân sách ~15% — nên cân nhắc trả góp 0% không phí hoặc đợi sale'],
         priceHistory90d: [Math.round(anchorPrice * 1.05), Math.round(anchorPrice * 1.08), Math.max(50_000, Math.round(anchorPrice * 1.15))],
