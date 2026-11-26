@@ -1,281 +1,236 @@
-# Giải phẫu Logic 3 Module & Liên kết Kiến trúc FinWeave
+# Giải phẫu Logic Hệ thống & Kiến trúc Liên kết FinWeave (Cập nhật sau Phase 0–5 & MoMo TechDay Sprint M0 → M5)
 
-> **Tài liệu kỹ thuật đối chiếu trực tiếp mã nguồn** (`finweave-web`, `finweave-backend`, `database/runtime`).
-> Tài liệu này trả lời chi tiết 4 vấn đề bạn vừa phát hiện trên giao diện Production, giải thích từng bước logic nội bộ của **3 Module (Giao dịch & Dữ liệu — Plan — Trợ lý AI)**, cơ chế liên kết dữ liệu giữa chúng, và chỉ rõ **10 điểm nghẽn / đứt gãy logic** kèm phương án khắc phục triệt để.
-
----
-
-## Phần 1: Giải phẫu 4 Lỗi & Thiếu sót Bạn Vừa Phát Hiện
-
-### 1.1. Tại sao thiếu tính năng Xóa (CRUD Delete)?
-
-Về mặt kiến trúc lõi, tác giả gốc thiết kế FinWeave theo mô hình **Sổ cái kế toán bất biến (Append-only Double-Entry Ledger)** nên ở tầng Database PostgreSQL có trigger chặn `UPDATE`/`DELETE` vật lý (`fw_finance.immutable()`, `fw_finance.guard_group()`, `fw_finance.guard_line()` trong [005_financial_engine.sql](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/database/runtime/005_financial_engine.sql#L24-L41)). Tuy nhiên, tầng giao diện người dùng (UI) lại **quên cung cấp nút "Xóa / Hủy" (thông qua bút toán đảo)** cho chính chủ nhân sử dụng hằng ngày:
-
-1. **Với Giao dịch (`Event`):**
-   - Trong [Details.tsx](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/Details.tsx#L7), khi mở chi tiết một giao dịch, hệ thống chỉ hiển thị các nút: `Phân loại`, `Sửa có lịch sử`, `Ghi sổ bản nháp`, `Match / gỡ plan`, `Mở Review`, `Hỏi trợ lý` — **không hề có nút Xóa / Hủy giao dịch**.
-   - Trong khi đó, bên [ai-function-calling.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/ai-function-calling.ts#L979-L1070) lại có sẵn hàm `delete_transaction` dành riêng cho AI Agent: khi xóa giao dịch đã ghi sổ (`posted`), backend giữ nguyên dòng cũ nhưng chuyển `posting = 'reversed'`, tạo thêm 1 giao dịch đảo (`reversalOf`) có `posting_lines` âm đảo dấu để hoàn nguyên số dư. Nhưng chức năng này chỉ kích hoạt được khi "nhắn chat bảo AI xóa", người dùng bấm trực tiếp vào giao dịch không có nút xóa!
-   - Thậm chí bản nháp (`draft`) hoặc giao dịch chờ (`pending`) cũng chỉ sửa được qua AI hoặc không có nút xóa khỏi danh sách trên UI.
-2. **Với các thực thể còn lại (bảng đối chiếu CRUD thực tế trong code):**
-
-| Thực thể | Create | Read | Update | Delete / Hủy trên UI | Tình trạng trong code |
-| :--- | :---: | :---: | :---: | :---: | :--- |
-| **Giao dịch Thu/Chi (`income`/`expense`)** | Có | Có | Sửa có lịch sử (`correct`) | **Thiếu trên UI** (chỉ AI có `delete_transaction`) | [Details.tsx](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/Details.tsx#L7) thiếu nút Xóa; `applyCommand` chưa có `case 'deleteEvent'`. |
-| **Chuyển tiền (`transfer`)** | Có | Có | **Bị khóa cứng** | **Bị khóa cứng** | [Details.tsx](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/Details.tsx#L7) và [finance.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/finance.ts#L85) chặn sửa/đảo `transfer`. |
-| **Mua đầu tư (`investment`)** | Có | Có | **Bị khóa cứng** | **Thiếu** | Sửa/hủy không tự hoàn nguyên lượng trong `holding_movements` và `cost`. |
-| **Tài khoản tiền (`Account`)** | Có | Có | **Thiếu sửa tên / opening** | Chỉ có `Archive` (ẩn mới, giữ lịch sử) | Chưa có nút Đổi tên hoặc Xóa tài khoản nhầm (khi chưa phát sinh hoặc hủy toàn bộ). |
-| **Tài sản (`Holding`)** | Có | Có | Chỉnh lượng / Giá / Giá vốn | **Thiếu nút Lưu trữ / Xóa** | [Details.tsx](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/Details.tsx#L9) không có nút Archive hay Delete cho Holding. |
-| **Kế hoạch định kỳ (`PlanItem`)** | Có | Có | Có (`Điều chỉnh & dự tính`) | Chỉ có `Lưu trữ` (`planArchive`) | Có nút ẩn vào mục "Đã lưu trữ", chưa có xóa vĩnh viễn bản nháp/kế hoạch tạo nhầm. |
-| **Ngân sách tháng (`MonthlyBudget`)** | Có | Có | Có (Sửa / Thêm-xóa từng dòng danh mục) | **Thiếu xóa cả tháng ngân sách** | [MonthlyBudget.tsx](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/MonthlyBudget.tsx#L27) xóa được dòng danh mục nhưng không xóa được ngân sách của một tháng. |
-| **Mục tiêu (`Goal / Aim`)** | Có | Có | Có (`Sửa đích đến & lịch góp`) | Chỉ có `Archive` trong `goalAction` | Chỉ cho đóng/lưu trữ, không xóa sạch được mục tiêu tạo thử nghiệm. |
-| **Bảng tính 3 Sheet (`PlanAimSheet`)** | Có | Có | Sửa từng ô/dòng, xóa dòng | **Thiếu nút Reset / Xóa workbook** | [PlanAimSheet.tsx](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/PlanAimSheet.tsx#L182) xóa được từng dòng, chưa có xóa toàn bộ bản lưu. |
-
-**Đề xuất khắc phục:**
-- Không cần phá vỡ trigger chống mất dấu vết của PostgreSQL mà vẫn cho trải nghiệm **Xóa (Soft-Delete + Bút toán đảo tự động) chuẩn CRUD**:
-  1. Thêm operation `deleteEvent` (dùng chung cho UI và AI `delete_transaction`) hoạt động cho **mọi loại** (`income`, `expense`, `transfer`, `investment`, `refund`, `draft`, `pending`): khi người dùng bấm **"Xóa giao dịch"**, backend/frontend tự động sinh bút toán đảo ẩn (với `transfer` đảo cả tài khoản đi & đến; với `investment` hoàn nguyên số lượng `delta` âm về lại số lượng cũ và hoàn nguyên `cost` nếu khớp), đồng thời gắn cờ `posting = 'reversed'` (hoặc ẩn khỏi bảng giao dịch mặc định nếu không tick `"Hiện giao dịch đã hủy/đảo"`).
-  2. Thêm nút **Xóa / Gỡ** trên UI cho `Holding`, `PlanItem`, `Goal`, `MonthlyBudget` (theo tháng), và cho phép sửa/xóa `Account` nếu tài khoản vừa tạo nhầm (hoặc lưu trữ kèm ẩn toàn bộ lịch sử nếu muốn).
+> **Tài liệu kỹ thuật đối chiếu trực tiếp mã nguồn hiện tại** (`finweave-web`, `finweave-backend`) trên nhánh **`momo-contest`** sau khi hoàn tất cả **Phase 0 → Phase 5 (`GATE 0 → GATE 5 PASS`)** và **6 Sprint nâng cấp MoMo TechDay Contest (`Sprint M0 → Sprint M5 · GATE M0 → GATE M5 PASS`)**.
+> Tài liệu duy nhất tại `finweave/logic-module.md` mô tả chính xác kiến trúc nội bộ của **5 lớp/module liên thông (`M1: Sổ cái, Đa nguồn & Data Hygiene` — `M2: Plan & Aim` — `M3: AI-First Copilot, Shopping, Hybrid RAG & Dự báo` — `M4: Ví Ủy Quyền AI, Passkey AP2 & VietQR/Bank Webhook` — `M5: Trung tâm Quản trị Dữ liệu 4 Trụ cột`)**, lược đồ hợp nhất 5 nhóm dữ liệu (`017_momo_ai_core.sql`), bảng CRUD/API hiện hành, trạng thái **10 điểm đứt gãy logic đã xử lý** và phạm vi kiểm chứng thực tế.
 
 ---
 
-### 1.2. Tại sao "Không có Lịch sử chuyển tiền" và không sửa được Chuyển tiền?
-
-Trong code hiện tại có **2 lý do khiến người dùng cảm giác "không có lịch sử chuyển tiền"**:
-
-1. **Bị ẩn bởi bộ lọc kỳ báo cáo & không hiện trên chi tiết tài khoản:**
-   - Tab `Chuyển tiền` (`/transactions/transfers` trong [Transactions.tsx](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/Transactions.tsx#L12-L13)) lấy dữ liệu từ `snap.events` — tức **bị cắt cứng trong `period.start .. period.end` trên thanh Kỳ báo cáo đầu trang**. Nếu bạn chuyển tiền ở tháng trước, hoặc vừa tạo giao dịch ngày khác kỳ đang chọn, tab `Chuyển tiền` trống trơn và hiện `"Không có giao dịch phù hợp"` (chỉ khi bấm `"Xem toàn bộ lịch sử"` mới mở rộng dải ngày từ `trackingStart` → `asof`, nhưng lúc đó `transactionHistoryUrl()` trong [transaction-history.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/transaction-history.ts#L5-L14) lại đẩy về `/transactions` tất cả chứ không giữ tab `transfers`!).
-   - Trong modal **Chi tiết tài khoản** ([Details.tsx](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/Details.tsx#L8)), hệ thống chỉ hiển thị 4 con số tổng hợp (`Số dư đầu kỳ`, `Tiền vào đã ghi`, `Tiền ra đã ghi`, `Số giao dịch đã ghi`) chứ **không có bảng danh sách lịch sử chuyển tiền riêng**.
-2. **Bị khóa hoàn toàn thao tác Sửa / Phân loại / Xóa đối với `transfer`:**
-   - Trong [Details.tsx](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/Details.tsx#L7):
-     - Nút `Phân loại` bị ẩn bởi điều kiện `e.kind !== 'transfer'`.
-     - Nút `Sửa có lịch sử` bị ẩn bởi điều kiện `!['transfer', 'investment'].includes(e.kind)`.
-   - Ở backend ([finance.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/finance.ts#L85)) và frontend ([commands.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/commands.ts#L36)), hàm `correctPostedEvent` / `correct` cũng chặn cứng `transfer`.
-
-**Đề xuất khắc phục:**
-- Tại tab `/transactions/transfers`, mặc định hiển thị lịch sử chuyển tiền **toàn thời gian gần đây** (hoặc nút lọc nhanh "Tất cả lịch sử chuyển tiền"), bổ sung thống kê `Tổng tiền chuyển giữa các tài khoản` và tách 2 cột rõ ràng `Từ tài khoản` → `Đến tài khoản`.
-- Tại `transactionHistoryUrl()`, giữ tham số tab `transfers` nếu đang đứng ở `/transactions/transfers`.
-- Mở khóa Sửa (đảo cặp bút toán 2 chân cũ + ghi cặp mới) và Xóa (đảo cả 2 chân) cho `transfer`.
-
----
-
-### 1.3. Tại sao lúc đang gõ số tiền chỉ hiện `1000000`, ấn Enter/bấm ra ngoài mới ra `1.000.000`?
-
-Trong lần sửa lỗi IME/Telex (`10.000 -> 11.000`, `2.000.000 -> 2.220.000`) trước đó, [MoneyInput.tsx](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/components/MoneyInput.tsx#L8-L35) đang dùng logic sau:
-```tsx
-const displayValue = draft !== null ? draft : editing ? value : /^\d*$/.test(value) ? groupedMoney(value) : value;
-```
-- Khi bạn gõ phím đầu tiên, `onChange` bật `editing = true`, nên `displayValue` chuyển thành chuỗi số thô `value` (`1000000`) để tránh việc chèn dấu `.` làm kích hoạt bug nhân đôi ký tự của bộ gõ Tiếng Việt Windows (`VIE TL` / UniKey) khi gọi `input.setSelectionRange()`.
-- Chỉ khi mất focus (`onBlur`) hoặc bạn ấn Enter để submit thì `setEditing(false)` mới chạy, lúc đó `groupedMoney(value)` mới format lại thành `1.000.000`.
-- Hệ quả đúng như bạn thấy: lúc đang gõ 6–9 số liên tiếp (`10000000` vs `100000000`), người dùng **rất dễ đếm nhầm số `0`** vì không thấy dấu `.` tách hàng nghìn ngay trên ô nhập (hiện chỉ có `title` ẩn khi rê chuột vào mới hiện `= 1.000.000 ₫`).
-
-**Đề xuất khắc phục vừa có `1.000.000` ngay khi gõ vừa không bị lỗi Telex & không nhảy nút:**
-Có 2 cách rất gọn, tùy bạn chọn mức độ hiển thị:
-1. **Cách 1 (Format `1.000.000` trực tiếp trong ô input ngay khi đang gõ + an toàn IME):**
-   - Trong `onChange`, nếu `composing.current === true` thì giữ nguyên `draft` (không đụng DOM).
-   - Khi gõ bình thường (`composing.current === false`), vẫn trả về `groupedMoney(value)` (`1.000.000`), nhưng **KHÔNG gọi `setSelectionRange` qua `useLayoutEffect` khi con trỏ đang ở cuối chuỗi** (trường hợp chiếm 99% khi gõ số mới — trình duyệt tự giữ con trỏ ở cuối sau dấu `.` mới thêm mà không gây xung đột TSF với bộ gõ Windows!). Chỉ tính toán đặt con trỏ khi người dùng đặt chuột chèn/xóa chữ số ở *giữa* chuỗi số (`selEnd < input.value.length`) hoặc khi nhấn `Backspace`/`Delete` ngay sát dấu `.` — kèm chống đệ quy qua `onCompositionStart`/`onCompositionEnd`.
-2. **Cách 2 (Hiển thị đọc tiền bằng chữ + số có dấu chấm ngay trong vùng nhãn hoặc bên phải):** Giữ input thô hoặc format live như Cách 1, đồng thời đặt nhãn cố định chiều cao cạnh `<label>` (không nằm dưới input nên không gây dịch chuyển nút `Submit` khi `onBlur`) hiển thị `= 1.000.000 ₫ (Một triệu đồng)`.
-
----
-
-### 1.4. Tại sao OCR hóa đơn FujiMart ra chữ sai (`Lavie+Ki6rn Nddc khoång chai 5L, Vietcoco Nudc dita tutai höp 330ml... quy nhån socola 1059`)?
-
-Đối chiếu trực tiếp qua 3 file xử lý OCR ở backend cho thấy đúng nguyên nhân từng ký tự lỗi bạn gặp:
-
-1. **Windows OCR nhận nhầm tiếng Việt thành tiếng Bắc Âu (`å`, `ö`, `6`) trong [recognize-screenshot.ps1](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/scripts/recognize-screenshot.ps1#L16):**
-   - Script PowerShell khởi tạo OCR bằng `[Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()`. Trên máy chủ Windows hoặc máy cá nhân nếu chưa cài gói ngôn ngữ `vi-VN` cho Windows OCR (hoặc ngôn ngữ ưu tiên là tiếng Anh / Latin chung), bộ nhận dạng Latin của Windows cố đọc dấu móc/nón/huyền/sắc trên hóa đơn nhiệt mờ của siêu thị FujiMart thành:
-     - `Nước` → `Nddc` / `Nudc`
-     - `khoáng` → `khoång`, `Trà` → `Trå`, `thái` → `thåi`, `sáo` → `såo`, `nhãn` → `nhån` (ký tự `å` trong bảng chữ cái Thụy Điển/Đan Mạch thay cho `á`/`à`/`ã`!)
-     - `hộp` → `höp` (`ö` thay cho `ộ`), `hạt` → `hqt`, `Kiểm` → `Ki6rn`, `tươi` → `tutai`.
-2. **Backend bỏ qua Gemini Vision Multimodal khi Windows OCR đọc được `tổng tiền` + `ngày` ([screenshot-ocr.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/screenshot-ocr.ts#L76-L78)):**
-   ```ts
-   const selected = selectOcrText([value.text, ...alternatives]);
-   if (parseScreenshot(selected.text).some(r => r.amount && r.date && r.kind !== 'unknown'))
-     return { ...selected, engine: value.engine, language: value.language };
-   const vision = await recognizeWithGeminiVision(bytes);
-   ```
-   - Vì bộ parser vẫn trích xuất thành công `amount` (tổng tiền) và `date` (ngày hóa đơn), hàm `recognizeScreenshot` **thoát sớm ngay ở dòng 76** và **không bao giờ gọi tới `recognizeWithGeminiVision(bytes)` (dòng 78)** — trong khi `gemini-2.5-flash` đọc tiếng Việt có dấu trên hóa đơn nhiệt chính xác vượt trội Windows OCR!
-3. **Parser cắt dòng mặt hàng còn sót mã/giá bị gãy (`1059`) trong [screenshot-fields.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/screenshot-fields.ts#L365-L375):**
-   - Regex lọc tên món `m[1].replace(/\b\d{1,3}(?:[.,]\d{3})+\b.*$/,'')` chỉ xóa số tiền có dấu phân tách `.`/`,`. Nếu đơn giá/mã hàng ở cuối dòng bị OCR làm mất dấu chấm hoặc gãy dòng (ví dụ `10.500` bị đọc thành `1059` không có dấu `.`), số `1059` bị giữ nguyên vào cuối tên món `"quy nhån socola 1059"`.
-
-**Đề xuất khắc phục:**
-- **Ưu tiên Gemini Vision cho hóa đơn bán lẻ / ảnh bị méo dấu:** Trong `recognizeScreenshot()`, nếu phát hiện văn bản Windows OCR có dấu hiệu rác Latin không thuộc tiếng Việt (như `[åäöøæ]`, tỷ lệ từ vô nghĩa cao, hoặc nhận diện đây là `Hóa đơn bán lẻ` mà có `GEMINI_API_KEY`) → ưu tiên gọi `recognizeWithGeminiVision()` làm nguồn văn bản chính (hoặc dùng Windows OCR làm fallback nếu Gemini Vision lỗi/hết quota).
-- **Làm sạch số đuôi / ký tự OCR rác trong `tryParseRetailReceipt`:** Bỏ các token toàn chữ số `3–5` chữ số đứng cuối tên mặt hàng nếu không đi kèm đơn vị dung tích (`ml`, `l`, `g`, `kg`, `cm`) và sửa các cặp lỗi dấu kinh điển.
-
----
-
-## Phần 2: Logic Chi Tiết Của Module 1 — Giao Dịch & Dữ Liệu (`Transactions & Data`)
-
-### 2.1. Cấu trúc dữ liệu & Máy tính Sổ cái ([selectors.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/selectors.ts))
-
-1. **Nguyên tắc Sổ cái kép (Double-Entry Ledger):**
-   - Mọi biến động tiền đều nằm trong mảng `store.events` (`fw_finance.event_heads` + `fw_finance.entry_groups` + `fw_finance.posting_lines` ở backend).
-   - Hàm `eligible(e)` (dòng 8): chỉ những giao dịch `posting === 'posted' || posting === 'reversed'` mới tác động lên số dư và báo cáo. Giao dịch `draft` (nháp) và `pending` (chờ kiểm tra) có `movement = 0`.
-   - Hàm `movement(e, account)` (dòng 9) tính tác động ròng của sự kiện `e` lên tài khoản `account`:
-     - Nhãn hệ số đảo: `n = e.amount * (e.reversal ? -1 : 1)`.
-     - Nếu `e.kind === 'transfer'`: trừ `-n` ở `e.account`, và **nếu không phải chuyển tiền 1 chân (`!e.oneLeg`)** thì cộng `+n` ở `e.to`. Do đó chuyển khoản nội bộ làm đổi số dư từng tài khoản nhưng tổng cộng toàn Workspace bằng `0` (trung tính với Thu nhập & Chi tiêu).
-     - Nếu `e.kind === 'expense'` hoặc `'investment'`: trừ `-n` ở `e.account`.
-     - Nếu `e.kind === 'income'`, `'refund'`, `'adjustment'`: cộng `+n` ở `e.account`.
-2. **Hàm `snapshot(s, period)` (dòng 10–21):**
-   - **Số dư từng tài khoản (`balances`):** Tính lũy kế từ `opening` (nếu `account.date < cutoff`) cộng tổng `movement(e, a.id)` của mọi sự kiện `posted/reversed` từ ngày mở tài khoản đến `cutoff = min(clock, period.end)`. **Số dư không bị giới hạn trong `period.start`** mà là lũy kế lịch sử.
-   - **Tổng kết kỳ (`income`, `gross`, `refund`, `net`, `flow`):** Lọc các sự kiện trong `[max(period.start, tracking), min(period.end, clock)]` thuộc `period.scope`:
-     - `income`: tổng các giao dịch `kind === 'income'`.
-     - `gross`: tổng các giao dịch `kind === 'expense'`.
-     - `refund`: tổng các giao dịch `kind === 'refund'` có `origin`.
-     - `net`: `gross - refund` (Chi tiêu ròng trong kỳ).
-     - `cats`: gom nhóm `net` theo từng `e.category`.
-   - **Định giá tài sản (`holdings`) & Hiệu suất đầu tư (`portfolioPerformance`, dòng 68–120):**
-     - Giá trị tài sản = `quantityAt × quote.price × (USD ? fx : 1) / (unit === 'luong' ? 10 : 1)`. Nếu thiếu lượng hoặc thiếu quote hoặc sai đơn vị → `value = null` (`Chưa biết`), kéo theo tổng `assets = null`.
-     - `portfolioPerformance()` ưu tiên lấy giá trực tiếp từ `/v2/market/live` để tính `totalValue`, so với `h.cost.amount` để ra Lãi/Lỗ (VNĐ) và ROI (`%`) trên Home.
-
-### 2.2. Bốn luồng nạp dữ liệu vào Module 1
-
-1. **Nhập thủ công (`UC-06` — [actions.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/app/actions.ts), [commands.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/commands.ts#L27-L34), [finance.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/finance.ts#L46-L75)):**
-   - Gửi trực tiếp với `posting = 'posted'` cho `income`, `expense`, `transfer`, `investment`.
-   - Với `investment`, ngoài việc trừ tiền ở `account`, hệ thống tạo thêm một biến động tăng số lượng (`holding_movements`, `mode: 'delta'`) cho tài sản `holdingId` và tự cộng dồn `cost` (giá vốn) nếu chưa có hoặc khớp số lượng trước đó.
-2. **Tiền mặt nhanh & Kiểm đếm két sắt (`UC-07` — [QuickCashModal.tsx](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/components/QuickCashModal.tsx)):**
-   - Tab **Ghi nhanh tiền mặt:** Chọn ví tiền mặt (`kind === 'cash'`), bấm mệnh giá cộng dồn (`20k–1tr`), gắn `#Tag` + danh mục → tạo ngay giao dịch `posted`.
-   - Tab **Kiểm đếm thực tế (`recordCashCount` / `cashCount`):** Đếm số tờ tiền thực tế, tính độ lệch `variance = observed - bookBalance`. Nếu lệch `!== 0`, **không tự sửa số dư** mà đẩy 1 case vào **Hàng đợi Đối soát (`/data/review`)** để người dùng chọn `Chi quên ghi` hoặc `Điều chỉnh số dư`.
-3. **Quét ảnh OCR 3-Pass & Luật `#Tag` (`UC-13` — [ScreenshotImport.tsx](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/ScreenshotImport.tsx), [screenshots.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/screenshots.ts), [screenshot-fields.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/screenshot-fields.ts)):**
-   - **Frontend (`prepareScreenshot`):** Nén ảnh xuống JPEG <= ~160 KB (tối đa `2400px`, giảm chất lượng dần).
-   - **Backend OCR (`recognizeScreenshot`):** Trên Windows chạy 3 lần Windows OCR (`recognize-screenshot.ps1`: ảnh gốc + ảnh xoay 90° ngược chiều + ảnh xoay 90° thuận chiều), chọn kết quả có `Get-OcrFinanceScore` cao nhất và `selectOcrText` chấm điểm số dòng đủ trường; nếu fail cả 3 pass mới fallback sang `recognizeWithGeminiVision`.
-   - **Parser (`parseScreenshot`):** Rẽ 3 nhánh: (1) Bảng lịch sử 2 cột TPBank / ZaloPay (`tryParseHistoryList`), (2) Hóa đơn bán lẻ FujiMart / WinMart / AEON (`tryParseRetailReceipt`), (3) Thông báo biến động rời (`blocks`).
-   - **Chống trùng 2 lớp:** Trùng chính xác theo `(imageDigest / ref / amount+date)` và trùng chéo nguồn `(accountId, kind, amount, ±1 ngày)` giữa ảnh hóa đơn giấy & ảnh chuyển khoản ngân hàng (`SCREENSHOT_POSSIBLE_DUPLICATE`).
-   - **Gắn nhãn `#Tag` tự động (`tag-rules.ts`):** So khớp đối tác (`FujiMart`, `Highlands`...) với quy tắc người dùng tự định nghĩa trong `localStorage` + `/v2/tag-rules` để điền sẵn Danh mục và tiền tố `[#Tag]` vào `description`.
-4. **Nhập CSV 2 bước (`UC-14` — [ImportWizard.tsx](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/ImportWizard.tsx)) & Hàng đợi đối soát (`UC-15` — [Devices.tsx](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/Devices.tsx)):**
-   - Preview phân loại dòng `valid` / `duplicate` / `invalid`; dòng `valid` được confirm theo batch idempotent, còn dòng lỗi/nghi trùng được giữ nguyên dữ liệu thô tạo `ReviewCase` tại `/data/review`.
-
----
-
-## Phần 3: Logic Chi Tiết Của Module 2 — Lập Kế Hoạch & Mục Tiêu (`Plan & Aim`)
-
-Module Plan gồm **4 công cụ tính toán song song** nằm trong [MonthlyBudget.tsx](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/MonthlyBudget.tsx), [Plan.tsx](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/Plan.tsx) và [PlanAimSheet.tsx](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/PlanAimSheet.tsx):
-
-### 3.1. Ngân sách tháng (`monthlyBudget` — [monthly-budget.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/monthly-budget.ts#L7-L31))
-- Người dùng khai báo cho tháng `YYYY-MM`: danh sách `accountIds`, `income` dự kiến, `reserve` (tiền dự phòng), và hạn mức từng danh mục (`categories`).
-- **Không tự tạo giao dịch** mà đọc tự động mọi giao dịch `posted/reversed` trong tháng thuộc `accountIds`:
-  - `spent` của từng danh mục = Tổng `expense` đã ghi $-$ `refund` có `origin` thuộc danh mục đó.
-  - Để **tránh tính trùng giữa Ngân sách danh mục và Lịch thanh toán định kỳ (`PlanItem`)**, hệ thống lấy trần cho từng danh mục: `max(limit, scheduled, spent)`.
-  - `unassigned = budget.income - expensePlanned - investmentPlanned - goalPlanned - budget.reserve` → âm nghĩa là bạn đang lập kế hoạch chi/góp **vượt thu nhập dự kiến**.
-  - `cashAfter = snap.cash - reserved(goals) - expenseRemaining - investmentRemaining - goalRemaining - reserve` → kiểm tra xem **tiền mặt đang có thực tế có đủ gồng đến cuối tháng không** (vàng/cổ phiếu không được tính vào `cashAfter`).
-
-### 3.2. Kế hoạch thu / chi / đầu tư định kỳ (`PlanItem` — [selectors.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/selectors.ts#L23-L50), [planning.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/planning.ts#L11-L67))
-- Hàm `occurrences(item)` sinh ra từng kỳ hạn ngày (1 lần `once` hoặc hàng tháng `monthly` neo theo `day` và tự kẹp cuối tháng nếu là ngày 29–31).
-- Hàm `plannedRows(s, item)` **CHỈ khớp các giao dịch `e` có gắn `e.plan === item.id`** (`account` khớp, đúng loại, ngày trong `[item.date, item.end]`): mỗi giao dịch được map vào kỳ gần nhất trước/tại ngày phát sinh để trừ vào `remaining` (tiền chi dư của tháng này trở thành `overspend` chứ không tự trả hộ kỳ tháng sau).
-- `forecastPlans()` cộng dồn tất cả `remaining > 0` từ hôm nay đến cuối kỳ kế hoạch để vẽ dòng tiền dự kiến và cảnh báo ngày tài khoản bị âm (`shortages`).
-- Với kế hoạch `investment`, `investmentEstimate()` chia ngân sách mỗi kỳ cho giá quote gần nhất để ước lượng số lượng cổ phiếu/vàng mua được dự kiến.
-
-### 3.3. Mục tiêu tích lũy (`Goal / Aim`) & Mô phỏng Monte Carlo ([forecast.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/forecast.ts#L75-L100), [planning.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/planning.ts#L70-L94))
-- Tiền đã dành thực tế cho mục tiêu (`goal.funded`) **không cộng dồn từ lịch góp tương lai**, mà lấy từ các lần user bấm `"Dành tiền cho mục tiêu"` (`allocate`), bị chặn trần bởi `balance` thực tế của tài khoản (`goalSummary` chia tỷ lệ pro-rata nếu tổng phân bổ vượt số dư khi tài khoản bị rút bớt tiền).
-- Tiền đã phân bổ vào Goal này sẽ bị trừ khỏi `accountAvailable(s, account)` để mục tiêu khác không chiếm cùng một đồng tiền.
-- `projectGoal()` kết hợp `funded` + lịch góp dự kiến `contributionSchedule` (trừ `skipMonths`) + lịch thu/chi tương lai để tính `achievedAt` và ngày thiếu tiền (`shortage`).
-- `simulateForecast()` chạy mô phỏng **300 đường đi ngẫu nhiên (Seeded Monte Carlo)** dựa trên trung bình 6 tháng lịch sử sổ cái (`forecastBaseline`) theo phân phối chuẩn Box-Muller cho biến động thu/chi/chứng khoán/vàng, tính bách phân vị `p10–p90`, xác suất đạt mục tiêu và kịch bản Stress (lạm phát, suy thoái).
-
-### 3.4. Bảng tính Excel 3 Sheet + 8 Biểu đồ ECharts ([PlanAimSheet.tsx](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/PlanAimSheet.tsx), [ai-planning-engine.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/ai-planning-engine.ts))
-- Cấu trúc dữ liệu `PlanAimWorkbook` lưu riêng dưới dạng 1 JSON object (`/v2/plan-aim/workbook` ở backend hoặc `localStorage` ở chế độ mock) gồm 3 sheet phản ứng tức thì (`evaluateWorkbookFormulas`):
-  1. **Sheet 1 (`goalsSheet`):** Mục tiêu Thu nhập / Tiết kiệm / Chi tiêu (`Goal` vs `Actual`, tính `Delta` & `% Achieved`).
-  2. **Sheet 2 (`fiveYearSheet`):** Bảng dự báo 5 năm (Doanh thu/Thu nhập tăng trưởng kép `annualGrowthRate`, Chi phí tăng theo lạm phát `inflationRate`, Danh mục nợ vay dùng hàm chuẩn tài chính `calcPmt(rate/12, months, principal)`).
-  3. **Sheet 3 (`whatIfSheet`):** 4 kịch bản so sánh song song cho phép bật/tắt dấu `X` ở Định phí & Nguồn thu và đổi `%` ở Biến phí.
-
----
-
-## Phần 4: Logic Chi Tiết Của Module 3 — Trợ Lý Tài Chính AI (`Gemini Co-Pilot`)
-
-Module Trợ lý AI thực chất chạy **2 hệ thống AI song song** trên cùng trang `/ai` ([Assistant.tsx](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/Assistant.tsx)):
-
-### 4.1. Luồng 1: AI Agent Orchestrator ([ai-function-calling.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/ai-function-calling.ts), [ai-agent.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/services/ai-agent.ts), [app.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/app.ts#L318-L350))
-
-Khi bạn gõ câu hỏi vào ô Chat và nhấn Gửi (trừ câu hỏi ngắn trên popup ngữ cảnh cũ), yêu cầu đi qua `runAiAgentOrchestrator` theo chuỗi cổng sau:
-1. **Tiền xử lý Guardrail & Ẩn danh PII (`ai-guardrails.ts`):**
-   - `checkInputGuardrails()` chặn prompt injection (đòi đổi tenant/workspace, ép SQL nguy hiểm) và chặn tư vấn đầu tư mạo hiểm kiểu "all-in / cam kết lãi chắc chắn".
-   - `redactPii()` che số điện thoại, email, tên chủ tài khoản, số tài khoản ngân hàng thành token ẩn danh (`[EMAIL]`, `[PHONE]`, `[ACCOUNT]`) trước khi gửi câu hỏi ra Gemini API.
-2. **Định tuyến 4 chế độ trả lời theo thứ tự ưu tiên ([ai-function-calling.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/ai-function-calling.ts#L527-L820)):**
-   - **Nhánh A — `web_search` (`needsWebSearch`):** Nếu hỏi thông tin thị trường/lãi suất mới nhất ngoài sổ cái → lấy số liệu cá nhân làm nền (`baselineSql`), gọi Gemini kèm `tools: [{ google_search: {} }]` và trả `citations` link nguồn (nếu offline/chưa có `GEMINI_API_KEY`, nói rõ không tự bịa lãi suất).
-   - **Nhánh B — `goal_planning` (`isGoalPlanning`):** Khi hỏi lập kế hoạch mua nhà/xe/trả nợ/quỹ dự phòng → trích xuất số tiền, kỳ hạn, lương giả định bằng regex/Gemini, gọi `computeGoalRoadmapAndWorkbook()` tạo `GoalRoadmapResult` + `PlanAimWorkbook` 3 sheet xem trước và sinh thẻ hành động **`create_plan_and_aim`** chờ bạn xác nhận.
-   - **Nhánh C — `tool_proposal` (Function Calling):** Phát hiện ý định thêm/sửa/xóa giao dịch hoặc tạo ngân sách tháng (`add_transaction`, `update_transaction`, `delete_transaction`, `create_budget`), hoặc khi bạn tải ảnh hóa đơn OCR ngay trong chat (`scanReceiptToToolProposals` ở [ai-agent.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/services/ai-agent.ts#L885-L910)). **AI tuyệt đối không tự ghi DB**, chỉ dựng card `ToolCallProposal` để bạn bấm xác nhận (`POST /v2/ai/tool-execute`).
-   - **Nhánh D — `text_to_sql` ([ai-text-to-sql.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/ai-text-to-sql.ts)):** Nếu hỏi thống kê dòng tiền, chi tiêu cà phê tăng/giảm `%` MoM, nhóm chi lớn nhất → chạy SQL chỉ đọc có kiểm duyệt trên view `fw_finance.v_ai_ledger_facts` (giới hạn `workspace_id`, không cho `INSERT/UPDATE/DELETE`, đảm bảo **Zero-Hallucination**).
-3. **Hậu kiểm đầu ra (`validateOutputGuardrails`):** Đảm bảo không lọt từ khóa cam kết lợi nhuận hoặc schema nội bộ.
-
-### 4.2. Luồng 2: Hội thoại Ngữ cảnh & Phỏng vấn 8 Bước (`PlanningDraft` — [assistant.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/assistant.ts), [AgentPlanning.tsx](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/AgentPlanning.tsx))
-- Song song với luồng trên, bảng `Chuẩn bị kế hoạch hoặc mục tiêu` mở một `AgentRun` (`startAgentRun` → `answerAgentRun`) hỏi tuần tự từng ràng buộc (tên, mục tiêu, hạn, mức góp, tài khoản, thu nhập, chi tiêu, quỹ dự phòng) rồi dựng ra `PlanningDraft` (`previewPlanningDraft` → `confirmPlanningDraft`) để ghi vào `fw_business` (`plans`/`goals`).
-- Đồng thời khi người dùng đứng ở một Giao dịch hoặc KPI nào đó và bấm `"Hỏi trợ lý"`, ngữ cảnh `{ selected, query, snapshotRefs }` được chụp cứng theo `workspaceVersion` (`sendAssistantMessage`) để đảm bảo kết quả phân tích không bị lệch khi bạn đổi bộ lọc sau đó.
-
----
-
-## Phần 5: Logic Liên Kết Giữa 3 Module (`(1) Giao dịch & Dữ liệu ↔ (2) Plan ↔ (3) Trợ lý AI`)
+## 1. Sơ đồ Kiến trúc Tổng thể & Liên kết 5 Lớp Hệ thống
 
 ```mermaid
-flowchart TD
-    subgraph M1["1. GIAO DỊCH & DỮ LIỆU (fw_finance)"]
-        E["Event (Thu / Chi / Chuyển / Đầu tư / Hoàn)"]
-        OCR["OCR 3-Pass + Tag Rules + CSV + Cash Count"]
-        H["Holding (Cổ phiếu / Vàng) & Quotes"]
-        ACC["Accounts & Balances (VND)"]
-        OCR -->|"Xác nhận lưu / Đối soát"| E
-        E -->|"movement()"| ACC
-        E -->|"investment purchase -> holding_movements + cost"| H
+flowchart LR
+    U["Người dùng (Web / Mobile PWA / Voice vi-VN / Ctrl+V OCR)"]
+
+    subgraph M1["Module 1: Sổ cái Bất biến, Đa kênh & Data Hygiene"]
+        TX["Transactions.tsx & Details.tsx"]
+        CMD["commands.ts / finance.ts (Double-Entry + Cảnh báo trùng #8)"]
+        OCR["screenshot-ocr.ts & screenshot-fields.ts (WinOCR / Vision + Đa danh mục SKU)"]
+        HYG["data-hygiene.ts (Chuẩn hóa Merchant 2 tầng + Tự học + Outlier Guard)"]
+        TAG["tag-rules.ts ([#Tag] Auto-Tag)"]
     end
 
-    subgraph M2["2. LẬP KẾ HOẠCH & MỤC TIÊU (fw_business + Workbook)"]
-        MB["Ngân sách tháng (MonthlyBudget)"]
-        PI["Kế hoạch định kỳ (PlanItem)"]
-        G["Mục tiêu & Phân bổ (Goal / Allocations)"]
-        SIM["Monte Carlo Forecast"]
-        WB["Bảng tính Plan & Aim 3 Sheet + 8 ECharts"]
+    subgraph M2["Module 2: Plan & Aim & Ngân sách"]
+        MB["MonthlyBudget.tsx & monthly-budget.ts (Ngân sách + #Tag #9)"]
+        PL["Plan.tsx & planning.ts (Auto-Match 1 chạm #5)"]
+        PAS["PlanAimSheet.tsx & plan-aim-engine.ts (Excel 3 Sheet + Live-Sync #6)"]
     end
 
-    subgraph M3["3. TRỢ LÝ AI (fw_assistant + Orchestrator)"]
-        SQL["Text-to-SQL & Context Chat"]
-        FC["Function Calling (add/update/delete Tx, budget)"]
-        GAP["Goal Planning AI -> create_plan_and_aim"]
-        DR["AgentRun 8 bước -> PlanningDraft"]
+    subgraph M3["Module 3: AI-First Copilot, Shopping, Hybrid RAG & Radar Dự báo"]
+        HUD["AiWorkspaceHud.tsx & Assistant.tsx (Route mặc định /ai + Safe-to-Spend + Weekly Recap)"]
+        VOICE["VoiceInputButton.tsx & ai-voice.ts (Web Speech vi-VN + /v2/ai/transcribe)"]
+        ORCH["ai-function-calling.ts & ai-agent.ts (ReAct 13 Tools + Adaptive CoT + Sửa bước 2 chiều)"]
+        SQL["ai-text-to-sql.ts (LEDGER_VIEW_DDL + Self-Healing SQL)"]
+        SHOP["shopping-decision.ts (3 Tiers + Sale Ảo + Ma trận 0-100 + Wishlist)"]
+        RAG["ai-rag.ts (Gemini Embedding 768d + Lexical RRF + Vector -> SQL + 5 Docs VN)"]
+        FCR["ai-forecasting.ts & forecast.ts (7 Mô hình Dự báo + Monte Carlo ECharts)"]
+        GRD["ai-guardrails.ts (PII Redaction + Zero-Trust + Balanced Market Analysis)"]
     end
 
-    %% Liên kết M1 -> M2
-    E -->|"Tự động cộng vào spent theo category"| MB
-    ACC -->|"Số dư giới hạn funded & cashAfter"| G
-    ACC -->|"Số dư thực tế & cashAfter"| MB
-    E -.->|"Phải bấm 'Match / gỡ plan' (e.plan)"| PI
-    E -->|"6 tháng lịch sử -> forecastBaseline()"| SIM
-    H -->|"Thị giá -> investmentEstimate()"| PI
-    E -->|"Chỉ khởi tạo ban đầu / bấm nút Sync thủ công"| WB
+    subgraph M4["Module 4: Tự động hóa Thanh toán Có Kiểm soát"]
+        WAL["agent-wallet.ts (5-Layer Spend Envelope + One-Time Intent Token)"]
+        PAY["AiPaymentIntentCard & passkey.ts (AP2 WebAuthn Passkey + VietQR EMVCo)"]
+        WHK["/v2/commerce/bank-webhook (SePay / Casso Auto-Reconcile FW-BILL-xxxx)"]
+    end
 
-    %% Liên kết M1 <-> M3
-    E -->|"Đọc chỉ đọc qua v_ai_ledger_facts / facts"| SQL
-    FC -->|"Sau Xác nhận -> ghi Event / đảo bút toán"| E
-    OCR -->|"OCR trong Chat -> đề xuất add_transaction"| FC
+    subgraph M5["Module 5: Quản trị Dữ liệu 4 Trụ cột (/privacy-center)"]
+        PRV["PrivacyCenter.tsx & data-governance.ts (Nghị định 13 + Audit Undo + AI Tier + Export/Forget)"]
+    end
 
-    %% Liên kết M2 <-> M3
-    FC -->|"create_budget -> saveMonthlyBudget"| MB
-    GAP -->|"create_plan_and_aim -> ghi cả Goal + PlanItem + Workbook"| G
-    GAP -->|"create_plan_and_aim"| PI
-    GAP -->|"create_plan_and_aim"| WB
-    DR -->|"confirmPlanningDraft -> ghi Goal / PlanItem"| G
+    U --> HUD
+    U --> TX
+    U --> VOICE --> HUD
+    OCR -->|"Line-items đa danh mục"| CMD
+    CMD <-->|"2-Layer Hygiene + Merchant Learn"| HYG
+    CMD -->|"posted events & balances"| M2
+    TAG -->|"#Tag breakdown"| MB
+    CMD -->|"Auto-Match & Live-Sync Actual"| PL
+    CMD -->|"syncWorkbookActualsFromLedger"| PAS
+    PAS -->|"Áp dụng sang Ngân sách tháng"| MB
+
+    HUD <-->|"/v2/ai/briefing & agent"| GRD --> ORCH
+    ORCH <--> SQL
+    ORCH <--> SHOP
+    ORCH <--> RAG
+    ORCH <--> FCR
+    CMD -->|"PII-safe indexing"| RAG
+    FCR -->|"Hóa đơn sắp hạn / Tăng phí ẩn"| WAL
+    ORCH -->|"prepare_bill_or_checkout"| WAL --> PAY
+    PAY -->|"VietQR FW-BILL-xxxx"| WHK -->|"Đối soát & ghi Double-Entry"| CMD
+    PAY -->|"Sandbox Settlement có Passkey"| CMD
+    PRV <-->|"Consent / AI Permission / Audit Undo / Forget"| ORCH
+    PRV <-->|"Hygiene Apply / Undo"| HYG
+    PRV <-->|"Kill-Switch / Revoke"| WAL
 ```
-
-### Bảng ma trận liên kết chiều đọc/ghi thực tế trong code
-
-| Chiều liên kết | Cơ chế trong code | Tự động hay Thủ công? |
-| :--- | :--- | :--- |
-| **Giao dịch (`Event`) → Ngân sách tháng (`MonthlyBudget`)** | [monthly-budget.ts:9-15](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/monthly-budget.ts#L9-L15) lọc mọi `expense/refund` cùng `accountIds` và `category` trong tháng để cộng vào `spent`. | **Tự động 100%** (ghi xong giao dịch là thanh tiến độ Ngân sách tự nhảy). |
-| **Giao dịch (`Event`) → Kế hoạch định kỳ (`PlanItem`)** | [selectors.ts:43](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/selectors.ts#L43) **bắt buộc điều kiện `e.plan === item.id`**. | **Thủ công** (người dùng phải vào Chi tiết giao dịch bấm `Match / gỡ plan` hoặc vào Plan bấm `Liên kết giao dịch`). |
-| **Giao dịch (`Event` / `Transfer`) → Mục tiêu (`Goal`)** | `goalSummary()` chỉ đọc trường `goal.allocations` (số tiền bạn bấm nút `Dành tiền cho mục tiêu`) bị kẹp bởi `balance` tài khoản ([selectors.ts:36](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/selectors.ts#L36)). Ghi nhận mua đầu tư hoặc chuyển tiền sang tài khoản tiết kiệm **không tự tăng** tiến độ Goal ([Plan.tsx:86](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/Plan.tsx#L86)). | **Thủ công** (phải bấm `Dành tiền cho mục tiêu`). |
-| **Giao dịch (`Event`) → Bảng tính 3 Sheet (`PlanAimSheet`)** | `buildWorkbookFromLedger()` chỉ chạy khi **chưa từng lưu** workbook hoặc khi người dùng mở Sheet bấm nút `Đồng bộ lại từ sổ cái` (`handleSyncFromLedger`). | **Bán thủ công** (sau khi lưu Workbook lần đầu, sổ cái phát sinh giao dịch mới thì Sheet 1 **không tự cập nhật `Actual`** nếu không bấm Sync!). |
-| **Trợ lý AI → Giao dịch (`Event`)** | Qua thẻ xác nhận của `add_transaction`, `update_transaction`, `delete_transaction` và `scanReceiptToToolProposals` ([Assistant.tsx](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/Assistant.tsx#L49), [ai-function-calling.ts:890-1070](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/ai-function-calling.ts#L890-L1070)). | **Bán tự động (Confirm 1 bước)** — AI soạn sẵn tham số, user bấm Xác nhận mới ghi sổ. |
-| **Trợ lý AI → Module Plan** | 2 đường: (1) `create_budget` lưu `MonthlyBudget`; (2) `create_plan_and_aim` tạo đồng thời `Goal` + `PlanItem` + `PlanAimWorkbook`. Ngoài ra còn luồng phỏng vấn `AgentRun` → `PlanningDraft`. | **Bán tự động (Confirm 1 bước)** với `create_plan_and_aim` / `create_budget`. |
 
 ---
 
-## Phần 6: Tổng hợp 10 Điểm Chưa Tốt / Đứt Gãy Logic & Đề Xuất Khắc Phục
+## 2. Hợp nhất 5 Nhóm Dữ liệu Cốt lõi (`017_momo_ai_core.sql`)
 
-Dưới đây là 10 điểm chưa tốt quan trọng nhất rút ra trực tiếp từ mã nguồn (gồm 4 điểm bạn đã nêu và 6 điểm ẩn sâu trong liên kết giữa 3 module):
+Migration cộng thêm [017_momo_ai_core.sql](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/database/runtime/017_momo_ai_core.sql>) tạo **14 bảng mới** trên 2 schema `fw_commerce` (10 bảng) và `fw_ai` (4 bảng), bảo toàn tuyệt đối các contract pin đóng băng (`openapi.json`, `target-model.json`, `native-bridge-003.json`), bật `FORCE ROW LEVEL SECURITY` trên toàn bộ **13 bảng theo workspace** và tự động bổ sung cột `embedding vector(768)` khi PostgreSQL host có extension `vector` (Neon Cloud PostgreSQL 16):
 
-| # | Điểm chưa tốt / Đứt gãy logic | Vị trí code gây ra | Đề xuất sửa đổi |
-| :---: | :--- | :--- | :--- |
-| **1** | **Thiếu CRUD Delete trên UI** (đặc biệt Giao dịch Thu/Chi/Chuyển/Đầu tư, Tài sản Holding, Ngân sách theo tháng) trong khi DB/AI đã có cơ chế đảo bút toán. | [Details.tsx](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/Details.tsx#L7-L9), [commands.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/commands.ts), [ai-agent.ts:737](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/services/ai-agent.ts#L737) | Bổ sung nút **Xóa** thống nhất cho Giao dịch (`deleteEvent` → đảo bút toán + mặc định ẩn dòng `reversed`), Tài sản (`holdingDelete`/`Archive`), Ngân sách tháng (`deleteBudget`) và Kế hoạch/Mục tiêu. |
-| **2** | **Lịch sử Chuyển tiền bị cắt theo kỳ & khóa sửa/xóa:** Tab `Chuyển tiền` trống nếu giao dịch nằm ngoài tháng hiện tại; chuyển tiền đã tạo không sửa/xóa được; `Details` của Tài khoản không liệt kê lịch sử chuyển khoản. | [Transactions.tsx:12-13](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/Transactions.tsx#L12-L13), [finance.ts:85](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/finance.ts#L85), [transaction-history.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/transaction-history.ts#L5-L14) | Tab `/transactions/transfers` hiển thị toàn bộ lịch sử chuyển tiền kèm lọc kỳ tùy chọn; cho phép sửa/xóa giao dịch `transfer` bằng cặp bút toán đảo 2 chân. |
-| **3** | **`MoneyInput` mất dấu `.` tách hàng nghìn khi đang gõ (`1000000` thay vì `1.000.000`).** | [MoneyInput.tsx](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/components/MoneyInput.tsx#L8-L35) | Format `1.000.000` trực tiếp khi gõ ngoài trạng thái IME `compositionstart`, giữ con trỏ cuối chuỗi tự nhiên (không gọi `setSelectionRange` trừ khi sửa ở giữa ngoài IME) + hiển thị số tiền đọc nhẹ ngay trên label hoặc bên phải ô nhập. |
-| **4** | **OCR hóa đơn bán lẻ FujiMart lỗi font dấu tiếng Việt (`å`, `ö`, `1059`)** do Windows OCR thiếu gói `vi-VN` nhưng lại thoát sớm, không fallback sang Gemini Vision. | [recognize-screenshot.ps1:16](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/scripts/recognize-screenshot.ps1#L16), [screenshot-ocr.ts:76-78](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/screenshot-ocr.ts#L76-L78), [screenshot-fields.ts:365-374](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/screenshot-fields.ts#L365-L374) | Nếu Windows OCR sinh ký tự Bắc Âu `[åäöøæ]` hoặc ảnh là hóa đơn bán lẻ tiếng Việt có `GEMINI_API_KEY` → gọi `recognizeWithGeminiVision` làm chuẩn; đồng thời lọc mã số/giá bị đứt ở cuối tên mặt hàng (`1059`). |
-| **5** | **Đứt gãy giữa Giao dịch & `PlanItem` (lịch định kỳ):** Ghi giao dịch thu/chi/đầu tư cùng danh mục, cùng tài khoản, đúng tháng nhưng `PlanItem` vẫn báo *"Đã thực hiện: 0 đ"* nếu user quên vào bấm nút `Match / gỡ plan` thủ công. | [selectors.ts:43](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/selectors.ts#L43), [Plan.tsx:48](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/Plan.tsx#L48) | Thêm gợi ý **Auto-Match 1 chạm** ngay trên giao dịch mới tạo (nếu khớp `kind + account + category + [date..end]`) hoặc cho phép bật cờ "Tự khớp các giao dịch cùng danh mục & tài khoản". |
-| **6** | **Bảng tính 3 Sheet (`PlanAimSheet`) sống tách rời với `MonthlyBudget` / `Goal` / `PlanItem`:** Khi user sửa mục tiêu/chi tiêu trên Bảng tính rồi bấm Lưu, tab `Ngân sách tháng` & `Mục tiêu` không đổi; ngược lại, khi sổ cái có giao dịch mới, Sheet 1 không tự cập nhật cột `Actual`. | [PlanAimSheet.tsx:66-135](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/PlanAimSheet.tsx#L66-L135), [app.ts:351-387](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/app.ts#L351-L387) | Tách rõ trong Sheet 1 các dòng **Live-synced từ Sổ cái** (`actual` luôn tự tính mới theo `store.events` mới nhất khi mở `/plan/sheet`, chỉ giữ `goal` do user đặt) và thêm nút đẩy cấu hình Sheet 1 sang `MonthlyBudget` / `Goal`. |
-| **7** | **2 Luồng AI lập kế hoạch chồng chéo & gây rối trên cùng màn hình `/ai`:** Vừa có AI Orchestrator (`create_plan_and_aim` tạo Goal + PlanItem + Workbook 3 Sheet), vừa có `AgentRun` 8 bước tạo `PlanningDraft` cũ nằm ngay bên dưới. | [Assistant.tsx:49](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/Assistant.tsx#L49), [AgentPlanning.tsx](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/AgentPlanning.tsx), [assistant.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/assistant.ts) | Gộp trải nghiệm tạo Plan & Aim trên UI về một luồng chính (`create_plan_and_aim` trực quan kèm nút tinh chỉnh tham số ngay trên card), ẩn hoặc đánh dấu rõ luồng phỏng vấn từng câu (`AgentRun`) chỉ dùng khi muốn chế độ hỏi từng bước. |
-| **8** | **Ghi nhận nhập tay (`UC-06`) không kiểm tra trùng ngược lại với giao dịch OCR:** Đã chặn OCR trùng chéo khi quét ảnh sau, nhưng nếu bạn quét hóa đơn FujiMart trước rồi nhập tay (hoặc chuyển khoản qua UI) sau, hệ thống không cảnh báo khả năng trùng. | [actions.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/app/actions.ts), [finance.ts:68](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/finance.ts#L68) | Ở bước `Xem tác động` (Preview) của `UC-06`, cảnh báo nhẹ nếu đã tồn tại giao dịch cùng `account + kind + amount` trong `±1 ngày`. |
-| **9** | **`#Tag` bị cô lập giữa 3 Module:** `#Tag` trong `[#TagName]` hoạt động ở `QuickCash`, `ScreenshotImport` và lọc trên trang `Transactions`, nhưng không được dùng để lọc trong `Ngân sách tháng`, `Báo cáo Home`, hay truy vấn `Text-to-SQL` của Trợ lý AI. | [Transactions.tsx:12-13](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/Transactions.tsx#L12-L13), [monthly-budget.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/monthly-budget.ts), [ai-text-to-sql.ts](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/ai-text-to-sql.ts) | Hỗ trợ `Text-to-SQL` nhận diện câu hỏi theo `#Tag` (VD: *"Tháng này tiêu cho #Siêu thị bao nhiêu?"*) và bổ sung dòng thống kê theo `#Tag` trong Ngân sách / Home. |
-| **10** | **`delete_transaction` ở frontend (`ai-agent.ts`) và backend (`ai-function-calling.ts`) xử lý khác nhau:** Backend đánh dấu `posting: 'reversed'` + bút toán đảo bất biến, còn client fallback trong `ai-agent.ts` tạo giao dịch `refund`/`expense` mới (không ẩn/đánh dấu `reversed` dòng gốc). | [ai-agent.ts:737-772](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/services/ai-agent.ts#L737-L772) vs [ai-function-calling.ts:979-1049](file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/ai-function-calling.ts#L979-L1049) | Đồng bộ cả hai về một operation chuẩn `deleteEvent` thống nhất để kết quả ở chế độ `backend` và `synthetic_mock` giống nhau 100%. |
+| Nhóm dữ liệu thống nhất | Bảng lõi & Bảng mở rộng (`017_momo_ai_core.sql`) | Vai trò kỹ thuật & Điểm nối |
+| :--- | :--- | :--- |
+| **1. Giao dịch, Nguồn tiền & Quỹ chung** | `fw_finance.events`, `accounts`, `fw_commerce.debts_and_shared_funds` | Khử trùng lặp chuyển khoản nội bộ (`transfer` 2 chân) và trùng chéo nguồn ±1 ngày; quản lý công nợ phải thu/phải trả (`receivable`, `payable`) & quỹ chung (`shared_fund`). |
+| **2. Mua sắm & Chi tiết món hàng (Line-Item)** | `fw_commerce.receipt_line_items` | Tách chi tiết từng món từ hóa đơn OCR/đơn hàng (`item_name`, `normalized_item`, `category` riêng từng dòng, `need_tier`, `quantity`, `unit_price_vnd`, `line_total_vnd`, `shipping_fee_vnd`, `discount_vnd`, `order_status`: `shipping`/`completed`/`cancelled`/`returned`, `confidence_score`). |
+| **3. Taxonomy 2 chiều & Chuẩn hóa Merchant** | `fw_commerce.merchant_aliases` + `tag-rules.ts` | Gom biến thể tên cửa hàng (`raw_pattern` → `canonical_name`, VD `GRAB*A-123` → `Grab`), gắn `default_category` + `need_tier` (`needs`/`wants`/`unexpected`) và lưu quy tắc tự học (`learned_from_user`, `hit_count`). |
+| **4. Ưu đãi Thẻ/Ví & Wishlist Canh giá** | `fw_commerce.payment_perks`, `fw_commerce.shopping_watchlist`, `fw_commerce.wishlist_price_history` | Lưu tỷ lệ hoàn tiền/giảm tối đa (`cashback_rate`, `max_discount_vnd`, `min_spend_vnd`) theo thẻ/ví; theo dõi sản phẩm 3 Tier kèm `target_price_vnd`, `auto_alert_enabled` và chuỗi lịch sử giá để phân tích Sale Ảo / Sale Xịn. |
+| **5. Chu kỳ tài chính, Agent Wallet & Quản trị AI** | `fw_commerce.user_finance_profile`, `agent_wallets`, `payment_intents`, `automation_rules` + `fw_ai.ai_audit_trail`, `user_data_consents`, `memory_chunks`, `knowledge_chunks` | Lưu ngày lương (`payday_of_month`), ngày sao kê/đến hạn thẻ, mức quyền AI (`ai_permission_tier` + `ai_permission_expires_at`); Ví Ủy Quyền AI, One-Time Token, VietQR; nhật ký Audit hỗ trợ Undo; Consent Nghị định 13; và 2 kho Vector/Hybrid RAG (`768d`). |
+
+---
+
+## 3. Giải phẫu Chi tiết Từng Module (`M1` → `M5`)
+
+### 3.1. Module 1 — Sổ cái Kép, Đa phương thức OCR & Làm sạch 2 Tầng (`M1`)
+
+1. **Nguyên lý Sổ cái Bất biến & CRUD đầy đủ:**
+   - Mọi biến động tiền thực tế đi qua hai bước **Preview (`previewMutation` / `previewAction`) → Confirm (`applyCommand` trong [commands.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/commands.ts>) và [finance.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/finance.ts>))**.
+   - **Xóa không mất dấu vết:** Trong [Details.tsx](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/Details.tsx>), giao dịch hỗ trợ `correct` (`Sửa có lịch sử`) và `deleteEvent` (`Xóa giao dịch` bằng bút toán đảo `reversal`, giữ nguyên lịch sử kiểm toán); tài sản (`Holding`) hỗ trợ `holdingArchive`; ngân sách tháng trong [MonthlyBudget.tsx](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/MonthlyBudget.tsx>) có nút `Xóa ngân sách tháng` (`__DELETED__`).
+   - **Lịch sử, Chuyển tiền & Bộ lọc `#Tag` ([Transactions.tsx](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/Transactions.tsx>)):** Tab `/transactions/transfers` dùng `fullTransferRange` (`store.tracking .. day(store.clock)`); đồng bộ lọc qua nhãn `#Tag` (chip UI + URL `?tag=...`) và xóa sạch về `undefined` khi bấm `Xóa bộ lọc`.
+   - **Nhập tiền mượt không lỗi Telex ([MoneyInput.tsx](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/components/MoneyInput.tsx>)):** Giữ `draft` khi `composing.current === true` để bộ gõ tiếng Việt không làm nhảy số, sau đó format qua `groupedMoney(value)`.
+2. **Đa phương thức OCR Đa danh mục & Cảnh báo trùng ngược (`#8`):**
+   - Pipeline backend ([screenshot-ocr.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/screenshot-ocr.ts>) & [screenshot-fields.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/screenshot-fields.ts>)): dùng Windows OCR 3-Pass / tự động fallback `recognizeWithGeminiVision()` khi `hasCorruptedVietnameseOcr()` phát hiện lỗi dấu Bắc Âu (`FujiMart`, `TPBank`, `ZaloPay` đạt **9/9 ảnh mẫu** trong [ocr-samples.test.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/tests/ocr-samples.test.ts>)).
+   - **Tách đa danh mục cấp món hàng (Sprint M0):** Hóa đơn siêu thị (VD FujiMart 6 món) tách từng dòng món vào `receipt_line_items` với **danh mục riêng từng món** (Thực phẩm, Đồ uống, Gia dụng...) và `need_tier` (`needs`/`wants`/`unexpected`).
+   - **Cảnh báo trùng ngược `UC-06 ↔ OCR` (`#8`):** Kiểm tra đồng thời trong `finance.ts`, `repository.ts` (`findSimilarPostedEvent()` ±1 ngày) và [ActionForm.tsx](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/components/ActionForm.tsx>) ngay tại bước `Xem tác động`.
+3. **Đồng bộ & Làm sạch Dữ liệu 2 Tầng + Tự học Sửa tay ([data-hygiene.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/data-hygiene.ts>) & [data-hygiene.ts (web)](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/data-hygiene.ts>)):**
+   - **Tầng 1 (Deterministic Rules):** `normalizeMerchantName()` gom chuỗi bẩn (`GRAB*A-123` → `Grab`, `FJM` → `FujiMart`, `HL COFFEE` → `Highlands Coffee`); `classifyNeedTier()` ánh xạ `needs | wants | unexpected`; `detectOutlierAndQualityIssues()` phát hiện 4 nhóm lỗi (chưa phân loại, tên merchant thô, nghi trùng ±1 ngày, **OCR Outlier Guard** chặn lỗi đọc dư số `0` kiểu `50.000.000 ₫` khi vượt `> 5x` median hoặc `> 50%` thu nhập).
+   - **Tầng 2 (AI Hygiene Batch & Self-Learning):** Quét & áp dụng dọn sạch 1 chạm qua `POST /v2/ai/hygiene-scan` → `POST /v2/ai/hygiene-apply` (ghi `ai_audit_trail` để hoàn tác qua `POST /v2/ai/hygiene-undo`); lưu quy tắc sửa tay của người dùng qua `POST /v2/ai/merchant-learn` (`learnMerchantCorrection()`).
+
+| Thực thể (`M1` → `M5`) | Create | Read | Update | Delete / Hủy / Undo | Nguồn code chính |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **Giao dịch (`income`/`expense`/`transfer`/`investment`/`refund`)** | Có | Có | `correct` / `category` | `deleteEvent` (bút toán đảo) | [Details.tsx](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/Details.tsx>), [commands.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/commands.ts>) |
+| **Chi tiết món (`receipt_line_items`) & Quy tắc Merchant (`merchant_aliases`)** | Có | Có | `merchant-learn` / `hygiene-apply` | `hygiene-undo` (Audit Trail) | [data-hygiene.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/data-hygiene.ts>) |
+| **Tài sản (`Holding`) & Ngân sách tháng (`MonthlyBudget`)** | Có | Có | Sửa lượng / giá / phân bổ | `holdingArchive` / `__DELETED__` | [Details.tsx](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/Details.tsx>), [MonthlyBudget.tsx](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/MonthlyBudget.tsx>) |
+| **Kế hoạch (`PlanItem`), Mục tiêu (`Goal`) & Bảng tính (`PlanAimWorkbook`)** | Có | Có | Sửa / Liên kết / Live-Sync | `planArchive` / `goalAction` / Reset | [Plan.tsx](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/Plan.tsx>), [PlanAimSheet.tsx](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/PlanAimSheet.tsx>) |
+| **Wishlist Canh giá (`shopping_watchlist`)** | Có | Có | Cập nhật giá / target trigger | `dismissed` / `purchased` | [shopping-decision.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/shopping-decision.ts>) |
+| **Ví Ủy Quyền (`agent_wallets`) & Lệnh trả (`payment_intents`)** | Có | Có | Cấu hình hạn mức / `paused` | `expired` / `cancelled` / Anti-replay | [agent-wallet.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/agent-wallet.ts>) |
+| **Quyền & Consent (`user_data_consents`, `ai_audit_trail`)** | Có | Có | Cấp/đổi AI tier có hạn | Thu hồi 1 chạm / `Right to be Forgotten` | [data-governance.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/data-governance.ts>) |
+
+---
+
+### 3.2. Module 2 — Plan & Aim (`M2`)
+
+Module `Plan` giữ nguyên nguyên tắc **tách biệt số dự kiến (`planned`/`simulated`) khỏi số dư thực tế (`actual`)** với 3 điểm liên thông hoàn chỉnh:
+1. **Ngân sách tháng & Phân tích `#Tag` ([monthly-budget.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/monthly-budget.ts>), [Home.tsx](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/Home.tsx>)):** `monthlyBudget()` tổng hợp từng hạng mục thực tế và `cashAfter`; `tagExpenseBreakdown()` gom tổng tiền và số giao dịch theo `[#Tag]` hiển thị chip trên `Home` và `MonthlyBudget` để drill-down thẳng tới `/transactions?...&tag=...#transaction-history`.
+2. **Lịch thu/chi & Auto-Match 1 chạm (`#5`) ([planning.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/planning.ts>), [Plan.tsx](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/Plan.tsx>)):** `matchingPlanCandidates()` gợi ý `Có N giao dịch phù hợp` ngay trên thẻ `PlanItem` kèm nút `Liên kết ngay` mở preview `planLink` trước khi lưu.
+3. **Bảng tính 3 Sheet & Live-Sync (`#6`) ([plan-aim-engine.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/plan-aim-engine.ts>), [PlanAimSheet.tsx](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/PlanAimSheet.tsx>)):** `syncWorkbookActualsFromLedger()` tự đồng bộ cột `Actual` của Sheet 1 mà bảo toàn cột `Goal`, Sheet 2 (`FiveYear`) và Sheet 3 (`WhatIf`); nút `Áp dụng sang Ngân sách tháng` đẩy mục tiêu sang `monthlyBudget` qua `previewAction()`.
+
+---
+
+### 3.3. Module 3 — AI-First Copilot, Shopping, Hybrid RAG & Radar Dự báo (`M3`)
+
+Toàn bộ trải nghiệm AI hội tụ tại `/ai` (mặt tiền chính cho người dùng thật; điều hướng tự động giữ `/home` khi chạy kiểm thử trình duyệt tự động `navigator.webdriver`) và hộp thoại contextual drawer, dùng chung timeline [chat-provider.tsx](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/app/chat-provider.tsx>):
+
+1. **AI-First Live HUD, Proactive Weekly Recap, Sandbox 1 chạm & Dual-Path Voice (Sprint M1):**
+   - **[AiWorkspaceHud.tsx](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/components/AiWorkspaceHud.tsx>) & [ai-briefing.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/ai-briefing.ts>):** Nạp từ `GET /v2/ai/briefing` hiển thị **Số dư khả dụng**, chỉ số **`Safe-to-Spend`** (`availableCash - upcomingBills30d - goalMonthlyAllocation`), **Runway (ngày dự kiến)**, danh sách **Hóa đơn 7 ngày tới**, **Weekly Recap** (tuần này vs trung bình 4 tuần), cảnh báo **Tăng phí định kỳ (`> 10%`)**, điều hướng 1 chạm sang `/privacy-center` và kích hoạt nhanh preset Sandbox **`F-MOMO-DEMO`** (3 tháng lịch sử đa kênh + hóa đơn FujiMart 6 món + Wishlist 90 ngày + gói tăng phí ẩn).
+   - **Dual-Path Voice (`vi-VN`) ([VoiceInputButton.tsx](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/components/VoiceInputButton.tsx>), [voice.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/services/voice.ts>), [ai-voice.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/ai-voice.ts>)):** Lớp 1 dùng `Web Speech API` (`vi-VN`, độ trễ thấp trên Chrome/Edge); Lớp 2 fallback bằng `MediaRecorder` (`≤ 20s`) gửi `POST /v2/ai/transcribe` (Gemini Multimodal Audio + chuẩn hóa cách đọc tiền tiếng Việt `"hai triệu rưỡi"` → `2.500.000 đ`).
+2. **Guardrails, ReAct 13 Tools & Adaptive Claude-style CoT ([ai-guardrails.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/ai-guardrails.ts>), [ai-function-calling.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/ai-function-calling.ts>)):**
+   - `sanitizePiiForLlm()` ẩn danh SĐT, Email, CCCD, STK, khóa bí mật; `checkInputGuardrails()` chặn vượt quyền workspace (`ACCESS_CONTROL_BLOCKED`) và tư vấn đòn bẩy/cam kết lãi (`RISKY_INVESTMENT_BLOCKED`), đồng thời cho phép phân tích 2 chiều (`advisoryMode: 'balanced_market_analysis'`).
+   - **13 Tools trong `REACT_FUNCTION_DECLARATIONS` / `REACT_TOOL_DECLARATIONS`:**
+     1. `query_personal_ledger_sql` (SQL tham số hóa + `runAdHocSqlWithSelfHealing()` trên `LEDGER_VIEW_DDL`)
+     2. `get_portfolio_and_live_market` (danh mục + thị giá PNJ/BTMC/VNDirect)
+     3. `search_financial_web` (Gemini Search Grounding có URL trích dẫn thật)
+     4. `simulate_plan_aim` (`PMT` & bảng tính 3 Sheet)
+     5. `propose_ledger_action` (`add_transaction`, `update_transaction`, `delete_transaction`, `create_budget`, `delete_budget`, `update_plan_or_goal`, `create_plan_and_aim` — luôn `requiresConfirmation: true`)
+     6. `parse_attached_screenshot` (OCR 3-Pass & tách món `receipt_line_items` ngay trong chat)
+     7. `search_shopping_products` (Tìm & tóm tắt sản phẩm 3 Tier kèm `pros`/`cons` + URL)
+     8. `evaluate_purchase_affordability` (Chấm điểm 0–100 & Ma trận 3 phương án)
+     9. `manage_wishlist` (Thêm/theo dõi giá & Price-Drop Trigger)
+     10. `semantic_search_memory` (Hybrid RAG tìm ý nghĩa tự nhiên + `Vector → SQL`)
+     11. `search_knowledge_base` (Tra cứu 5 tài liệu tri thức VN chuẩn xác)
+     12. `forecast_financial_radar` (Radar 7 mô hình dự báo + Monte Carlo)
+     13. `prepare_bill_or_checkout` (Phát hành One-Time Payment Intent + VietQR + Passkey Policy)
+   - **12 chế độ phản hồi (`AiAgentResponse['mode']`):** `guardrail_blocked`, `text_to_sql`, `goal_planning`, `shopping_decision`, `rag_memory`, `rag_knowledge`, `forecast_radar`, `payment_intent`, `tool_proposal`, `web_search`, `react_agent`, `qa_general`.
+   - **Interactive CoT 2 chiều (`AiReasoningStepsAccordion`):** Cho phép bấm `Chỉnh bước này` hoặc nhắn follow-up (bao gồm sửa tiêu chí tìm kiếm ở **bước 3 mua sắm**, VD *"Chỉ tìm dưới 3 triệu"*) để giữ các bước trước và tính lại từ `recomputedFromStep`.
+3. **Universal 3-Tier Shopping Copilot, Sale Ảo & Decision Card (Sprint M2 — [shopping-decision.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/shopping-decision.ts>), [shopping-decision.ts (web)](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/shopping-decision.ts>)):**
+   - **3 Purchase Tiers:** `tier1_retail` (`< 5tr`: quần áo, gia dụng, TMĐT), `tier2_lifestyle_travel` (`5–50tr`: thiết bị điện tử, vé máy bay, du lịch), `tier3_major_asset` (`> 50tr`: xe máy, ô tô — tính kèm giá lăn bánh, chi phí nuôi xe TCO/tháng và tỷ lệ nợ DTI).
+   - **Phân tích giá & ưu đãi:** `analyzePriceSignal()` so sánh giá hiện tại với `min90d`/`median90d` gán nhãn `great_deal_buy_now` (`Sale xịn — Mua ngay`), `fair_price`, hoặc `overpriced_wait` (`Giá cao / Sale ảo — Nên đợi`); `pickBestPaymentPerk()` chọn thẻ/ví hoàn tiền tốt nhất.
+   - **Điểm an toàn tất định (`simulatePurchaseDecision()`):** Tổng **0–100 điểm** từ 4 thành phần *(Safe-to-Spend & Quỹ dự phòng 35đ + Ngân sách danh mục 25đ + Gánh nặng trả góp/DTI 20đ + Độ trễ Goal 20đ)* và ma trận 3 phương án *(Trả thẳng / Trả góp 0% / Tiết kiệm đợi)* cùng `AiShoppingDecisionCard` cho phép kéo slider số tháng trả góp & lưu `GET/POST /v2/commerce/wishlist` tức thì ở client (`< 5ms`).
+4. **3-Way Hybrid RAG (`Vector → SQL`) & 5 Tài liệu Tri thức Chuẩn VN (Sprint M3 — [ai-rag.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/ai-rag.ts>), [ai-rag.ts (web)](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/ai-rag.ts>)):**
+   - **Dual-Mode Embedding:** Gọi Gemini `gemini-embedding-001` (768d) khi online và tự chuyển sang Vietnamese Concept Bank + Syllable N-gram + TF-IDF (cùng bộ `LEXICAL_STOP_WORDS` lọc boilerplate tránh khớp nhầm nhãn) khi offline.
+   - **Nguyên tắc `Vector tìm ID — SQL tính tổng`:** `indexWorkspaceMemory()` ẩn danh 100% PII trước khi tạo chunk từ `events`, `receipt_line_items`, `shopping_watchlist`, `goals`; `hybridRetrieveMemory()` kết hợp Vector Cosine + Lexical qua **RRF** rồi khử trùng parent-child để SQL tổng hợp tổng chi từng món đạt **sai số = 0 ₫**.
+   - **Kho Tri thức Chuẩn VN (`finweave-backend/knowledge-base/`):** 5 tài liệu markdown (`vn-personal-income-tax.md`, `budgeting-and-emergency-fund.md`, `installment-apr-trap.md`, `smart-shopping-playbooks.md`, `data-privacy-decree-13.md`) kết hợp bộ tính toán tất định `computeEffectiveInstallmentApr()` & `computeVnPersonalIncomeTax()`, hiển thị qua `AiRagEvidenceCard` kèm trích dẫn kép `[Tri thức FinWeave]` + `[Web URL]` (`POST /v2/ai/rag/sync`, `POST /v2/ai/rag/search`).
+5. **Radar 7 Mô hình Dự báo Chủ động (Sprint M4 — [ai-forecasting.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/ai-forecasting.ts>), [ai-forecasting.ts (web)](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/ai-forecasting.ts>)):**
+   - Tích hợp mô phỏng Monte Carlo từ [forecast.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/forecast.ts>) tính đủ **7 mô hình**: (1) *Cashflow Forecasting P10/P50/P90 & Safe-to-Spend*, (2) *Runway Prediction* (`0.6*burn7d + 0.4*burn30d`), (3) *Recurring Bill & Price-Creep (`> 10%` cảnh báo, `> 20%` khóa Passkey)*, (4) *Repurchase Cycle* từ `receipt_line_items`, (5) *Seasonal Spending* (`11/11`, `12/12`, Tết), (6) *Wishlist Price Drop & Sale-Ảo*, (7) *Goal Completion ETA* — render biểu đồ ECharts SVG trong `AiForecastRadarCard` (đổi sang `privacy-placeholder` khi bật Privacy Mask).
+
+---
+
+### 3.4. Module 4 — Ví Ủy Quyền AI, Passkey AP2, VietQR & SePay/Casso Bank Webhook (`M4`)
+
+Triển khai trong [agent-wallet.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/agent-wallet.ts>) & [agent-wallet.ts (web)](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/agent-wallet.ts>):
+1. **5 Lớp Policy An toàn (`Agent Spend Envelope`):**
+   - (1) **`merchantWhitelist`:** chỉ cho phép thanh toán nhà cung cấp hóa đơn/dịch vụ đã duyệt — chặn P2P ngoài danh sách;
+   - (2) **`monthlyCap` & `perTxLimit`:** giới hạn trần chi tháng và từng giao dịch;
+   - (3) **Price-Spike Guard:** phát hiện hóa đơn vọt `> 20%` so với trung bình 3 kỳ trước;
+   - (4) **`oneTimeIntentToken`:** mỗi lệnh phát hành `intent_token` riêng (TTL 10 phút, `idempotency_key` chống replay & trừ đúp);
+   - (5) **Kill-Switch (`paused`):** công tắc dừng khẩn cấp toàn bộ thanh toán tự động.
+2. **Passkey Step-Up (AP2) & Hai Đường ray Thực thi (`VietQR + Webhook` & `Sandbox Pay`):**
+   - `requiresPasskey = true` tự động bật khi vượt `perTxLimit`, hóa đơn tăng bất thường `> 20%`, hoặc chi tiêu mua sắm mới; kiểm chứng sinh trắc học WebAuthn qua [webauthn.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/webauthn.ts>) + [passkey.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/services/passkey.ts>).
+   - **VietQR EMVCo CRC-16 động (`FW-BILL-xxxx`) + SePay/Casso Bank Webhook:** `POST /v2/commerce/payment-intents` tạo mã QR Napas chuẩn nội dung `FW-BILL-xxxx`; khi ngân hàng đẩy biến động số dư về `POST /v2/commerce/bank-webhook` (xác thực `FW_BANK_WEBHOOK_SECRET`), hệ thống khớp `FW-BILL-xxxx`, chuyển `status = 'settled'` và tự động ghi bút toán Double-Entry bất biến vào sổ cái. `POST /v2/commerce/payment-intents/settle` hỗ trợ chốt Sandbox tức thì trên `AiPaymentIntentCard`.
+
+---
+
+### 3.5. Module 5 — Trung tâm Quản trị Dữ liệu 4 Trụ cột (`/privacy-center` — `M5`)
+
+Triển khai trong [data-governance.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/data-governance.ts>), [data-governance.ts (web)](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/data-governance.ts>) & [PrivacyCenter.tsx](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/PrivacyCenter.tsx>):
+1. **Trụ cột 1 — Bảo mật & Quyền riêng tư (Nghị định 13/2023/NĐ-CP):** Trạng thái mã hóa `TLS 1.3 + AES-256-GCM` (`FW_DATA_ENCRYPTION_KEY`), thống kê PII đã ẩn danh, quản lý 4 mục đích đồng ý dữ liệu (`POST /v2/privacy/consents`), **Xuất dữ liệu (`GET /v2/privacy/export`)** định dạng JSON/CSV và **Quyền được lãng quên (`POST /v2/privacy/forget`)** xóa vĩnh viễn bộ nhớ AI/nhạy cảm có bước gõ cụm từ xác nhận.
+2. **Trụ cột 2 — Nguồn gốc Dữ liệu (`Data Lineage`) & Lịch sử Hoàn tác (`Audit Undo`):** Thống kê độ tin cậy nguồn (`bank_sync`, `ocr_receipt`, `manual_entry`, `ai_assisted`), xem `ai_audit_trail` (che bằng `PrivateText` khi Privacy Mask bật) và bấm **Hoàn tác 1 chạm (`POST /v2/ai/hygiene-undo`)**.
+3. **Trụ cột 3 — Chất lượng Dữ liệu (`Data Quality Score 0–100`):** 5 chỉ số sức khỏe sổ cái (thiếu danh mục, merchant chưa chuẩn hóa, trùng lặp, bất thường giá trị, độ phủ dòng món) + nút chạy **AI Dọn sạch 1 chạm** + quản lý `merchant_aliases`.
+4. **Trụ cột 4 — Quyền Kiểm soát của Người dùng (`Open Banking Control`):** Chọn **3 mức quyền AI có thời hạn (`POST /v2/privacy/ai-permission`)**: `Chỉ đọc (read_only)` / `Đồng hành (co_pilot)` / `Ví Ủy Quyền (auto_envelope)` kèm công tắc thu hồi từng kết nối Open Banking / SePay Webhook / Ví Ủy Quyền Kill-Switch.
+
+---
+
+## 4. Liên kết Dữ liệu Khép kín & Bảng API Mở rộng (`/v2/ai/*`, `/v2/commerce/*`, `/v2/privacy/*`)
+
+### 4.1. Luồng Liên kết Dữ liệu Khép kín giữa 5 Module
+
+| Luồng liên kết | Cơ chế hiện hành sau Phase 0–5 & Sprint M0–M5 |
+| :--- | :--- |
+| **Chat Timeline ↔ Live HUD ↔ Local Demo** | Hợp nhất 1 timeline qua `chat-provider.tsx` (`history[]`, `turnId`) + `AiWorkspaceHud` (`/v2/ai/briefing`) + 1-tap `F-MOMO-DEMO` 3 tháng |
+| **`M1` (Sổ cái + `#Tag` + Line-Item) → `M3` (SQL & RAG)** | `LEDGER_VIEW_DDL` có đủ `tag`, `transfer`, `monthly_budgets`, `plan_items` + Self-Healing SQL; `receipt_line_items` nạp vào `memory_chunks` đã ẩn PII để chạy `Vector → SQL` sai số `0 ₫` |
+| **`M1` (OCR / `UC-06` / Bank Webhook) → Chống trùng** | Cảnh báo trùng ngược (`#8`) `±1` ngày ở cả `finance.ts`, `repository.ts`, `ActionForm.tsx`, OCR chat và `data-hygiene.ts` |
+| **`M1` (`Event`) ↔ `M2` (`PlanItem` & `PlanAimSheet`)** | Auto-Match 1 chạm (`#5`), `tagExpenseBreakdown()` (`#9`), và `syncWorkbookActualsFromLedger()` Live-Sync (`#6`) + `Áp dụng sang Ngân sách tháng` |
+| **`M3` (Shopping & Wishlist) ↔ `M2` (Plan & Budget)** | `simulatePurchaseDecision()` đọc `Safe-to-Spend`, `monthlyBudget()`, `PlanAim` để tính điểm `0–100`, `goalDelayDays` và DTI Tier 3; `manage_wishlist` lưu `shopping_watchlist` |
+| **`M3` (Forecasting Radar) → `M4` (Wallet & Webhook) → `M1`** | Hóa đơn lặp & tăng phí ẩn từ `ai-forecasting.ts` kích hoạt `prepare_bill_or_checkout` → VietQR `FW-BILL-xxxx` + Passkey → `bank-webhook` đối soát ghi bút toán `M1` & link `PlanItem` |
+| **`M5` (`/privacy-center`) → Toàn hệ thống `M1`–`M4`** | AI Permission Tier giới hạn quyền Agent `M3`/`M4`; `hygiene-apply`/`undo` cập nhật `M1`; Kill-Switch khóa `M4`; `forget` xóa chỉ mục `M3` |
+
+### 4.2. Danh mục 19 Endpoint Mở rộng trên `finweave-backend` (Nhánh M0–M5)
+
+| Nhóm API | Method & Đường dẫn | Chức năng chính |
+| :--- | :--- | :--- |
+| **Hygiene & Merchant (M0)** | `POST /v2/ai/hygiene-scan` · `/v2/ai/hygiene-apply` · `/v2/ai/hygiene-undo` · `/v2/ai/merchant-learn` | Quét chất lượng sổ cái, áp dụng dọn sạch kèm Audit Log, hoàn tác 1 chạm và lưu quy tắc sửa merchant |
+| **Briefing & Voice (M1)** | `GET /v2/ai/briefing` · `POST /v2/ai/transcribe` | Tổng hợp HUD `Safe-to-Spend`/Weekly Recap/Price-Creep; chép lời âm thanh `vi-VN` qua Gemini Audio |
+| **Shopping & Wishlist (M2)** | `GET /v2/commerce/wishlist` · `POST /v2/commerce/wishlist` | Quản lý danh sách canh giá 3 Tier, lịch sử giá 90 ngày và ngưỡng Price-Drop Trigger |
+| **Hybrid RAG (M3)** | `POST /v2/ai/rag/sync` · `POST /v2/ai/rag/search` | Đồng bộ `memory_chunks` ẩn PII + tra cứu ngữ nghĩa `Vector → SQL` & tri thức VN |
+| **Agent Wallet & Webhook (M4)** | `GET/POST /v2/commerce/agent-wallet` · `POST /v2/commerce/payment-intents` · `/payment-intents/settle` · `/bank-webhook` | Cấu hình 5 lớp Ví Ủy Quyền, phát hành One-Time Intent + VietQR, chốt Sandbox Passkey & nhận SePay/Casso webhook |
+| **Data Governance (M5)** | `GET /v2/privacy/overview` · `POST /v2/privacy/consents` · `POST /v2/privacy/ai-permission` · `GET /v2/privacy/export` · `POST /v2/privacy/forget` | Tổng quan 4 trụ cột, Consent Nghị định 13, phân quyền AI 3 mức có hạn, xuất JSON/CSV & xóa dữ liệu cá nhân |
+
+---
+
+## 5. Đối chiếu 10 Điểm Đứt Gãy Baseline & Kết quả Kiểm chứng Thực tế (`GATE 0–5` & `GATE M0–M5`)
+
+### 5.1. 10 Điểm Đứt Gãy Baseline (Phase 0–5) Đều Đã Được Khép Kín
+1. Hợp nhất Timeline AI (`#1`) · 2. Balanced Market Analysis & Search Grounding (`#2`) · 3. Hội thoại nối tiếp + ReAct đa tool (`#3`, nay nâng cấp lên **13 tools**) · 4. CoT hiển thị & chỉnh bước 2 chiều (`#4`, nay hỗ trợ lọc bước 3 Shopping) · 5. Auto-Match `Event ↔ PlanItem` (`#5`) · 6. Live-Sync `PlanAimSheet` + đẩy sang Budget (`#6`) · 7. Dọn gọn UX trên `/ai` (`#7`, nay thêm Live HUD & Voice) · 8. Cảnh báo trùng ngược `UC-06 ↔ OCR` (`#8`) · 9. `#Tag` Breakdown trên `Home`/`MonthlyBudget` (`#9`) · 10. OCR đa dòng trong Timeline chat (`#10`, nay tách `receipt_line_items` đa danh mục).
+
+### 5.2. Kết quả Kiểm chứng Tự động Sau Sprint M5 (Verified Post-M5)
+- **Backend (`finweave-backend`):**
+  - `tsc --noEmit` → **PASS**
+  - `node scripts/verify-pins.ts` → **PASS** (`STATIC_ARTIFACT_PINS_ONLY` — bảo toàn nguyên vẹn mọi contract pin đóng băng)
+  - `node --test` trên toàn bộ **18 suite kiểm thử** (`ai-suite`, `assistant-answer`, `conversation-model`, `market-data`, `ocr-samples` 9/9 ảnh thật, `security-remediation`, `data-hygiene`, `ai-briefing`, `shopping-decision`, `ai-rag`, `ai-forecasting`, `agent-wallet`, `data-governance`, `exact`, `posting`, `business-oracle`, `screenshots`, `draft-edit`) → **137/137 tests PASS**.
+- **Frontend & E2E (`finweave-web`):**
+  - `tsc --noEmit` → **PASS**
+  - Vitest (`vitest run --maxWorkers=1 --pool=threads`) → **36/36 files, 211/211 tests PASS**
+  - Production build (`be19-check.cjs build` cho web + admin và `be19-check.cjs mockbuild`) → **PASS**
+  - Playwright E2E (`playwright.be19-mock.config.ts`: `m5-privacy-center`, `m4-automation-radar`, `m3-hybrid-rag`, `m2-shopping-copilot`, `m1-ai-workspace`, `interactive-cot`, `assistant-ux`) → **8/8 specs PASS** (gồm mobile `390x844` và Privacy Mask `•••• ₫` / `•••••• ₫`).
+- **Giới hạn vận hành & bước nghiệm thu còn lại:**
+  1. Các tính năng gọi mạng trực tiếp (`Search Grounding`, `Gemini Vision` fallback, `gemini-embedding-001`, `/v2/ai/transcribe`) yêu cầu `GEMINI_API_KEY`; khi offline/thiếu key hệ thống chuyển mượt sang fallback tất định (`N-gram`/`TF-IDF`/Sổ cái nội bộ), tuyệt đối không bịa số hay URL.
+  2. Bộ test tích hợp PostgreSQL trực tiếp (`test:integration`) và `pgvector` cần máy chủ PostgreSQL 16 đang chạy; **Live Cloud URL Smoke Test** trên Cloudflare Pages + Neon Cloud đang chờ triển khai môi trường thật theo hướng dẫn [HUONG-DAN-DEPLOY-0-DONG.md](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/docs/HUONG-DAN-DEPLOY-0-DONG.md>).
