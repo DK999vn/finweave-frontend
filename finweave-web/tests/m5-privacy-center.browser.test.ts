@@ -43,9 +43,13 @@ test('GATE M5: 4-Pillar Privacy & Governance Center (/privacy-center), AI Cleanu
   await p4.getByRole('button', { name: /Export CSV/i }).click();
   await expect(p4).toContainText('Đã xuất CSV');
 
-  // 5. Right to be Forgotten (2-step inline confirmation)
+  // 5. Right to be Forgotten (2-step + typed confirmation phrase XOA DU LIEU)
   await p4.getByRole('button', { name: /Xóa bộ nhớ AI/i }).click();
-  await p4.getByRole('button', { name: /Xác nhận xóa vĩnh viễn/i }).click();
+  const confirmForgetBtn = p4.getByRole('button', { name: /Xác nhận xóa vĩnh viễn/i });
+  await expect(confirmForgetBtn).toBeDisabled();
+  await p4.getByLabel('Cụm từ xác nhận xóa dữ liệu').fill('XOA DU LIEU');
+  await expect(confirmForgetBtn).toBeEnabled();
+  await confirmForgetBtn.click();
   await expect(page.getByRole('region', { name: /Trụ cột 1/ })).toContainText('0/4 Đồng thuận');
 
   // 6. Privacy Mask hides money & disables controls

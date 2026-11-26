@@ -4,6 +4,7 @@ import type { Store } from '../domain/model';
 import { computeProactiveBriefing, type ProactiveBriefingData } from '../domain/ai-briefing';
 import { fmtVnd } from '../domain/plan-aim-engine';
 import { dataMode } from '../services/api';
+import { activeWorkspace } from '../services/real-transport';
 import { Badge, Button } from './ui';
 
 export function AiWorkspaceHud({
@@ -31,7 +32,9 @@ export function AiWorkspaceHud({
     }
     let cancelled = false;
     const base = (import.meta as any).env?.VITE_API_URL ?? '';
-    void fetch(`${base}/v2/ai/briefing`, {
+    const ws = activeWorkspace();
+    const qs = ws ? `?workspaceId=${encodeURIComponent(ws)}` : '';
+    void fetch(`${base}/v2/ai/briefing${qs}`, {
       method: 'GET',
       credentials: 'include',
       signal: AbortSignal.timeout(4000),

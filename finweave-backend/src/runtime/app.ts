@@ -19,6 +19,8 @@ import {
   executeRightToBeForgotten,
   exportWorkspaceDataBundle,
   getGovernanceOverview,
+  hasConsentPurpose,
+  isReadOnlyAiPermission,
   updateAiPermissionTier,
   updateDataConsents,
   type AiPermissionTier,
@@ -88,6 +90,15 @@ import { transcribeAudioWithGemini } from './ai-voice.ts';
 export async function buildApp(config: Config, pool: Pool, mail: MailSink, telemetry: (event: SafeEvent) => void = () => { }, ports: { recognizeScreenshot?: ScreenshotRecognizer; converse?: ConversationModel } = {}) {
   if (!['user', 'ops'].includes(config.profile)) throw Error('WORKER_HAS_NO_PUBLIC_HTTP');
   const app = Fastify({ logger: false, bodyLimit: 256 * 1024, trustProxy: false, requestTimeout: 30000 });
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body: string, done) => {
+    (req as any).rawBody = body;
+    try {
+      done(null, body ? JSON.parse(body) : {});
+    } catch (err: any) {
+      err.statusCode = 400;
+      done(err, undefined);
+    }
+  });
   const httpRequestsTotal: Record<string, number> = {};
   app.addHook('onResponse', async (_req, res) => {
     const ev = safeEvent(config.profile, res.statusCode, res.elapsedTime);
@@ -701,6 +712,14 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       if (!wsId) fail('NOT_FOUND', 404);
       const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
       await tx.context(actor.identity.id, w.id);
+      if (await isReadOnlyAiPermission(tx, w.id)) {
+        return {
+          allowed: false,
+          blockCode: 'AI_READ_ONLY',
+          blockReason: 'Quyền AI đang ở mức Chỉ đọc (Read-Only). Hãy cấp quyền lại tại /privacy-center.',
+          policyLayers: [{ layer: '0. AI Permission Tier', passed: false, detail: 'Đang ở chế độ Read-Only' }],
+        };
+      }
       return prepareBillOrCheckout({
         tx,
         workspaceId: w.id,
@@ -714,7 +733,12 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
   });
   app.post('/v2/commerce/payment-intents/settle', async (http) => {
     if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
-    const body = (http.body ?? {}) as { workspaceId?: string; intentToken?: string; passkeyVerified?: boolean };
+    const body = (http.body ?? {}) as {
+      workspaceId?: string;
+      intentToken?: string;
+      passkeyVerified?: boolean;
+      passkeyProofToken?: string;
+    };
     const intentToken = typeof body?.intentToken === 'string' ? body.intentToken.trim() : '';
     if (!intentToken) fail('VALIDATION', 400);
     return unitOfWork(pool, async (tx) => {
@@ -725,18 +749,35 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       if (!wsId) fail('NOT_FOUND', 404);
       const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
       await tx.context(actor.identity.id, w.id);
+      if (await isReadOnlyAiPermission(tx, w.id)) {
+        fail('ACTION_NOT_ALLOWED', 403);
+      }
+      let proofValid = false;
+      if (typeof body?.passkeyProofToken === 'string' && body.passkeyProofToken.trim()) {
+        try {
+          const claims = open<{ kind: string; sub: string; exp: number }>(
+            config.replayKey,
+            body.passkeyProofToken.trim(),
+            'ap2-step-up',
+          );
+          proofValid = claims.kind === 'ap2_step_up' && claims.sub === actor.identity.id && claims.exp >= actor.now;
+        } catch {
+          proofValid = false;
+        }
+      }
+      const passkeyVerified = config.mode === 'production' ? proofValid : proofValid || Boolean(body?.passkeyVerified);
       return settlePaymentIntent({
         tx,
         workspaceId: w.id,
         intentToken,
-        passkeyVerified: Boolean(body?.passkeyVerified),
+        passkeyVerified,
         nowMs: actor.now,
       });
     });
   });
   app.post('/v2/commerce/bank-webhook', async (http) => {
     const secret = process.env.FW_BANK_WEBHOOK_SECRET?.trim() || process.env.BANK_WEBHOOK_SECRET?.trim() || '';
-    const rawBody = JSON.stringify(http.body ?? {});
+    const rawBody = typeof (http as any).rawBody === 'string' ? (http as any).rawBody : JSON.stringify(http.body ?? {});
     if (!verifyBankWebhookAuth(http.headers as Record<string, string | string[] | undefined>, rawBody, secret)) {
       fail('UNAUTHORIZED', 401);
     }
@@ -860,6 +901,15 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       if (!wsId) fail('NOT_FOUND', 404);
       const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
       await tx.context(actor.identity.id, w.id);
+      if (!(await hasConsentPurpose(tx, w.id, 'semantic_memory_rag'))) {
+        return {
+          synced: false,
+          consentRequired: true,
+          memoryChunks: 0,
+          knowledgeChunks: 0,
+          redactedPiiCount: 0,
+        };
+      }
       const factRow = await loadWorkspaceFacts(tx, w);
       const mem = await indexWorkspaceMemory({
         tx,
@@ -1033,6 +1083,56 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     });
     if (delivery.cookies) res.header('Set-Cookie', delivery.cookies);
     return delivery.data;
+  });
+  app.post('/v2/webauthn/step-up/options', async (http) => {
+    if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    return unitOfWork(pool, async (tx) => {
+      const actor = await identity.actor(tx, endpointEnvelope(true), http);
+      const limited = await identity.rate(tx, 'webauthn-stepup:' + actor.identity.id, 20, 900);
+      if (limited) throw limited;
+      const records = await loadPasskeys(tx, runtimeStateDir, config.replayKey, config.profile, actor.identity.id, actor.identity.epoch);
+      if (records.length === 0) fail('NOT_FOUND', 404);
+      const issued = await issueWebAuthnChallengeDb(
+        tx,
+        config.pepper,
+        'authenticate',
+        actor.identity.id,
+        actor.identity.epoch,
+        false,
+      );
+      return {
+        challengeId: issued.challengeId,
+        challenge: issued.challenge,
+        rpId: new URL(config.origin).hostname,
+        allowCredentials: records.map((r) => ({ type: 'public-key' as const, id: r.credentialId })),
+        timeout: 60000,
+        userVerification: 'required' as const,
+      };
+    });
+  });
+  app.post('/v2/webauthn/step-up/verify', async (http) => {
+    if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    const body = (http.body ?? {}) as Record<string, unknown>;
+    return unitOfWork(pool, async (tx) => {
+      const actor = await identity.actor(tx, endpointEnvelope(true), http);
+      const pending = await consumeWebAuthnChallengeDb(tx, body.challengeId, 'authenticate');
+      if (pending.synthetic || pending.subjectId !== actor.identity.id || pending.epoch !== actor.identity.epoch) {
+        fail('CHALLENGE_INVALID', 401);
+      }
+      const records = await loadPasskeys(tx, runtimeStateDir, config.replayKey, config.profile, actor.identity.id, actor.identity.epoch);
+      const idx = records.findIndex((r) => r.credentialId === body.credentialId);
+      if (idx < 0) fail('CHALLENGE_INVALID', 401);
+      const target = records[idx]!;
+      const newSignCount = verifyWebAuthnAssertion(body, pending.challenge, config.origin, target);
+      const updated = records.map((r, i) => (i === idx ? { ...r, signCount: newSignCount } : r));
+      await savePasskeys(tx, runtimeStateDir, config.replayKey, config.pepper, config.profile, actor.identity.id, actor.identity.epoch, updated);
+      const passkeyProofToken = seal(
+        config.replayKey,
+        { kind: 'ap2_step_up', sub: actor.identity.id, exp: actor.now + 300_000 },
+        'ap2-step-up',
+      );
+      return { verified: true, passkeyProofToken };
+    });
   });
   app.get('/v2/dev/latest-otp', async (_http, res) => {
     if (config.mode === 'production' || !config.local) return res.code(404).send({ available: false });

@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
+import { QueryClientContext } from '@tanstack/react-query';
 import {
   CheckCircle2,
   Database,
@@ -26,15 +27,29 @@ import {
   markLocalAuditUndone,
   revokeAiPermissionNow,
   saveConsentPurposes,
-  scanStoreQuality,
   setAiPermissionTier,
   toggleSourceConnection,
   type AiPermissionTier,
   type ConsentPurpose,
   type LocalAuditEntry,
 } from '../domain/data-governance';
-import { DEFAULT_MERCHANT_ALIASES } from '../domain/data-hygiene';
+import { DEFAULT_MERCHANT_ALIASES, detectOutlierAndQualityIssues } from '../domain/data-hygiene';
+import { dataMode } from '../services/api';
+import {
+  fetchBackendPrivacyExport,
+  fetchBackendPrivacyOverview,
+  syncBackendAgentWallet,
+  syncBackendAiPermission,
+  syncBackendConsents,
+  syncBackendHygieneApply,
+  syncBackendHygieneUndo,
+  syncBackendMerchantLearn,
+  syncBackendRightToBeForgotten,
+  type BackendGovernanceOverview,
+} from '../services/privacy-api';
 import './privacy-center.css';
+
+const FORGET_PHRASE = 'XOA DU LIEU';
 
 function triggerDownload(filename: string, mimeType: string, content: string): void {
   if (typeof document === 'undefined' || typeof URL.createObjectURL !== 'function') return;
@@ -49,61 +64,193 @@ function triggerDownload(filename: string, mimeType: string, content: string): v
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function scanStoreWithRules(
+  store: NonNullable<ReturnType<typeof useApp>['store']>,
+  learnedAliases: BackendGovernanceOverview['dataQuality']['merchantAliases'],
+) {
+  const events = store.events.map((e) => ({
+    id: e.id,
+    date: e.date,
+    kind: e.kind,
+    amountVnd: Number(e.amount || 0),
+    category: e.category,
+    description: e.description,
+    accountId: e.account,
+    posting: e.posting,
+    reversalOf: e.reversal ? e.origin : undefined,
+    reference: e.reference,
+  }));
+  const incomeByMonth = new Map<string, number>();
+  for (const e of store.events) {
+    if (e.posting === 'posted' && e.kind === 'income' && !e.reversal && e.date?.length >= 7) {
+      const m = e.date.slice(0, 7);
+      incomeByMonth.set(m, (incomeByMonth.get(m) ?? 0) + Number(e.amount || 0));
+    }
+  }
+  const monthlyIncomeVnd = incomeByMonth.size > 0 ? Math.max(...incomeByMonth.values()) : 0;
+  return detectOutlierAndQualityIssues(events, {
+    clockIso: store.clock,
+    monthlyIncomeVnd,
+    learnedRules: [...learnedAliases, ...DEFAULT_MERCHANT_ALIASES],
+  });
+}
+
 export function PrivacyCenter() {
   const { store, masked, perform, setToast } = useApp();
+  const qc = useContext(QueryClientContext);
+  const isBackend = dataMode === 'backend';
+
   const [gov, setGov] = useState(() => loadGovernanceState());
   const [wallet, setWallet] = useState(() => loadLocalAgentWallet());
+  const [remoteOv, setRemoteOv] = useState<BackendGovernanceOverview | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmForget, setConfirmForget] = useState(false);
+  const [forgetPhrase, setForgetPhrase] = useState('');
   const [rawAlias, setRawAlias] = useState('');
   const [canonAlias, setCanonAlias] = useState('');
   const [aliasCategory, setAliasCategory] = useState('Đi lại');
   const [exportNotice, setExportNotice] = useState('');
 
+  const refreshBackendOverview = async () => {
+    if (!isBackend) return;
+    try {
+      const ov = await fetchBackendPrivacyOverview();
+      setRemoteOv(ov);
+      setWallet(ov.userControl.agentWallet);
+    } catch {
+      // Keep local fallback state if overview transiently unavailable
+    }
+  };
+
+  useEffect(() => {
+    void refreshBackendOverview();
+  }, [isBackend, store?.version]);
+
+  const activeAliases = isBackend && remoteOv ? remoteOv.dataQuality.merchantAliases : gov.learnedAliases;
+  const activeConsents = isBackend && remoteOv ? remoteOv.securityAndPrivacy.consents : gov.consents;
+  const activeTier = isBackend && remoteOv ? remoteOv.userControl.aiPermissionTier : gov.aiPermissionTier;
+  const totalPiiRedacted =
+    isBackend && remoteOv
+      ? remoteOv.securityAndPrivacy.totalPiiRedacted
+      : gov.auditTrail.reduce((s, a) => s + (a.actionType === 'consent_update' ? 0 : 0), gov.redactedPiiCount);
+
   const hygiene = useMemo(
-    () => (store ? scanStoreQuality(store, gov.learnedAliases) : null),
-    [store, gov.learnedAliases],
+    () => (isBackend && remoteOv ? remoteOv.dataQuality.hygiene : store ? scanStoreWithRules(store, activeAliases) : null),
+    [isBackend, remoteOv, store, activeAliases],
   );
-  const lineage = useMemo(() => (store ? computeDataLineage(store) : null), [store]);
+  const lineage = useMemo(
+    () => (isBackend && remoteOv ? remoteOv.lineageAndAudit : store ? computeDataLineage(store) : null),
+    [isBackend, remoteOv, store],
+  );
+  const auditList: Array<LocalAuditEntry & { canUndo?: boolean }> = useMemo(() => {
+    if (isBackend && remoteOv) {
+      return remoteOv.lineageAndAudit.auditTrail.map((a) => ({
+        id: a.id,
+        actionType: (a.actionType as LocalAuditEntry['actionType']) || 'hygiene_cleanup',
+        summary: a.summary,
+        createdAt: a.createdAt,
+        undoneAt: a.undoneAt ?? null,
+        canUndo: a.actionType === 'hygiene_apply' && !a.undoneAt,
+      }));
+    }
+    return gov.auditTrail.map((a) => ({
+      ...a,
+      canUndo: Boolean(a.undoEvents && a.undoEvents.length > 0 && !a.undoneAt),
+    }));
+  }, [isBackend, remoteOv, gov.auditTrail]);
 
   if (!store || !hygiene || !lineage) return null;
 
-  const toggleConsent = (purpose: ConsentPurpose) => {
-    if (masked) return;
-    const exists = gov.consents.includes(purpose);
-    const nextList = exists ? gov.consents.filter((c) => c !== purpose) : [...gov.consents, purpose];
+  const toggleConsent = async (purpose: ConsentPurpose) => {
+    if (masked || busy) return;
+    const exists = activeConsents.includes(purpose);
+    const nextList = exists ? activeConsents.filter((c) => c !== purpose) : [...activeConsents, purpose];
+    if (isBackend) {
+      setBusy(true);
+      try {
+        await syncBackendConsents(nextList);
+        await refreshBackendOverview();
+        setToast('Đã đồng bộ đồng thuận Nghị định 13/2023/NĐ-CP lên máy chủ.');
+      } catch (err: any) {
+        setToast(err?.message || 'Không thể cập nhật đồng thuận trên máy chủ.');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     setGov(saveConsentPurposes(nextList));
     setToast('Đã cập nhật đồng thuận xử lý dữ liệu theo Nghị định 13/2023/NĐ-CP.');
   };
 
-  const handlePermissionTier = (tier: AiPermissionTier) => {
-    if (masked) return;
+  const handlePermissionTier = async (tier: AiPermissionTier) => {
+    if (masked || busy) return;
+    if (isBackend) {
+      setBusy(true);
+      try {
+        await syncBackendAiPermission({ tier, expiresInDays: 30 });
+        await refreshBackendOverview();
+        setToast(`Đã lưu mức quyền AI ${tier} trên máy chủ (hiệu lực 30 ngày).`);
+      } catch (err: any) {
+        setToast(err?.message || 'Không thể cập nhật phân quyền AI.');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     const res = setAiPermissionTier(tier, 30);
     setGov(res.state);
     setWallet(res.wallet);
     setToast(`Đã chuyển mức quyền AI sang ${tier}${tier === 'read_only' ? ' (Ví AI đã tạm dừng)' : ''}.`);
   };
 
-  const handleRevokeAi = () => {
-    if (masked) return;
+  const handleRevokeAi = async () => {
+    if (masked || busy) return;
+    if (isBackend) {
+      setBusy(true);
+      try {
+        await syncBackendAiPermission({ revoke: true });
+        await refreshBackendOverview();
+        setToast('Đã thu hồi quyền AI chủ động trên máy chủ: Read-Only & tạm dừng Ví AI.');
+      } catch (err: any) {
+        setToast(err?.message || 'Không thể thu hồi quyền AI.');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     const res = revokeAiPermissionNow();
     setGov(res.state);
     setWallet(res.wallet);
     setToast('Đã thu hồi quyền AI chủ động: chuyển về Read-Only và tạm dừng Ví AI.');
   };
 
-  const handleToggleWalletPause = () => {
-    if (masked) return;
-    const nextWallet = { ...wallet, paused: !wallet.paused };
+  const handleToggleWalletPause = async () => {
+    if (masked || busy) return;
+    const nextPaused = !wallet.paused;
+    if (isBackend) {
+      setBusy(true);
+      try {
+        const updated = await syncBackendAgentWallet({ paused: nextPaused });
+        setWallet(updated);
+        await refreshBackendOverview();
+        setToast(nextPaused ? 'Đã tạm dừng Ví Ủy Quyền AI.' : 'Đã mở lại Ví Ủy Quyền AI.');
+      } catch (err: any) {
+        setToast(err?.message || 'Không thể đổi trạng thái Ví AI.');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    const nextWallet = { ...wallet, paused: nextPaused };
     saveLocalAgentWallet(nextWallet);
     setWallet(nextWallet);
     setGov(
       appendLocalAuditEntry({
         actionType: 'agent_wallet',
-        summary: nextWallet.paused ? 'Bật Kill-Switch tạm dừng Ví Ủy Quyền AI' : 'Mở lại hoạt động Ví Ủy Quyền AI',
+        summary: nextPaused ? 'Bật Kill-Switch tạm dừng Ví Ủy Quyền AI' : 'Mở lại hoạt động Ví Ủy Quyền AI',
       }),
     );
-    setToast(nextWallet.paused ? 'Đã tạm dừng Ví Ủy Quyền AI.' : 'Đã mở lại Ví Ủy Quyền AI.');
+    setToast(nextPaused ? 'Đã tạm dừng Ví Ủy Quyền AI.' : 'Đã mở lại Ví Ủy Quyền AI.');
   };
 
   const handleAiCleanLedger = async () => {
@@ -116,6 +263,29 @@ export function PrivacyCenter() {
     }
     setBusy(true);
     try {
+      if (isBackend) {
+        const actions = [
+          ...targets.map((iss) => ({
+            type: 'update_category' as const,
+            eventId: iss.eventId,
+            category: iss.suggestedCategory!,
+          })),
+          ...dirtyTargets
+            .filter((dt) => dt.suggestedCanonicalMerchant)
+            .map((dt) => ({
+              type: 'learn_merchant' as const,
+              rawPattern: dt.currentDescription.split(/\s+/)[0] || dt.currentDescription,
+              canonicalName: dt.suggestedCanonicalMerchant!,
+              category: dt.suggestedCategory || 'Đi lại',
+            })),
+        ];
+        const res = await syncBackendHygieneApply(actions);
+        await qc?.invalidateQueries({ queryKey: ['fw'] });
+        await refreshBackendOverview();
+        setToast(`Đã dọn sạch ${res.appliedCount} mục trên máy chủ (Audit: ${res.auditId.slice(0, 8)}).`);
+        return;
+      }
+
       let curVersion = store.version;
       const undoEvents: Array<{ eventId: string; previousCategory: string }> = [];
       for (const iss of targets) {
@@ -150,15 +320,24 @@ export function PrivacyCenter() {
       });
       setGov(nextGov);
       setToast(`Đã dọn sạch ${undoEvents.length} danh mục & chuẩn hóa ${dirtyTargets.length} thương hiệu.`);
+    } catch (err: any) {
+      setToast(err?.message || 'Lỗi khi chạy AI Dọn sạch sổ cái.');
     } finally {
       setBusy(false);
     }
   };
 
-  const handleUndoAudit = async (entry: LocalAuditEntry) => {
+  const handleUndoAudit = async (entry: LocalAuditEntry & { canUndo?: boolean }) => {
     if (masked || busy || entry.undoneAt) return;
     setBusy(true);
     try {
+      if (isBackend) {
+        await syncBackendHygieneUndo(entry.id);
+        await qc?.invalidateQueries({ queryKey: ['fw'] });
+        await refreshBackendOverview();
+        setToast('Đã hoàn tác thao tác AI trên máy chủ.');
+        return;
+      }
       let curVersion = store.version;
       for (const rev of entry.undoEvents ?? []) {
         await perform({
@@ -175,45 +354,114 @@ export function PrivacyCenter() {
       }
       setGov(markLocalAuditUndone(entry.id));
       setToast('Đã hoàn tác thao tác AI khỏi lịch sử sổ cái.');
+    } catch (err: any) {
+      setToast(err?.message || 'Không thể hoàn tác thao tác AI.');
     } finally {
       setBusy(false);
     }
   };
 
-  const handleAddAlias = (e: React.FormEvent) => {
+  const handleAddAlias = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (masked || !rawAlias.trim() || !canonAlias.trim()) return;
+    if (masked || busy || !rawAlias.trim() || !canonAlias.trim()) return;
+    if (isBackend) {
+      setBusy(true);
+      try {
+        await syncBackendMerchantLearn({
+          rawPattern: rawAlias.trim(),
+          canonicalName: canonAlias.trim(),
+          defaultCategory: aliasCategory,
+        });
+        await refreshBackendOverview();
+        setRawAlias('');
+        setCanonAlias('');
+        setToast('Đã lưu quy tắc chuẩn hóa thương hiệu lên PostgreSQL.');
+      } catch (err: any) {
+        setToast(err?.message || 'Không thể lưu Merchant Alias.');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     setGov(addLearnedMerchantAlias(rawAlias, canonAlias, aliasCategory));
     setRawAlias('');
     setCanonAlias('');
     setToast('Đã lưu quy tắc chuẩn hóa thương hiệu tự học.');
   };
 
-  const handleExportJson = () => {
-    if (masked) return;
+  const handleExportJson = async () => {
+    if (masked || busy) return;
+    if (isBackend) {
+      setBusy(true);
+      try {
+        const bundle = await fetchBackendPrivacyExport();
+        triggerDownload('finweave-export-backend.json', 'application/json', JSON.stringify(bundle.jsonBundle, null, 2));
+        setExportNotice(`Đã xuất JSON toàn bộ dữ liệu từ máy chủ (${(bundle.jsonBundle.events as any[])?.length ?? 0} giao dịch).`);
+      } catch (err: any) {
+        setToast(err?.message || 'Không thể xuất JSON từ máy chủ.');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     const json = buildGovernanceExportJson(store, gov);
     triggerDownload(`finweave-export-${store.scenario.toLowerCase()}.json`, 'application/json', json);
     setExportNotice(`Đã xuất JSON toàn bộ dữ liệu (${store.events.length} giao dịch, ${store.goals.length} mục tiêu).`);
   };
 
-  const handleExportCsv = () => {
-    if (masked) return;
+  const handleExportCsv = async () => {
+    if (masked || busy) return;
+    if (isBackend) {
+      setBusy(true);
+      try {
+        const bundle = await fetchBackendPrivacyExport();
+        triggerDownload('finweave-transactions-backend.csv', 'text/csv;charset=utf-8', bundle.csvTransactions);
+        setExportNotice('Đã xuất CSV toàn bộ giao dịch từ máy chủ đúng chuẩn RFC-4180.');
+      } catch (err: any) {
+        setToast(err?.message || 'Không thể xuất CSV từ máy chủ.');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     const csv = buildTransactionsCsv(store);
     triggerDownload(`finweave-transactions-${store.scenario.toLowerCase()}.csv`, 'text/csv;charset=utf-8', csv);
     setExportNotice(`Đã xuất CSV ${store.events.length} giao dịch đúng chuẩn RFC-4180.`);
   };
 
-  const handleConfirmForget = () => {
-    if (masked) return;
+  const phraseMatched = forgetPhrase.trim().toUpperCase() === FORGET_PHRASE;
+
+  const handleConfirmForget = async () => {
+    if (masked || busy || !phraseMatched) return;
+    if (isBackend) {
+      setBusy(true);
+      try {
+        const res = await syncBackendRightToBeForgotten();
+        await refreshBackendOverview();
+        setConfirmForget(false);
+        setForgetPhrase('');
+        setExportNotice(
+          `Đã xóa ${res.deletedMemoryChunks} vector ký ức AI, thu hồi ${res.revokedConsents} đồng thuận & khóa Ví AI.`,
+        );
+        setToast('Đã thực thi Right to be Forgotten trên máy chủ theo Nghị định 13.');
+      } catch (err: any) {
+        setToast(err?.message || 'Không thể thực thi xóa dữ liệu AI.');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     const res = executeLocalRightToBeForgotten();
     setGov(res.state);
     setWallet(res.wallet);
     setConfirmForget(false);
+    setForgetPhrase('');
     setExportNotice('Đã xóa vĩnh viễn bộ nhớ AI, Wishlist & thu hồi toàn bộ đồng thuận (Right to be Forgotten).');
     setToast('Đã xóa bộ nhớ AI & khóa quyền tự động theo Nghị định 13.');
   };
 
-  const displayAliases = [...gov.learnedAliases, ...DEFAULT_MERCHANT_ALIASES.slice(0, 6)];
+  const displayAliases =
+    isBackend && remoteOv ? remoteOv.dataQuality.merchantAliases : [...gov.learnedAliases, ...DEFAULT_MERCHANT_ALIASES.slice(0, 6)];
 
   return (
     <div className="stack privacy-center-page">
@@ -223,8 +471,8 @@ export function PrivacyCenter() {
           <h1>Trung tâm Bảo mật &amp; Quyền AI</h1>
         </div>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-          <Badge tone={gov.aiPermissionTier === 'read_only' ? 'warning' : 'planned'}>
-            Quyền AI: {gov.aiPermissionTier}
+          <Badge tone={activeTier === 'read_only' ? 'warning' : 'planned'}>
+            Quyền AI: {activeTier}
           </Badge>
           <Badge tone={wallet.paused ? 'error' : 'positive'}>
             Ví AI: {wallet.paused ? 'Đang tạm dừng' : 'Đang hoạt động'}
@@ -240,25 +488,25 @@ export function PrivacyCenter() {
               <Lock size={18} />
               <h2>1. Bảo mật &amp; Nghị định 13/2023/NĐ-CP</h2>
             </span>
-            <Badge tone="planned">{gov.consents.length}/4 Đồng thuận</Badge>
+            <Badge tone="planned">{activeConsents.length}/4 Đồng thuận</Badge>
           </div>
 
           <div className="privacy-badges-row">
             <Badge>TLS 1.3 In-Transit</Badge>
             <Badge>AES-256-GCM + FORCE RLS</Badge>
-            <Badge>PII Redaction Gate</Badge>
+            <Badge>PII Gate (đã ẩn {totalPiiRedacted} PII)</Badge>
           </div>
 
           <div className="stack" style={{ gap: 8 }}>
             {CONSENT_PURPOSE_OPTIONS.map((opt) => {
-              const checked = gov.consents.includes(opt.id);
+              const checked = activeConsents.includes(opt.id);
               return (
                 <label key={opt.id} className="privacy-consent-row">
                   <input
                     type="checkbox"
                     checked={checked}
-                    disabled={masked}
-                    onChange={() => toggleConsent(opt.id)}
+                    disabled={masked || busy}
+                    onChange={() => void toggleConsent(opt.id)}
                   />
                   <div className="stack" style={{ gap: 2 }}>
                     <strong>{opt.label}</strong>
@@ -294,7 +542,7 @@ export function PrivacyCenter() {
           </div>
 
           <div className="privacy-audit-list">
-            {gov.auditTrail.slice(0, 6).map((a) => (
+            {auditList.slice(0, 6).map((a) => (
               <div key={a.id} className="privacy-audit-row">
                 <div className="stack" style={{ gap: 2, minWidth: 0 }}>
                   <strong>
@@ -305,7 +553,7 @@ export function PrivacyCenter() {
                     {a.undoneAt ? ' · Đã hoàn tác' : ''}
                   </span>
                 </div>
-                {a.undoEvents && a.undoEvents.length > 0 && !a.undoneAt ? (
+                {a.canUndo ? (
                   <Button disabled={masked || busy} onClick={() => void handleUndoAudit(a)}>
                     <RotateCcw size={14} /> Hoàn tác (Undo)
                   </Button>
@@ -339,25 +587,25 @@ export function PrivacyCenter() {
             </Button>
           </div>
 
-          <form onSubmit={handleAddAlias} className="privacy-alias-form">
+          <form onSubmit={(e) => void handleAddAlias(e)} className="privacy-alias-form">
             <input
               aria-label="Chuỗi sao kê thô"
               placeholder="VD: GRAB*XYZ"
               value={rawAlias}
-              disabled={masked}
+              disabled={masked || busy}
               onChange={(e) => setRawAlias(e.target.value)}
             />
             <input
               aria-label="Tên thương hiệu chuẩn"
               placeholder="VD: Grab"
               value={canonAlias}
-              disabled={masked}
+              disabled={masked || busy}
               onChange={(e) => setCanonAlias(e.target.value)}
             />
             <select
               aria-label="Danh mục mặc định"
               value={aliasCategory}
-              disabled={masked}
+              disabled={masked || busy}
               onChange={(e) => setAliasCategory(e.target.value)}
             >
               <option value="Đi lại">Đi lại</option>
@@ -365,7 +613,7 @@ export function PrivacyCenter() {
               <option value="Hóa đơn">Hóa đơn</option>
               <option value="Mua sắm">Mua sắm</option>
             </select>
-            <Button type="submit" disabled={masked || !rawAlias.trim() || !canonAlias.trim()}>
+            <Button type="submit" disabled={masked || busy || !rawAlias.trim() || !canonAlias.trim()}>
               Lưu Alias
             </Button>
           </form>
@@ -412,39 +660,54 @@ export function PrivacyCenter() {
               {(['read_only', 'co_pilot', 'auto_envelope'] as AiPermissionTier[]).map((tier) => (
                 <Button
                   key={tier}
-                  variant={gov.aiPermissionTier === tier ? 'primary' : 'default'}
-                  disabled={masked}
-                  onClick={() => handlePermissionTier(tier)}
+                  variant={activeTier === tier ? 'primary' : 'default'}
+                  disabled={masked || busy}
+                  onClick={() => void handlePermissionTier(tier)}
                 >
                   {tier === 'read_only' ? 'Read-Only' : tier === 'co_pilot' ? 'Co-Pilot' : 'Auto-Envelope'}
                 </Button>
               ))}
-              <Button disabled={masked} onClick={handleToggleWalletPause}>
+              <Button disabled={masked || busy} onClick={() => void handleToggleWalletPause()}>
                 {wallet.paused ? 'Mở lại Ví AI' : 'Tạm dừng Ví AI'}
               </Button>
-              <Button variant="danger" disabled={masked} onClick={handleRevokeAi}>
+              <Button variant="danger" disabled={masked || busy} onClick={() => void handleRevokeAi()}>
                 Thu hồi quyền AI ngay
               </Button>
             </div>
           </div>
 
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-            <Button disabled={masked} onClick={handleExportJson}>
+            <Button disabled={masked || busy} onClick={() => void handleExportJson()}>
               <Download size={14} /> Export JSON
             </Button>
-            <Button disabled={masked} onClick={handleExportCsv}>
+            <Button disabled={masked || busy} onClick={() => void handleExportCsv()}>
               <Download size={14} /> Export CSV
             </Button>
             {!confirmForget ? (
-              <Button variant="danger" disabled={masked} onClick={() => setConfirmForget(true)}>
+              <Button variant="danger" disabled={masked || busy} onClick={() => setConfirmForget(true)}>
                 <Trash2 size={14} /> Xóa bộ nhớ AI (Right to be Forgotten)
               </Button>
             ) : (
-              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                <Button variant="danger" disabled={masked} onClick={handleConfirmForget}>
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                <input
+                  aria-label="Cụm từ xác nhận xóa dữ liệu"
+                  placeholder={`Gõ ${FORGET_PHRASE}`}
+                  value={forgetPhrase}
+                  disabled={masked || busy}
+                  onChange={(e) => setForgetPhrase(e.target.value)}
+                  style={{ width: 170 }}
+                />
+                <Button variant="danger" disabled={masked || busy || !phraseMatched} onClick={() => void handleConfirmForget()}>
                   <CheckCircle2 size={14} /> Xác nhận xóa vĩnh viễn
                 </Button>
-                <Button onClick={() => setConfirmForget(false)}>Hủy</Button>
+                <Button
+                  onClick={() => {
+                    setConfirmForget(false);
+                    setForgetPhrase('');
+                  }}
+                >
+                  Hủy
+                </Button>
               </div>
             )}
           </div>

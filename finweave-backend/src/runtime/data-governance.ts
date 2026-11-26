@@ -1,3 +1,4 @@
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { getAgentWallet, saveAgentWallet, type AgentWalletConfig } from './agent-wallet.ts';
 import { token } from './crypto.ts';
 import {
@@ -34,6 +35,8 @@ export interface DataGovernanceOverview {
     rowLevelSecurity: boolean;
     piiRedactionGate: boolean;
     decree13Compliance: boolean;
+    encryptionKeyConfigured: boolean;
+    totalPiiRedacted: number;
     consents: ConsentPurpose[];
     consentUpdatedAt: string | null;
   };
@@ -91,17 +94,21 @@ function mapFactsEventsToHygiene(factsPayload: any): {
 } {
   const events: HygieneEventInput[] = [];
   const srcMap = new Map<string, { source: string; count: number; totalVnd: number }>();
-  let totalInc = 0;
+  const incomeByMonth = new Map<string, number>();
 
   for (const raw of factsPayload?.events ?? []) {
     const p = raw.payload ?? raw;
     if ((p.posting ?? 'posted') !== 'posted' || p.reversalOf) continue;
     const amt = Math.round(Number(p.amount?.value ?? p.amount ?? 0));
     const kind = String(p.kind ?? 'expense');
-    if (kind === 'income') totalInc += amt;
+    const date = String(p.date ?? '');
+    if (kind === 'income' && date.length >= 7) {
+      const m = date.slice(0, 7);
+      incomeByMonth.set(m, (incomeByMonth.get(m) ?? 0) + amt);
+    }
     events.push({
       id: String(raw.id),
-      date: String(p.date ?? ''),
+      date,
       kind,
       amountVnd: amt,
       category: String(p.category ?? 'Chưa phân loại'),
@@ -117,11 +124,93 @@ function mapFactsEventsToHygiene(factsPayload: any): {
     srcMap.set(src, cur);
   }
 
+  const monthlyIncomeVnd = incomeByMonth.size > 0 ? Math.max(...incomeByMonth.values()) : 0;
+
   return {
     events,
-    monthlyIncomeVnd: totalInc / 3,
+    monthlyIncomeVnd,
     bySource: [...srcMap.values()].sort((a, b) => b.count - a.count),
   };
+}
+
+function resolveAes256Key(keyOverride?: string): Buffer {
+  const raw = String(keyOverride ?? process.env.FW_DATA_ENCRYPTION_KEY ?? '').trim();
+  if (!raw) throw new Error('FW_DATA_ENCRYPTION_KEY_MISSING');
+  if (/^[0-9a-f]{64}$/i.test(raw)) return Buffer.from(raw, 'hex');
+  return createHash('sha256').update(raw, 'utf8').digest();
+}
+
+/**
+ * Application-level AES-256-GCM envelope encryption using FW_DATA_ENCRYPTION_KEY.
+ */
+export function encryptSensitiveField(plaintext: string, aad: string, keyOverride?: string): string {
+  const key = resolveAes256Key(keyOverride);
+  const nonce = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, nonce);
+  cipher.setAAD(Buffer.from(aad, 'utf8'));
+  const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  return `aes256gcm:${Buffer.concat([nonce, cipher.getAuthTag(), encrypted]).toString('base64url')}`;
+}
+
+export function decryptSensitiveField(ciphertext: string, aad: string, keyOverride?: string): string {
+  const clean = String(ciphertext ?? '');
+  if (!clean.startsWith('aes256gcm:')) return clean;
+  const key = resolveAes256Key(keyOverride);
+  const buf = Buffer.from(clean.slice('aes256gcm:'.length), 'base64url');
+  if (buf.length < 29) throw new Error('CIPHERTEXT_CORRUPTED');
+  const decipher = createDecipheriv('aes-256-gcm', key, buf.subarray(0, 12));
+  decipher.setAAD(Buffer.from(aad, 'utf8'));
+  decipher.setAuthTag(buf.subarray(12, 28));
+  return Buffer.concat([decipher.update(buf.subarray(28)), decipher.final()]).toString('utf8');
+}
+
+export async function isReadOnlyAiPermission(tx: Tx | null, workspaceId: string): Promise<boolean> {
+  if (tx) {
+    try {
+      const row = await tx.one(
+        `SELECT ai_permission_tier, ai_permission_expires_at
+         FROM fw_commerce.user_finance_profile WHERE workspace_id = $1`,
+        [workspaceId],
+      );
+      if (!row) return false;
+      if (row.ai_permission_tier === 'read_only') return true;
+      if (row.ai_permission_expires_at && Date.parse(String(row.ai_permission_expires_at)) < Date.now()) {
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+  const mem = MEM_PERMISSIONS.get(workspaceId);
+  if (!mem) return false;
+  if (mem.tier === 'read_only') return true;
+  if (mem.expiresAt && Date.parse(mem.expiresAt) < Date.now()) return true;
+  return false;
+}
+
+export async function hasConsentPurpose(
+  tx: Tx | null,
+  workspaceId: string,
+  purpose: ConsentPurpose,
+): Promise<boolean> {
+  if (tx) {
+    try {
+      const cRow = await tx.one(
+        `SELECT purposes, revoked_at FROM fw_ai.user_data_consents
+         WHERE workspace_id = $1 ORDER BY granted_at DESC LIMIT 1`,
+        [workspaceId],
+      );
+      if (!cRow) return true;
+      if (cRow.revoked_at) return false;
+      return Array.isArray(cRow.purposes) && cRow.purposes.includes(purpose);
+    } catch {
+      return true;
+    }
+  }
+  const mem = MEM_CONSENTS.get(workspaceId);
+  if (!mem) return true;
+  return mem.purposes.includes(purpose);
 }
 
 export async function getGovernanceOverview(
@@ -238,6 +327,8 @@ export async function getGovernanceOverview(
     clockIso: factsPayload?.clock || `${curMonth}-25`,
   });
 
+  const totalPiiRedacted = auditTrail.reduce((sum, a) => sum + Number(a.piiRedactedCount || 0), 0);
+
   return {
     workspaceId,
     securityAndPrivacy: {
@@ -246,6 +337,8 @@ export async function getGovernanceOverview(
       rowLevelSecurity: true,
       piiRedactionGate: true,
       decree13Compliance: true,
+      encryptionKeyConfigured: Boolean(process.env.FW_DATA_ENCRYPTION_KEY?.trim()),
+      totalPiiRedacted,
       consents,
       consentUpdatedAt,
     },

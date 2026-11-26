@@ -241,4 +241,11 @@ test('GATE M4 Integration: Tools 12-13 registered, orchestrator dispatches radar
   assert.equal(payTurn.mode, 'payment_intent');
   assert(payTurn.paymentIntent?.allowed);
   assert(payTurn.paymentIntent?.intent?.billCode.startsWith('FW-BILL-'));
+
+  // Raw-body exact HMAC verification check (whitespace difference in JSON breaks wrong rawBody)
+  const rawFormatted = '{\n  "content": "FW-BILL-RAW1",\n  "transferAmount": 100000\n}';
+  const compactBody = JSON.stringify(JSON.parse(rawFormatted));
+  const hmacSig = createHmac('sha256', 'whsec_test').update(rawFormatted).digest('hex');
+  assert.equal(verifyBankWebhookAuth({ 'x-sepay-signature': hmacSig }, rawFormatted, 'whsec_test'), true);
+  assert.equal(verifyBankWebhookAuth({ 'x-sepay-signature': hmacSig }, compactBody, 'whsec_test'), false);
 });

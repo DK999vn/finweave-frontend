@@ -41,9 +41,12 @@ import {
   settleLocalPaymentIntent,
   type PaymentIntentCardPayload,
 } from '../domain/agent-wallet';
-import { API_REVISION } from './real-transport';
+import { loadGovernanceState } from '../domain/data-governance';
+import { API_REVISION, activeWorkspace } from './real-transport';
 import { savePlanAimWorkbook } from './plan-aim';
 import { scanScreenshot, type ScreenshotScan } from './screenshots';
+
+const apiBase = () => String((import.meta as any).env?.VITE_API_URL ?? '');
 
 export type AiToolName =
   | 'add_transaction'
@@ -825,12 +828,12 @@ export async function askAiAgent(params: {
   const history = Array.isArray(params.history) ? params.history.slice(-8) : [];
 
   if (mode === 'backend') {
-    const res = await fetch('/v2/ai/agent', {
+    const res = await fetch(`${apiBase()}/v2/ai/agent`, {
       method: 'POST',
       credentials: 'include',
       headers: backendHeaders(),
       body: JSON.stringify({
-        workspaceId: workspaceId ?? '',
+        workspaceId: workspaceId || activeWorkspace() || '',
         question,
         ...(params.conversationId ? { conversationId: params.conversationId } : {}),
         ...(history.length ? { history } : {}),
@@ -1483,12 +1486,12 @@ export async function confirmAiToolCall(params: {
   const { mode, workspaceId, store, perform, proposal, editedArgs } = params;
 
   if (mode === 'backend') {
-    const res = await fetch('/v2/ai/tool-execute', {
+    const res = await fetch(`${apiBase()}/v2/ai/tool-execute`, {
       method: 'POST',
       credentials: 'include',
       headers: backendHeaders(),
       body: JSON.stringify({
-        workspaceId: workspaceId ?? '',
+        workspaceId: workspaceId || activeWorkspace() || '',
         toolName: proposal.name,
         args: editedArgs,
       }),
@@ -1498,6 +1501,10 @@ export async function confirmAiToolCall(params: {
       throw new Error(err?.message || `Thực thi hàm thất bại (HTTP ${res.status})`);
     }
     return res.json();
+  }
+
+  if (loadGovernanceState().aiPermissionTier === 'read_only') {
+    throw new Error('Quyền AI đang ở mức Chỉ đọc (Read-Only). Hãy nâng quyền tại /privacy-center trước khi ghi dữ liệu.');
   }
 
   const key = crypto.randomUUID();
@@ -2351,11 +2358,13 @@ export async function saveShoppingWishlistItem(params: {
   };
 
   if (params.mode === 'backend') {
-    const res = await fetch('/v2/commerce/wishlist', {
+    const ws = activeWorkspace();
+    const res = await fetch(`${apiBase()}/v2/commerce/wishlist`, {
       method: 'POST',
       credentials: 'include',
       headers: backendHeaders(),
       body: JSON.stringify({
+        ...(ws ? { workspaceId: ws } : {}),
         title: entry.title,
         tier: entry.tier,
         category: entry.category,
@@ -2376,4 +2385,29 @@ export async function saveShoppingWishlistItem(params: {
     }
   } catch {}
   return entry;
+}
+
+export async function settleBackendPaymentIntent(params: {
+  workspaceId?: string | null;
+  intentToken: string;
+  passkeyVerified?: boolean;
+  passkeyProofToken?: string;
+}): Promise<{ settled: boolean; code?: string; message: string; eventId?: string }> {
+  const ws = params.workspaceId || activeWorkspace() || '';
+  const res = await fetch(`${apiBase()}/v2/commerce/payment-intents/settle`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: backendHeaders(),
+    body: JSON.stringify({
+      ...(ws ? { workspaceId: ws } : {}),
+      intentToken: params.intentToken,
+      passkeyVerified: Boolean(params.passkeyVerified),
+      ...(params.passkeyProofToken ? { passkeyProofToken: params.passkeyProofToken } : {}),
+    }),
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error((payload as any)?.message || `Thanh toán Ví AI thất bại (HTTP ${res.status})`);
+  }
+  return payload;
 }

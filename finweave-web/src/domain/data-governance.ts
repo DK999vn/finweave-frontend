@@ -243,9 +243,14 @@ export function scanStoreQuality(store: Store, learnedAliases: MerchantAliasRule
     reversalOf: e.reversal ? e.origin : undefined,
     reference: e.reference,
   }));
-  const monthlyIncomeVnd = store.events
-    .filter((e) => e.posting === 'posted' && e.kind === 'income' && !e.reversal)
-    .reduce((sum, e) => sum + Number(e.amount || 0), 0) / 3;
+  const incomeByMonth = new Map<string, number>();
+  for (const e of store.events) {
+    if (e.posting === 'posted' && e.kind === 'income' && !e.reversal && e.date?.length >= 7) {
+      const m = e.date.slice(0, 7);
+      incomeByMonth.set(m, (incomeByMonth.get(m) ?? 0) + Number(e.amount || 0));
+    }
+  }
+  const monthlyIncomeVnd = incomeByMonth.size > 0 ? Math.max(...incomeByMonth.values()) : 0;
   return detectOutlierAndQualityIssues(events, {
     clockIso: store.clock,
     monthlyIncomeVnd,

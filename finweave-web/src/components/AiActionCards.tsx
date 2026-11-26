@@ -37,6 +37,8 @@ import type { PaymentIntentCardPayload } from '../domain/agent-wallet';
 import type { Store } from '../domain/model';
 import { CATEGORY_OPTIONS } from '../domain/tag-rules';
 import type { AiAgentResponse, ReasoningStep, ToolCallProposal } from '../services/ai-agent';
+import { dataMode } from '../services/api';
+import { verifyStepUpPasskey } from '../services/passkey';
 import { Badge, Button } from './ui';
 import './ai-cards.css';
 
@@ -664,33 +666,33 @@ export function AiShoppingDecisionCard({
   const sim =
     store && !isInitialState
       ? simulatePurchaseDecision(
-          store,
-          {
-            title: selected.title,
-            priceVnd: selected.priceVnd,
-            category: selected.category,
-            query: payload.query,
-          },
-          {
-            clockIso: store.clock,
-            installmentMonths: months,
-            downPaymentPct,
-            perks:
-              selected.bestPerk.estimatedSavingVnd > 0
-                ? [
-                    {
-                      id: `perk-${selected.id}`,
-                      providerName: selected.bestPerk.providerName,
-                      title: selected.bestPerk.title,
-                      categoryScope: 'all',
-                      cashbackRate: selected.bestPerk.estimatedSavingVnd / Math.max(1, selected.priceVnd),
-                      maxDiscountVnd: selected.bestPerk.estimatedSavingVnd,
-                      minSpendVnd: 0,
-                    },
-                  ]
-                : undefined,
-          },
-        )
+        store,
+        {
+          title: selected.title,
+          priceVnd: selected.priceVnd,
+          category: selected.category,
+          query: payload.query,
+        },
+        {
+          clockIso: store.clock,
+          installmentMonths: months,
+          downPaymentPct,
+          perks:
+            selected.bestPerk.estimatedSavingVnd > 0
+              ? [
+                {
+                  id: `perk-${selected.id}`,
+                  providerName: selected.bestPerk.providerName,
+                  title: selected.bestPerk.title,
+                  categoryScope: 'all',
+                  cashbackRate: selected.bestPerk.estimatedSavingVnd / Math.max(1, selected.priceVnd),
+                  maxDiscountVnd: selected.bestPerk.estimatedSavingVnd,
+                  minSpendVnd: 0,
+                },
+              ]
+              : undefined,
+        },
+      )
       : payload.simulation;
 
   const fmt = (n: number) => (masked ? '•••••• ₫' : fmtVnd(n));
@@ -1116,15 +1118,45 @@ export function AiPaymentIntentCard({
 }: {
   response: AiAgentResponse;
   masked?: boolean;
-  onSettle?: (intent: NonNullable<PaymentIntentCardPayload['intent']>, passkeyVerified: boolean) => Promise<void> | void;
+  onSettle?: (
+    intent: NonNullable<PaymentIntentCardPayload['intent']>,
+    passkeyVerified: boolean,
+    passkeyProofToken?: string,
+  ) => Promise<void> | void;
 }) {
   const pi = response.paymentIntent;
   const [passkeyOk, setPasskeyOk] = useState(false);
+  const [passkeyProofToken, setPasskeyProofToken] = useState<string | undefined>(undefined);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [passkeyError, setPasskeyError] = useState('');
   const [settling, setSettling] = useState(false);
   const [settled, setSettled] = useState(pi?.intent?.status === 'settled');
 
   if (!pi) return null;
   const fmt = (n: number) => (masked ? '•••••• ₫' : fmtVnd(n));
+
+  const handleVerifyPasskey = async () => {
+    if (masked || passkeyOk || passkeyBusy) return;
+    setPasskeyError('');
+    if (dataMode === 'backend') {
+      setPasskeyBusy(true);
+      try {
+        const res = await verifyStepUpPasskey();
+        if (res.verified && res.passkeyProofToken) {
+          setPasskeyProofToken(res.passkeyProofToken);
+          setPasskeyOk(true);
+        } else {
+          setPasskeyError('Chưa xác thực được Passkey WebAuthn.');
+        }
+      } catch (err: any) {
+        setPasskeyError(err?.message || 'Cần liên kết Passkey trên thiết bị tại màn Thiết lập / Đăng nhập.');
+      } finally {
+        setPasskeyBusy(false);
+      }
+      return;
+    }
+    setPasskeyOk(true);
+  };
 
   return (
     <section className="ai-payment-card" aria-label="Ví Ủy Quyền AI & VietQR Thanh toán">
@@ -1190,11 +1222,15 @@ export function AiPaymentIntentCard({
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
             {pi.intent.requiresPasskey && !settled && (
               <Button
-                disabled={masked || passkeyOk}
-                onClick={() => setPasskeyOk(true)}
+                disabled={masked || passkeyOk || passkeyBusy}
+                onClick={() => void handleVerifyPasskey()}
               >
                 <Fingerprint size={14} />
-                {passkeyOk ? 'Passkey đã xác thực' : 'Xác thực Passkey (AP2)'}
+                {passkeyOk
+                  ? 'Passkey đã xác thực'
+                  : passkeyBusy
+                    ? 'Đang xác thực Passkey...'
+                    : 'Xác thực Passkey (AP2)'}
               </Button>
             )}
             <Button
@@ -1203,9 +1239,12 @@ export function AiPaymentIntentCard({
               onClick={async () => {
                 if (!onSettle || !pi.intent || settling || settled) return;
                 setSettling(true);
+                setPasskeyError('');
                 try {
-                  await onSettle(pi.intent, passkeyOk || !pi.intent.requiresPasskey);
+                  await onSettle(pi.intent, passkeyOk || !pi.intent.requiresPasskey, passkeyProofToken);
                   setSettled(true);
+                } catch (err: any) {
+                  setPasskeyError(err?.message || 'Không thể hoàn tất thanh toán.');
                 } finally {
                   setSettling(false);
                 }
@@ -1219,6 +1258,11 @@ export function AiPaymentIntentCard({
                   : 'Thanh toán Sandbox & Ghi sổ kép'}
             </Button>
           </div>
+          {passkeyError && (
+            <div className="notice error" role="alert">
+              {passkeyError}
+            </div>
+          )}
         </div>
       )}
     </section>

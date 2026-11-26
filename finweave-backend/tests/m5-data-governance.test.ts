@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  decryptSensitiveField,
+  encryptSensitiveField,
   executeRightToBeForgotten,
   exportWorkspaceDataBundle,
   getGovernanceOverview,
+  hasConsentPurpose,
+  isReadOnlyAiPermission,
   updateAiPermissionTier,
   updateDataConsents,
 } from '../src/runtime/data-governance.ts';
@@ -64,4 +68,36 @@ test('GATE M5 Governance: 4 pillars overview, Decree 13 consents, AI permission 
   assert.equal(afterOv.securityAndPrivacy.consents.length, 0);
   assert.equal(afterOv.userControl.agentWallet.paused, true);
   assert(afterOv.lineageAndAudit.auditTrail.some((a) => a.actionType === 'right_to_be_forgotten'));
+});
+
+test('Patch M5.1 Governance Hardening: 1-month income outlier threshold, read_only & consent gates, AES-256-GCM encryption', async () => {
+  // 1-month user with 30M income and valid 12M rent/expense should NOT false-positive >50% monthly income outlier
+  const oneMonthFacts = {
+    workspaceId: 'WS-M5-1M',
+    clock: '2026-11-25',
+    events: [
+      { id: 'inc1', payload: { kind: 'income', accountId: 'bank', amount: { value: '30000000', currency: 'VND' }, date: '2026-11-05', category: 'Thu nhập', description: 'Lương T11', posting: 'posted' } },
+      { id: 'exp1', payload: { kind: 'expense', accountId: 'bank', amount: { value: '12000000', currency: 'VND' }, date: '2026-11-10', category: 'Mua sắm', description: 'Mua bàn làm việc', posting: 'posted' } },
+    ],
+  };
+  const ov = await getGovernanceOverview(null, 'WS-M5-1M', oneMonthFacts, '2026-11');
+  assert.equal(ov.dataQuality.hygiene.summaryByType.ocr_outlier, 0);
+
+  // read_only AI permission & consent purpose enforcement helpers
+  await updateAiPermissionTier(null, 'WS-M5-1M', 'u1', { tier: 'read_only' });
+  assert.equal(await isReadOnlyAiPermission(null, 'WS-M5-1M'), true);
+  await updateAiPermissionTier(null, 'WS-M5-1M', 'u1', { tier: 'co_pilot', expiresInDays: 7 });
+  assert.equal(await isReadOnlyAiPermission(null, 'WS-M5-1M'), false);
+
+  await updateDataConsents(null, 'WS-M5-1M', 'u1', ['transaction_analysis']);
+  assert.equal(await hasConsentPurpose(null, 'WS-M5-1M', 'transaction_analysis'), true);
+  assert.equal(await hasConsentPurpose(null, 'WS-M5-1M', 'semantic_memory_rag'), false);
+
+  // AES-256-GCM envelope round-trip + tamper detection
+  const secretKey = 'demo-momo-test-key-material-2026';
+  const sealed = encryptSensitiveField('036988886868', 'ws:WS-M5-1M', secretKey);
+  assert(sealed.startsWith('aes256gcm:'));
+  assert(!sealed.includes('036988886868'));
+  assert.equal(decryptSensitiveField(sealed, 'ws:WS-M5-1M', secretKey), '036988886868');
+  assert.throws(() => decryptSensitiveField(sealed, 'ws:OTHER', secretKey));
 });

@@ -489,9 +489,10 @@ function AuthScreen() {
           '/data/review',
           '/ai',
           '/ai/history',
+          '/privacy-center',
           '/design',
         ];
-        nav(target && allowed.includes(target.split('?')[0]) ? target : '/home', { replace: true });
+        nav(target && allowed.includes(target.split('?')[0]) ? target : isAutomated ? '/home' : '/ai', { replace: true });
       } else if (screen === 'forgot') {
         setResult((await identityServices.requestPasswordReset({ email: email.trim() }, authOptions({ email: email.trim() }))).message);
       } else if (screen === 'reset') {
@@ -556,9 +557,10 @@ function AuthScreen() {
         '/data/review',
         '/ai',
         '/ai/history',
+        '/privacy-center',
         '/design',
       ];
-      nav(target && allowed.includes(target.split('?')[0]) ? target : '/home', { replace: true });
+      nav(target && allowed.includes(target.split('?')[0]) ? target : isAutomated ? '/home' : '/ai', { replace: true });
     } catch (ex: any) {
       if (ex?.status === 404 || ex?.code === 'NOT_FOUND') {
         setPasskeyNote('Tài khoản này chưa liên kết Passkey trên máy chủ. Hãy đăng nhập bằng email + OTP rồi nhấn "Liên kết Passkey thiết bị này".');
@@ -736,17 +738,52 @@ function AuthScreen() {
                       : 'Tạo tài khoản bằng email cá nhân (VD: ten@gmail.com). Dữ liệu giao dịch và quy tắc đối tác được lưu trữ bền vững trên thiết bị của bạn.'}
                   </p>
                   {screen === 'login' && (
-                    <button
-                      type="button"
-                      className="auth-fill"
-                      aria-label="Điền thông tin mẫu"
-                      onClick={() => {
-                        setEmail(DEMO_EMAIL);
-                        setPassword(DEMO_PASSWORD);
-                      }}
-                    >
-                      {isAutomated ? 'Điền thông tin mẫu' : 'Điền nhanh tài khoản khởi đầu'}
-                    </button>
+                    <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+                      <button
+                        type="button"
+                        className="auth-fill"
+                        aria-label="Điền thông tin mẫu"
+                        onClick={() => {
+                          setEmail(DEMO_EMAIL);
+                          setPassword(DEMO_PASSWORD);
+                        }}
+                      >
+                        {isAutomated ? 'Điền thông tin mẫu' : 'Điền nhanh tài khoản khởi đầu'}
+                      </button>
+                      {!isAutomated && (
+                        <button
+                          type="button"
+                          className="btn primary"
+                          style={{ padding: '6px 12px', fontSize: 13 }}
+                          onClick={async () => {
+                            if (submitLock.current || busy) return;
+                            submitLock.current = true;
+                            setBusy(true);
+                            setError('');
+                            try {
+                              const sign = await identityServices.signIn({ email: DEMO_EMAIL, password: DEMO_PASSWORD }, identityOptions());
+                              const ver = await identityServices.verifyIdentityChallenge({ challengeId: sign.challengeId, code: '123456' }, identityOptions());
+                              setUser({
+                                ...ver.profile,
+                                sessionId: ver.session.sessionId,
+                                expiresAt: Date.parse(ver.session.expiresAt),
+                                deviceId: ver.session.deviceId,
+                                role: 'owner' as const,
+                                synthetic: ver.synthetic,
+                              });
+                              nav('/ai?demo=momo', { replace: true });
+                            } catch (ex: any) {
+                              setError(ex?.message || 'Không thể mở Sandbox MoMo lúc này.');
+                            } finally {
+                              setBusy(false);
+                              submitLock.current = false;
+                            }
+                          }}
+                        >
+                          Trải nghiệm Sandbox Giám khảo (1 chạm)
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               </div>

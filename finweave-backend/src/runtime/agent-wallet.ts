@@ -498,6 +498,64 @@ export async function prepareBillOrCheckout(params: {
   };
 }
 
+async function tryLinkSettledBillToPlanItem(params: {
+  tx: Tx;
+  workspaceId: string;
+  eventId: string;
+  eventFamily: string;
+  accountId: string;
+  merchantCanonical: string;
+  category: string;
+  date: string;
+}): Promise<string | null> {
+  try {
+    const planRows = (
+      await params.tx.query<{ id: string; payload: any }>(
+        `SELECT id, payload FROM fw_business.plans WHERE workspace_id = $1 AND COALESCE((payload->>'archived')::boolean, false) = false`,
+        [params.workspaceId],
+      )
+    ).rows;
+    const mFold = fold(params.merchantCanonical);
+    const cFold = fold(params.category);
+    for (const pr of planRows) {
+      const pl = pr.payload ?? {};
+      if (pl.kind !== 'expense') continue;
+      if (pl.accountId && pl.accountId !== params.accountId) continue;
+      const titleFold = fold(String(pl.title ?? pl.description ?? ''));
+      const catFold = fold(String(pl.category ?? ''));
+      const matchesMerchant = titleFold.includes(mFold) || mFold.includes(titleFold);
+      const matchesCat = catFold && catFold === cFold;
+      if (!matchesMerchant && !matchesCat) continue;
+      const existingLink = await params.tx.one(
+        `SELECT id FROM fw_business.links WHERE workspace_id = $1 AND active = true AND event_family = $2`,
+        [params.workspaceId, params.eventFamily],
+      );
+      if (existingLink) return null;
+      const linkId = token();
+      await params.tx.query(
+        `INSERT INTO fw_business.links(workspace_id, id, plan_id, event_family, payload)
+         VALUES ($1, $2, $3, $4, $5::jsonb)`,
+        [
+          params.workspaceId,
+          linkId,
+          pr.id,
+          params.eventFamily,
+          JSON.stringify({
+            planItemId: pr.id,
+            eventId: params.eventId,
+            occurrenceId: `${pr.id}:${params.date.slice(0, 7)}`,
+            reason: `Tự động đối soát ${params.merchantCanonical}`,
+          }),
+        ],
+      );
+      return pr.id;
+    }
+  } catch {
+    // Optional fw_business.plans/links in standalone unit tests
+  }
+  return null;
+}
+
 async function writeDoubleEntryBillLedgerEvent(params: {
   tx?: Tx | null;
   workspaceId: string;
@@ -533,6 +591,16 @@ async function writeDoubleEntryBillLedgerEvent(params: {
     };
     await eventRevision(params.tx, params.workspaceId, eventId, 0, payload);
     await group(params.tx, params.workspaceId, eventId, 0, posting(payload));
+    const matchedPlanItemId = await tryLinkSettledBillToPlanItem({
+      tx: params.tx,
+      workspaceId: params.workspaceId,
+      eventId,
+      eventFamily: eventId,
+      accountId,
+      merchantCanonical: params.merchantCanonical,
+      category: params.category || 'Hóa đơn',
+      date: params.date,
+    });
     await params.tx.query(
       `INSERT INTO fw_ai.ai_audit_trail(workspace_id, id, actor_id, action_type, summary, after_snapshot)
        VALUES ($1,$2,$3,$4,$5,$6::jsonb)`,
@@ -542,7 +610,12 @@ async function writeDoubleEntryBillLedgerEvent(params: {
         'agent-wallet',
         params.source,
         description,
-        JSON.stringify({ eventId, billCode: params.billCode, amountVnd: params.amountVnd }),
+        JSON.stringify({
+          eventId,
+          billCode: params.billCode,
+          amountVnd: params.amountVnd,
+          ...(matchedPlanItemId ? { matchedPlanItemId } : {}),
+        }),
       ],
     );
   } else {
@@ -735,7 +808,7 @@ export async function processBankWebhook(params: {
 
   if (params.tx && !workspaceId) {
     try {
-      const wsRows = (await params.tx.query<{ id: string }>('SELECT id FROM fw_finance.workspaces WHERE NOT blocked LIMIT 100')).rows;
+      const wsRows = (await params.tx.query<{ id: string }>('SELECT id FROM fw_finance.workspaces WHERE NOT blocked ORDER BY id LIMIT 1000')).rows;
       for (const wr of wsRows) {
         await params.tx.context('webhook:bank', wr.id);
         const found = await params.tx.one(

@@ -160,3 +160,43 @@ export async function authenticateWithPasskey(email: string) {
   selectWorkspace(workspaceId);
   return data;
 }
+
+export async function verifyStepUpPasskey(): Promise<{ verified: boolean; passkeyProofToken: string }> {
+  if (typeof window === 'undefined' || !('PublicKeyCredential' in window) || !navigator.credentials?.get) {
+    throw new ApiError('Trình duyệt hiện tại chưa hỗ trợ WebAuthn Passkey.', 'UNSUPPORTED');
+  }
+  const opts = await postWebAuthn<{
+    challengeId: string;
+    challenge: string;
+    rpId: string;
+    allowCredentials: Array<{ type: 'public-key'; id: string }>;
+    timeout: number;
+    userVerification?: UserVerificationRequirement;
+  }>('/v2/webauthn/step-up/options', {}, true);
+
+  const asserted = await navigator.credentials.get({
+    publicKey: {
+      challenge: fromBase64Url(opts.challenge),
+      rpId: opts.rpId,
+      allowCredentials: opts.allowCredentials.map((c) => ({ type: 'public-key', id: fromBase64Url(c.id) })),
+      timeout: opts.timeout,
+      userVerification: opts.userVerification ?? 'required',
+    },
+  });
+  if (!asserted || asserted.type !== 'public-key') {
+    throw new ApiError('Không nhận được chữ ký Passkey.', 'CANCELLED');
+  }
+  const pk = asserted as PublicKeyCredential;
+  const response = pk.response as AuthenticatorAssertionResponse;
+  return postWebAuthn<{ verified: boolean; passkeyProofToken: string }>(
+    '/v2/webauthn/step-up/verify',
+    {
+      challengeId: opts.challengeId,
+      credentialId: pk.id,
+      clientDataJSON: toBase64Url(response.clientDataJSON),
+      authenticatorData: toBase64Url(response.authenticatorData),
+      signature: toBase64Url(response.signature),
+    },
+    true,
+  );
+}

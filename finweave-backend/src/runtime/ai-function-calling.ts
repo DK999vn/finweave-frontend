@@ -50,6 +50,7 @@ import {
   extractInstallmentAprParams,
   extractPersonalIncomeTaxParams,
   hybridRetrieveMemory,
+  indexWorkspaceMemory,
   isKnowledgeRagQuery,
   isSemanticMemoryQuery,
   searchKnowledgeBase,
@@ -66,6 +67,8 @@ import {
   prepareBillOrCheckout,
   type PaymentIntentCardPayload,
 } from './agent-wallet.ts';
+import { hasConsentPurpose, isReadOnlyAiPermission } from './data-governance.ts';
+import { classifyNeedTier, normalizeMerchantName } from './data-hygiene.ts';
 
 export type AiToolName =
   | 'add_transaction'
@@ -2858,6 +2861,9 @@ export async function executeConfirmedToolCall(params: {
   args: Record<string, unknown>;
 }) {
   const { tx, config, actor, workspace: w, runtimeStateDir, toolName, args } = params;
+  if (await isReadOnlyAiPermission(tx, w.id)) {
+    fail('ACTION_NOT_ALLOWED', 403);
+  }
   const f = (await facts(tx, w)).payload;
   const versions = allVersions(f);
 
@@ -2876,21 +2882,76 @@ export async function executeConfirmedToolCall(params: {
         ? resolvePrimaryAccount(f, typeof args.toAccountId === 'string' ? args.toAccountId : undefined)
         : null;
     if (kind === 'transfer' && (!toAcc || toAcc.id === acc.id)) fail('VALIDATION', 400);
+    const descStr = String(args.description || 'Giao dịch từ AI Agent').slice(0, 300);
+    const catStr =
+      kind === 'transfer'
+        ? 'Chuyển tiền'
+        : String(args.category || (kind === 'income' ? 'Thu nhập' : 'Khác'));
     const input = {
       kind,
       accountId: acc.id,
       ...(toAcc ? { toAccountId: toAcc.id } : {}),
       amount: { value: String(amountVal), currency: 'VND' },
       date: dateStr,
-      description: String(args.description || 'Giao dịch từ AI Agent').slice(0, 300),
-      category:
-        kind === 'transfer'
-          ? 'Chuyển tiền'
-          : String(args.category || (kind === 'income' ? 'Thu nhập' : 'Khác')),
+      description: descStr,
+      category: catStr,
       posting: 'posted',
       reference: typeof args.reference === 'string' && args.reference ? args.reference.slice(0, 80) : null,
     };
     const delivery = await applyFinance(tx, actor, w, mkEnv(w.id, 'createEvent', input, w.version, versions));
+    const createdEventId = String(delivery.data?.id ?? delivery.data?.event?.id ?? '');
+    if (createdEventId && Array.isArray(args.lineItems) && args.lineItems.length > 0) {
+      try {
+        for (let idx = 0; idx < Math.min(30, args.lineItems.length); idx++) {
+          const li = (args.lineItems[idx] ?? {}) as Record<string, unknown>;
+          const itemName = String(li.itemName ?? li.name ?? '').trim().slice(0, 140);
+          if (!itemName) continue;
+          const itemCat = String(li.category ?? catStr).trim().slice(0, 80) || 'Chưa phân loại';
+          const qty = Math.max(0.001, Number(li.quantity ?? 1) || 1);
+          const lineTotal = Math.max(0, Math.round(Number(li.lineTotalVnd ?? li.amountVnd ?? 0)));
+          const unitPrice = Math.max(0, Math.round(Number(li.unitPriceVnd ?? (qty > 0 ? lineTotal / qty : lineTotal))));
+          const normItem = normalizeMerchantName(itemName).canonical.toLowerCase();
+          const needTier = classifyNeedTier(itemCat, itemName);
+          await tx.query(
+            `INSERT INTO fw_commerce.receipt_line_items(
+               workspace_id, id, event_id, line_no, sku_code, item_name, normalized_item,
+               category, need_tier, quantity, unit_price_vnd, line_total_vnd, confidence_score
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+            [
+              w.id,
+              token(),
+              createdEventId,
+              idx + 1,
+              String(li.skuCode ?? '').slice(0, 40),
+              itemName,
+              normItem,
+              itemCat,
+              needTier,
+              qty,
+              unitPrice,
+              lineTotal,
+              0.92,
+            ],
+          );
+        }
+      } catch {
+        // Optional receipt_line_items table in minimal schemas
+      }
+    }
+    try {
+      if (await hasConsentPurpose(tx, w.id, 'semantic_memory_rag')) {
+        const refreshed = (await facts(tx, w)).payload;
+        await indexWorkspaceMemory({
+          tx,
+          workspaceId: w.id,
+          factsPayload: refreshed,
+          sensitiveNames: actor.identity.name ? [actor.identity.name] : [],
+          allowRemoteEmbedding: false,
+        });
+      }
+    } catch {
+      // Non-blocking memory RAG incremental update
+    }
     return { toolName, executed: true, data: delivery.data, workspaceVersion: delivery.version };
   }
 
