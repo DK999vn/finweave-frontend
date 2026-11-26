@@ -488,12 +488,20 @@ export function PrivacyCenter() {
               <Lock size={18} />
               <h2>1. Bảo mật &amp; Nghị định 13/2023/NĐ-CP</h2>
             </span>
-            <Badge tone="planned">{activeConsents.length}/4 Đồng thuận</Badge>
+            <Badge tone="planned">
+              {activeConsents.filter((c) => CONSENT_PURPOSE_OPTIONS.some((o) => o.id === c)).length}/4 Đồng thuận
+            </Badge>
           </div>
 
           <div className="privacy-badges-row">
             <Badge>TLS 1.3 In-Transit</Badge>
-            <Badge>AES-256-GCM + FORCE RLS</Badge>
+            <Badge>
+              {isBackend && remoteOv?.securityAndPrivacy.encryption
+                ? remoteOv.securityAndPrivacy.encryption.fieldLevelActive
+                  ? 'AES-256-GCM Field Encryption (Active) + FORCE RLS'
+                  : 'PostgreSQL Storage + FORCE RLS (Field-Key chưa cấu hình)'
+                : 'AES-256-GCM + FORCE RLS'}
+            </Badge>
             <Badge>PII Gate (đã ẩn {totalPiiRedacted} PII)</Badge>
           </div>
 
@@ -639,19 +647,25 @@ export function PrivacyCenter() {
 
           <div className="stack" style={{ gap: 6 }}>
             <strong className="small">Nguồn dữ liệu &amp; Công tắc Ví AI</strong>
-            {gov.sourceConnections.map((src) => (
-              <label key={src.id} className="privacy-consent-row">
-                <input
-                  type="checkbox"
-                  checked={src.enabled}
-                  disabled={masked}
-                  onChange={() => setGov(toggleSourceConnection(src.id))}
-                />
-                <span className="small">
-                  <strong>{src.name}</strong> ({src.scope})
-                </span>
-              </label>
-            ))}
+            {gov.sourceConnections.map((src) => {
+              const checked = src.consentPurpose ? activeConsents.includes(src.consentPurpose) : src.enabled;
+              return (
+                <label key={src.id} className="privacy-consent-row">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    disabled={masked || busy}
+                    onChange={() => {
+                      setGov(toggleSourceConnection(src.id));
+                      if (src.consentPurpose) void toggleConsent(src.consentPurpose);
+                    }}
+                  />
+                  <span className="small">
+                    <strong>{src.name}</strong> ({src.scope})
+                  </span>
+                </label>
+              );
+            })}
           </div>
 
           <div className="stack" style={{ gap: 6 }}>

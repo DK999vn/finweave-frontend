@@ -60,6 +60,12 @@ export interface BackendGovernanceOverview {
     totalPiiRedacted: number;
     consents: ConsentPurpose[];
     consentUpdatedAt: string | null;
+    encryption?: {
+      algorithm: string;
+      fieldLevelActive: boolean;
+      rlsActive: boolean;
+      piiMaskingActive: boolean;
+    };
   };
   lineageAndAudit: {
     totalEvents: number;

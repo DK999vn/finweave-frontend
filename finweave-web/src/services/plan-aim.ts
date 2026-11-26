@@ -5,8 +5,13 @@ import {
   type EvaluatedWorkbook,
   type PlanAimWorkbook,
 } from '../domain/plan-aim-engine';
+import { API_REVISION } from './real-transport';
 
 const LOCAL_STORAGE_KEY = 'finweave.plan_aim_workbook.v1';
+
+function apiBase(): string {
+  return (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+}
 
 function readCsrfToken(): string {
   if (typeof document === 'undefined') return '';
@@ -19,12 +24,13 @@ function readCsrfToken(): string {
   return '';
 }
 
-function buildAuthHeaders(): Record<string, string> {
+function buildAuthHeaders(workspaceId?: string | null): Record<string, string> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'X-FW-Client': 'web',
-    'X-FW-Contract-Revision': '2.0.0',
+    'X-FW-Contract-Revision': API_REVISION,
   };
+  if (workspaceId) headers['X-FW-Workspace'] = workspaceId;
   const csrf = readCsrfToken();
   if (csrf) headers['X-FW-CSRF'] = csrf;
   return headers;
@@ -41,11 +47,11 @@ export async function loadPlanAimWorkbook(params: {
   if (mode === 'backend' && workspaceId) {
     try {
       const res = await fetch(
-        `/v2/plan-aim/workbook?workspaceId=${encodeURIComponent(workspaceId)}`,
+        `${apiBase()}/v2/plan-aim/workbook?workspaceId=${encodeURIComponent(workspaceId)}`,
         {
           method: 'GET',
           credentials: 'include',
-          headers: buildAuthHeaders(),
+          headers: buildAuthHeaders(workspaceId),
         },
       );
       if (res.ok) {
@@ -108,10 +114,10 @@ export async function savePlanAimWorkbook(params: {
   }
 
   if (params.mode === 'backend' && params.workspaceId) {
-    const res = await fetch('/v2/plan-aim/workbook', {
+    const res = await fetch(`${apiBase()}/v2/plan-aim/workbook`, {
       method: 'PUT',
       credentials: 'include',
-      headers: buildAuthHeaders(),
+      headers: buildAuthHeaders(params.workspaceId),
       body: JSON.stringify({ workspaceId: params.workspaceId, workbook: nextWb }),
     });
     if (!res.ok) {

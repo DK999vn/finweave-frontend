@@ -17,7 +17,19 @@ export type ConsentPurpose =
   | 'transaction_analysis'
   | 'ocr_receipts'
   | 'semantic_memory_rag'
-  | 'price_watch_alerts';
+  | 'price_watch_alerts'
+  | 'source_sms'
+  | 'source_email'
+  | 'source_ocr'
+  | 'source_webhook';
+
+export interface DataSourceConnection {
+  id: string;
+  name: string;
+  scope: string;
+  enabled: boolean;
+  consentPurpose?: ConsentPurpose;
+}
 
 export interface ConsentPurposeOption {
   id: ConsentPurpose;
@@ -68,7 +80,7 @@ export interface LocalGovernanceState {
   redactedPiiCount: number;
   learnedAliases: MerchantAliasRule[];
   auditTrail: LocalAuditEntry[];
-  sourceConnections: Array<{ id: string; name: string; scope: string; enabled: boolean }>;
+  sourceConnections: DataSourceConnection[];
   lastForgottenAt?: string | null;
 }
 
@@ -78,7 +90,16 @@ const MEMORY_STATE: { value: LocalGovernanceState | null } = { value: null };
 export function defaultGovernanceState(): LocalGovernanceState {
   return {
     consentVersion: 'decree-13-v1',
-    consents: ['transaction_analysis', 'ocr_receipts', 'semantic_memory_rag', 'price_watch_alerts'],
+    consents: [
+      'transaction_analysis',
+      'ocr_receipts',
+      'semantic_memory_rag',
+      'price_watch_alerts',
+      'source_sms',
+      'source_email',
+      'source_ocr',
+      'source_webhook',
+    ],
     aiPermissionTier: 'co_pilot',
     aiPermissionExpiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
     redactedPiiCount: 0,
@@ -93,9 +114,34 @@ export function defaultGovernanceState(): LocalGovernanceState {
       },
     ],
     sourceConnections: [
-      { id: 'src-bank', name: 'Open Banking / Sao kê Ngân hàng', scope: 'read:transactions, read:balances', enabled: true },
-      { id: 'src-momo', name: 'Ví MoMo & Thanh toán QR', scope: 'read:wallet_events', enabled: true },
-      { id: 'src-ocr', name: 'OCR Hóa đơn Siêu thị & TMĐT', scope: 'parse:line_items', enabled: true },
+      {
+        id: 'src-bank',
+        name: 'Open Banking / Sao kê Email & Bank',
+        scope: 'read:transactions, read:balances',
+        enabled: true,
+        consentPurpose: 'source_email',
+      },
+      {
+        id: 'src-momo',
+        name: 'Ví MoMo / SePay & Webhook QR',
+        scope: 'read:wallet_events, source_webhook',
+        enabled: true,
+        consentPurpose: 'source_webhook',
+      },
+      {
+        id: 'src-sms',
+        name: 'SMS Biến động Số dư Ngân hàng',
+        scope: 'parse:sms_notifications',
+        enabled: true,
+        consentPurpose: 'source_sms',
+      },
+      {
+        id: 'src-ocr',
+        name: 'OCR Hóa đơn Siêu thị & TMĐT',
+        scope: 'parse:line_items',
+        enabled: true,
+        consentPurpose: 'source_ocr',
+      },
     ],
   };
 }

@@ -1,8 +1,10 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { occurrences } from '../engine/business.ts';
 import { posting } from '../engine/posting.ts';
 import { token } from './crypto.ts';
+import { hasConsentPurpose } from './data-governance.ts';
 import { eventRevision, group } from './finance-store.ts';
-import type { Tx } from './uow.ts';
+import { safeSubquery, type Tx } from './uow.ts';
 
 export interface AgentWalletConfig {
   workspaceId: string;
@@ -508,52 +510,69 @@ async function tryLinkSettledBillToPlanItem(params: {
   category: string;
   date: string;
 }): Promise<string | null> {
-  try {
-    const planRows = (
-      await params.tx.query<{ id: string; payload: any }>(
-        `SELECT id, payload FROM fw_business.plans WHERE workspace_id = $1 AND COALESCE((payload->>'archived')::boolean, false) = false`,
-        [params.workspaceId],
-      )
-    ).rows;
-    const mFold = fold(params.merchantCanonical);
-    const cFold = fold(params.category);
-    for (const pr of planRows) {
-      const pl = pr.payload ?? {};
-      if (pl.kind !== 'expense') continue;
-      if (pl.accountId && pl.accountId !== params.accountId) continue;
-      const titleFold = fold(String(pl.title ?? pl.description ?? ''));
-      const catFold = fold(String(pl.category ?? ''));
-      const matchesMerchant = titleFold.includes(mFold) || mFold.includes(titleFold);
-      const matchesCat = catFold && catFold === cFold;
-      if (!matchesMerchant && !matchesCat) continue;
-      const existingLink = await params.tx.one(
-        `SELECT id FROM fw_business.links WHERE workspace_id = $1 AND active = true AND event_family = $2`,
-        [params.workspaceId, params.eventFamily],
-      );
-      if (existingLink) return null;
-      const linkId = token();
-      await params.tx.query(
-        `INSERT INTO fw_business.links(workspace_id, id, plan_id, event_family, payload)
-         VALUES ($1, $2, $3, $4, $5::jsonb)`,
-        [
-          params.workspaceId,
-          linkId,
-          pr.id,
-          params.eventFamily,
-          JSON.stringify({
-            planItemId: pr.id,
-            eventId: params.eventId,
-            occurrenceId: `${pr.id}:${params.date.slice(0, 7)}`,
-            reason: `Tự động đối soát ${params.merchantCanonical}`,
-          }),
-        ],
-      );
-      return pr.id;
-    }
-  } catch {
-    // Optional fw_business.plans/links in standalone unit tests
-  }
-  return null;
+  return safeSubquery(
+    params.tx,
+    'wallet_link_plan',
+    async () => {
+      const planRows = (
+        await params.tx.query<{ id: string; version?: number; payload: any }>(
+          `SELECT id, version, payload FROM fw_business.plans WHERE workspace_id = $1 AND COALESCE((payload->>'archived')::boolean, false) = false`,
+          [params.workspaceId],
+        )
+      ).rows;
+      const mFold = fold(params.merchantCanonical);
+      const cFold = fold(params.category);
+      for (const pr of planRows) {
+        const pl = pr.payload ?? {};
+        if (pl.kind !== 'expense') continue;
+        if (pl.accountId && pl.accountId !== params.accountId) continue;
+        const titleFold = fold(String(pl.name ?? pl.title ?? pl.description ?? ''));
+        const catFold = fold(String(pl.category ?? ''));
+        const matchesMerchant = titleFold.includes(mFold) || mFold.includes(titleFold);
+        const matchesCat = catFold && catFold === cFold;
+        if (!matchesMerchant && !matchesCat) continue;
+        const existingLink = await params.tx.one(
+          `SELECT id FROM fw_business.links WHERE workspace_id = $1 AND active = true AND event_family = $2`,
+          [params.workspaceId, params.eventFamily],
+        );
+        if (existingLink) return null;
+        let occurrenceId = `${pr.id}:${params.date.slice(0, 7)}`;
+        try {
+          if (pl.start && pl.end) {
+            const occs = occurrences(
+              { id: pr.id, version: Number(pr.version ?? 0), payload: pl },
+              String(pl.end),
+            );
+            const monthHit = occs.find((o) => o.date.slice(0, 7) === params.date.slice(0, 7)) ?? occs[0];
+            if (monthHit) occurrenceId = monthHit.id;
+          }
+        } catch {
+          // Keep fallback monthly occurrenceId
+        }
+        const linkId = token();
+        await params.tx.query(
+          `INSERT INTO fw_business.links(workspace_id, id, plan_id, event_family, payload)
+           VALUES ($1, $2, $3, $4, $5::jsonb)`,
+          [
+            params.workspaceId,
+            linkId,
+            pr.id,
+            params.eventFamily,
+            JSON.stringify({
+              planItemId: pr.id,
+              planItemVersion: Number(pr.version ?? 0),
+              eventId: params.eventId,
+              occurrenceId,
+              reason: `Tự động đối soát ${params.merchantCanonical}`,
+            }),
+          ],
+        );
+        return pr.id;
+      }
+      return null;
+    },
+    null,
+  );
 }
 
 async function writeDoubleEntryBillLedgerEvent(params: {
@@ -570,13 +589,14 @@ async function writeDoubleEntryBillLedgerEvent(params: {
   const description = `Thanh toán ${params.source === 'bank_webhook' ? 'Bank Webhook' : 'Ví AI'} · ${params.merchantCanonical} (${params.billCode})`;
   if (params.tx) {
     const accRow = await params.tx.one(
-      `SELECT id FROM fw_finance.accounts
+      `SELECT id, version FROM fw_finance.accounts
        WHERE workspace_id = $1 AND COALESCE((payload->>'archived')::boolean, false) = false
        ORDER BY (CASE WHEN payload->>'kind' = 'bank' THEN 0 ELSE 1 END), id
        LIMIT 1`,
       [params.workspaceId],
     );
     const accountId = accRow ? String(accRow.id) : 'bank';
+    const nextAccVersion = Number(accRow?.version ?? 0) + 1;
     const payload = {
       kind: 'expense',
       amount: { value: String(Math.round(params.amountVnd)), currency: 'VND' },
@@ -591,6 +611,41 @@ async function writeDoubleEntryBillLedgerEvent(params: {
     };
     await eventRevision(params.tx, params.workspaceId, eventId, 0, payload);
     await group(params.tx, params.workspaceId, eventId, 0, posting(payload));
+    if (accRow) {
+      await params.tx.query(
+        `UPDATE fw_finance.accounts SET version = version + 1 WHERE workspace_id = $1 AND id = $2`,
+        [params.workspaceId, accountId],
+      );
+      await safeSubquery(
+        params.tx,
+        'wallet_acc_history',
+        async () => {
+          const histPayload = {
+            id: token(),
+            at: new Date().toISOString(),
+            action: params.source,
+            reason: description,
+            actorId: 'agent-wallet',
+            version: nextAccVersion,
+            evidenceIds: [],
+          };
+          await params.tx!.query(
+            `INSERT INTO fw_finance.history(workspace_id, id, object_id, payload) VALUES ($1,$2,$3,$4::jsonb)`,
+            [params.workspaceId, histPayload.id, accountId, JSON.stringify(histPayload)],
+          );
+          await params.tx!.query(
+            `INSERT INTO fw_finance.history(workspace_id, id, object_id, payload) VALUES ($1,$2,$3,$4::jsonb)`,
+            [
+              params.workspaceId,
+              token(),
+              eventId,
+              JSON.stringify({ ...histPayload, version: 0 }),
+            ],
+          );
+        },
+        undefined,
+      );
+    }
     const matchedPlanItemId = await tryLinkSettledBillToPlanItem({
       tx: params.tx,
       workspaceId: params.workspaceId,
@@ -601,22 +656,31 @@ async function writeDoubleEntryBillLedgerEvent(params: {
       category: params.category || 'Hóa đơn',
       date: params.date,
     });
-    await params.tx.query(
-      `INSERT INTO fw_ai.ai_audit_trail(workspace_id, id, actor_id, action_type, summary, after_snapshot)
-       VALUES ($1,$2,$3,$4,$5,$6::jsonb)`,
-      [
-        params.workspaceId,
-        token(),
-        'agent-wallet',
-        params.source,
-        description,
-        JSON.stringify({
-          eventId,
-          billCode: params.billCode,
-          amountVnd: params.amountVnd,
-          ...(matchedPlanItemId ? { matchedPlanItemId } : {}),
-        }),
-      ],
+    // Trigger capture_business_version on fw_business.facts so /home, HUD & AI Agent immediately reflect settled balance + links
+    await params.tx.query(`UPDATE fw_finance.workspaces SET version = version + 1 WHERE id = $1`, [params.workspaceId]);
+    await safeSubquery(
+      params.tx,
+      'wallet_audit',
+      async () => {
+        await params.tx!.query(
+          `INSERT INTO fw_ai.ai_audit_trail(workspace_id, id, actor_id, action_type, summary, after_snapshot)
+           VALUES ($1,$2,$3,$4,$5,$6::jsonb)`,
+          [
+            params.workspaceId,
+            token(),
+            'agent-wallet',
+            params.source,
+            description,
+            JSON.stringify({
+              eventId,
+              billCode: params.billCode,
+              amountVnd: params.amountVnd,
+              ...(matchedPlanItemId ? { matchedPlanItemId } : {}),
+            }),
+          ],
+        );
+      },
+      undefined,
     );
   } else {
     IN_MEMORY_LEDGER_EVENTS.push({
@@ -807,21 +871,35 @@ export async function processBankWebhook(params: {
   let workspaceId = p.workspaceId || '';
 
   if (params.tx && !workspaceId) {
-    try {
-      const wsRows = (await params.tx.query<{ id: string }>('SELECT id FROM fw_finance.workspaces WHERE NOT blocked ORDER BY id LIMIT 1000')).rows;
-      for (const wr of wsRows) {
-        await params.tx.context('webhook:bank', wr.id);
-        const found = await params.tx.one(
-          `SELECT intent_token, amount_vnd, status FROM fw_commerce.payment_intents WHERE workspace_id = $1 AND bill_code = $2`,
-          [wr.id, billCode],
-        );
-        if (found) {
-          workspaceId = wr.id;
-          break;
+    workspaceId = await safeSubquery(
+      params.tx,
+      'webhook_find_ws',
+      async () => {
+        const wsRows = (await params.tx!.query<{ id: string }>('SELECT id FROM fw_finance.workspaces WHERE NOT blocked ORDER BY id LIMIT 1000')).rows;
+        for (const wr of wsRows) {
+          await params.tx!.context('webhook:bank', wr.id);
+          const found = await params.tx!.one(
+            `SELECT intent_token, amount_vnd, status FROM fw_commerce.payment_intents WHERE workspace_id = $1 AND bill_code = $2`,
+            [wr.id, billCode],
+          );
+          if (found) return wr.id;
         }
-      }
-    } catch {
-      // Fallback handled below
+        return '';
+      },
+      '',
+    );
+  }
+
+  if (workspaceId) {
+    const webhookConsentOk = await hasConsentPurpose(params.tx ?? null, workspaceId, 'source_webhook');
+    if (!webhookConsentOk) {
+      return {
+        matched: false,
+        status: 'IGNORED',
+        code: 'CONSENT_REVOKED',
+        billCode,
+        message: 'Người dùng đã tắt nguồn đồng bộ Bank Webhook tại Trung tâm Bảo mật.',
+      };
     }
   }
 

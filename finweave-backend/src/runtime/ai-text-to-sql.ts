@@ -78,10 +78,12 @@ account_balances AS (
     a.id AS account_id,
     a.payload->>'name' AS account_name,
     a.payload->>'kind' AS account_kind,
-    COALESCE(SUM(pl.signed_amount), 0)::bigint AS balance_vnd
+    COALESCE(SUM(pl.signed_amount) FILTER (WHERE g.sealed = true), 0)::bigint AS balance_vnd
   FROM fw_finance.accounts a
   LEFT JOIN fw_finance.posting_lines pl
     ON pl.workspace_id = a.workspace_id AND pl.ledger_id = 'asset:' || a.id
+  LEFT JOIN fw_finance.entry_groups g
+    ON g.workspace_id = pl.workspace_id AND g.id = pl.group_id
   WHERE a.workspace_id = $1
     AND COALESCE((a.payload->>'archived')::boolean, false) = false
   GROUP BY a.id, a.payload
@@ -89,11 +91,26 @@ account_balances AS (
 monthly_budgets AS (
   SELECT
     b.payload->>'month' AS month,
-    COALESCE((b.payload->>'income')::bigint, 0) AS income_vnd,
-    COALESCE((b.payload->>'reserve')::bigint, 0) AS reserve_vnd,
+    COALESCE(NULLIF(b.payload #>> '{income,value}', ''), NULLIF(CASE WHEN jsonb_typeof(b.payload->'income') IN ('string','number') THEN b.payload->>'income' END, ''), '0')::bigint AS income_vnd,
+    COALESCE(NULLIF(b.payload #>> '{reserve,value}', ''), NULLIF(CASE WHEN jsonb_typeof(b.payload->'reserve') IN ('string','number') THEN b.payload->>'reserve' END, ''), '0')::bigint AS reserve_vnd,
     b.payload->'categories' AS categories_json
   FROM fw_business.budgets b
   WHERE b.workspace_id = $1
+),
+plan_items AS (
+  SELECT
+    p.id,
+    COALESCE(p.payload->>'name', p.payload->>'title', p.payload->>'description', '') AS name,
+    p.payload->>'kind' AS kind,
+    COALESCE(NULLIF(p.payload #>> '{amount,value}', ''), NULLIF(CASE WHEN jsonb_typeof(p.payload->'amount') IN ('string','number') THEN p.payload->>'amount' END, ''), '0')::bigint AS amount_vnd,
+    COALESCE(p.payload->>'category', 'Chưa phân loại') AS category,
+    COALESCE(p.payload->>'recurrence', 'once') AS recurrence,
+    COALESCE((p.payload->>'dayOfMonth')::int, (p.payload->>'day')::int, 1) AS day_of_month,
+    p.payload->>'start' AS start_date,
+    p.payload->>'end' AS end_date,
+    COALESCE((p.payload->>'archived')::boolean, false) AS archived
+  FROM fw_business.plans p
+  WHERE p.workspace_id = $1
 ),
 receipt_line_items AS (
   SELECT
@@ -134,10 +151,10 @@ export function validateSafeLedgerSql(sql: string): SafeSqlValidation {
   if (!/^(?:WITH\s+[a-z_][a-z0-9_]*\s+AS\s*\([\s\S]+\)\s*)?SELECT\b/i.test(normalizedSql)) {
     return { valid: false, reason: 'Chỉ cho phép câu lệnh SELECT.', normalizedSql };
   }
-  if (!/\b(?:ledger_transactions|account_balances|monthly_budgets|receipt_line_items)\b/i.test(normalizedSql)) {
+  if (!/\b(?:ledger_transactions|account_balances|monthly_budgets|plan_items|receipt_line_items)\b/i.test(normalizedSql)) {
     return {
       valid: false,
-      reason: 'SQL bắt buộc phải truy vấn từ view an toàn ledger_transactions, account_balances, monthly_budgets hoặc receipt_line_items.',
+      reason: 'SQL bắt buộc phải truy vấn từ view an toàn ledger_transactions, account_balances, monthly_budgets, plan_items hoặc receipt_line_items.',
       normalizedSql,
     };
   }

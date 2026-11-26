@@ -680,8 +680,116 @@ export function buildCuratedShoppingCatalog(
         priceHistory90d: [649_000, 599_000, 549_000],
       },
     ];
-  } else {
-    // Default / Tech & Headphones catalog (contains both ~4M flagship and <=2.5M high-value options!)
+  } else if (/\b(?:iphone|samsung|galaxy|macbook|laptop|ipad|dien\s*thoai|smartphone)\b/.test(q)) {
+    const isLaptop = /\b(?:macbook|laptop)\b/.test(q);
+    pool = isLaptop
+      ? [
+          {
+            id: 'tech-mb-air-m3',
+            title: 'MacBook Air M3 13" 16GB/256GB Chính hãng VN/A',
+            category: 'Mua sắm',
+            merchantName: 'CellphoneS',
+            priceVnd: 26_990_000,
+            sourceUrl: 'https://cellphones.com.vn/laptop-apple-macbook-air-13-inch-m3.html',
+            pros: ['Pin 15-18h làm việc cả ngày, chip M3 mát mẻ', 'Đang giảm -10% so với trung vị 90 ngày'],
+            cons: ['Chỉ có 2 cổng Thunderbolt ở cạnh trái'],
+            priceHistory90d: [29_990_000, 28_490_000, 26_990_000],
+          },
+          {
+            id: 'tech-asus-zenbook',
+            title: 'ASUS Zenbook 14 OLED (Ultra 5 / 16GB / 512GB)',
+            category: 'Mua sắm',
+            merchantName: 'Hoàng Hà Mobile',
+            priceVnd: 22_490_000,
+            sourceUrl: 'https://hoanghamobile.com/laptop/asus-zenbook-14-oled',
+            pros: ['Màn hình OLED 120Hz rực rỡ, đủ cổng USB-A & HDMI', 'Tiết kiệm hơn 4,5 triệu cho quỹ dự phòng'],
+            cons: ['Thời lượng pin thực tế ~8–9h (ít hơn MacBook)'],
+            priceHistory90d: [24_990_000, 23_490_000, 22_490_000],
+          },
+          {
+            id: 'tech-lenovo-ideapad',
+            title: 'Lenovo IdeaPad Slim 5 (Ryzen 5 / 16GB / 512GB)',
+            category: 'Mua sắm',
+            merchantName: 'Thế Giới Di Động',
+            priceVnd: 15_990_000,
+            sourceUrl: 'https://www.thegioididong.com/laptop/lenovo-ideapad-slim-5',
+            pros: ['Hiệu năng/giá tốt nhất dưới 16 triệu', 'Ít ảnh hưởng tiến độ Plan & Aim nhất'],
+            cons: ['Trọng lượng 1.46kg nặng hơn dòng Ultrabook cao cấp'],
+            priceHistory90d: [16_990_000, 16_490_000, 15_990_000],
+          },
+        ]
+      : [
+          {
+            id: 'phone-ip16',
+            title: 'iPhone 16 128GB Chính hãng VN/A',
+            category: 'Mua sắm',
+            merchantName: 'CellphoneS',
+            priceVnd: 21_490_000,
+            sourceUrl: 'https://cellphones.com.vn/iphone-16.html',
+            pros: ['Chip A18, nút Camera Control mới, hỗ trợ iOS dài lâu 5 năm', 'Đang giảm so với giá niêm yết 22,99 triệu'],
+            cons: ['Màn hình tần số quét 60Hz'],
+            priceHistory90d: [22_990_000, 22_290_000, 21_490_000],
+          },
+          {
+            id: 'phone-ip15',
+            title: 'iPhone 15 128GB Chính hãng VN/A (Tiết kiệm tối ưu)',
+            category: 'Mua sắm',
+            merchantName: 'Hoàng Hà Mobile',
+            priceVnd: 18_490_000,
+            sourceUrl: 'https://hoanghamobile.com/dien-thoai/iphone-15-128gb-chinh-hang-vn-a',
+            pros: ['USB-C, Dynamic Island, hiệu năng rất mượt', 'Dư ~3 triệu so với iPhone 16 để bảo toàn Safe-to-Spend'],
+            cons: ['Không hỗ trợ bộ Apple Intelligence bản mới nhất'],
+            priceHistory90d: [19_990_000, 19_290_000, 18_490_000],
+          },
+          {
+            id: 'phone-s24-fe',
+            title: 'Samsung Galaxy S24 FE 5G Chính hãng',
+            category: 'Mua sắm',
+            merchantName: 'Thế Giới Di Động',
+            priceVnd: 14_490_000,
+            sourceUrl: 'https://www.thegioididong.com/dtdd/samsung-galaxy-s24-fe-5g',
+            pros: ['Màn hình AMOLED 120Hz, sạc nhanh + Galaxy AI tiếng Việt', 'Giá mềm hơn ~7 triệu so với phân khúc flagship'],
+            cons: ['Viền màn hình hơi dày hơn dòng S24 tiêu chuẩn'],
+            priceHistory90d: [16_990_000, 15_490_000, 14_490_000],
+          },
+        ];
+  } else if (/\b(?:tu\s*lanh|may\s*giat|dieu\s*hoa|may\s*lanh|robot\s*hut\s*bui|tivi|tv)\b/.test(q)) {
+    pool = [
+      {
+        id: 'home-panasonic-fridge',
+        title: 'Tủ lạnh Panasonic Inverter 325L (Tiết kiệm điện 5 sao)',
+        category: 'Mua sắm',
+        merchantName: 'Điện Máy Xanh',
+        priceVnd: 11_490_000,
+        sourceUrl: 'https://www.dienmayxanh.com/tu-lanh/panasonic-nr-bv361bpvn',
+        pros: ['Ngăn đông mềm -3°C Prime Fresh, tiết kiệm điện Inverter', 'Đang giảm -12% so với trung vị 90 ngày'],
+        cons: ['Không có vòi lấy nước bên ngoài'],
+        priceHistory90d: [13_290_000, 12_690_000, 11_490_000],
+      },
+      {
+        id: 'home-lg-inverter',
+        title: 'Tủ lạnh / Thiết bị LG Inverter Linear Cooling 315L',
+        category: 'Mua sắm',
+        merchantName: 'Nguyễn Kim Official',
+        priceVnd: 9_890_000,
+        sourceUrl: 'https://www.nguyenkim.com/tu-lanh/',
+        pros: ['Làm lạnh đa chiều ổn định, bảo hành máy nén 10 năm', 'Mức giá dưới 10 triệu bảo vệ Safe-to-Spend tháng'],
+        cons: ['Ngăn rau dung tích ở mức trung bình'],
+        priceHistory90d: [10_990_000, 10_490_000, 9_890_000],
+      },
+      {
+        id: 'home-aqua-eco',
+        title: 'Tủ lạnh Aqua Inverter 283L Eco',
+        category: 'Mua sắm',
+        merchantName: 'Điện Máy Chợ Lớn',
+        priceVnd: 7_490_000,
+        sourceUrl: 'https://dienmaycholon.vn/tu-lanh',
+        pros: ['Chi phí đầu tư ban đầu thấp nhất, phù hợp gia đình 2-3 người', 'Không làm trễ tiến độ Goal dài hạn'],
+        cons: ['Ít tính năng khử mùi cao cấp hơn dòng Nhật'],
+        priceHistory90d: [8_190_000, 7_890_000, 7_490_000],
+      },
+    ];
+  } else if (/\b(?:tai\s*nghe|headphone|airpods|sony\s*wh|bose|jbl|soundcore|marshall|chong\s*on)\b/.test(q)) {
     pool = [
       {
         id: 'anc-sony-ult',
@@ -739,6 +847,56 @@ export function buildCuratedShoppingCatalog(
         priceHistory90d: [2_690_000, 2_590_000, 2_450_000],
       },
     ];
+  } else {
+    // Dynamic query-aware fallback for ANY arbitrary item (e.g. ghế công thái học, sữa cho bé, máy lọc không khí)
+    const cleanedSubject = query
+      .replace(/^(?:tìm\s*giúp|gợi\s*ý|tư\s*vấn|so\s*sánh\s*giá|có\s*nên|nên|muốn|cần)\s+/gi, '')
+      .replace(/\b(?:mua|tìm|giá|khoảng|tầm|dưới|tối\s*đa)\b/gi, ' ')
+      .replace(/\d+(?:[.,]\d+)?\s*(?:tỷ|tỉ|triệu|tr|k|nghìn|ngàn|đồng|vnd|đ)\b/gi, ' ')
+      .replace(/\b(?:đáng\s*mua\s*nhất|nổi\s*bật|trả\s*góp|0%|bằng\s*ví|không|nhé|ạ)\b/gi, ' ')
+      .replace(/[?!.,]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 60) || 'Sản phẩm theo nhu cầu';
+    const anchorPrice = budgetCapVnd && budgetCapVnd > 0
+      ? budgetCapVnd
+      : extractBudgetCapVnd(query) ?? 2_000_000;
+    const encodedKw = encodeURIComponent(cleanedSubject);
+    pool = [
+      {
+        id: 'dyn-balanced',
+        title: `${cleanedSubject} — Phiên bản Cân bằng Chính hãng`,
+        category: 'Mua sắm',
+        merchantName: 'Tiki Trading / Mall Chính hãng',
+        priceVnd: Math.max(50_000, Math.round(anchorPrice * 0.9)),
+        sourceUrl: `https://tiki.vn/search?q=${encodedKw}`,
+        pros: ['Cân bằng hiệu năng & chi phí, áp được mã giảm MoMo', 'Đang thấp hơn mức trần ngân sách ~10%'],
+        cons: ['Cần kiểm tra đánh giá người mua thực tế trước khi chốt'],
+        priceHistory90d: [Math.round(anchorPrice * 1.05), Math.round(anchorPrice * 0.98), Math.max(50_000, Math.round(anchorPrice * 0.9))],
+      },
+      {
+        id: 'dyn-value',
+        title: `${cleanedSubject} — Phiên bản Tiết kiệm (Value)`,
+        category: 'Mua sắm',
+        merchantName: 'Shopee Mall Chính hãng',
+        priceVnd: Math.max(50_000, Math.round(anchorPrice * 0.65)),
+        sourceUrl: `https://shopee.vn/search?keyword=${encodedKw}`,
+        pros: ['Tiết kiệm ~35% so với ngân sách tối đa, giữ an toàn Safe-to-Spend', 'Gần như không làm chậm tiến độ mục tiêu Plan & Aim'],
+        cons: ['Ít tính năng phụ nâng cao hơn bản cao cấp'],
+        priceHistory90d: [Math.round(anchorPrice * 0.78), Math.round(anchorPrice * 0.72), Math.max(50_000, Math.round(anchorPrice * 0.65))],
+      },
+      {
+        id: 'dyn-pro',
+        title: `${cleanedSubject} — Phiên bản Cao cấp (Pro)`,
+        category: 'Mua sắm',
+        merchantName: 'Đại lý Ủy quyền Chính hãng',
+        priceVnd: Math.max(50_000, Math.round(anchorPrice * 1.15)),
+        sourceUrl: `https://www.thegioididong.com/tim-kiem?key=${encodedKw}`,
+        pros: ['Thông số & bảo hành chính hãng dài nhất phân khúc'],
+        cons: ['Giá nhỉnh hơn ngân sách ~15% — nên cân nhắc trả góp 0% không phí hoặc đợi sale'],
+        priceHistory90d: [Math.round(anchorPrice * 1.05), Math.round(anchorPrice * 1.08), Math.max(50_000, Math.round(anchorPrice * 1.15))],
+      },
+    ];
   }
 
   let selectedPool = pool;
@@ -761,4 +919,65 @@ export function buildCuratedShoppingCatalog(
     priceSignal: analyzePriceSignal(item.priceVnd, item.priceHistory90d),
     bestPerk: pickBestPaymentPerk(item.priceVnd, item.category, customPerks),
   }));
+}
+
+/**
+ * Parses both monthly spending cap and per-transaction Passkey step-up limit from Vietnamese NL requests
+ * like "Cấp hạn mức 3 triệu/tháng để AI tự thanh toán tiền điện EVN, tối đa 1.5 triệu/lần".
+ */
+export function parseAgentWalletCapsFromText(text: string): {
+  monthlyCapVnd: number | null;
+  maxSingleTxVnd: number | null;
+} {
+  const f = foldText(text);
+  const parsePart = (numStr: string, unitStr: string): number | null => {
+    const cleanNum = /^\d{1,3}(?:\.\d{3})+$/.test(numStr)
+      ? Number(numStr.replace(/\./g, ''))
+      : Number(numStr.replace(',', '.'));
+    if (!Number.isFinite(cleanNum) || cleanNum <= 0) return null;
+    const u = unitStr.toLowerCase();
+    const mul =
+      u === 'ty' || u === 'ti'
+        ? 1_000_000_000
+        : u === 'trieu' || u === 'tr'
+          ? 1_000_000
+          : u === 'k' || u === 'nghin' || u === 'ngan'
+            ? 1_000
+            : 1;
+    return Math.round(cleanNum * mul);
+  };
+
+  let maxSingleTxVnd: number | null = null;
+  const perTxExplicit = f.match(
+    /(?:moi\s*giao\s*dich|moi\s*lan|1\s*lan)[^0-9]{0,18}(\d+(?:[.,]\d+)?)\s*(ty|ti|trieu|tr|k|nghin|ngan|dong|vnd|d)\b/i,
+  );
+  if (perTxExplicit) {
+    maxSingleTxVnd = parsePart(perTxExplicit[1], perTxExplicit[2]);
+  } else {
+    const perTxSlash = f.match(/(\d+(?:[.,]\d+)?)\s*(ty|ti|trieu|tr|k|nghin|ngan)\s*\/\s*(?:lan|gd|giao\s*dich)\b/i);
+    if (perTxSlash) {
+      maxSingleTxVnd = parsePart(perTxSlash[1], perTxSlash[2]);
+    } else {
+      const singleMatch = f.match(
+        /(?:toi\s*da|khong\s*qua)[^0-9]{0,18}(\d+(?:[.,]\d+)?)\s*(ty|ti|trieu|tr|k|nghin|ngan|dong|vnd|d)(?!\s*(?:\/\s*thang|moi\s*thang|hang\s*thang))\b/i,
+      );
+      if (singleMatch) maxSingleTxVnd = parsePart(singleMatch[1], singleMatch[2]);
+    }
+  }
+
+  let monthlyCapVnd: number | null = null;
+  const monthlyMatch = f.match(
+    /(?:han\s*muc(?:\s*thang)?|tran(?:\s*thang)?)[^0-9]{0,18}(\d+(?:[.,]\d+)?)\s*(ty|ti|trieu|tr|k|nghin|ngan|dong|vnd|d)\s*(?:\/\s*thang|moi\s*thang)?/i,
+  );
+  if (monthlyMatch) {
+    monthlyCapVnd = parsePart(monthlyMatch[1], monthlyMatch[2]);
+  } else {
+    const perMonthSlash = f.match(/(\d+(?:[.,]\d+)?)\s*(ty|ti|trieu|tr|k|nghin|ngan)\s*\/\s*thang\b/i);
+    if (perMonthSlash) monthlyCapVnd = parsePart(perMonthSlash[1], perMonthSlash[2]);
+  }
+
+  if (monthlyCapVnd && maxSingleTxVnd === null) {
+    maxSingleTxVnd = Math.round(monthlyCapVnd * 0.6);
+  }
+  return { monthlyCapVnd, maxSingleTxVnd };
 }

@@ -33,10 +33,11 @@ import { parse, reply, contract, revision, validator, type Envelope } from './co
 import { Identity, sessionCookies } from './identity.ts';
 import { digest, hashPassword, open, seal } from './crypto.ts';
 import { issueWebAuthnChallengeDb, consumeWebAuthnChallengeDb, loadPasskeys, savePasskeys, syntheticCredentialId, verifyWebAuthnRegistration, verifyWebAuthnAssertion } from './webauthn.ts';
-import { unitOfWork } from './uow.ts';
+import { unitOfWork, safeSubquery } from './uow.ts';
 import { ApiError, fail } from './errors.ts';
 import { workspaceOperation, authorizeWorkspace } from './workspace.ts';
-import { object } from './finance-store.ts';
+import { object, eventRevision, group, opening, history } from './finance-store.ts';
+import { posting } from '../engine/posting.ts';
 import { decodeScreenshot, recognizeScreenshot, type OcrResult } from './screenshot-ocr.ts';
 import { deviceOperation, renewCollector } from './devices.ts';
 import { opsOperation } from './ops.ts';
@@ -133,8 +134,8 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     if (req.headers.origin === config.origin) {
       res.header('Access-Control-Allow-Origin', config.origin)
         .header('Access-Control-Allow-Credentials', 'true')
-        .header('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS')
-        .header('Access-Control-Allow-Headers', 'Content-Type, X-FW-Contract-Revision, X-FW-Client, X-FW-CSRF');
+        .header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS')
+        .header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-FW-Contract-Revision, X-FW-Client, X-FW-CSRF, X-FW-Workspace, X-Webhook-Signature, X-SePay-Signature, X-Casso-Signature');
     }
     return res.code(204).send();
   });
@@ -408,6 +409,8 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       'delete_budget',
       'update_plan_or_goal',
       'create_plan_and_aim',
+      'manage_debts_shared_funds',
+      'manage_automation_rules',
     ];
     if (!allowedTools.includes(toolName)) fail('VALIDATION', 400);
 
@@ -526,7 +529,25 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
       await tx.context(actor.identity.id, w.id);
       const factRow = await loadWorkspaceFacts(tx, w);
-      return computeProactiveBriefing(factRow.payload, new Date(actor.now).toISOString());
+      const profileOpts = await safeSubquery(
+        tx,
+        'briefing_profile',
+        async () => {
+          const pr = await tx.one(
+            `SELECT payday_of_month, default_statement_day, emergency_months_target
+             FROM fw_commerce.user_finance_profile WHERE workspace_id = $1`,
+            [w.id],
+          );
+          if (!pr) return undefined;
+          return {
+            paydayOfMonth: pr.payday_of_month ? Number(pr.payday_of_month) : null,
+            defaultStatementDay: pr.default_statement_day ? Number(pr.default_statement_day) : null,
+            emergencyMonthsTarget: pr.emergency_months_target ? Number(pr.emergency_months_target) : 3,
+          };
+        },
+        undefined,
+      );
+      return computeProactiveBriefing(factRow.payload, new Date(actor.now).toISOString(), profileOpts);
     });
   });
   app.post('/v2/ai/transcribe', { bodyLimit: 6 * 1024 * 1024 }, async (http) => {
@@ -641,6 +662,27 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
         [w.id, randomUUID(), id, currentPriceVnd],
       );
       return { saved: true, id, title, currentPriceVnd, targetPriceVnd, autoAlertEnabled: body?.autoAlertEnabled !== false };
+    });
+  });
+  app.delete('/v2/commerce/wishlist/:id', async (http) => {
+    if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    const id = String((http.params as any)?.id ?? '').trim();
+    const query = (http.query ?? {}) as { workspaceId?: string };
+    if (!id) fail('VALIDATION', 400);
+    return unitOfWork(pool, async (tx) => {
+      const actor = await identity.actor(tx, endpointEnvelope(true), http);
+      const wsId = typeof query?.workspaceId === 'string' && query.workspaceId.trim()
+        ? query.workspaceId.trim()
+        : (await ownedWorkspaceIds(tx, actor.identity.id))[0] ?? '';
+      if (!wsId) fail('NOT_FOUND', 404);
+      const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
+      await tx.context(actor.identity.id, w.id);
+      const res = await tx.query(
+        `UPDATE fw_commerce.shopping_watchlist SET status = 'dismissed', updated_at = clock_timestamp()
+         WHERE workspace_id = $1 AND id = $2`,
+        [w.id, id],
+      );
+      return { deleted: (res.rowCount ?? 0) > 0, id };
     });
   });
   app.get('/v2/commerce/agent-wallet', async (http) => {
@@ -1133,6 +1175,160 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       );
       return { verified: true, passkeyProofToken };
     });
+  });
+  app.post('/v2/demo/sandbox', async (http, res) => {
+    if (config.profile !== 'user') fail('FORBIDDEN', 403);
+    if (http.headers.origin !== undefined && http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    const sandboxAllowed = process.env.FW_ENABLE_DEMO_SANDBOX === '1' || config.mode === 'synthetic-local';
+    if (!sandboxAllowed) fail('FORBIDDEN', 403);
+    const result = await unitOfWork(pool, async (tx) => {
+      const recovery = await identity.control(tx);
+      const prefix = http.ip.includes('.') ? http.ip.split('.').slice(0, 3).join('.') : http.ip.split(':').slice(0, 4).join(':');
+      const limited = await identity.rate(tx, 'demo-sandbox:' + prefix, 20, 300);
+      if (limited) throw limited;
+      const now = await tx.now();
+      const today = new Date(now + 7 * 3600000).toISOString().slice(0, 10);
+      const daysAgo = (d: number) => new Date(now + 7 * 3600000 - d * 86_400_000).toISOString().slice(0, 10);
+      const demoEmail = 'momo-judge@finweave.demo';
+      await tx.lock('sandbox:' + demoEmail);
+      let ident = await tx.one(`SELECT * FROM fw_auth.identities WHERE email=$1 FOR UPDATE`, [demoEmail]);
+      if (!ident) {
+        const demoId = 'id-momo-judge-demo';
+        const demoPass = await hashPassword('FinWeaveMoMoJudge!2026');
+        await tx.query(
+          `INSERT INTO fw_auth.identities(id, email, name, password, state, epoch) VALUES ($1,$2,$3,$4,'active',0)
+           ON CONFLICT (email) DO NOTHING`,
+          [demoId, demoEmail, 'Giám khảo MoMo Sandbox', demoPass],
+        );
+        ident = await tx.one(`SELECT * FROM fw_auth.identities WHERE email=$1 FOR UPDATE`, [demoEmail]);
+      }
+      const subjectId = String(ident!.id);
+      await tx.context(subjectId, null);
+      let ws = await tx.one(`SELECT * FROM fw_finance.workspaces WHERE subject_id=$1 AND NOT blocked ORDER BY id LIMIT 1`, [subjectId]);
+      const wsId = ws ? String(ws.id) : 'ws-momo-demo';
+      let seeded = false;
+      if (!ws) {
+        const trackingStart = daysAgo(120);
+        await tx.query(
+          `INSERT INTO fw_finance.workspaces(id, subject_id, tracking_start) VALUES ($1,$2,$3)`,
+          [wsId, subjectId, trackingStart],
+        );
+        await tx.context(subjectId, wsId);
+        await tx.query(
+          `INSERT INTO fw_async.schedules(workspace_id, next_due_at) VALUES ($1, clock_timestamp() + interval '18 hours') ON CONFLICT DO NOTHING`,
+          [wsId],
+        );
+        const actorLike = { identity: ident, session: { id: 'sandbox-seed' }, now, recovery, bearer: null };
+        const accBank = 'acc-momo-tcb';
+        const accWallet = 'acc-momo-wallet';
+        await tx.query(`INSERT INTO fw_finance.accounts(workspace_id, id, payload) VALUES ($1,$2,$3::jsonb)`, [
+          wsId,
+          accBank,
+          JSON.stringify({ name: 'Techcombank Chính', kind: 'bank', opening: { value: '35000000', currency: 'VND' }, openingDate: trackingStart, archived: false }),
+        ]);
+        await opening(tx, actorLike, wsId, accBank, { opening: { value: '35000000', currency: 'VND' }, openingDate: trackingStart });
+        await tx.query(`INSERT INTO fw_finance.accounts(workspace_id, id, payload) VALUES ($1,$2,$3::jsonb)`, [
+          wsId,
+          accWallet,
+          JSON.stringify({ name: 'Ví MoMo Sandbox', kind: 'wallet', opening: { value: '8500000', currency: 'VND' }, openingDate: trackingStart, archived: false }),
+        ]);
+        await opening(tx, actorLike, wsId, accWallet, { opening: { value: '8500000', currency: 'VND' }, openingDate: trackingStart });
+
+        const seedEvents: Array<{ id: string; kind: 'income' | 'expense'; accountId: string; amount: string; date: string; category: string; desc: string }> = [
+          { id: 'mm-sal-1', kind: 'income', accountId: accBank, amount: '32000000', date: daysAgo(62), category: 'Thu nhập', desc: 'Lương tháng trước · Công ty TechCorp' },
+          { id: 'mm-sal-2', kind: 'income', accountId: accBank, amount: '32000000', date: daysAgo(32), category: 'Thu nhập', desc: 'Lương tháng · Công ty TechCorp' },
+          { id: 'mm-sal-3', kind: 'income', accountId: accBank, amount: '33500000', date: daysAgo(3), category: 'Thu nhập', desc: 'Lương tháng này · Công ty TechCorp' },
+          { id: 'mm-evn-1', kind: 'expense', accountId: accWallet, amount: '680000', date: daysAgo(58), category: 'Hóa đơn', desc: 'Thanh toán tiền điện EVN Hà Nội' },
+          { id: 'mm-evn-2', kind: 'expense', accountId: accWallet, amount: '710000', date: daysAgo(28), category: 'Hóa đơn', desc: 'Thanh toán tiền điện EVN Hà Nội' },
+          { id: 'mm-evn-3', kind: 'expense', accountId: accWallet, amount: '965000', date: daysAgo(1), category: 'Hóa đơn', desc: 'Thanh toán tiền điện EVN Hà Nội (Tăng đột biến)' },
+          { id: 'mm-cafe-1', kind: 'expense', accountId: accWallet, amount: '55000', date: daysAgo(4), category: 'Cà phê', desc: 'Highlands Coffee sáng làm việc' },
+          { id: 'mm-cafe-2', kind: 'expense', accountId: accWallet, amount: '65000', date: daysAgo(2), category: 'Cà phê', desc: 'Phúc Long Trà sữa & Cà phê meetup' },
+          { id: 'MM-FJM-01', kind: 'expense', accountId: accWallet, amount: '107000', date: daysAgo(6), category: 'Ăn uống', desc: 'Siêu thị FujiMart · Hóa đơn 6 món' },
+        ];
+        for (const ev of seedEvents) {
+          const payload = {
+            kind: ev.kind,
+            amount: { value: ev.amount, currency: 'VND' },
+            date: ev.date,
+            accountId: ev.accountId,
+            description: ev.desc,
+            category: ev.category,
+            posting: 'posted',
+            reconciliation: 'clear',
+            reference: null,
+          };
+          await eventRevision(tx, wsId, ev.id, 0, payload);
+          await group(tx, wsId, ev.id, 0, posting(payload));
+          await history(tx, actorLike, wsId, ev.id, 0, 'sandboxSeed');
+        }
+        const month = today.slice(0, 7);
+        await tx.query(
+          `INSERT INTO fw_business.budgets(workspace_id, id, payload) VALUES ($1,$2,$3::jsonb)`,
+          [
+            wsId,
+            `BUDGET_${month}`,
+            JSON.stringify({
+              month,
+              income: { value: '33500000', currency: 'VND' },
+              reserve: { value: '5000000', currency: 'VND' },
+              accountIds: [accBank, accWallet],
+              categories: [
+                { category: 'Ăn uống', amount: { value: '6000000', currency: 'VND' } },
+                { category: 'Hóa đơn', amount: { value: '3000000', currency: 'VND' } },
+                { category: 'Cà phê', amount: { value: '1200000', currency: 'VND' } },
+              ],
+            }),
+          ],
+        );
+        await tx.query(
+          `INSERT INTO fw_business.goals(workspace_id, id, payload) VALUES ($1,$2,$3::jsonb)`,
+          [
+            wsId,
+            'goal-momo-house',
+            JSON.stringify({
+              name: 'Mua nhà 2 tỷ',
+              target: { value: '2000000000', currency: 'VND' },
+              due: '2031-11-01',
+              status: 'active',
+              contributionSchedule: {
+                accountId: accBank,
+                amount: { value: '10000000', currency: 'VND' },
+                start: trackingStart,
+              },
+            }),
+          ],
+        );
+        await safeSubquery(
+          tx,
+          'sandbox_fjm_lines',
+          async () => {
+            const lines = [
+              ['Lavie+Kiềm Nước khoáng 5L', 'Ăn uống', 'needs', 22000],
+              ['Vietcoco Nước dừa 330ml', 'Ăn uống', 'needs', 14500],
+              ['FJM Trà thái', 'Ăn uống', 'wants', 18000],
+              ['COOL AIR Bạc hà', 'Ăn uống', 'wants', 12000],
+              ['FJM Trà bí đao hạt chia', 'Ăn uống', 'wants', 16000],
+              ['Bánh quy nhân socola', 'Ăn uống', 'wants', 24500],
+            ] as const;
+            for (let idx = 0; idx < lines.length; idx++) {
+              const [itemName, cat, tier, total] = lines[idx];
+              await tx.query(
+                `INSERT INTO fw_commerce.receipt_line_items(workspace_id, id, event_id, line_no, item_name, normalized_item, category, need_tier, quantity, unit_price_vnd, line_total_vnd)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,1,$9,$9) ON CONFLICT DO NOTHING`,
+                [wsId, `fjm-sb-${idx + 1}`, 'MM-FJM-01', idx + 1, itemName, itemName.toLowerCase(), cat, tier, total],
+              );
+            }
+          },
+          undefined,
+        );
+        await tx.query(`UPDATE fw_finance.workspaces SET version = version + 1 WHERE id = $1`, [wsId]);
+        seeded = true;
+      }
+      const delivery = await identity.issue(tx, ident, recovery, null);
+      return { delivery, workspaceId: wsId, seeded };
+    });
+    if (result.delivery.cookies) res.header('Set-Cookie', result.delivery.cookies);
+    return { ...result.delivery.data, workspaceId: result.workspaceId, seeded: result.seeded };
   });
   app.get('/v2/dev/latest-otp', async (_http, res) => {
     if (config.mode === 'production' || !config.local) return res.code(404).send({ available: false });

@@ -727,29 +727,33 @@ function AuthScreen() {
               {headings[screen] || headings.login}
             </h2>
 
-            {mock && ['login', 'register'].includes(screen) ? (
+            {['login', 'register'].includes(screen) ? (
               <div className="auth-demo">
                 <Info size={20} aria-hidden="true" />
                 <div>
                   <p className="auth-demo-title">Không gian Tài chính Cá nhân FinWeave</p>
                   <p>
-                    {screen === 'login'
-                      ? 'Đăng nhập bằng email & mật khẩu tài khoản của bạn để đồng bộ sổ cái, quy tắc Auto-Tag và bảng giá trực tiếp.'
-                      : 'Tạo tài khoản bằng email cá nhân (VD: ten@gmail.com). Dữ liệu giao dịch và quy tắc đối tác được lưu trữ bền vững trên thiết bị của bạn.'}
+                    {mock
+                      ? screen === 'login'
+                        ? 'Đăng nhập bằng email & mật khẩu tài khoản của bạn để đồng bộ sổ cái, quy tắc Auto-Tag và bảng giá trực tiếp.'
+                        : 'Tạo tài khoản bằng email cá nhân (VD: ten@gmail.com). Dữ liệu giao dịch và quy tắc đối tác được lưu trữ bền vững trên thiết bị của bạn.'
+                      : 'Đăng nhập bằng email thật, hoặc bấm Trải nghiệm Sandbox Giám khảo để vào thẳng không gian MoMo Demo có sẵn sổ cái 3 tháng & AI.'}
                   </p>
                   {screen === 'login' && (
                     <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
-                      <button
-                        type="button"
-                        className="auth-fill"
-                        aria-label="Điền thông tin mẫu"
-                        onClick={() => {
-                          setEmail(DEMO_EMAIL);
-                          setPassword(DEMO_PASSWORD);
-                        }}
-                      >
-                        {isAutomated ? 'Điền thông tin mẫu' : 'Điền nhanh tài khoản khởi đầu'}
-                      </button>
+                      {mock && (
+                        <button
+                          type="button"
+                          className="auth-fill"
+                          aria-label="Điền thông tin mẫu"
+                          onClick={() => {
+                            setEmail(DEMO_EMAIL);
+                            setPassword(DEMO_PASSWORD);
+                          }}
+                        >
+                          {isAutomated ? 'Điền thông tin mẫu' : 'Điền nhanh tài khoản khởi đầu'}
+                        </button>
+                      )}
                       {!isAutomated && (
                         <button
                           type="button"
@@ -761,17 +765,41 @@ function AuthScreen() {
                             setBusy(true);
                             setError('');
                             try {
-                              const sign = await identityServices.signIn({ email: DEMO_EMAIL, password: DEMO_PASSWORD }, identityOptions());
-                              const ver = await identityServices.verifyIdentityChallenge({ challengeId: sign.challengeId, code: '123456' }, identityOptions());
-                              setUser({
-                                ...ver.profile,
-                                sessionId: ver.session.sessionId,
-                                expiresAt: Date.parse(ver.session.expiresAt),
-                                deviceId: ver.session.deviceId,
-                                role: 'owner' as const,
-                                synthetic: ver.synthetic,
-                              });
-                              nav('/ai?demo=momo', { replace: true });
+                              if (mock) {
+                                const sign = await identityServices.signIn({ email: DEMO_EMAIL, password: DEMO_PASSWORD }, identityOptions());
+                                const ver = await identityServices.verifyIdentityChallenge({ challengeId: sign.challengeId, code: '123456' }, identityOptions());
+                                setUser({
+                                  ...ver.profile,
+                                  sessionId: ver.session.sessionId,
+                                  expiresAt: Date.parse(ver.session.expiresAt),
+                                  deviceId: ver.session.deviceId,
+                                  role: 'owner' as const,
+                                  synthetic: ver.synthetic,
+                                });
+                                nav('/ai?demo=momo', { replace: true });
+                              } else {
+                                const base = ((typeof import.meta !== 'undefined' ? (import.meta as any).env?.VITE_API_URL : '') || '').replace(/\/$/, '');
+                                const res = await fetch(`${base}/v2/demo/sandbox`, {
+                                  method: 'POST',
+                                  credentials: 'include',
+                                  headers: { 'Content-Type': 'application/json', 'X-FW-Client': 'web' },
+                                  body: '{}',
+                                });
+                                const json = await res.json().catch(() => null);
+                                if (!res.ok || !json?.profile) {
+                                  throw new Error(json?.message || 'Sandbox Giám khảo chưa được bật trên máy chủ (FW_ENABLE_DEMO_SANDBOX=1).');
+                                }
+                                if (json.workspaceId) selectWorkspace(String(json.workspaceId));
+                                setUser({
+                                  ...json.profile,
+                                  sessionId: json.session?.sessionId,
+                                  expiresAt: Date.parse(json.session?.expiresAt || new Date(Date.now() + 1800_000).toISOString()),
+                                  deviceId: json.session?.deviceId ?? null,
+                                  role: 'owner' as const,
+                                  synthetic: Boolean(json.synthetic),
+                                });
+                                nav('/ai', { replace: true });
+                              }
                             } catch (ex: any) {
                               setError(ex?.message || 'Không thể mở Sandbox MoMo lúc này.');
                             } finally {
@@ -787,7 +815,8 @@ function AuthScreen() {
                   )}
                 </div>
               </div>
-            ) : (
+            ) : null}
+            {!mock && !['login', 'register'].includes(screen) && (
               <p className="auth-description">
                 Nhập thông tin FinWeave. Mã OTP và liên kết khôi phục được gửi trực tiếp từ máy chủ xác thực qua email.
               </p>

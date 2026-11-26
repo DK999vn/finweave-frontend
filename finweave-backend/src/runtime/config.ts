@@ -3,7 +3,7 @@ export type Profile = 'user'|'ops'|'ingestion'|'market'|'forecast'|'agent'|'rete
 export type RuntimeMode = 'synthetic-local'|'production';
 export interface Config { profile: Profile; mode?: RuntimeMode; databaseUrl: string; opsBusinessDatabaseUrl?:string; origin: string; pepper: Buffer; replayKey: Buffer; factorKey?:Buffer; recoveryEpoch:number; local: boolean; }
 export async function loadConfig(): Promise<Config> {
-  const allowedEnv=['FW_PROFILE','FW_MODE','FW_SECRET_FILE','FW_MODEL_MANIFEST','FW_BIND_HOST','FW_CORS_ORIGIN','FW_BANK_WEBHOOK_SECRET','FW_DATA_ENCRYPTION_KEY'];
+  const allowedEnv=['FW_PROFILE','FW_MODE','FW_SECRET_FILE','FW_MODEL_MANIFEST','FW_BIND_HOST','FW_CORS_ORIGIN','FW_BANK_WEBHOOK_SECRET','FW_DATA_ENCRYPTION_KEY','FW_ENABLE_DEMO_SANDBOX'];
   if(Object.keys(process.env).some(k=>k.startsWith('FW_')&&!allowedEnv.includes(k)))throw Error('UNKNOWN_RUNTIME_ENVIRONMENT');
   const profile = process.env.FW_PROFILE as Profile;
   if (!['user','ops','ingestion','market','forecast','agent','retention'].includes(profile)) throw Error('FW_PROFILE_REQUIRED');
@@ -21,7 +21,9 @@ export async function loadConfig(): Promise<Config> {
   if(typeof secret.local!=='boolean')throw Error('SYNTHETIC_SECRET_REQUIRED');
   if(profile!=='ops'&&(secret.factorKey!==undefined||secret.opsBusinessDatabaseUrl!==undefined))throw Error('SECRET_PURPOSE_MISMATCH');
   if(secret.profile!==profile||!Number.isInteger(secret.recoveryEpoch)||secret.recoveryEpoch<0)throw Error('PROFILE_SECRET_MISMATCH');
-  const url = new URL(secret.databaseUrl), origin = new URL(secret.origin);
+  const rawCorsOrigin = process.env.FW_CORS_ORIGIN?.trim();
+  const url = new URL(secret.databaseUrl);
+  const origin = mode === 'production' && rawCorsOrigin ? new URL(rawCorsOrigin) : new URL(secret.origin);
   if(mode==='synthetic-local') {
     if(url.protocol!=='postgresql:'||origin.protocol!=='http:'||origin.username||origin.password||origin.pathname!=='/'||origin.search||origin.hash)throw Error('LOCAL_CONFIG_INVALID');
     if(profile==='ops'&&(!secret.opsBusinessDatabaseUrl||secret.opsBusinessDatabaseUrl===secret.databaseUrl||new URL(secret.opsBusinessDatabaseUrl).protocol!=='postgresql:'||!['127.0.0.1','localhost'].includes(new URL(secret.opsBusinessDatabaseUrl).hostname)))throw Error('OPS_BUSINESS_POOL_REQUIRED');

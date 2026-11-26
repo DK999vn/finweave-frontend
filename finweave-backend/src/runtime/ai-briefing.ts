@@ -40,6 +40,14 @@ export interface BudgetAlertItem {
   usedPct: number;
 }
 
+export interface FinanceCycleInsights {
+  paydayOfMonth: number | null;
+  defaultStatementDay: number | null;
+  emergencyMonthsTarget: number;
+  daysUntilPayday: number | null;
+  statementDayAlert: string | null;
+}
+
 export interface ProactiveBriefingData {
   asOfDate: string;
   availableCashVnd: number;
@@ -56,6 +64,23 @@ export interface ProactiveBriefingData {
   budgetAlerts: BudgetAlertItem[];
   needTierBreakdown: Record<NeedTier, number>;
   suggestedPrompts: string[];
+  cycleInsights?: FinanceCycleInsights;
+}
+
+/**
+ * Unwraps FinWeave canonical Money JSONB (`{ value: "30000000", currency: "VND" }`)
+ * as well as scalar numbers or strings into a finite number (defaults to 0).
+ */
+export function unwrapMoneyVnd(val: unknown): number {
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+  if (typeof val === 'string') {
+    const n = Number(val.trim());
+    return Number.isFinite(n) ? n : 0;
+  }
+  if (val && typeof val === 'object' && 'value' in (val as Record<string, unknown>)) {
+    return unwrapMoneyVnd((val as Record<string, unknown>).value);
+  }
+  return 0;
 }
 
 interface NormalizedEvent {
@@ -63,6 +88,7 @@ interface NormalizedEvent {
   date: string;
   kind: string;
   amountVnd: number;
+  signedAmountVnd: number;
   accountId: string;
   toAccountId?: string;
   category: string;
@@ -118,11 +144,15 @@ function normalizeLedgerShape(factsOrStore: any): {
     if (posting !== 'posted' || isReversal || p.kind === 'opening' || /^\[ĐÃ (?:XÓA|HỦY)\]/i.test(desc)) {
       continue;
     }
+    const amtVnd = unwrapMoneyVnd(p.amount);
+    const signedVnd =
+      p.signed !== undefined && p.signed !== null ? unwrapMoneyVnd(p.signed) : amtVnd;
     events.push({
       id: String(raw.id),
       date: String(p.date ?? ''),
       kind: String(p.kind ?? 'expense'),
-      amountVnd: Number(p.amount?.value ?? p.amount ?? 0),
+      amountVnd: amtVnd,
+      signedAmountVnd: signedVnd,
       accountId: String(p.accountId ?? p.account ?? ''),
       toAccountId: p.toAccountId ?? p.to ?? undefined,
       category: String(p.category ?? 'Chưa phân loại'),
@@ -136,11 +166,31 @@ function normalizeLedgerShape(factsOrStore: any): {
   return { accounts, events, budgets, goals, plans };
 }
 
+export interface BriefingProfileOptions {
+  paydayOfMonth?: number | null;
+  defaultStatementDay?: number | null;
+  emergencyMonthsTarget?: number | null;
+}
+
+function computeDaysUntilDom(asOfDate: string, dom: number): number {
+  const [yy, mm, dd] = asOfDate.split('-').map(Number);
+  const clamped = Math.min(28, Math.max(1, Math.round(dom)));
+  if (clamped >= dd) {
+    return clamped - dd;
+  }
+  const nextMonth = new Date(Date.UTC(yy, mm, clamped));
+  return diffDaysIso(asOfDate, nextMonth.toISOString().slice(0, 10));
+}
+
 /**
  * Computes Safe-to-Spend, Runway, Recurring Bills, Subscription Price Creep alerts,
  * and AI Weekly Recap directly from canonical ledger facts/Store (Zero-Hallucination).
  */
-export function computeProactiveBriefing(factsOrStore: any, clockIso: string): ProactiveBriefingData {
+export function computeProactiveBriefing(
+  factsOrStore: any,
+  clockIso: string,
+  profileOpts?: BriefingProfileOptions,
+): ProactiveBriefingData {
   const asOfDate = String(clockIso || new Date().toISOString()).slice(0, 10);
   const currentMonth = asOfDate.slice(0, 7);
   const { accounts, events, budgets, goals, plans } = normalizeLedgerShape(factsOrStore);
@@ -152,8 +202,10 @@ export function computeProactiveBriefing(factsOrStore: any, clockIso: string): P
     if (e.date > asOfDate) continue;
     const srcActive = activeAccountIds.has(e.accountId);
     const dstActive = e.toAccountId ? activeAccountIds.has(e.toAccountId) : false;
-    if (e.kind === 'income' || e.kind === 'refund' || e.kind === 'adjustment') {
+    if (e.kind === 'income' || e.kind === 'refund') {
       if (srcActive) availableCashVnd += e.amountVnd;
+    } else if (e.kind === 'adjustment') {
+      if (srcActive) availableCashVnd += e.signedAmountVnd;
     } else if (e.kind === 'expense' || e.kind === 'investment') {
       if (srcActive) availableCashVnd -= e.amountVnd;
     } else if (e.kind === 'transfer') {
@@ -243,12 +295,12 @@ export function computeProactiveBriefing(factsOrStore: any, clockIso: string): P
   for (const rawPlan of plans) {
     const p = rawPlan.payload ?? rawPlan;
     if (p.archived || p.kind !== 'expense' || p.recurrence !== 'monthly') continue;
-    const planName = String(p.name ?? 'Khoản chi định kỳ');
+    const planName = String(p.name ?? p.title ?? p.description ?? 'Khoản chi định kỳ');
     const alreadyDetected = upcomingBills30d.some(
       (b) => b.merchant.toLowerCase().includes(planName.toLowerCase()) || planName.toLowerCase().includes(b.merchant.toLowerCase()),
     );
     if (alreadyDetected) continue;
-    const dayNum = Math.min(28, Math.max(1, Number(p.day || 1)));
+    const dayNum = Math.min(28, Math.max(1, Number(p.dayOfMonth ?? p.day ?? 1)));
     let candidateDue = `${currentMonth}-${String(dayNum).padStart(2, '0')}`;
     if (candidateDue < asOfDate) {
       const [yy, mm] = currentMonth.split('-').map(Number);
@@ -257,7 +309,7 @@ export function computeProactiveBriefing(factsOrStore: any, clockIso: string): P
     }
     const daysUntilDue = diffDaysIso(asOfDate, candidateDue);
     if (daysUntilDue >= 0 && daysUntilDue <= 30) {
-      const amt = Number(p.amount?.value ?? p.amount ?? 0);
+      const amt = unwrapMoneyVnd(p.amount);
       if (amt > 0) {
         upcomingBills30d.push({
           id: `plan_${rawPlan.id}`,
@@ -284,13 +336,13 @@ export function computeProactiveBriefing(factsOrStore: any, clockIso: string): P
   for (const rawGoal of goals) {
     const g = rawGoal.payload ?? rawGoal;
     if (g.status !== 'active') continue;
-    const sched = Number(g.contributionSchedule?.amount ?? 0);
+    const sched = unwrapMoneyVnd(g.contributionSchedule?.amount);
     if (sched > 0) monthlyGoalAllocationVnd += sched;
   }
   const activeBudget = budgets.find((b: any) => (b.payload?.month ?? b.month) === currentMonth);
   const budgetPayload = activeBudget?.payload ?? activeBudget;
   if (monthlyGoalAllocationVnd === 0 && budgetPayload) {
-    monthlyGoalAllocationVnd = Number(budgetPayload.reserve?.value ?? budgetPayload.reserve ?? 0);
+    monthlyGoalAllocationVnd = unwrapMoneyVnd(budgetPayload.reserve);
   }
 
   const safeToSpendVnd = Math.max(0, availableCashVnd - upcomingBills30dTotalVnd - monthlyGoalAllocationVnd);
@@ -345,7 +397,7 @@ export function computeProactiveBriefing(factsOrStore: any, clockIso: string): P
     }
     for (const c of budgetPayload.categories) {
       if (!c?.category || c.category === '__DELETED__') continue;
-      const allocatedVnd = Number(c.amount ?? 0);
+      const allocatedVnd = unwrapMoneyVnd(c.amount);
       if (allocatedVnd <= 0) continue;
       const spentVnd = monthExpByCat.get(c.category) ?? 0;
       const usedPct = Math.round((spentVnd / allocatedVnd) * 1000) / 10;
@@ -367,6 +419,18 @@ export function computeProactiveBriefing(factsOrStore: any, clockIso: string): P
   suggestedPrompts.push('Tháng này mình tiêu bao nhiêu cho cà phê và tăng bao nhiêu phần trăm so với tháng trước?');
   if (suggestedPrompts.length < 3) {
     suggestedPrompts.push('Lập kế hoạch mua nhà 2 tỷ trong 5 năm');
+  }
+
+  const paydayOfMonth = profileOpts?.paydayOfMonth ? Number(profileOpts.paydayOfMonth) : null;
+  const defaultStatementDay = profileOpts?.defaultStatementDay ? Number(profileOpts.defaultStatementDay) : null;
+  const emergencyMonthsTarget = profileOpts?.emergencyMonthsTarget ? Number(profileOpts.emergencyMonthsTarget) : 3;
+  const daysUntilPayday = paydayOfMonth ? computeDaysUntilDom(asOfDate, paydayOfMonth) : null;
+  let statementDayAlert: string | null = null;
+  if (defaultStatementDay) {
+    const daysToStmt = computeDaysUntilDom(asOfDate, defaultStatementDay);
+    if (daysToStmt <= 5) {
+      statementDayAlert = `Còn ${daysToStmt} ngày tới ngày chốt sao kê thẻ (${defaultStatementDay} hằng tháng).`;
+    }
   }
 
   return {
@@ -394,5 +458,16 @@ export function computeProactiveBriefing(factsOrStore: any, clockIso: string): P
     budgetAlerts,
     needTierBreakdown,
     suggestedPrompts: suggestedPrompts.slice(0, 3),
+    ...(profileOpts
+      ? {
+          cycleInsights: {
+            paydayOfMonth,
+            defaultStatementDay,
+            emergencyMonthsTarget,
+            daysUntilPayday,
+            statementDayAlert,
+          },
+        }
+      : {}),
   };
 }

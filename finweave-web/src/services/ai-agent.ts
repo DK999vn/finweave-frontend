@@ -55,7 +55,9 @@ export type AiToolName =
   | 'create_budget'
   | 'delete_budget'
   | 'update_plan_or_goal'
-  | 'create_plan_and_aim';
+  | 'create_plan_and_aim'
+  | 'manage_debts_shared_funds'
+  | 'manage_automation_rules';
 
 export interface GuardrailDecision {
   allowed: boolean;
@@ -1740,6 +1742,26 @@ export async function confirmAiToolCall(params: {
     return { executed: true, toolName: proposal.name };
   }
 
+  if (proposal.name === 'manage_debts_shared_funds') {
+    const keyStorage = 'finweave.debts_shared.v1';
+    try {
+      const prev = JSON.parse(localStorage.getItem(keyStorage) || '[]');
+      const next = [{ id: `debt-${Date.now()}`, ...editedArgs, status: 'open', createdAt: today }, ...(Array.isArray(prev) ? prev : [])];
+      localStorage.setItem(keyStorage, JSON.stringify(next.slice(0, 50)));
+    } catch {}
+    return { executed: true, toolName: proposal.name };
+  }
+
+  if (proposal.name === 'manage_automation_rules') {
+    const keyStorage = 'finweave.automation_rules.v1';
+    try {
+      const prev = JSON.parse(localStorage.getItem(keyStorage) || '[]');
+      const next = [{ id: `rule-${Date.now()}`, ...editedArgs, enabled: true, createdAt: today }, ...(Array.isArray(prev) ? prev : [])];
+      localStorage.setItem(keyStorage, JSON.stringify(next.slice(0, 30)));
+    } catch {}
+    return { executed: true, toolName: proposal.name };
+  }
+
   throw new Error(`Hàm không hỗ trợ: ${proposal.name}`);
 }
 
@@ -1823,6 +1845,69 @@ export function buildOcrChatResponse(params: {
   };
 }
 
+export function parseReceiptLineItemsFromRawText(
+  rawText: string,
+  totalAmountVnd: number,
+): Array<{
+  lineNo: number;
+  skuCode: string;
+  itemName: string;
+  category: string;
+  needTier: 'needs' | 'wants' | 'unexpected';
+  quantity: number;
+  unitPriceVnd: number;
+  lineTotalVnd: number;
+}> {
+  const lines = String(rawText ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const out: Array<{
+    lineNo: number;
+    skuCode: string;
+    itemName: string;
+    category: string;
+    needTier: 'needs' | 'wants' | 'unexpected';
+    quantity: number;
+    unitPriceVnd: number;
+    lineTotalVnd: number;
+  }> = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^(\d{5,7})\s+(.+)$/);
+    if (!m) continue;
+    const skuCode = m[1];
+    const rest = m[2].replace(/\b\d{1,3}(?:[.,]\d{3})+\b/g, '').replace(/\s+/g, ' ').trim();
+    if (rest.length < 2) continue;
+    const f = fold(rest);
+    const needTier: 'needs' | 'wants' | 'unexpected' = /\b(?:nuoc\s*(?:khoang|suoi|dua)|sua|gao|rau|thit|ca|trung|banh\s*mi|thuoc)\b/.test(f)
+      ? 'needs'
+      : /\b(?:tra|bia|banh\s*quy|keo|snack|ca\s*phe|cool\s*air)\b/.test(f)
+        ? 'wants'
+        : 'needs';
+    const priceNums = [...lines[i].matchAll(/\b(\d{1,3}(?:[.,]\d{3})+)\b/g)].map((pm) => Number(pm[1].replace(/[.,]/g, '')));
+    const lineTotal = priceNums.length > 0 ? priceNums[priceNums.length - 1] : 0;
+    out.push({
+      lineNo: out.length + 1,
+      skuCode,
+      itemName: rest.slice(0, 140),
+      category: 'Ăn uống',
+      needTier,
+      quantity: 1,
+      unitPriceVnd: lineTotal,
+      lineTotalVnd: lineTotal,
+    });
+  }
+  const missing = out.filter((x) => x.lineTotalVnd <= 0);
+  if (missing.length > 0 && totalAmountVnd > 0) {
+    const explicit = out.reduce((s, x) => s + x.lineTotalVnd, 0);
+    const rem = Math.max(0, Math.round(totalAmountVnd - explicit));
+    const each = Math.floor(rem / missing.length);
+    missing.forEach((item, idx) => {
+      const share = idx === missing.length - 1 ? rem - each * (missing.length - 1) : each;
+      item.lineTotalVnd = share;
+      item.unitPriceVnd = share;
+    });
+  }
+  return out;
+}
+
 export async function scanReceiptToToolProposals(params: {
   file: File;
   accountId: string;
@@ -1855,11 +1940,16 @@ export async function scanReceiptToToolProposals(params: {
       const similar = findSimilarPostedEvent(store.events, { accountId, kind, amountVnd, date: txDate });
       const rowHasDupWarn = (r.warnings ?? []).some((w) => /tr[uù]ng|duplicate/i.test(w));
       const isPossibleDup = Boolean(similar || rowHasDupWarn);
+      const rawItems =
+        (Array.isArray(r.lineItems) && r.lineItems.length > 0 ? r.lineItems : undefined) ??
+        (idx === 0 && Array.isArray(scan.lineItems) && scan.lineItems.length > 0 ? scan.lineItems : undefined) ??
+        (idx === 0 ? parseReceiptLineItemsFromRawText(scan.rawText, amountVnd) : []);
+      const lineItems = rawItems && rawItems.length > 0 ? rawItems : undefined;
       return {
         id: `ocr-${Date.now()}-${idx}`,
         name: 'add_transaction',
         title: `OCR #${idx + 1}: ${kind === 'income' ? '+' : '-'}${fmtVnd(amountVnd)} · ${category}`,
-        summary: `${description} (${r.date || 'chưa rõ ngày'}${r.bank ? ` · ${r.bank}` : ''})${isPossibleDup ? ' · Nghi trùng giao dịch đã có' : ''}`,
+        summary: `${description} (${r.date || 'chưa rõ ngày'}${r.bank ? ` · ${r.bank}` : ''})${lineItems ? ` · Tách ${lineItems.length} món` : ''}${isPossibleDup ? ' · Nghi trùng giao dịch đã có' : ''}`,
         requiresConfirmation: true,
         args: {
           accountId,
@@ -1869,12 +1959,14 @@ export async function scanReceiptToToolProposals(params: {
           description,
           date: txDate,
           reference: r.reference ? cleanText(r.reference, '', 80) : undefined,
+          ...(lineItems ? { lineItems } : {}),
         },
         impactPreview: [
           { label: 'Engine OCR', value: scan.engine, tone: 'info' },
           { label: 'Số tiền đọc được', value: fmtVnd(amountVnd), tone: kind === 'income' ? 'positive' : 'warning' },
           { label: 'Ngày GD', value: r.date || 'Theo hôm nay', tone: 'info' },
           { label: 'Tài khoản đích', value: accName, tone: 'info' },
+          ...(lineItems ? [{ label: 'Số món tách dòng', value: `${lineItems.length} món`, tone: 'positive' as const }] : []),
           ...(isPossibleDup ? [{ label: 'Cảnh báo trùng', value: 'Nghi trùng giao dịch đã có (±1 ngày)', tone: 'risk' as const }] : []),
         ],
       };
@@ -2385,6 +2477,58 @@ export async function saveShoppingWishlistItem(params: {
     }
   } catch {}
   return entry;
+}
+
+export async function loadWishlistItems(mode: 'backend' | 'synthetic_mock'): Promise<SavedWishlistEntry[]> {
+  if (mode === 'backend') {
+    try {
+      const ws = activeWorkspace();
+      const qs = ws ? `?workspaceId=${encodeURIComponent(ws)}` : '';
+      const res = await fetch(`${apiBase()}/v2/commerce/wishlist${qs}`, {
+        method: 'GET',
+        credentials: 'include',
+        headers: backendHeaders(),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (Array.isArray(json?.items)) {
+          return json.items.map((r: any) => ({
+            id: String(r.id),
+            title: String(r.title),
+            tier: String(r.tier || 'tier1_retail'),
+            category: String(r.category || 'Mua sắm'),
+            currentPriceVnd: Number(r.currentPriceVnd || 0),
+            targetPriceVnd: Number(r.targetPriceVnd || 0),
+            merchantName: String(r.merchantName || ''),
+            sourceUrl: String(r.sourceUrl || ''),
+            autoAlertEnabled: r.autoAlertEnabled !== false,
+            savedAt: String(r.createdAt || ''),
+          }));
+        }
+      }
+    } catch {
+      // Fallback to localStorage below
+    }
+  }
+  return loadLocalWishlist();
+}
+
+export async function deleteWishlistItem(mode: 'backend' | 'synthetic_mock', id: string): Promise<void> {
+  if (mode === 'backend') {
+    const ws = activeWorkspace();
+    const qs = ws ? `?workspaceId=${encodeURIComponent(ws)}` : '';
+    await fetch(`${apiBase()}/v2/commerce/wishlist/${encodeURIComponent(id)}${qs}`, {
+      method: 'DELETE',
+      credentials: 'include',
+      headers: backendHeaders(),
+    }).catch(() => {});
+  }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const next = loadLocalWishlist().filter((x) => x.id !== id);
+      localStorage.setItem(WISHLIST_STORAGE_KEY, JSON.stringify(next));
+    }
+  } catch {}
 }
 
 export async function settleBackendPaymentIntent(params: {

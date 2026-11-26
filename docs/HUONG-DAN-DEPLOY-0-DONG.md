@@ -104,11 +104,15 @@ Kiểm tra lại định kỳ với Playwright hoặc các security flags đã b
 
 ### Bước 2.1: Deploy Frontend lên Cloudflare Pages ($0 Unlimited Bandwidth)
 
+> [!CAUTION]
+> **Quy tắc Same-Origin cho Cookie `HttpOnly` & CSRF**: Khi build User Portal (`finweave-web`) để deploy lên Cloudflare Pages, **BẮT BUỘC giữ `VITE_API_URL=""` (rỗng)**. Thư mục `finweave-web/functions/v2/[[catchall]].ts` tự động trở thành Cloudflare Pages Function reverse proxy ngay trên cùng origin `https://finweave.pages.dev/v2/*`! Nếu đặt `VITE_API_URL` sang domain khác (`*.trycloudflare.com`), trình duyệt sẽ không đọc được cookie `fw_test_csrf` khác origin và lỗi `403 FORBIDDEN`.
+
 1. Vào [Cloudflare Dashboard](https://dash.cloudflare.com/) → **Workers & Pages** → **Create** → **Pages** → kết nối GitHub repo (hoặc deploy bằng CLI từ máy/Actions).
 2. Cấu hình Build:
    - **Root directory**: `finweave/finweave-web`
-   - **Build command**: `pnpm install --frozen-lockfile --ignore-scripts && pnpm build`
+   - **Build command**: `pnpm install --frozen-lockfile --ignore-scripts && VITE_DATA_MODE=backend VITE_API_URL="" pnpm build`
    - **Build output directory**: `dist`
+   - Trên Cloudflare Pages Dashboard → **Settings → Environment Variables**: khai báo `UPSTREAM_BACKEND_URL` (URL Tunnel trỏ về cổng 4310) và `ALLOWED_ORIGIN=https://finweave.pages.dev`.
 3. Hoặc deploy thủ công từ máy:
 
 ```bash
@@ -147,10 +151,11 @@ npx wrangler d1 create finweave-d1
 
 Backend đã hỗ trợ sẵn chế độ `FW_MODE=production`:
 1. **Core User API (Cổng 4310)**:
-   - Cấu hình file bí mật: `.local/docker-user-secret.json` trỏ tới connection string Neon DB (`sslmode=require`) và origin `http://127.0.0.1:4310`.
+   - Cấu hình file bí mật: `.local/docker-user-secret.json` trỏ tới connection string Neon DB (`sslmode=require`) và origin `http://127.0.0.1:4310` (hoặc đặt biến `FW_CORS_ORIGIN=https://finweave.pages.dev` để override trực tiếp origin khi đi qua Cloudflare).
+   - Nếu muốn bật nút **1-tap Sandbox Giám khảo** (`POST /v2/demo/sandbox`) trên bản backend demo, thêm `$env:FW_ENABLE_DEMO_SANDBOX = '1'`.
    - Chạy lệnh khởi động:
      ```powershell
-     $env:FW_PROFILE = 'user'; $env:FW_MODE = 'production'; $env:FW_SECRET_FILE = '.local/docker-user-secret.json'; node finweave-backend/src/runtime/main.ts
+     $env:FW_PROFILE = 'user'; $env:FW_MODE = 'production'; $env:FW_SECRET_FILE = '.local/docker-user-secret.json'; $env:FW_CORS_ORIGIN = 'https://finweave.pages.dev'; $env:FW_ENABLE_DEMO_SANDBOX = '1'; node finweave-backend/src/runtime/main.ts
      ```
    - Chạy Cloudflare Tunnel: `cloudflared tunnel --url http://127.0.0.1:4310`.
 2. **Operations Ops API (Cổng 4311)**:

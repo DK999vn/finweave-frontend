@@ -2,6 +2,18 @@ import { dataMode } from './api';
 import { realCall, requestOptions } from './real-transport';
 import { formatDescriptionWithTag } from '../domain/tag-rules';
 
+export interface ReceiptLineItemDraft {
+  lineNo?: number;
+  skuCode?: string;
+  itemName: string;
+  normalizedItem?: string;
+  category: string;
+  needTier?: 'needs' | 'wants' | 'unexpected';
+  quantity?: number;
+  unitPriceVnd?: number;
+  lineTotalVnd: number;
+}
+
 export interface ScreenshotRow {
   index: number;
   amount: string;
@@ -18,6 +30,7 @@ export interface ScreenshotRow {
   counterparty?: string;
   matchedRuleId?: string;
   matchedPattern?: string;
+  lineItems?: ReceiptLineItemDraft[];
 }
 
 export interface ScreenshotScan {
@@ -29,6 +42,7 @@ export interface ScreenshotScan {
   rawText: string;
   expiresAt: string;
   rows: ScreenshotRow[];
+  lineItems?: ReceiptLineItemDraft[];
 }
 
 export interface ScreenshotResult {

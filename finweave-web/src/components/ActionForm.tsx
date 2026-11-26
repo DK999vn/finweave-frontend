@@ -9,7 +9,10 @@ import {z} from 'zod';
 import {Button,Modal,Evidence} from './ui';
 import {useApp,MoneyValue} from '../app/context';
 import {previewAction, simulatePlanningDraft} from '../services/presentation';
-import {ApiError} from '../services/api';
+import {ApiError, dataMode} from '../services/api';
+import {syncBackendMerchantLearn} from '../services/privacy-api';
+import {addLearnedMerchantAlias} from '../domain/data-governance';
+import {extractCounterparty, loadTagRules, upsertTagRule} from '../domain/tag-rules';
 import type {Command,Store} from '../domain/model';
 import {MoneyInput} from './MoneyInput';
 import {PlanningPreview} from './PlanningResults';
@@ -19,7 +22,7 @@ export type ActionSpec={title:string;kind:string;fields:Field[];data?:Record<str
 export function ActionForm({spec,onClose}:{spec:ActionSpec;onClose:()=>void}){
  const {store,perform,masked,refetch}=useApp();const {setAction}=useView();const {settings:forecastSettings}=useForecast();
  const busyLock=useRef(false),previewFocus=useRef<HTMLDivElement>(null);
- const [step,setStep]=useState<'form'|'preview'>('form'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[uncertain,setUncertain]=useState(false);
+ const [step,setStep]=useState<'form'|'preview'>('form'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[uncertain,setUncertain]=useState(false),[learnRule,setLearnRule]=useState(false);
  const [command,setCommand]=useState<Command>(),[proposal,setProposal]=useState<Store>(),[previewBase,setPreviewBase]=useState<Store>();
  const [result,setResult]=useState<Awaited<ReturnType<typeof previewAction>>>();
  const planning=['plan','goal','simulate','allocate','goalAction','planArchive','planLink'].includes(spec.kind);
@@ -72,7 +75,23 @@ export function ActionForm({spec,onClose}:{spec:ActionSpec;onClose:()=>void}){
  const confirm=async()=>{
   if(!command||busyLock.current)return;
   busyLock.current=true;setBusy(true);setError('');
-  try{await perform(command);spec.onDone?.(command);onClose();}
+  try{
+   await perform(command);
+   if(learnRule&&spec.kind==='category'&&spec.data?.id&&store){
+    const ev=store.events.find(x=>x.id===spec.data?.id);
+    const cat=String(values.category||'').trim();
+    if(ev&&cat){
+     const rawPattern=extractCounterparty(ev.description)||ev.description.replace(/^\[#[^\]]+\]\s*/g,'').slice(0,32).toUpperCase().trim();
+     const canonicalName=ev.description.replace(/^\[#[^\]]+\]\s*/g,'').split(/\s*[-–|]\s*/)[0].trim()||rawPattern;
+     if(rawPattern){
+      upsertTagRule(loadTagRules(),{pattern:rawPattern,category:cat,customTag:'',kind:ev.kind==='income'?'income':'expense'});
+      if(dataMode==='backend'){await syncBackendMerchantLearn({rawPattern,canonicalName,defaultCategory:cat}).catch(()=>addLearnedMerchantAlias(rawPattern,canonicalName,cat));}
+      else{addLearnedMerchantAlias(rawPattern,canonicalName,cat);}
+     }
+    }
+   }
+   spec.onDone?.(command);onClose();
+  }
   catch(e){setUncertain(e instanceof ApiError&&(e.status===0||e.status>=500));setError((e as Error).message);}
   finally{setBusy(false);busyLock.current=false;}
  };
@@ -95,6 +114,7 @@ export function ActionForm({spec,onClose}:{spec:ActionSpec;onClose:()=>void}){
      {f.hint&&<span id={'hint-'+f.key} className="meta muted">{f.hint}</span>}{errors[f.key]&&<span id={'error-'+f.key} className="error">{errors[f.key]?.message as string}</span>}
     </div>;
    })}</div>
+   {spec.kind==='category'&&<label className="row" style={{gap:8,marginTop:12}}><input type="checkbox" checked={learnRule} onChange={e=>setLearnRule(e.target.checked)} disabled={busy}/><span className="small">Nhớ quy tắc AI tự động phân loại cho thương hiệu này lần sau</span></label>}
    {planning&&<p className="planning-help" style={{marginTop:20}}>{spec.kind==='goal'?'Chọn lịch góp để xem khả năng đạt mục tiêu, số tiền còn thiếu và mức góp cần thiết.':spec.kind==='simulate'?'Kịch bản này sử dụng tiền đang có trong tài khoản. Để dự tính các khoản góp từ thu nhập tương lai, hãy điều chỉnh lịch góp của mục tiêu.':'Bước tiếp theo sẽ hiển thị lịch thực hiện, số dư dự tính và cảnh báo nếu tài khoản không đủ tiền.'}</p>}
    {error&&<div className="notice error" role="alert" style={{marginTop:16}}><p>{error}</p>{store?.fault!=='none'&&<Button type="button" disabled={busy} onClick={recover}>Khôi phục & giữ thông tin</Button>}</div>}
    <div className="dialog-footer"><Button type="button" disabled={busy} onClick={onClose}>Hủy</Button><Button variant="primary" disabled={busy} type="submit">{busy?'Đang tính…':planning?'Xem dự tính':'Xem tác động'}</Button></div>

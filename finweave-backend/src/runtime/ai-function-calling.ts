@@ -3,7 +3,8 @@ import { resolve } from 'node:path';
 import type { Actor } from './identity.ts';
 import type { Config } from './config.ts';
 import type { Envelope } from './contracts.ts';
-import type { Tx } from './uow.ts';
+import { safeSubquery, type Tx } from './uow.ts';
+import { unwrapMoneyVnd } from './ai-briefing.ts';
 import { applyFinance } from './finance.ts';
 import { applyBusiness, facts } from './business.ts';
 import { eventRevision, group, history } from './finance-store.ts';
@@ -39,6 +40,7 @@ import {
   buildCuratedShoppingCatalog,
   extractBudgetCapVnd,
   isShoppingDecisionQuery,
+  parseAgentWalletCapsFromText,
   simulatePurchaseDecision,
   tierDisplayLabel,
   type PaymentPerkRule,
@@ -77,7 +79,9 @@ export type AiToolName =
   | 'create_budget'
   | 'delete_budget'
   | 'update_plan_or_goal'
-  | 'create_plan_and_aim';
+  | 'create_plan_and_aim'
+  | 'manage_debts_shared_funds'
+  | 'manage_automation_rules';
 
 export interface ToolCallProposal {
   id: string;
@@ -449,6 +453,37 @@ export const REACT_TOOL_DECLARATIONS = [
         category: { type: 'STRING' },
       },
       required: ['merchantCanonical', 'amountVnd'],
+    },
+  },
+  {
+    name: 'manage_debts_shared_funds',
+    description:
+      'Ghi nhận hoặc tra cứu Sổ nợ cá nhân (Cho vay / Đi vay) và Quỹ nhóm (debts_and_shared_funds) trong workspace.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        action: { type: 'STRING', description: "'list' | 'create' | 'settle'" },
+        kind: { type: 'STRING', description: "'lent' | 'borrowed' | 'shared_fund'" },
+        counterparty: { type: 'STRING', description: 'Tên người vay/cho vay hoặc tên quỹ nhóm' },
+        amountVnd: { type: 'NUMBER' },
+        dueDate: { type: 'STRING', description: 'YYYY-MM-DD' },
+        note: { type: 'STRING' },
+      },
+    },
+  },
+  {
+    name: 'manage_automation_rules',
+    description:
+      'Tạo hoặc liệt kê các quy tắc tự động hóa tài chính (If-This-Then-That: thanh toán hóa đơn định kỳ, trích tự động vào mục tiêu, cảnh báo giảm giá Wishlist).',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        action: { type: 'STRING', description: "'list' | 'create'" },
+        ruleType: { type: 'STRING', description: "'recurring_bill' | 'price_drop' | 'auto_save'" },
+        name: { type: 'STRING' },
+        triggerKeyword: { type: 'STRING' },
+        percentOrAmount: { type: 'NUMBER' },
+      },
     },
   },
 ] as const;
@@ -1362,6 +1397,10 @@ export async function runGeminiReActLoop(params: {
   let goalRoadmap: GoalRoadmapResult | undefined;
   let workbookPreview: PlanAimWorkbook | undefined;
   let evaluatedPreview: EvaluatedWorkbook | undefined;
+  let shoppingDecision: ShoppingDecisionPayload | undefined;
+  let ragEvidence: RagEvidencePayload | undefined;
+  let forecastRadar: FinancialForecastRadar | undefined;
+  let paymentIntent: PaymentIntentCardPayload | undefined;
 
   const contents: any[] = params.history.map((h) => ({
     role: h.role === 'assistant' ? 'model' : 'user',
@@ -1454,15 +1493,23 @@ export async function runGeminiReActLoop(params: {
       const mode: AiAgentResponse['mode'] =
         used.length > 1
           ? 'react_agent'
-          : toolCalls.length
-            ? 'tool_proposal'
-            : citations.length
-              ? 'web_search'
-              : goalRoadmap
-                ? 'goal_planning'
-                : sqlResult
-                  ? 'text_to_sql'
-                  : 'react_agent';
+          : paymentIntent
+            ? 'payment_intent'
+            : forecastRadar
+              ? 'forecast_radar'
+              : shoppingDecision
+                ? 'shopping_decision'
+                : ragEvidence
+                  ? (ragEvidence.kind === 'knowledge_base' ? 'rag_knowledge' : 'rag_memory')
+                  : toolCalls.length
+                    ? 'tool_proposal'
+                    : citations.length
+                      ? 'web_search'
+                      : goalRoadmap
+                        ? 'goal_planning'
+                        : sqlResult
+                          ? 'text_to_sql'
+                          : 'react_agent';
       return {
         mode,
         turnId: params.turnId,
@@ -1473,6 +1520,10 @@ export async function runGeminiReActLoop(params: {
         outputVerified: checked.verified,
         ...(sqlResult ? { sqlResult } : {}),
         ...(goalRoadmap ? { goalRoadmap, workbookPreview, evaluatedPreview } : {}),
+        ...(shoppingDecision ? { shoppingDecision } : {}),
+        ...(ragEvidence ? { ragEvidence } : {}),
+        ...(forecastRadar ? { forecastRadar } : {}),
+        ...(paymentIntent ? { paymentIntent } : {}),
         ...(citations.length ? { citations } : {}),
         ...(liveMarketQuotes.length ? { liveMarketQuotes } : {}),
         reasoningSteps,
@@ -1611,6 +1662,104 @@ export async function runGeminiReActLoop(params: {
         title = 'Đọc giao dịch từ ảnh hóa đơn đính kèm';
         summary = `Trích xuất ${rows.length} dòng chờ xác nhận.`;
         outputPayload = { rowCount: rows.length, requiresConfirmation: true };
+      } else if (name === 'search_shopping_products') {
+        const subQ = String(args.query ?? params.question);
+        const cap = Number(args.budgetCapVnd) > 0 ? Number(args.budgetCapVnd) : extractBudgetCapVnd(subQ);
+        const perks = await loadWorkspacePaymentPerks(params.tx ?? null, params.workspaceId);
+        const products = buildCuratedShoppingCatalog(subQ, cap, perks);
+        const picked = products[0];
+        const simulation = simulatePurchaseDecision(params.factsPayload, picked, { clockIso: params.clockIso, perks });
+        shoppingDecision = {
+          query: subQ,
+          budgetCapVnd: cap,
+          tier: simulation.tier,
+          tierLabel: tierDisplayLabel(simulation.tier),
+          products,
+          selectedProductId: picked.id,
+          simulation,
+        };
+        for (const p of products) {
+          if (!citations.some((c) => c.url === p.sourceUrl)) {
+            citations.push({ title: `${p.merchantName} · ${p.title}`, url: p.sourceUrl, sourceType: 'web' });
+          }
+        }
+        title = 'Tìm & so sánh sản phẩm Shopping Copilot';
+        summary = `${products.length} lựa chọn · Nổi bật ${picked.title} (${fmtVnd(picked.priceVnd)} · Score ${simulation.affordabilityScore}/100).`;
+        outputPayload = {
+          tier: shoppingDecision.tierLabel,
+          selectedProduct: picked.title,
+          priceVnd: picked.priceVnd,
+          affordabilityScore: simulation.affordabilityScore,
+          verdictLabel: simulation.verdictLabel,
+          products: products.map((p) => ({ title: p.title, priceVnd: p.priceVnd, merchantName: p.merchantName, signal: p.priceSignal.label })),
+        };
+      } else if (name === 'evaluate_purchase_affordability') {
+        const prodTitle = String(args.title ?? params.question).trim() || 'Sản phẩm dự kiến';
+        const priceVnd = Math.max(1000, Math.round(Number(args.priceVnd ?? 2_000_000)));
+        const perks = await loadWorkspacePaymentPerks(params.tx ?? null, params.workspaceId);
+        const sim = simulatePurchaseDecision(
+          params.factsPayload,
+          { title: prodTitle, priceVnd, category: typeof args.category === 'string' ? args.category : 'Mua sắm', query: prodTitle },
+          { clockIso: params.clockIso, installmentMonths: Number(args.installmentMonths) > 0 ? Number(args.installmentMonths) : undefined, perks },
+        );
+        const fallbackProducts = buildCuratedShoppingCatalog(`${prodTitle} ${priceVnd}`, priceVnd, perks);
+        shoppingDecision = {
+          query: prodTitle,
+          budgetCapVnd: priceVnd,
+          tier: sim.tier,
+          tierLabel: tierDisplayLabel(sim.tier),
+          products: fallbackProducts,
+          selectedProductId: fallbackProducts[0]?.id ?? 'eval',
+          simulation: sim,
+        };
+        title = 'Chấm điểm Affordability Score (0–100)';
+        summary = `${prodTitle}: ${sim.affordabilityScore}/100 (${sim.verdictLabel}) · Trễ mục tiêu ~${sim.goalDelayDays} ngày.`;
+        outputPayload = {
+          affordabilityScore: sim.affordabilityScore,
+          verdictLabel: sim.verdictLabel,
+          safeToSpendBeforeVnd: sim.safeToSpendBeforeVnd,
+          safeToSpendAfterVnd: sim.safeToSpendAfterVnd,
+          goalDelayDays: sim.goalDelayDays,
+        };
+      } else if (name === 'manage_wishlist') {
+        const wlTitle = String(args.title ?? '').trim().slice(0, 160);
+        const curPrice = Math.max(1000, Math.round(Number(args.currentPriceVnd ?? 0)));
+        const tgtPrice = Number(args.targetPriceVnd) > 0 ? Math.round(Number(args.targetPriceVnd)) : Math.round(curPrice * 0.9);
+        let saved = false;
+        if (params.tx && wlTitle && curPrice > 0) {
+          saved = await safeSubquery(
+            params.tx,
+            'react_wishlist',
+            async () => {
+              const wlId = token();
+              await params.tx!.query(
+                `INSERT INTO fw_commerce.shopping_watchlist(
+                   workspace_id, id, title, tier, category, current_price_vnd, target_price_vnd, source_url, merchant_name, auto_alert_enabled
+                 ) VALUES ($1,$2,$3,'tier1_retail',$4,$5,$6,$7,$8,true)`,
+                [
+                  params.workspaceId,
+                  wlId,
+                  wlTitle,
+                  String(args.category ?? 'Mua sắm').slice(0, 80),
+                  curPrice,
+                  tgtPrice,
+                  String(args.sourceUrl ?? '').slice(0, 400),
+                  String(args.merchantName ?? 'TMĐT').slice(0, 120),
+                ],
+              );
+              await params.tx!.query(
+                `INSERT INTO fw_commerce.wishlist_price_history(workspace_id, id, watchlist_id, observed_price_vnd, source)
+                 VALUES ($1,$2,$3,$4,'react_copilot')`,
+                [params.workspaceId, token(), wlId, curPrice],
+              );
+              return true;
+            },
+            false,
+          );
+        }
+        title = 'Lưu sản phẩm vào Wishlist canh giá';
+        summary = wlTitle ? `${wlTitle} · Mục tiêu ${fmtVnd(tgtPrice)}${saved ? ' (Đã lưu DB)' : ''}` : 'Đã kiểm tra danh sách Wishlist';
+        outputPayload = { saved, title: wlTitle, currentPriceVnd: curPrice, targetPriceVnd: tgtPrice };
       } else if (name === 'semantic_search_memory') {
         const subQ = sanitizePiiForLlm(String(args.query ?? params.sanitizedQuestion), params.sensitiveList).sanitized;
         const mem = await hybridRetrieveMemory({
@@ -1621,6 +1770,12 @@ export async function runGeminiReActLoop(params: {
           sensitiveNames: params.sensitiveList,
           topK: typeof args.topK === 'number' ? Number(args.topK) : 10,
         });
+        ragEvidence = {
+          kind: 'personal_memory',
+          embeddingEngine: mem.embeddingEngine,
+          redactedPiiCount: mem.redactedPiiCount,
+          memorySearch: mem,
+        };
         title = 'Tìm kiếm ký ức chi tiêu 3-Way Hybrid RAG';
         summary = `Khớp ${mem.aggregation.matchCount} khoản (Tổng ${fmtVnd(mem.aggregation.totalAmountVnd)}).`;
         outputPayload = {
@@ -1645,6 +1800,12 @@ export async function runGeminiReActLoop(params: {
             });
           }
         }
+        ragEvidence = {
+          kind: 'knowledge_base',
+          embeddingEngine: 'vn-ngram-concept-768d',
+          redactedPiiCount: params.pii.redactedCount,
+          knowledgeHits: kbHits,
+        };
         title = 'Tra cứu Kho tri thức Tài chính Chuẩn VN';
         summary = `Tìm thấy ${kbHits.length} trích đoạn chuẩn nội bộ.`;
         outputPayload = {
@@ -1662,6 +1823,7 @@ export async function runGeminiReActLoop(params: {
           workspaceId: params.workspaceId,
           clockIso: params.clockIso,
         });
+        forecastRadar = radar;
         title = 'Radar 7 Mô hình Dự báo Tài chính Chủ động';
         summary = `Runway ${radar.runway.runwayDays} ngày (${radar.runway.zeroBalanceDate}), ${radar.recurringBills.upcoming30d.length} hóa đơn sắp tới.`;
         outputPayload = {
@@ -1681,9 +1843,97 @@ export async function runGeminiReActLoop(params: {
           amountVnd,
           category: typeof args.category === 'string' ? args.category : 'Hóa đơn',
         });
+        paymentIntent = pi;
         title = 'Chuẩn bị One-Time Token & VietQR Ví Ủy Quyền AI';
         summary = pi.allowed && pi.intent ? `Phát hành ${pi.intent.billCode} (${fmtVnd(pi.intent.amountVnd)})` : `Bị chặn: ${pi.blockCode}`;
         outputPayload = pi as unknown as Record<string, unknown>;
+      } else if (name === 'manage_debts_shared_funds') {
+        const action = String(args.action ?? 'list');
+        if (action === 'create' && args.counterparty && Number(args.amountVnd) > 0) {
+          toolCalls.push({
+            id: `debt-${Date.now()}`,
+            name: 'manage_debts_shared_funds',
+            title: `Ghi sổ nợ/quỹ: ${String(args.counterparty)} (${fmtVnd(Number(args.amountVnd))})`,
+            summary: `Lưu vào Sổ nợ & Quỹ nhóm (${String(args.kind ?? 'lent')})`,
+            requiresConfirmation: true,
+            args: {
+              action: 'create',
+              kind: String(args.kind ?? 'lent'),
+              counterparty: String(args.counterparty),
+              amountVnd: Math.round(Number(args.amountVnd)),
+              dueDate: typeof args.dueDate === 'string' ? args.dueDate : '',
+              note: String(args.note ?? ''),
+            },
+            impactPreview: [
+              { label: 'Đối tác / Quỹ', value: String(args.counterparty), tone: 'info' },
+              { label: 'Số tiền', value: fmtVnd(Number(args.amountVnd)), tone: 'warning' },
+            ],
+          });
+          title = 'Đề xuất ghi Sổ nợ / Quỹ nhóm';
+          summary = `Chờ xác nhận ghi ${String(args.counterparty)} · ${fmtVnd(Number(args.amountVnd))}`;
+          outputPayload = { queuedForUserConfirmation: true };
+        } else {
+          const rows = params.tx
+            ? await safeSubquery(
+                params.tx,
+                'react_debts_list',
+                async () =>
+                  (
+                    await params.tx!.query(
+                      `SELECT id, kind, counterparty, amount_vnd, due_date, status, note FROM fw_commerce.debts_and_shared_funds WHERE workspace_id = $1 ORDER BY updated_at DESC LIMIT 20`,
+                      [params.workspaceId],
+                    )
+                  ).rows,
+                [],
+              )
+            : [];
+          title = 'Tra cứu Sổ nợ & Quỹ nhóm';
+          summary = `Tìm thấy ${rows.length} khoản trong Sổ nợ & Quỹ nhóm.`;
+          outputPayload = { items: rows };
+        }
+      } else if (name === 'manage_automation_rules') {
+        const action = String(args.action ?? 'list');
+        if (action === 'create' && args.name) {
+          toolCalls.push({
+            id: `rule-${Date.now()}`,
+            name: 'manage_automation_rules',
+            title: `Tạo quy tắc tự động: ${String(args.name)}`,
+            summary: `Loại: ${String(args.ruleType ?? 'auto_save')}`,
+            requiresConfirmation: true,
+            args: {
+              action: 'create',
+              ruleType: String(args.ruleType ?? 'auto_save'),
+              name: String(args.name),
+              triggerKeyword: String(args.triggerKeyword ?? 'Lương'),
+              percentOrAmount: Number(args.percentOrAmount ?? 20),
+            },
+            impactPreview: [
+              { label: 'Quy tắc', value: String(args.name), tone: 'positive' },
+              { label: 'Loại', value: String(args.ruleType ?? 'auto_save'), tone: 'info' },
+            ],
+          });
+          title = 'Đề xuất Quy tắc Tự động hóa';
+          summary = `Chờ xác nhận bật quy tắc "${String(args.name)}"`;
+          outputPayload = { queuedForUserConfirmation: true };
+        } else {
+          const rows = params.tx
+            ? await safeSubquery(
+                params.tx,
+                'react_rules_list',
+                async () =>
+                  (
+                    await params.tx!.query(
+                      `SELECT id, rule_type, name, config, enabled FROM fw_commerce.automation_rules WHERE workspace_id = $1 ORDER BY updated_at DESC LIMIT 20`,
+                      [params.workspaceId],
+                    )
+                  ).rows,
+                [],
+              )
+            : [];
+          title = 'Tra cứu Quy tắc Tự động hóa';
+          summary = `Đang có ${rows.length} quy tắc tự động hóa.`;
+          outputPayload = { items: rows };
+        }
       }
 
       reasoningSteps.push({
@@ -2283,6 +2533,180 @@ export async function runAiAgentOrchestrator(params: {
         'Thuế TNCN khi lương 30 triệu với 1 người phụ thuộc?',
         'Trả góp 0% nhưng thu phí chuyển đổi 5% trong 6 tháng thì lãi thực là bao nhiêu?',
       ],
+    };
+  }
+
+  if (/^(?:cap|dat|thiet lap|doi)\s+han\s*muc\b/i.test(fold(effectiveQuestion)) && /\bvi\b/i.test(fold(effectiveQuestion))) {
+    const caps = parseAgentWalletCapsFromText(effectiveQuestion);
+    const curWallet = await getAgentWallet(tx ?? null, workspaceId, clockIso.slice(0, 7));
+    const nextCfg = {
+      ...curWallet,
+      enabled: true,
+      paused: false,
+      monthlyCapVnd: caps.monthlyCapVnd ?? curWallet.monthlyCapVnd,
+      perTxLimitVnd: caps.maxSingleTxVnd ?? curWallet.perTxLimitVnd,
+    };
+    const { saveAgentWallet } = await import('./agent-wallet.ts');
+    const savedWallet = await saveAgentWallet(tx ?? null, nextCfg);
+    const conclusion = `Đã cập nhật Ví Ủy Quyền AI: Hạn mức tháng ${fmtVnd(savedWallet.monthlyCapVnd)} · Tối đa mỗi giao dịch (trước Passkey) ${fmtVnd(savedWallet.perTxLimitVnd)}.`;
+    return {
+      mode: 'payment_intent',
+      turnId,
+      conclusion,
+      narrative: conclusion,
+      model: 'FinWeave Agent Wallet Configurator',
+      piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+      outputVerified: true,
+      reasoningSteps: [
+        baseGuardrailStep,
+        {
+          stepNo: 2,
+          toolName: 'agent_wallet_config',
+          title: 'Tách hạn mức tháng & trần mỗi lần từ ngôn ngữ tự nhiên',
+          thought: 'Phân tích riêng monthlyCapVnd và maxSingleTxVnd trước khi lưu Policy.',
+          inputSummary: effectiveQuestion.slice(0, 120),
+          outputSummary: `${fmtVnd(savedWallet.monthlyCapVnd)}/tháng · ${fmtVnd(savedWallet.perTxLimitVnd)}/lần`,
+          status: 'done',
+        },
+      ],
+      toolsUsed: ['agent_wallet_config'],
+      toolCalls: [],
+      suggestedFollowUps: ['Thanh toán hóa đơn điện EVN 865k bằng Ví Ủy Quyền AI'],
+    };
+  }
+
+  if (/\b(?:so\s*no|cho\s*vay|di\s*vay|quy\s*nhom|no\s*nhom)\b/i.test(fold(effectiveQuestion)) && !/\bmua\s*nha\b/i.test(fold(effectiveQuestion))) {
+    const qDebt = fold(effectiveQuestion);
+    const parsedMoney = parseMoneyAmount(effectiveQuestion);
+    if (/\b(?:ghi|tao|them)\b/.test(qDebt) && parsedMoney && parsedMoney > 0) {
+      const mName = effectiveQuestion.match(/(?:no|cho|vay)\s+([A-Za-zÀ-ỹ]{2,25})/i);
+      const counterparty = mName ? mName[1].trim() : 'Bạn bè';
+      const prop: ToolCallProposal = {
+        id: `debt-${Date.now()}`,
+        name: 'manage_debts_shared_funds',
+        title: `Ghi Sổ nợ: ${counterparty} (${fmtVnd(parsedMoney)})`,
+        summary: 'Lưu khoản công nợ cá nhân vào fw_commerce.debts_and_shared_funds sau khi xác nhận.',
+        requiresConfirmation: true,
+        args: {
+          action: 'create',
+          kind: /\bdi\s*vay|muon\b/.test(qDebt) ? 'borrowed' : /\bquy\b/.test(qDebt) ? 'shared_fund' : 'lent',
+          counterparty,
+          amountVnd: parsedMoney,
+          note: effectiveQuestion.slice(0, 140),
+        },
+        impactPreview: [
+          { label: 'Đối tác', value: counterparty, tone: 'info' },
+          { label: 'Số tiền', value: fmtVnd(parsedMoney), tone: 'warning' },
+        ],
+      };
+      return {
+        mode: 'tool_proposal',
+        turnId,
+        conclusion: prop.title,
+        narrative: `AI đã chuẩn bị thẻ ghi Sổ nợ/Quỹ nhóm cho ${counterparty} (${fmtVnd(parsedMoney)}). Bấm Xác nhận thực thi để lưu vào PostgreSQL.`,
+        model: 'FinWeave Debt & Shared Fund Assistant',
+        piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+        outputVerified: true,
+        reasoningSteps: [baseGuardrailStep],
+        toolsUsed: ['manage_debts_shared_funds'],
+        toolCalls: [prop],
+        suggestedFollowUps: ['Xem sổ nợ & quỹ nhóm hiện tại'],
+      };
+    }
+    const debtRows = tx
+      ? await safeSubquery(
+          tx,
+          'det_debts_list',
+          async () =>
+            (
+              await tx.query(
+                `SELECT id, kind, counterparty, amount_vnd, due_date, status FROM fw_commerce.debts_and_shared_funds WHERE workspace_id = $1 ORDER BY updated_at DESC LIMIT 20`,
+                [workspaceId],
+              )
+            ).rows,
+          [],
+        )
+      : [];
+    const conclusion = `Sổ nợ & Quỹ nhóm hiện có ${debtRows.length} bản ghi${debtRows[0] ? ` (gần nhất: ${debtRows[0].counterparty} · ${fmtVnd(Number(debtRows[0].amount_vnd))})` : ''}.`;
+    return {
+      mode: 'qa_general',
+      turnId,
+      conclusion,
+      narrative: conclusion,
+      model: 'FinWeave Debt & Shared Fund Assistant',
+      piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+      outputVerified: true,
+      reasoningSteps: [baseGuardrailStep],
+      toolsUsed: ['manage_debts_shared_funds'],
+      toolCalls: [],
+      suggestedFollowUps: ['Ghi sổ nợ Hùng vay 2 triệu'],
+    };
+  }
+
+  if (/\b(?:quy\s*tac\s*tu\s*dong|automation\s*rule|khi\s*luong\s*ve.*trich|neu\s*luong\s*ve)\b/i.test(fold(effectiveQuestion))) {
+    const qRule = fold(effectiveQuestion);
+    if (/\b(?:tao|them|bat|neu|khi)\b/.test(qRule)) {
+      const pctMatch = effectiveQuestion.match(/(\d+(?:[.,]\d+)?)\s*%/);
+      const pct = pctMatch ? Number(pctMatch[1].replace(',', '.')) : 20;
+      const prop: ToolCallProposal = {
+        id: `rule-${Date.now()}`,
+        name: 'manage_automation_rules',
+        title: `Tạo quy tắc tự động: Trích ${pct}% khi lương về`,
+        summary: 'Lưu quy tắc tự động hóa vào fw_commerce.automation_rules sau khi xác nhận.',
+        requiresConfirmation: true,
+        args: {
+          action: 'create',
+          ruleType: 'auto_save',
+          name: `Trích ${pct}% khi có thu nhập lương`,
+          triggerKeyword: 'Lương',
+          percentOrAmount: pct,
+        },
+        impactPreview: [
+          { label: 'Kích hoạt', value: 'Khi có giao dịch Lương', tone: 'info' },
+          { label: 'Tỷ lệ trích', value: `${pct}%`, tone: 'positive' },
+        ],
+      };
+      return {
+        mode: 'tool_proposal',
+        turnId,
+        conclusion: prop.title,
+        narrative: `AI đã chuẩn bị quy tắc tự động hóa "${prop.title}". Bấm Xác nhận để lưu vào cơ sở dữ liệu.`,
+        model: 'FinWeave Automation Rules Assistant',
+        piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+        outputVerified: true,
+        reasoningSteps: [baseGuardrailStep],
+        toolsUsed: ['manage_automation_rules'],
+        toolCalls: [prop],
+        suggestedFollowUps: ['Xem các quy tắc tự động hiện có'],
+      };
+    }
+    const ruleRows = tx
+      ? await safeSubquery(
+          tx,
+          'det_rules_list',
+          async () =>
+            (
+              await tx.query(
+                `SELECT id, rule_type, name, enabled FROM fw_commerce.automation_rules WHERE workspace_id = $1 ORDER BY updated_at DESC LIMIT 20`,
+                [workspaceId],
+              )
+            ).rows,
+          [],
+        )
+      : [];
+    const conclusion = `Hiện có ${ruleRows.length} quy tắc tự động hóa${ruleRows[0] ? ` (${ruleRows[0].name})` : ''}.`;
+    return {
+      mode: 'qa_general',
+      turnId,
+      conclusion,
+      narrative: conclusion,
+      model: 'FinWeave Automation Rules Assistant',
+      piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+      outputVerified: true,
+      reasoningSteps: [baseGuardrailStep],
+      toolsUsed: ['manage_automation_rules'],
+      toolCalls: [],
+      suggestedFollowUps: ['Tạo quy tắc tự động khi lương về trích 20%'],
     };
   }
 
@@ -2899,59 +3323,72 @@ export async function executeConfirmedToolCall(params: {
       reference: typeof args.reference === 'string' && args.reference ? args.reference.slice(0, 80) : null,
     };
     const delivery = await applyFinance(tx, actor, w, mkEnv(w.id, 'createEvent', input, w.version, versions));
-    const createdEventId = String(delivery.data?.id ?? delivery.data?.event?.id ?? '');
-    if (createdEventId && Array.isArray(args.lineItems) && args.lineItems.length > 0) {
-      try {
-        for (let idx = 0; idx < Math.min(30, args.lineItems.length); idx++) {
-          const li = (args.lineItems[idx] ?? {}) as Record<string, unknown>;
-          const itemName = String(li.itemName ?? li.name ?? '').trim().slice(0, 140);
-          if (!itemName) continue;
-          const itemCat = String(li.category ?? catStr).trim().slice(0, 80) || 'Chưa phân loại';
-          const qty = Math.max(0.001, Number(li.quantity ?? 1) || 1);
-          const lineTotal = Math.max(0, Math.round(Number(li.lineTotalVnd ?? li.amountVnd ?? 0)));
-          const unitPrice = Math.max(0, Math.round(Number(li.unitPriceVnd ?? (qty > 0 ? lineTotal / qty : lineTotal))));
-          const normItem = normalizeMerchantName(itemName).canonical.toLowerCase();
-          const needTier = classifyNeedTier(itemCat, itemName);
-          await tx.query(
-            `INSERT INTO fw_commerce.receipt_line_items(
-               workspace_id, id, event_id, line_no, sku_code, item_name, normalized_item,
-               category, need_tier, quantity, unit_price_vnd, line_total_vnd, confidence_score
-             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-            [
-              w.id,
-              token(),
-              createdEventId,
-              idx + 1,
-              String(li.skuCode ?? '').slice(0, 40),
-              itemName,
-              normItem,
-              itemCat,
-              needTier,
-              qty,
-              unitPrice,
-              lineTotal,
-              0.92,
-            ],
-          );
+    const affectedIds = Array.isArray(delivery.data?.affectedIds) ? (delivery.data.affectedIds as string[]) : [];
+    const createdEventId = String(
+      delivery.data?.id ??
+        delivery.data?.event?.id ??
+        affectedIds.find((id) => id !== acc.id && id !== toAcc?.id) ??
+        '',
+    );
+    const rawLineItems = Array.isArray(args.lineItems) ? args.lineItems : [];
+    if (createdEventId && rawLineItems.length > 0) {
+      await safeSubquery(
+        tx,
+        'exec_receipt_lines',
+        async () => {
+          for (let idx = 0; idx < Math.min(30, rawLineItems.length); idx++) {
+            const li = (rawLineItems[idx] ?? {}) as Record<string, unknown>;
+            const itemName = String(li.itemName ?? li.name ?? '').trim().slice(0, 140);
+            if (!itemName) continue;
+            const itemCat = String(li.category ?? catStr).trim().slice(0, 80) || 'Chưa phân loại';
+            const qty = Math.max(0.001, Number(li.quantity ?? 1) || 1);
+            const lineTotal = Math.max(0, Math.round(Number(li.lineTotalVnd ?? li.amountVnd ?? 0)));
+            const unitPrice = Math.max(0, Math.round(Number(li.unitPriceVnd ?? (qty > 0 ? lineTotal / qty : lineTotal))));
+            const normItem = normalizeMerchantName(itemName).canonical.toLowerCase();
+            const needTier = classifyNeedTier(itemCat, itemName);
+            await tx.query(
+              `INSERT INTO fw_commerce.receipt_line_items(
+                 workspace_id, id, event_id, line_no, sku_code, item_name, normalized_item,
+                 category, need_tier, quantity, unit_price_vnd, line_total_vnd, confidence_score
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+              [
+                w.id,
+                token(),
+                createdEventId,
+                idx + 1,
+                String(li.skuCode ?? '').slice(0, 40),
+                itemName,
+                normItem,
+                itemCat,
+                needTier,
+                qty,
+                unitPrice,
+                lineTotal,
+                0.92,
+              ],
+            );
+          }
+        },
+        undefined,
+      );
+    }
+    await safeSubquery(
+      tx,
+      'exec_rag_reindex',
+      async () => {
+        if (await hasConsentPurpose(tx, w.id, 'semantic_memory_rag')) {
+          const refreshed = (await facts(tx, w)).payload;
+          await indexWorkspaceMemory({
+            tx,
+            workspaceId: w.id,
+            factsPayload: refreshed,
+            sensitiveNames: actor.identity.name ? [actor.identity.name] : [],
+            allowRemoteEmbedding: false,
+          });
         }
-      } catch {
-        // Optional receipt_line_items table in minimal schemas
-      }
-    }
-    try {
-      if (await hasConsentPurpose(tx, w.id, 'semantic_memory_rag')) {
-        const refreshed = (await facts(tx, w)).payload;
-        await indexWorkspaceMemory({
-          tx,
-          workspaceId: w.id,
-          factsPayload: refreshed,
-          sensitiveNames: actor.identity.name ? [actor.identity.name] : [],
-          allowRemoteEmbedding: false,
-        });
-      }
-    } catch {
-      // Non-blocking memory RAG incremental update
-    }
+      },
+      undefined,
+    );
     return { toolName, executed: true, data: delivery.data, workspaceVersion: delivery.version };
   }
 
@@ -3123,7 +3560,7 @@ export async function executeConfirmedToolCall(params: {
     const existing = (f.budgets ?? []).find((b: any) => b.payload?.month === month);
     const prevCats: { category: string; amount: string }[] = (existing?.payload?.categories ?? []).map((c: any) => ({
       category: String(c.category),
-      amount: String(c.amount),
+      amount: String(unwrapMoneyVnd(c.amount) || '0'),
     }));
     const idx = prevCats.findIndex((c) => fold(c.category) === fold(category));
     if (idx >= 0) prevCats[idx] = { category: prevCats[idx].category, amount: String(amountVnd) };
@@ -3132,8 +3569,10 @@ export async function executeConfirmedToolCall(params: {
     const activeAccountIds = (f.accounts ?? [])
       .filter((a: any) => !a.payload?.archived)
       .map((a: any) => a.id);
-    const incomeStr = existing?.payload?.income ?? '25000000';
-    const reserveStr = existing?.payload?.reserve ?? '5000000';
+    const incomeNum = unwrapMoneyVnd(existing?.payload?.income);
+    const reserveNum = unwrapMoneyVnd(existing?.payload?.reserve);
+    const incomeStr = String(incomeNum > 0 ? incomeNum : 25_000_000);
+    const reserveStr = String(reserveNum > 0 ? reserveNum : 5_000_000);
     const objVersions = existing ? { ...versions, [existing.id]: existing.version } : versions;
 
     const delivery = await applyBusiness(
@@ -3327,6 +3766,50 @@ export async function executeConfirmedToolCall(params: {
     };
   }
 
+  if (toolName === 'manage_debts_shared_funds') {
+    const action = String(args.action ?? 'create');
+    if (action === 'settle' && args.id) {
+      await tx.query(
+        `UPDATE fw_commerce.debts_and_shared_funds SET status = 'settled', updated_at = clock_timestamp()
+         WHERE workspace_id = $1 AND id = $2`,
+        [w.id, String(args.id)],
+      );
+      return { toolName, executed: true, data: { settled: true, id: String(args.id) }, workspaceVersion: w.version };
+    }
+    const id = token();
+    const kind = ['lent', 'borrowed', 'shared_fund'].includes(String(args.kind)) ? String(args.kind) : 'lent';
+    const counterparty = String(args.counterparty ?? 'Bạn bè').trim().slice(0, 120) || 'Bạn bè';
+    const amountVnd = Math.max(1000, Math.round(Number(args.amountVnd ?? 100_000)));
+    const dueDate = typeof args.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(args.dueDate) ? args.dueDate : null;
+    const note = String(args.note ?? '').slice(0, 300);
+    await tx.query(
+      `INSERT INTO fw_commerce.debts_and_shared_funds(
+         workspace_id, id, kind, counterparty, amount_vnd, due_date, status, note
+       ) VALUES ($1,$2,$3,$4,$5,$6,'open',$7)`,
+      [w.id, id, kind, counterparty, amountVnd, dueDate, note],
+    );
+    return { toolName, executed: true, data: { id, kind, counterparty, amountVnd, dueDate, status: 'open' }, workspaceVersion: w.version };
+  }
+
+  if (toolName === 'manage_automation_rules') {
+    const id = token();
+    const ruleType = ['recurring_bill', 'price_drop', 'auto_save'].includes(String(args.ruleType))
+      ? String(args.ruleType)
+      : 'auto_save';
+    const name = String(args.name ?? 'Tự động trích tiết kiệm khi lương về').trim().slice(0, 140);
+    const configPayload = {
+      triggerKeyword: String(args.triggerKeyword ?? 'Lương'),
+      percentOrAmount: Number(args.percentOrAmount ?? 20),
+    };
+    await tx.query(
+      `INSERT INTO fw_commerce.automation_rules(
+         workspace_id, id, rule_type, name, config, enabled
+       ) VALUES ($1,$2,$3,$4,$5::jsonb,true)`,
+      [w.id, id, ruleType, name, JSON.stringify(configPayload)],
+    );
+    return { toolName, executed: true, data: { id, ruleType, name, config: configPayload, enabled: true }, workspaceVersion: w.version };
+  }
+
   fail('ACTION_NOT_ALLOWED', 400);
 }
 
@@ -3336,25 +3819,28 @@ function aNow(actor: Actor): number {
 
 async function loadWorkspacePaymentPerks(tx: Tx | null, workspaceId: string): Promise<PaymentPerkRule[]> {
   if (!tx) return [];
-  try {
-    const res = await tx.query(
-      `SELECT id, provider_name, title, category_scope, cashback_rate, max_discount_vnd, min_spend_vnd
-       FROM fw_commerce.payment_perks
-       WHERE workspace_id = $1 AND active = true`,
-      [workspaceId],
-    );
-    return res.rows.map((r: any) => ({
-      id: r.id,
-      providerName: r.provider_name,
-      title: r.title,
-      categoryScope: r.category_scope ?? 'all',
-      cashbackRate: Number(r.cashback_rate ?? 0),
-      maxDiscountVnd: Number(r.max_discount_vnd ?? 0),
-      minSpendVnd: Number(r.min_spend_vnd ?? 0),
-    }));
-  } catch {
-    return [];
-  }
+  return safeSubquery(
+    tx,
+    'fc_payment_perks',
+    async () => {
+      const res = await tx.query(
+        `SELECT id, provider_name, title, category_scope, cashback_rate, max_discount_vnd, min_spend_vnd
+         FROM fw_commerce.payment_perks
+         WHERE workspace_id = $1 AND active = true`,
+        [workspaceId],
+      );
+      return res.rows.map((r: any) => ({
+        id: r.id,
+        providerName: r.provider_name,
+        title: r.title,
+        categoryScope: r.category_scope ?? 'all',
+        cashbackRate: Number(r.cashback_rate ?? 0),
+        maxDiscountVnd: Number(r.max_discount_vnd ?? 0),
+        minSpendVnd: Number(r.min_spend_vnd ?? 0),
+      }));
+    },
+    [],
+  );
 }
 
 function buildBackendShoppingResponse(params: {

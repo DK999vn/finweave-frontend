@@ -1,7 +1,7 @@
-# Giải phẫu Logic Hệ thống & Kiến trúc Liên kết FinWeave (Cập nhật sau Phase 0–5 & MoMo TechDay Sprint M0 → M5)
+# Giải phẫu Logic Hệ thống & Kiến trúc Liên kết FinWeave (Cập nhật sau Phase 0–5 & MoMo TechDay Sprint M0 → M6)
 
-> **Tài liệu kỹ thuật đối chiếu trực tiếp mã nguồn hiện tại** (`finweave-web`, `finweave-backend`) trên nhánh **`momo-contest`** sau khi hoàn tất cả **Phase 0 → Phase 5 (`GATE 0 → GATE 5 PASS`)** và **6 Sprint nâng cấp MoMo TechDay Contest (`Sprint M0 → Sprint M5 · GATE M0 → GATE M5 PASS`)**.
-> Tài liệu duy nhất tại `finweave/logic-module.md` mô tả chính xác kiến trúc nội bộ của **5 lớp/module liên thông (`M1: Sổ cái, Đa nguồn & Data Hygiene` — `M2: Plan & Aim` — `M3: AI-First Copilot, Shopping, Hybrid RAG & Dự báo` — `M4: Ví Ủy Quyền AI, Passkey AP2 & VietQR/Bank Webhook` — `M5: Trung tâm Quản trị Dữ liệu 4 Trụ cột`)**, lược đồ hợp nhất 5 nhóm dữ liệu (`017_momo_ai_core.sql`), bảng CRUD/API hiện hành, trạng thái **10 điểm đứt gãy logic đã xử lý** và phạm vi kiểm chứng thực tế.
+> **Tài liệu kỹ thuật đối chiếu trực tiếp mã nguồn hiện tại** (`finweave-web`, `finweave-backend`, `infra/cloudflare`) trên nhánh **`momo-contest`** sau khi hoàn tất **Phase 0 → Phase 5 (`GATE 0 → GATE 5 PASS`)** và **Sprint M0 → Sprint M6 (`Final Hardening & Production Readiness`)**.
+> Tài liệu duy nhất tại `finweave/logic-module.md` mô tả chính xác kiến trúc nội bộ của **5 lớp/module liên thông (`M1: Sổ cái, Đa nguồn & Data Hygiene` — `M2: Plan & Aim` — `M3: AI-First Copilot, Shopping, Hybrid RAG & Dự báo` — `M4: Ví Ủy Quyền AI, Passkey AP2 & VietQR/Bank Webhook` — `M5: Trung tâm Quản trị Dữ liệu 4 Trụ cột`)**, lược đồ hợp nhất 5 nhóm dữ liệu (`017_momo_ai_core.sql`), bảng CRUD/API hiện hành, trạng thái **10 điểm đứt gãy logic đã xử lý**, **PostgreSQL JSONB/SAVEPOINT hardening (M6)** và phạm vi kiểm chứng thực tế.
 
 ---
 
@@ -28,7 +28,7 @@ flowchart LR
     subgraph M3["Module 3: AI-First Copilot, Shopping, Hybrid RAG & Radar Dự báo"]
         HUD["AiWorkspaceHud.tsx & Assistant.tsx (Route mặc định /ai + Safe-to-Spend + Weekly Recap)"]
         VOICE["VoiceInputButton.tsx & ai-voice.ts (Web Speech vi-VN + /v2/ai/transcribe)"]
-        ORCH["ai-function-calling.ts & ai-agent.ts (ReAct 13 Tools + Adaptive CoT + Sửa bước 2 chiều)"]
+        ORCH["ai-function-calling.ts & ai-agent.ts (ReAct 15 Tools + Adaptive CoT + Sửa bước 2 chiều)"]
         SQL["ai-text-to-sql.ts (LEDGER_VIEW_DDL + Self-Healing SQL)"]
         SHOP["shopping-decision.ts (3 Tiers + Sale Ảo + Ma trận 0-100 + Wishlist)"]
         RAG["ai-rag.ts (Gemini Embedding 768d + Lexical RRF + Vector -> SQL + 5 Docs VN)"]
@@ -135,26 +135,28 @@ Toàn bộ trải nghiệm AI hội tụ tại `/ai` (mặt tiền chính cho ng
    - **Dual-Path Voice (`vi-VN`) ([VoiceInputButton.tsx](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/components/VoiceInputButton.tsx>), [voice.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/services/voice.ts>), [ai-voice.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/ai-voice.ts>)):** Lớp 1 dùng `Web Speech API` (`vi-VN`, độ trễ thấp trên Chrome/Edge); Lớp 2 fallback bằng `MediaRecorder` (`≤ 20s`) gửi `POST /v2/ai/transcribe` (Gemini Multimodal Audio + chuẩn hóa cách đọc tiền tiếng Việt `"hai triệu rưỡi"` → `2.500.000 đ`).
 2. **Guardrails, ReAct 13 Tools & Adaptive Claude-style CoT ([ai-guardrails.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/ai-guardrails.ts>), [ai-function-calling.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/ai-function-calling.ts>)):**
    - `sanitizePiiForLlm()` ẩn danh SĐT, Email, CCCD, STK, khóa bí mật; `checkInputGuardrails()` chặn vượt quyền workspace (`ACCESS_CONTROL_BLOCKED`) và tư vấn đòn bẩy/cam kết lãi (`RISKY_INVESTMENT_BLOCKED`), đồng thời cho phép phân tích 2 chiều (`advisoryMode: 'balanced_market_analysis'`).
-   - **13 Tools trong `REACT_FUNCTION_DECLARATIONS` / `REACT_TOOL_DECLARATIONS`:**
+   - **15 Tools trong `REACT_FUNCTION_DECLARATIONS` / `REACT_TOOL_DECLARATIONS` (M6 đồng bộ 100% ở cả live `runGeminiReActLoop` & fallback):**
      1. `query_personal_ledger_sql` (SQL tham số hóa + `runAdHocSqlWithSelfHealing()` trên `LEDGER_VIEW_DDL`)
      2. `get_portfolio_and_live_market` (danh mục + thị giá PNJ/BTMC/VNDirect)
      3. `search_financial_web` (Gemini Search Grounding có URL trích dẫn thật)
      4. `simulate_plan_aim` (`PMT` & bảng tính 3 Sheet)
-     5. `propose_ledger_action` (`add_transaction`, `update_transaction`, `delete_transaction`, `create_budget`, `delete_budget`, `update_plan_or_goal`, `create_plan_and_aim` — luôn `requiresConfirmation: true`)
-     6. `parse_attached_screenshot` (OCR 3-Pass & tách món `receipt_line_items` ngay trong chat)
-     7. `search_shopping_products` (Tìm & tóm tắt sản phẩm 3 Tier kèm `pros`/`cons` + URL)
-     8. `evaluate_purchase_affordability` (Chấm điểm 0–100 & Ma trận 3 phương án)
-     9. `manage_wishlist` (Thêm/theo dõi giá & Price-Drop Trigger)
-     10. `semantic_search_memory` (Hybrid RAG tìm ý nghĩa tự nhiên + `Vector → SQL`)
+     5. `propose_ledger_action` (`add_transaction`, `update_transaction`, `delete_transaction`, `create_budget`, `delete_budget`, `update_plan_or_goal`, `create_plan_and_aim` — luôn `requiresConfirmation: true`, hỗ trợ `affectedIds` đa giao dịch & ghi `receipt_line_items`)
+     6. `parse_attached_screenshot` (OCR 3-Pass & hiển thị bảng tách món `receipt_line_items` ngay trong `AiToolCallCard`)
+     7. `search_shopping_products` (Tìm & tóm tắt sản phẩm 3 Tier theo danh mục động — điện thoại, laptop, gia dụng, nội thất, tai nghe, xe/bất động sản — kèm `pros`/`cons` + URL)
+     8. `evaluate_purchase_affordability` (Chấm điểm 0–100 & Ma trận 3 phương án + trả về `shoppingDecision`)
+     9. `manage_wishlist` (Thêm/theo dõi giá & Price-Drop Trigger + Wishlist tray kèm xóa `DELETE /v2/commerce/wishlist/:id`)
+     10. `semantic_search_memory` (Hybrid RAG tìm ý nghĩa tự nhiên + `Vector → SQL` + `ragEvidence`)
      11. `search_knowledge_base` (Tra cứu 5 tài liệu tri thức VN chuẩn xác)
-     12. `forecast_financial_radar` (Radar 7 mô hình dự báo + Monte Carlo)
-     13. `prepare_bill_or_checkout` (Phát hành One-Time Payment Intent + VietQR + Passkey Policy)
+     12. `forecast_financial_radar` (Radar 7 mô hình dự báo + Monte Carlo + `forecastRadar`, dùng lịch sử giá thực >= 2 điểm thay vì bịa lịch sử giả)
+     13. `prepare_bill_or_checkout` (Phát hành One-Time Payment Intent + VietQR + Passkey Policy + parse hạn mức tự nhiên & `paymentIntent`)
+     14. `manage_debts_shared_funds` (Ghi nhận / liệt kê / tất toán công nợ phải thu, phải trả & quỹ chung `fw_commerce.debts_and_shared_funds`)
+     15. `manage_automation_rules` (Thiết lập & kiểm tra quy tắc tự động hóa `fw_commerce.automation_rules` gắn Ví Ủy Quyền AI)
    - **12 chế độ phản hồi (`AiAgentResponse['mode']`):** `guardrail_blocked`, `text_to_sql`, `goal_planning`, `shopping_decision`, `rag_memory`, `rag_knowledge`, `forecast_radar`, `payment_intent`, `tool_proposal`, `web_search`, `react_agent`, `qa_general`.
-   - **Interactive CoT 2 chiều (`AiReasoningStepsAccordion`):** Cho phép bấm `Chỉnh bước này` hoặc nhắn follow-up (bao gồm sửa tiêu chí tìm kiếm ở **bước 3 mua sắm**, VD *"Chỉ tìm dưới 3 triệu"*) để giữ các bước trước và tính lại từ `recomputedFromStep`.
-3. **Universal 3-Tier Shopping Copilot, Sale Ảo & Decision Card (Sprint M2 — [shopping-decision.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/shopping-decision.ts>), [shopping-decision.ts (web)](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/shopping-decision.ts>)):**
-   - **3 Purchase Tiers:** `tier1_retail` (`< 5tr`: quần áo, gia dụng, TMĐT), `tier2_lifestyle_travel` (`5–50tr`: thiết bị điện tử, vé máy bay, du lịch), `tier3_major_asset` (`> 50tr`: xe máy, ô tô — tính kèm giá lăn bánh, chi phí nuôi xe TCO/tháng và tỷ lệ nợ DTI).
-   - **Phân tích giá & ưu đãi:** `analyzePriceSignal()` so sánh giá hiện tại với `min90d`/`median90d` gán nhãn `great_deal_buy_now` (`Sale xịn — Mua ngay`), `fair_price`, hoặc `overpriced_wait` (`Giá cao / Sale ảo — Nên đợi`); `pickBestPaymentPerk()` chọn thẻ/ví hoàn tiền tốt nhất.
-   - **Điểm an toàn tất định (`simulatePurchaseDecision()`):** Tổng **0–100 điểm** từ 4 thành phần *(Safe-to-Spend & Quỹ dự phòng 35đ + Ngân sách danh mục 25đ + Gánh nặng trả góp/DTI 20đ + Độ trễ Goal 20đ)* và ma trận 3 phương án *(Trả thẳng / Trả góp 0% / Tiết kiệm đợi)* cùng `AiShoppingDecisionCard` cho phép kéo slider số tháng trả góp & lưu `GET/POST /v2/commerce/wishlist` tức thì ở client (`< 5ms`).
+   - **Unified Chat Path & Interactive CoT 2 chiều (`AiReasoningStepsAccordion`):** Hợp nhất luồng gửi `/ai` và Mascot qua 1 lượt gọi `/v2/ai/agent` duy nhất (chỉ giữ hook `chat.send` ở chế độ kiểm thử tự động `synthetic_mock`), cho phép bấm `Chỉnh bước này` hoặc nhắn follow-up (bao gồm sửa tiêu chí tìm kiếm ở **bước 3 mua sắm**) để giữ các bước trước và tính lại từ `recomputedFromStep`.
+3. **Universal 3-Tier Shopping Copilot, Sale Ảo & Decision Card (Sprint M2 + M6 Dynamic Catalog — [shopping-decision.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/shopping-decision.ts>), [shopping-decision.ts (web)](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/shopping-decision.ts>)):**
+   - **3 Purchase Tiers:** `tier1_retail` (`< 5tr`: quần áo, gia dụng, TMĐT), `tier2_lifestyle_travel` (`5–50tr`: thiết bị điện tử, vé máy bay, du lịch), `tier3_major_asset` (`> 50tr`: xe máy, ô tô — tính kèm giá lăn bánh, chi phí nuôi xe TCO/tháng và tỷ lệ nợ DTI); danh mục tham chiếu mở rộng nhận diện chính xác truy vấn (iPhone/Samsung, laptop/MacBook, tủ lạnh/máy giặt/nồi chiên, ghế/bàn ergonomic, tai nghe, xe/căn hộ).
+   - **Phân tích giá & ưu đãi:** `analyzePriceSignal()` so sánh giá hiện tại với `min90d`/`median90d` (chỉ gắn `great_deal_buy_now` / `overpriced_wait` khi có đủ dữ liệu 90 ngày, hoặc `fair_price` trung tính khi mới thu thập `< 2` điểm); `pickBestPaymentPerk()` chọn thẻ/ví hoàn tiền tốt nhất.
+   - **Điểm an toàn tất định (`simulatePurchaseDecision()`):** Tổng **0–100 điểm** từ 4 thành phần *(Safe-to-Spend & Quỹ dự phòng 35đ + Ngân sách danh mục 25đ + Gánh nặng trả góp/DTI 20đ + Độ trễ Goal 20đ)* và ma trận 3 phương án *(Trả thẳng / Trả góp 0% / Tiết kiệm đợi)* cùng `AiShoppingDecisionCard` cho phép kéo slider số tháng trả góp, bấm **Tạo lệnh thanh toán VietQR** trực tiếp và quản lý **Wishlist tray** (`GET/POST/DELETE /v2/commerce/wishlist`) tức thì ở client (`< 5ms`).
 4. **3-Way Hybrid RAG (`Vector → SQL`) & 5 Tài liệu Tri thức Chuẩn VN (Sprint M3 — [ai-rag.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/ai-rag.ts>), [ai-rag.ts (web)](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/ai-rag.ts>)):**
    - **Dual-Mode Embedding:** Gọi Gemini `gemini-embedding-001` (768d) khi online và tự chuyển sang Vietnamese Concept Bank + Syllable N-gram + TF-IDF (cùng bộ `LEXICAL_STOP_WORDS` lọc boilerplate tránh khớp nhầm nhãn) khi offline.
    - **Nguyên tắc `Vector tìm ID — SQL tính tổng`:** `indexWorkspaceMemory()` ẩn danh 100% PII trước khi tạo chunk từ `events`, `receipt_line_items`, `shopping_watchlist`, `goals`; `hybridRetrieveMemory()` kết hợp Vector Cosine + Lexical qua **RRF** rồi khử trùng parent-child để SQL tổng hợp tổng chi từng món đạt **sai số = 0 ₫**.
@@ -182,10 +184,17 @@ Triển khai trong [agent-wallet.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%
 ### 3.5. Module 5 — Trung tâm Quản trị Dữ liệu 4 Trụ cột (`/privacy-center` — `M5`)
 
 Triển khai trong [data-governance.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-backend/src/runtime/data-governance.ts>), [data-governance.ts (web)](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/domain/data-governance.ts>) & [PrivacyCenter.tsx](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/PrivacyCenter.tsx>):
-1. **Trụ cột 1 — Bảo mật & Quyền riêng tư (Nghị định 13/2023/NĐ-CP):** Trạng thái mã hóa `TLS 1.3 + AES-256-GCM` (`FW_DATA_ENCRYPTION_KEY`), thống kê PII đã ẩn danh, quản lý 4 mục đích đồng ý dữ liệu (`POST /v2/privacy/consents`), **Xuất dữ liệu (`GET /v2/privacy/export`)** định dạng JSON/CSV và **Quyền được lãng quên (`POST /v2/privacy/forget`)** xóa vĩnh viễn bộ nhớ AI/nhạy cảm có bước gõ cụm từ xác nhận.
+1. **Trụ cột 1 — Bảo mật & Quyền riêng tư (Nghị định 13/2023/NĐ-CP):** Trạng thái mã hóa trung thực qua `securityAndPrivacy.encryption` (`algorithm: 'AES-256-GCM'`, `fieldLevelActive` chỉ bật khi cấu hình `FW_DATA_ENCRYPTION_KEY`, `rlsActive`, `piiMaskingActive`; mã hóa/giải mã trường `ai_audit_trail.summary` bằng `encryptSensitiveField`/`decryptSensitiveField`), thống kê PII đã ẩn danh, quản lý 4 phạm vi đồng ý (`transaction_analysis`, `ocr_receipts`, `semantic_memory_rag`, `price_watch_alerts`) + 4 công tắc nguồn (`source_sms`, `source_email`, `source_ocr`, `source_webhook`), **Xuất dữ liệu (`GET /v2/privacy/export`)** định dạng JSON/CSV và **Quyền được lãng quên (`POST /v2/privacy/forget`)**.
 2. **Trụ cột 2 — Nguồn gốc Dữ liệu (`Data Lineage`) & Lịch sử Hoàn tác (`Audit Undo`):** Thống kê độ tin cậy nguồn (`bank_sync`, `ocr_receipt`, `manual_entry`, `ai_assisted`), xem `ai_audit_trail` (che bằng `PrivateText` khi Privacy Mask bật) và bấm **Hoàn tác 1 chạm (`POST /v2/ai/hygiene-undo`)**.
-3. **Trụ cột 3 — Chất lượng Dữ liệu (`Data Quality Score 0–100`):** 5 chỉ số sức khỏe sổ cái (thiếu danh mục, merchant chưa chuẩn hóa, trùng lặp, bất thường giá trị, độ phủ dòng món) + nút chạy **AI Dọn sạch 1 chạm** + quản lý `merchant_aliases`.
-4. **Trụ cột 4 — Quyền Kiểm soát của Người dùng (`Open Banking Control`):** Chọn **3 mức quyền AI có thời hạn (`POST /v2/privacy/ai-permission`)**: `Chỉ đọc (read_only)` / `Đồng hành (co_pilot)` / `Ví Ủy Quyền (auto_envelope)` kèm công tắc thu hồi từng kết nối Open Banking / SePay Webhook / Ví Ủy Quyền Kill-Switch.
+3. **Trụ cột 3 — Chất lượng Dữ liệu (`Data Quality Score 0–100`):** 5 chỉ số sức khỏe sổ cái + nút chạy **AI Dọn sạch 1 chạm** + quản lý `merchant_aliases` kèm móc nối **Tự học 1 chạm (`Nhớ quy tắc AI`)** ngay trên [Details.tsx](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/Details.tsx>) và [ActionForm.tsx](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/components/ActionForm.tsx>).
+4. **Trụ cột 4 — Quyền Kiểm soát của Người dùng (`Open Banking Control`):** Chọn **3 mức quyền AI có thời hạn (`POST /v2/privacy/ai-permission`)**, công tắc nguồn đồng bộ trực tiếp `source_*` consents với backend (kiểm tra `hasConsentPurpose('source_webhook')` ngay tại `processBankWebhook`) & Ví Ủy Quyền Kill-Switch.
+
+### 3.6. Hardening Toàn vẹn PostgreSQL JSONB, Savepoint & Deploy Gateway (`M6`)
+
+- **`safeSubquery()` (`uow.ts`):** Mọi truy vấn phụ tùy chọn trong `agent-wallet.ts`, `ai-briefing.ts`, `ai-forecasting.ts`, `ai-rag.ts`, `data-governance.ts` và `ai-function-calling.ts` chạy qua `SAVEPOINT` / `RELEASE SAVEPOINT` / `ROLLBACK TO SAVEPOINT` để lỗi bảng phụ không đầu độc PostgreSQL transaction (`25P02`).
+- **JSONB Money & Facts Closure:** `unwrapMoneyVnd()` đọc chuẩn cấu trúc JSONB `{ value, currency }` của PostgreSQL trên `Goal.target`, `contributionSchedule.amount`, `Budget.reserve`, `Budget.categories[].amount`, `adjustment.signed` và `factsPayload.allocations`; `writeDoubleEntryBillLedgerEvent()` đồng bộ tăng `fw_finance.accounts.version` + `fw_finance.history` + `fw_finance.workspaces.version` để kích hoạt trigger `capture_business_version()` vào `fw_business.facts`.
+- **`LEDGER_VIEW_DDL` (`ai-text-to-sql.ts`):** `account_balances` dùng `LEFT JOIN fw_finance.entry_groups` + `FILTER (WHERE g.sealed = true)`, `monthly_budgets` tách an toàn `(payload->'reserve'->>'value')`, và bổ sung `plan_items` CTE (cho phép trong `validateSafeLedgerSql`).
+- **Cloudflare Gateway CORS & Backend Sandbox 1 chạm:** `worker-gateway.ts` và `app.ts` mở rộng `Access-Control-Allow-Methods` (`DELETE`) + `Access-Control-Allow-Headers` (`Authorization, X-FW-Workspace, X-Webhook-Signature, X-SePay-Signature, X-Casso-Signature`); `config.ts` nối `FW_CORS_ORIGIN` trong production; `POST /v2/demo/sandbox` (khi `FW_ENABLE_DEMO_SANDBOX=1` hoặc local) cho phép Ban Giám khảo trải nghiệm Backend Sandbox 1 chạm ngay tại [Auth.tsx](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/finweave-web/src/features/Auth.tsx>).
 
 ---
 
@@ -203,34 +212,34 @@ Triển khai trong [data-governance.ts](<file:///c:/Users/Lenovo/Downloads/K%C3%
 | **`M3` (Forecasting Radar) → `M4` (Wallet & Webhook) → `M1`** | Hóa đơn lặp & tăng phí ẩn từ `ai-forecasting.ts` kích hoạt `prepare_bill_or_checkout` → VietQR `FW-BILL-xxxx` + Passkey → `bank-webhook` đối soát ghi bút toán `M1` & link `PlanItem` |
 | **`M5` (`/privacy-center`) → Toàn hệ thống `M1`–`M4`** | AI Permission Tier giới hạn quyền Agent `M3`/`M4`; `hygiene-apply`/`undo` cập nhật `M1`; Kill-Switch khóa `M4`; `forget` xóa chỉ mục `M3` |
 
-### 4.2. Danh mục 19 Endpoint Mở rộng trên `finweave-backend` (Nhánh M0–M5)
+### 4.2. Danh mục 21 Endpoint Mở rộng trên `finweave-backend` (Nhánh M0–M6)
 
 | Nhóm API | Method & Đường dẫn | Chức năng chính |
 | :--- | :--- | :--- |
 | **Hygiene & Merchant (M0)** | `POST /v2/ai/hygiene-scan` · `/v2/ai/hygiene-apply` · `/v2/ai/hygiene-undo` · `/v2/ai/merchant-learn` | Quét chất lượng sổ cái, áp dụng dọn sạch kèm Audit Log, hoàn tác 1 chạm và lưu quy tắc sửa merchant |
-| **Briefing & Voice (M1)** | `GET /v2/ai/briefing` · `POST /v2/ai/transcribe` | Tổng hợp HUD `Safe-to-Spend`/Weekly Recap/Price-Creep; chép lời âm thanh `vi-VN` qua Gemini Audio |
-| **Shopping & Wishlist (M2)** | `GET /v2/commerce/wishlist` · `POST /v2/commerce/wishlist` | Quản lý danh sách canh giá 3 Tier, lịch sử giá 90 ngày và ngưỡng Price-Drop Trigger |
+| **Briefing, Voice & Sandbox (M1/M6)** | `GET /v2/ai/briefing` · `POST /v2/ai/transcribe` · `POST /v2/demo/sandbox` | Tổng hợp HUD `Safe-to-Spend`/Weekly Recap/Price-Creep; chép lời âm thanh `vi-VN`; cấp Workspace Sandbox 1 chạm (`FW_ENABLE_DEMO_SANDBOX=1`) |
+| **Shopping & Wishlist (M2/M6)** | `GET /v2/commerce/wishlist` · `POST /v2/commerce/wishlist` · `DELETE /v2/commerce/wishlist/:id` | Quản lý danh sách canh giá 3 Tier, lịch sử giá thực, xóa wishlist & ngưỡng Price-Drop Trigger |
 | **Hybrid RAG (M3)** | `POST /v2/ai/rag/sync` · `POST /v2/ai/rag/search` | Đồng bộ `memory_chunks` ẩn PII + tra cứu ngữ nghĩa `Vector → SQL` & tri thức VN |
 | **Agent Wallet & Webhook (M4)** | `GET/POST /v2/commerce/agent-wallet` · `POST /v2/commerce/payment-intents` · `/payment-intents/settle` · `/bank-webhook` | Cấu hình 5 lớp Ví Ủy Quyền, phát hành One-Time Intent + VietQR, chốt Sandbox Passkey & nhận SePay/Casso webhook |
 | **Data Governance (M5)** | `GET /v2/privacy/overview` · `POST /v2/privacy/consents` · `POST /v2/privacy/ai-permission` · `GET /v2/privacy/export` · `POST /v2/privacy/forget` | Tổng quan 4 trụ cột, Consent Nghị định 13, phân quyền AI 3 mức có hạn, xuất JSON/CSV & xóa dữ liệu cá nhân |
 
 ---
 
-## 5. Đối chiếu 10 Điểm Đứt Gãy Baseline & Kết quả Kiểm chứng Thực tế (`GATE 0–5` & `GATE M0–M5`)
+## 5. Đối chiếu 10 Điểm Đứt Gãy Baseline & Kết quả Kiểm chứng Thực tế (`GATE 0–5` & `GATE M0–M6`)
 
 ### 5.1. 10 Điểm Đứt Gãy Baseline (Phase 0–5) Đều Đã Được Khép Kín
-1. Hợp nhất Timeline AI (`#1`) · 2. Balanced Market Analysis & Search Grounding (`#2`) · 3. Hội thoại nối tiếp + ReAct đa tool (`#3`, nay nâng cấp lên **13 tools**) · 4. CoT hiển thị & chỉnh bước 2 chiều (`#4`, nay hỗ trợ lọc bước 3 Shopping) · 5. Auto-Match `Event ↔ PlanItem` (`#5`) · 6. Live-Sync `PlanAimSheet` + đẩy sang Budget (`#6`) · 7. Dọn gọn UX trên `/ai` (`#7`, nay thêm Live HUD & Voice) · 8. Cảnh báo trùng ngược `UC-06 ↔ OCR` (`#8`) · 9. `#Tag` Breakdown trên `Home`/`MonthlyBudget` (`#9`) · 10. OCR đa dòng trong Timeline chat (`#10`, nay tách `receipt_line_items` đa danh mục).
+1. Hợp nhất Timeline AI (`#1`) · 2. Balanced Market Analysis & Search Grounding (`#2`) · 3. Hội thoại nối tiếp + ReAct đa tool (`#3`, nay nâng cấp lên **15 tools**) · 4. CoT hiển thị & chỉnh bước 2 chiều (`#4`, nay hỗ trợ lọc bước 3 Shopping) · 5. Auto-Match `Event ↔ PlanItem` (`#5`) · 6. Live-Sync `PlanAimSheet` + đẩy sang Budget (`#6`) · 7. Dọn gọn UX trên `/ai` (`#7`, nay thêm Live HUD & Voice) · 8. Cảnh báo trùng ngược `UC-06 ↔ OCR` (`#8`) · 9. `#Tag` Breakdown trên `Home`/`MonthlyBudget` (`#9`) · 10. OCR đa dòng trong Timeline chat (`#10`, nay tách `receipt_line_items` đa danh mục).
 
-### 5.2. Kết quả Kiểm chứng Tự động Sau Sprint M5 (Verified Post-M5)
+### 5.2. Kết quả Kiểm chứng Tự động Sau Sprint M6 (Verified Post-M6)
 - **Backend (`finweave-backend`):**
   - `tsc --noEmit` → **PASS**
-  - `node scripts/verify-pins.ts` → **PASS** (`STATIC_ARTIFACT_PINS_ONLY` — bảo toàn nguyên vẹn mọi contract pin đóng băng)
-  - `node --test` trên toàn bộ **18 suite kiểm thử** (`ai-suite`, `assistant-answer`, `conversation-model`, `market-data`, `ocr-samples` 9/9 ảnh thật, `security-remediation`, `data-hygiene`, `ai-briefing`, `shopping-decision`, `ai-rag`, `ai-forecasting`, `agent-wallet`, `data-governance`, `exact`, `posting`, `business-oracle`, `screenshots`, `draft-edit`) → **137/137 tests PASS**.
+  - `node --experimental-strip-types scripts/verify-pins.ts` → **PASS** (`STATIC_ARTIFACT_PINS_ONLY` — bảo toàn nguyên vẹn mọi contract pin đóng băng)
+  - `node --experimental-strip-types --test tests/*.test.ts` (gồm cả bộ hardening M6 `m6-hardening.test.ts` và toàn bộ các suite hiện có) → **190/190 tests PASS**.
 - **Frontend & E2E (`finweave-web`):**
   - `tsc --noEmit` → **PASS**
-  - Vitest (`vitest run --maxWorkers=1 --pool=threads`) → **36/36 files, 211/211 tests PASS**
+  - Vitest (`vitest run --maxWorkers=1 --pool=threads`, gồm `m6-hardening.unit.test.ts`) → **37/37 files, 215/215 tests PASS**
   - Production build (`be19-check.cjs build` cho web + admin và `be19-check.cjs mockbuild`) → **PASS**
-  - Playwright E2E (`playwright.be19-mock.config.ts`: `m5-privacy-center`, `m4-automation-radar`, `m3-hybrid-rag`, `m2-shopping-copilot`, `m1-ai-workspace`, `interactive-cot`, `assistant-ux`) → **8/8 specs PASS** (gồm mobile `390x844` và Privacy Mask `•••• ₫` / `•••••• ₫`).
+  - Playwright E2E (`playwright.be19-mock.config.ts` cho 10 specs trọng tâm: `assistant-ux`, `auth`, `interactive-cot`, `m1-ai-workspace`, `m2-shopping-copilot`, `m3-hybrid-rag`, `m4-automation-radar`, `m5-privacy-center`, `ocr-chat-gate4`, `plan-aim`) → **21/21 tests PASS** (gồm mobile `390x844` và Privacy Mask `•••• ₫` / `•••••• ₫`).
 - **Giới hạn vận hành & bước nghiệm thu còn lại:**
   1. Các tính năng gọi mạng trực tiếp (`Search Grounding`, `Gemini Vision` fallback, `gemini-embedding-001`, `/v2/ai/transcribe`) yêu cầu `GEMINI_API_KEY`; khi offline/thiếu key hệ thống chuyển mượt sang fallback tất định (`N-gram`/`TF-IDF`/Sổ cái nội bộ), tuyệt đối không bịa số hay URL.
   2. Bộ test tích hợp PostgreSQL trực tiếp (`test:integration`) và `pgvector` cần máy chủ PostgreSQL 16 đang chạy; **Live Cloud URL Smoke Test** trên Cloudflare Pages + Neon Cloud đang chờ triển khai môi trường thật theo hướng dẫn [HUONG-DAN-DEPLOY-0-DONG.md](<file:///c:/Users/Lenovo/Downloads/K%C3%AC%201%20n%C4%83m%203/Information%20Systems%20Modeling%20and%20Design/finweave/docs/HUONG-DAN-DEPLOY-0-DONG.md>).

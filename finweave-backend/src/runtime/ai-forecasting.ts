@@ -1,7 +1,7 @@
-import { computeProactiveBriefing, type PriceCreepAlert, type UpcomingBillItem } from './ai-briefing.ts';
+import { computeProactiveBriefing, unwrapMoneyVnd, type BriefingProfileOptions, type PriceCreepAlert, type UpcomingBillItem } from './ai-briefing.ts';
 import { analyzePriceSignal, type PriceSignalVerdict } from './shopping-decision.ts';
 import type { ReceiptLineItemInput } from './ai-rag.ts';
-import type { Tx } from './uow.ts';
+import { safeSubquery, type Tx } from './uow.ts';
 
 export interface CashflowProjectionPoint {
   label: string;
@@ -160,7 +160,28 @@ export async function computeFinancialForecastRadar(
   } = {},
 ): Promise<FinancialForecastRadar> {
   const clockIso = options.clockIso || factsPayload?.clock || new Date().toISOString();
-  const briefing = computeProactiveBriefing(factsPayload, clockIso);
+  let profileOpts: BriefingProfileOptions | undefined;
+  if (options.tx && options.workspaceId) {
+    profileOpts = await safeSubquery(
+      options.tx,
+      'forecast_profile',
+      async () => {
+        const pr = await options.tx!.one(
+          `SELECT payday_of_month, default_statement_day, emergency_months_target
+           FROM fw_commerce.user_finance_profile WHERE workspace_id = $1`,
+          [options.workspaceId!],
+        );
+        if (!pr) return undefined;
+        return {
+          paydayOfMonth: pr.payday_of_month ? Number(pr.payday_of_month) : null,
+          defaultStatementDay: pr.default_statement_day ? Number(pr.default_statement_day) : null,
+          emergencyMonthsTarget: pr.emergency_months_target ? Number(pr.emergency_months_target) : 3,
+        };
+      },
+      undefined,
+    );
+  }
+  const briefing = computeProactiveBriefing(factsPayload, clockIso, profileOpts);
   const asOfDate = briefing.asOfDate;
 
   // 1 & 2. Cashflow Forecast (6-point fan chart) + Runway
@@ -191,34 +212,37 @@ export async function computeFinancialForecastRadar(
   const runwayRisk: 'safe' | 'watch' | 'critical' =
     briefing.runwayDays <= 21 ? 'critical' : briefing.runwayDays <= 45 ? 'watch' : 'safe';
 
-  // 4. Repurchase Cycle from receipt_line_items
+  // 4. Repurchase Cycle from receipt_line_items (wrapped in SAVEPOINT)
   let lineItems: ReceiptLineItemInput[] = [...(options.receiptLineItems ?? [])];
   if (!lineItems.length && options.tx && options.workspaceId) {
-    try {
-      const rows = await options.tx.query<{
-        id: string;
-        event_id: string;
-        item_name: string;
-        category: string;
-        line_total_vnd: string | number;
-      }>(
-        `SELECT id, event_id, item_name, category, line_total_vnd
-         FROM fw_commerce.receipt_line_items
-         WHERE workspace_id = $1
-         ORDER BY created_at DESC
-         LIMIT 200`,
-        [options.workspaceId],
-      );
-      lineItems = rows.rows.map((r) => ({
-        id: r.id,
-        eventId: r.event_id,
-        itemName: r.item_name,
-        category: r.category,
-        lineTotalVnd: Number(r.line_total_vnd ?? 0),
-      }));
-    } catch {
-      // Optional in standalone unit tests
-    }
+    lineItems = await safeSubquery(
+      options.tx,
+      'forecast_line_items',
+      async () => {
+        const rows = await options.tx!.query<{
+          id: string;
+          event_id: string;
+          item_name: string;
+          category: string;
+          line_total_vnd: string | number;
+        }>(
+          `SELECT id, event_id, item_name, category, line_total_vnd
+           FROM fw_commerce.receipt_line_items
+           WHERE workspace_id = $1
+           ORDER BY created_at DESC
+           LIMIT 200`,
+          [options.workspaceId!],
+        );
+        return rows.rows.map((r) => ({
+          id: r.id,
+          eventId: r.event_id,
+          itemName: r.item_name,
+          category: r.category,
+          lineTotalVnd: Number(r.line_total_vnd ?? 0),
+        }));
+      },
+      [],
+    );
   }
 
   const eventDates = new Map<string, string>();
@@ -305,32 +329,52 @@ export async function computeFinancialForecastRadar(
   }
   seasonalAlerts.sort((a, b) => a.daysUntil - b.daysUntil);
 
-  // 6. Wishlist Price Drop & Sale-Ao Signals
+  // 6. Wishlist Price Drop & Sale-Ao Signals (real history from fw_commerce.wishlist_price_history)
   let watchlist: ForecastWatchlistInput[] = [...(options.watchlistItems ?? [])];
   if (!watchlist.length && options.tx && options.workspaceId) {
-    try {
-      const rows = await options.tx.query<{
-        id: string;
-        title: string;
-        current_price_vnd: string | number;
-        target_price_vnd: string | number | null;
-      }>(
-        `SELECT id, title, current_price_vnd, target_price_vnd
-         FROM fw_commerce.shopping_watchlist
-         WHERE workspace_id = $1 AND status = 'watching'
-         ORDER BY updated_at DESC
-         LIMIT 10`,
-        [options.workspaceId],
-      );
-      watchlist = rows.rows.map((r) => ({
-        id: r.id,
-        title: r.title,
-        currentPriceVnd: Number(r.current_price_vnd ?? 0),
-        targetPriceVnd: r.target_price_vnd ? Number(r.target_price_vnd) : null,
-      }));
-    } catch {
-      // Optional
-    }
+    watchlist = await safeSubquery(
+      options.tx,
+      'forecast_wishlist',
+      async () => {
+        const rows = await options.tx!.query<{
+          id: string;
+          title: string;
+          current_price_vnd: string | number;
+          target_price_vnd: string | number | null;
+        }>(
+          `SELECT id, title, current_price_vnd, target_price_vnd
+           FROM fw_commerce.shopping_watchlist
+           WHERE workspace_id = $1 AND status = 'watching'
+           ORDER BY updated_at DESC
+           LIMIT 10`,
+          [options.workspaceId!],
+        );
+        const ids = rows.rows.map((r) => r.id);
+        const histMap = new Map<string, number[]>();
+        if (ids.length > 0) {
+          const histRows = await options.tx!.query<{ watchlist_id: string; observed_price_vnd: string | number }>(
+            `SELECT watchlist_id, observed_price_vnd
+             FROM fw_commerce.wishlist_price_history
+             WHERE workspace_id = $1 AND watchlist_id = ANY($2::text[])
+             ORDER BY observed_at ASC`,
+            [options.workspaceId!, ids],
+          );
+          for (const hr of histRows.rows) {
+            const list = histMap.get(hr.watchlist_id) ?? [];
+            list.push(Number(hr.observed_price_vnd ?? 0));
+            histMap.set(hr.watchlist_id, list);
+          }
+        }
+        return rows.rows.map((r) => ({
+          id: r.id,
+          title: r.title,
+          currentPriceVnd: Number(r.current_price_vnd ?? 0),
+          targetPriceVnd: r.target_price_vnd ? Number(r.target_price_vnd) : null,
+          priceHistory90d: histMap.get(r.id),
+        }));
+      },
+      [],
+    );
   }
   if (!watchlist.length) {
     watchlist = [
@@ -349,16 +393,19 @@ export async function computeFinancialForecastRadar(
     ];
   }
   const wishlistSignals: WishlistForecastSignal[] = watchlist.map((w) => {
-    const history =
-      w.priceHistory90d && w.priceHistory90d.length >= 2
-        ? w.priceHistory90d
-        : [
-            Math.round(w.currentPriceVnd * 1.1),
-            Math.round(w.currentPriceVnd * 1.08),
-            Math.round(w.currentPriceVnd * 1.05),
-            w.currentPriceVnd,
-          ];
-    const sig = analyzePriceSignal(w.currentPriceVnd, history);
+    const hasHistory = Boolean(w.priceHistory90d && w.priceHistory90d.length >= 2);
+    if (!hasHistory) {
+      return {
+        title: w.title,
+        currentPriceVnd: w.currentPriceVnd,
+        targetPriceVnd: w.targetPriceVnd ?? null,
+        verdict: 'fair_price',
+        label: 'Mới lưu — đang thu thập lịch sử giá',
+        deltaVsMedianPct: 0,
+        priceDropTriggerReady: Boolean(w.targetPriceVnd && w.currentPriceVnd <= w.targetPriceVnd),
+      };
+    }
+    const sig = analyzePriceSignal(w.currentPriceVnd, w.priceHistory90d!);
     return {
       title: w.title,
       currentPriceVnd: w.currentPriceVnd,
@@ -370,22 +417,34 @@ export async function computeFinancialForecastRadar(
     };
   });
 
-  // 7. Goal Completion Forecast
+  // 7. Goal Completion Forecast (supports PostgreSQL Money JSONB + top-level facts.allocations)
+  const topAllocations: any[] = Array.isArray(factsPayload?.allocations) ? factsPayload.allocations : [];
   const goalForecasts: GoalCompletionForecast[] = [];
   for (const rawG of factsPayload?.goals ?? []) {
     const g = rawG.payload ?? rawG;
     if (g.status && g.status !== 'active') continue;
-    const targetVnd = Math.max(0, Number(g.target ?? 0));
+    const targetVnd = Math.max(0, unwrapMoneyVnd(g.target));
     if (!targetVnd) continue;
-    const allocatedVnd = (g.allocations ?? []).reduce((s: number, a: any) => s + Number(a?.amount ?? 0), 0);
-    const monthlyContributionVnd = Math.max(0, Number(g.contributionSchedule?.amount ?? 0));
+    const goalId = String(rawG.id ?? 'goal');
+    const goalAllocs = topAllocations.filter((a) => {
+      const ap = a?.payload ?? a;
+      return Boolean(ap && ap.active !== false && String(ap.goal_id ?? ap.goalId ?? '') === goalId);
+    });
+    const allocatedVnd =
+      goalAllocs.length > 0
+        ? goalAllocs.reduce((s: number, a: any) => {
+            const ap = a?.payload ?? a;
+            return s + unwrapMoneyVnd(ap?.amount);
+          }, 0)
+        : (g.allocations ?? []).reduce((s: number, a: any) => s + unwrapMoneyVnd(a?.amount), 0);
+    const monthlyContributionVnd = Math.max(0, unwrapMoneyVnd(g.contributionSchedule?.amount));
     const remaining = Math.max(0, targetVnd - allocatedVnd);
     const estimatedMonthsToGoal = monthlyContributionVnd > 0 ? Math.ceil(remaining / monthlyContributionVnd) : 999;
     const projectedCompletionDate = addMonthsIso(asOfDate, Math.min(360, estimatedMonthsToGoal));
     const dueDate = String(g.due ?? projectedCompletionDate).slice(0, 10);
     const delayDays = diffDaysIso(dueDate, projectedCompletionDate);
     goalForecasts.push({
-      goalId: String(rawG.id ?? 'goal'),
+      goalId,
       goalName: String(g.name ?? 'Mục tiêu tài chính'),
       targetVnd,
       allocatedVnd,

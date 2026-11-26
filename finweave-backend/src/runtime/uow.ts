@@ -17,6 +17,39 @@ export class Tx {
   async context(subject: string, workspace: string|null) { await this.query("SELECT set_config('fw.subject',$1,true),set_config('fw.workspace',$2,true)",[subject,workspace??'']); }
   async now(): Promise<number> { return Number((await this.one('SELECT extract(epoch FROM clock_timestamp())*1000 AS now'))!.now); }
 }
+
+/**
+ * Runs an optional PostgreSQL sub-query inside a SAVEPOINT so a missing table,
+ * role restriction, or cast failure never leaves the outer unitOfWork in 25P02 aborted state.
+ */
+export async function safeSubquery<T>(
+  tx: Tx,
+  label: string,
+  fn: () => Promise<T>,
+  fallback: T,
+): Promise<T> {
+  const safeLabel = `fw_sp_${String(label || 'sub').replace(/[^a-z0-9_]/gi, '_').slice(0, 40)}`;
+  let spCreated = false;
+  try {
+    await tx.query(`SAVEPOINT ${safeLabel}`);
+    spCreated = true;
+  } catch {
+    spCreated = false;
+  }
+  try {
+    const result = await fn();
+    if (spCreated) {
+      await tx.query(`RELEASE SAVEPOINT ${safeLabel}`).catch(() => undefined);
+    }
+    return result;
+  } catch {
+    if (spCreated) {
+      await tx.query(`ROLLBACK TO SAVEPOINT ${safeLabel}`).catch(() => undefined);
+      await tx.query(`RELEASE SAVEPOINT ${safeLabel}`).catch(() => undefined);
+    }
+    return fallback;
+  }
+}
 export async function unitOfWork<T>(pool: Pool, work: (tx: Tx)=>Promise<T>,repeatableRead=false): Promise<T> {
   for(let attempt=0;;attempt++) {
     const client=await pool.connect(); let committing=false,broken=false;

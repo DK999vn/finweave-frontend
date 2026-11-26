@@ -2,7 +2,8 @@ import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sanitizePiiForLlm } from './ai-guardrails.ts';
-import type { Tx } from './uow.ts';
+import { unwrapMoneyVnd } from './ai-briefing.ts';
+import { safeSubquery, type Tx } from './uow.ts';
 
 export const RAG_EMBEDDING_DIMENSIONS = 768;
 const CONCEPT_OFFSET = 640;
@@ -374,63 +375,69 @@ export async function indexWorkspaceMemory(params: {
 
   if (tx) {
     if (dbLineItems.length === 0) {
-      try {
-        const res = await tx.query<{
-          id: string;
-          event_id: string;
-          item_name: string;
-          normalized_item: string;
-          category: string;
-          line_total_vnd: string | number;
-          created_at: string;
-        }>(
-          `SELECT id, event_id, item_name, normalized_item, category, line_total_vnd, created_at
-           FROM fw_commerce.receipt_line_items
-           WHERE workspace_id = $1
-           ORDER BY created_at DESC
-           LIMIT 300`,
-          [workspaceId],
-        );
-        dbLineItems = res.rows.map((r) => ({
-          id: r.id,
-          eventId: r.event_id,
-          itemName: r.item_name,
-          normalizedItem: r.normalized_item,
-          category: r.category,
-          lineTotalVnd: Number(r.line_total_vnd ?? 0),
-        }));
-      } catch {
-        // Table might not exist in minimal unit-test schema
-      }
+      dbLineItems = await safeSubquery(
+        tx,
+        'rag_line_items',
+        async () => {
+          const res = await tx.query<{
+            id: string;
+            event_id: string;
+            item_name: string;
+            normalized_item: string;
+            category: string;
+            line_total_vnd: string | number;
+            created_at: string;
+          }>(
+            `SELECT id, event_id, item_name, normalized_item, category, line_total_vnd, created_at
+             FROM fw_commerce.receipt_line_items
+             WHERE workspace_id = $1
+             ORDER BY created_at DESC
+             LIMIT 300`,
+            [workspaceId],
+          );
+          return res.rows.map((r) => ({
+            id: r.id,
+            eventId: r.event_id,
+            itemName: r.item_name,
+            normalizedItem: r.normalized_item,
+            category: r.category,
+            lineTotalVnd: Number(r.line_total_vnd ?? 0),
+          }));
+        },
+        [],
+      );
     }
     if (dbWatchlist.length === 0) {
-      try {
-        const res = await tx.query<{
-          id: string;
-          title: string;
-          category: string;
-          current_price_vnd: string | number;
-          target_price_vnd: string | number | null;
-          merchant_name: string;
-        }>(
-          `SELECT id, title, category, current_price_vnd, target_price_vnd, merchant_name
-           FROM fw_commerce.shopping_watchlist
-           WHERE workspace_id = $1
-           ORDER BY updated_at DESC
-           LIMIT 100`,
-          [workspaceId],
-        );
-        dbWatchlist = res.rows.map((r) => ({
-          id: r.id,
-          title: r.title,
-          category: r.category,
-          currentPriceVnd: Number(r.current_price_vnd ?? 0),
-          targetPriceVnd: r.target_price_vnd ? Number(r.target_price_vnd) : null,
-          merchantName: r.merchant_name,
-        }));
-      } catch {
-        // Optional table in unit test
-      }
+      dbWatchlist = await safeSubquery(
+        tx,
+        'rag_watchlist',
+        async () => {
+          const res = await tx.query<{
+            id: string;
+            title: string;
+            category: string;
+            current_price_vnd: string | number;
+            target_price_vnd: string | number | null;
+            merchant_name: string;
+          }>(
+            `SELECT id, title, category, current_price_vnd, target_price_vnd, merchant_name
+             FROM fw_commerce.shopping_watchlist
+             WHERE workspace_id = $1
+             ORDER BY updated_at DESC
+             LIMIT 100`,
+            [workspaceId],
+          );
+          return res.rows.map((r) => ({
+            id: r.id,
+            title: r.title,
+            category: r.category,
+            currentPriceVnd: Number(r.current_price_vnd ?? 0),
+            targetPriceVnd: r.target_price_vnd ? Number(r.target_price_vnd) : null,
+            merchantName: r.merchant_name,
+          }));
+        },
+        [],
+      );
     }
   }
 
@@ -546,7 +553,8 @@ export async function indexWorkspaceMemory(params: {
   for (const rawG of factsPayload?.goals ?? []) {
     const gp = rawG.payload ?? rawG;
     if (gp.status && gp.status !== 'active') continue;
-    const rawText = `Mục tiêu tài chính ${String(gp.name ?? '')} · Đích ${Number(gp.target ?? 0)} VND · Hạn ${String(gp.due ?? '')}`;
+    const goalTargetVnd = unwrapMoneyVnd(gp.target);
+    const rawText = `Mục tiêu tài chính ${String(gp.name ?? '')} · Đích ${goalTargetVnd} VND · Hạn ${String(gp.due ?? '')}`;
     await addChunk({
       sourceType: 'goal',
       sourceRefId: String(rawG.id),
@@ -555,7 +563,7 @@ export async function indexWorkspaceMemory(params: {
         label: String(gp.name ?? ''),
         category: 'Mục tiêu',
         date: String(gp.due ?? ''),
-        amountVnd: Number(gp.target ?? 0),
+        amountVnd: goalTargetVnd,
       },
     });
   }
@@ -711,19 +719,20 @@ export async function hybridRetrieveMemory(params: {
     .reduce((sum, h) => sum + h.amountVnd, 0);
 
   if (params.tx && lineItemIds.length > 0) {
-    try {
-      const sqlRes = await params.tx.one(
-        `SELECT COALESCE(SUM(line_total_vnd), 0)::bigint AS total_vnd
-         FROM fw_commerce.receipt_line_items
-         WHERE workspace_id = $1 AND id = ANY($2::text[]) AND order_status <> 'cancelled'`,
-        [params.workspaceId, lineItemIds],
-      );
-      if (sqlRes && sqlRes.total_vnd !== undefined) {
-        sqlLineItemSum = Number(sqlRes.total_vnd);
-      }
-    } catch {
-      // Fallback sum from in-memory receipt_line_items when table absent
-    }
+    sqlLineItemSum = await safeSubquery(
+      params.tx,
+      'rag_vec_to_sql',
+      async () => {
+        const sqlRes = await params.tx!.one(
+          `SELECT COALESCE(SUM(line_total_vnd), 0)::bigint AS total_vnd
+           FROM fw_commerce.receipt_line_items
+           WHERE workspace_id = $1 AND id = ANY($2::text[]) AND order_status <> 'cancelled'`,
+          [params.workspaceId, lineItemIds],
+        );
+        return sqlRes && sqlRes.total_vnd !== undefined ? Number(sqlRes.total_vnd) : sqlLineItemSum;
+      },
+      sqlLineItemSum,
+    );
   }
 
   const eventSum = hits
@@ -873,11 +882,12 @@ export async function searchKnowledgeBase(
 ): Promise<KnowledgeRetrievalHit[]> {
   const chunks = await loadKnowledgeBaseChunks();
   if (options.tx) {
-    try {
-      await syncKnowledgeBaseToDb(options.tx);
-    } catch {
-      // Non-fatal in minimal test schemas
-    }
+    await safeSubquery(
+      options.tx,
+      'rag_kb_sync',
+      async () => syncKnowledgeBaseToDb(options.tx!),
+      0,
+    );
   }
   const qEmb = await embedText(query, { allowRemote: false });
   const qConcepts = detectConcepts(query);

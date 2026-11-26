@@ -512,6 +512,35 @@ export function AiToolCallCard({
         </div>
       )}
 
+      {Array.isArray(args.lineItems) && args.lineItems.length > 0 && (
+        <div className="table-wrap" aria-label="Chi tiết các món trên hóa đơn OCR">
+          <table>
+            <thead>
+              <tr>
+                <th>Món hàng OCR</th>
+                <th>Danh mục</th>
+                <th>Nhu cầu</th>
+                <th>Thành tiền</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(args.lineItems as Array<Record<string, unknown>>).slice(0, 12).map((li, idx) => (
+                <tr key={idx}>
+                  <td>{String(li.itemName ?? li.name ?? 'Món hàng')}</td>
+                  <td>{String(li.category ?? 'Ăn uống')}</td>
+                  <td>
+                    <Badge tone={li.needTier === 'needs' ? 'planned' : 'warning'}>
+                      {li.needTier === 'needs' ? 'Thiết yếu' : li.needTier === 'unexpected' ? 'Phát sinh' : 'Mong muốn'}
+                    </Badge>
+                  </td>
+                  <td>{masked ? '•••••• ₫' : fmtVnd(Number(li.lineTotalVnd ?? li.amountVnd ?? 0))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       {(proposal.name === 'add_transaction' ||
         proposal.name === 'update_transaction' ||
         proposal.name === 'create_budget') &&
@@ -641,12 +670,14 @@ export function AiShoppingDecisionCard({
   masked = false,
   onSaveWishlist,
   onOpenPlanAim,
+  onPrepareCheckout,
 }: {
   response: AiAgentResponse;
   store?: Store | null;
   masked?: boolean;
   onSaveWishlist?: (item: ShoppingProductOption, targetPriceVnd: number) => Promise<void> | void;
   onOpenPlanAim?: (item: ShoppingProductOption) => void;
+  onPrepareCheckout?: (item: ShoppingProductOption) => void;
 }) {
   const payload = response.shoppingDecision;
   const [selectedId, setSelectedId] = useState(payload?.selectedProductId || payload?.products[0]?.id || '');
@@ -889,6 +920,11 @@ export function AiShoppingDecisionCard({
         {onOpenPlanAim && (
           <Button disabled={masked} onClick={() => onOpenPlanAim(selected)}>
             Đưa vào Plan & Aim <ArrowRight size={14} />
+          </Button>
+        )}
+        {onPrepareCheckout && (
+          <Button disabled={masked} onClick={() => onPrepareCheckout(selected)}>
+            Tạo lệnh thanh toán VietQR
           </Button>
         )}
       </div>
