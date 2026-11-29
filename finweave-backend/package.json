@@ -31,6 +31,7 @@
     "test:ops": "node scripts/test-ops.ts",
     "contract:ops": "node scripts/build-ops-contract.ts",
     "verify:ops": "node scripts/verify-ops-evidence.ts",
+    "check:flags": "node scripts/check-feature-flags.ts",
     "contract:be19": "node scripts/build-be19-contract.ts",
     "verify:be19": "node scripts/build-be19-contract.ts --check",
     "test:operations": "node scripts/test-operations.ts",
