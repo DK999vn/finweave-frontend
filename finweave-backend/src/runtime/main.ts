@@ -16,7 +16,9 @@ import { readiness } from './readiness.ts';
 // connection URLs or dependency messages. Supervisor sees only an opaque code.
 process.on('uncaughtException',()=>{console.error('{"safeCode":"PROCESS_CRASH"}');process.exit(1);});
 process.on('unhandledRejection',()=>{console.error('{"safeCode":"PROCESS_FAILURE"}');process.exit(1);});
-const config=await loadConfig(),pool=new Pool({connectionString:config.databaseUrl,max:config.profile==='user'?20:4,connectionTimeoutMillis:5000});
+// Lỗi cấu hình là mã ổn định (VD DATA_ENCRYPTION_KEY_REQUIRED): in đúng mã rồi dừng (78 = EX_CONFIG).
+// Lỗi khác có thể chứa đường dẫn hay giá trị, nên chỉ in mã chung.
+const config=await loadConfig().catch((e:unknown)=>{const message=e instanceof Error?e.message:'';console.error(JSON.stringify({safeCode:/^[A-Z0-9_]{3,64}$/.test(message)?message:'CONFIG_INVALID'}));process.exit(78);}),pool=new Pool({connectionString:config.databaseUrl,max:config.profile==='user'?20:4,connectionTimeoutMillis:5000});
 pool.on('error',()=>console.error('{"safeCode":"DATABASE_CONNECTION_LOST"}'));
 try {await readiness(pool,config);}catch(e){await pool.end();throw e;}
 if(config.mode==='production'&&config.profile==='market')throw Error('SYNTHETIC_MARKET_WORKER_DISABLED: real collector runs in the user service');

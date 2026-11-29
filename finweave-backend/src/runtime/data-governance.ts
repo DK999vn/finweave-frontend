@@ -154,8 +154,10 @@ function resolveAes256Key(keyOverride?: string): Buffer {
   return createHash('sha256').update(raw, 'utf8').digest();
 }
 
-function sealAuditSummary(plaintext: string, workspaceId: string): string {
-  if (!process.env.FW_DATA_ENCRYPTION_KEY?.trim()) return plaintext;
+// P0-03 (G-02): fail closed. Chỉ ngoài production mới được ghi bản rõ khi chưa có khóa;
+// production thiếu khóa thì ném lỗi (loadConfig đã chặn khởi động, đây là lớp thứ hai).
+export function sealAuditSummary(plaintext: string, workspaceId: string): string {
+  if (!process.env.FW_DATA_ENCRYPTION_KEY?.trim() && process.env.FW_MODE !== 'production') return plaintext;
   return encryptSensitiveField(plaintext, workspaceId);
 }
 

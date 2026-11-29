@@ -38,6 +38,8 @@ services:
       FW_SECRET_FILE: /run/secrets/fw_secret.json
       FW_MODEL_MANIFEST: ${FW_MODEL_MANIFEST:-}
       FW_BIND_HOST: 0.0.0.0
+      # Bắt buộc ở production (P0-03): thiếu thì backend dừng với DATA_ENCRYPTION_KEY_REQUIRED
+      FW_DATA_ENCRYPTION_KEY: ${FW_DATA_ENCRYPTION_KEY:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:-FinWeave Security <onboarding@resend.dev>}
       MAIL_PROVIDER: ${MAIL_PROVIDER:-resend}
