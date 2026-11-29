@@ -89,8 +89,15 @@ import {
 import type { NeedTier } from './data-hygiene.ts';
 import { computeProactiveBriefing } from './ai-briefing.ts';
 import { transcribeAudioWithGemini } from './ai-voice.ts';
+import {
+  DEFAULT_OPPORTUNISTIC_SWEEP_INTERVAL_MS,
+  runInternalTick,
+  verifyCronSecret,
+  type InlineWorkerRunners,
+} from './internal-tick.ts';
+import { expireAuthArtifacts } from './retention.ts';
 
-export async function buildApp(config: Config, pool: Pool, mail: MailSink, telemetry: (event: SafeEvent) => void = () => { }, ports: { recognizeScreenshot?: ScreenshotRecognizer; converse?: ConversationModel } = {}) {
+export async function buildApp(config: Config, pool: Pool, mail: MailSink, telemetry: (event: SafeEvent) => void = () => { }, ports: { recognizeScreenshot?: ScreenshotRecognizer; converse?: ConversationModel; inlineWorkers?: InlineWorkerRunners; cronSecret?: string } = {}) {
   if (!['user', 'ops'].includes(config.profile)) throw Error('WORKER_HAS_NO_PUBLIC_HTTP');
   const app = Fastify({ logger: false, bodyLimit: 256 * 1024, trustProxy: false, requestTimeout: 30000 });
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body: string, done) => {
@@ -126,8 +133,9 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     } catch (e) { await businessPool.end(); throw e; }
     app.addHook('onClose', async () => { await businessPool!.end(); });
   }
-  const prices = marketCollector(); let marketTimer: ReturnType<typeof setInterval> | undefined;
-  if (config.mode === 'production' && config.profile === 'user') { app.addHook('onReady', async () => { void prices.refresh(); marketTimer = setInterval(() => { void prices.refresh(); }, 30000); marketTimer.unref(); }); app.addHook('onClose', async () => { if (marketTimer) clearInterval(marketTimer); }); }
+  const prices = marketCollector();
+  let lastSweepAt = Date.now();
+  const sweepIntervalMs = ports.inlineWorkers?.opportunisticSweepIntervalMs ?? DEFAULT_OPPORTUNISTIC_SWEEP_INTERVAL_MS;
   let cachedOpsMeta: { at: number; data: any } | null = null;
   const runtimeStateDir = process.env.FW_SECRET_FILE ? dirname(process.env.FW_SECRET_FILE) : tmpdir();
   const dummy = await hashPassword('Synthetic dummy password only!'), identity = new Identity(config, dummy);
@@ -141,7 +149,25 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     }
     return res.code(204).send();
   });
-  app.get('/health', async () => { try { const r = await pool.query('SELECT * FROM fw_control.read_state()'); return { healthy: !r.rows[0].locked && !r.rows[0].maintenance }; } catch { return { healthy: false }; } });
+  // /health stays DB-free so external 5-minute uptime checks never wake Neon from sleep.
+  app.get('/health', async () => ({ healthy: true, profile: config.profile }));
+  app.get('/ready', async (_req, res) => {
+    try {
+      const r = await pool.query('SELECT * FROM fw_control.read_state()');
+      const ready = Boolean(r.rows[0] && !r.rows[0].locked && !r.rows[0].maintenance);
+      if (!ready) return res.code(503).send({ ready: false, healthy: false, profile: config.profile });
+      return { ready: true, healthy: true, profile: config.profile };
+    } catch {
+      return res.code(503).send({ ready: false, healthy: false, profile: config.profile });
+    }
+  });
+  app.post('/internal/tick', async (req, res) => {
+    const auth = verifyCronSecret(req.headers['x-fw-cron-secret'], ports.cronSecret ?? process.env.CRON_SECRET);
+    if (!auth.ok) {
+      return res.code(auth.status).send({ ok: false, error: auth.code });
+    }
+    return runInternalTick(pool, config.profile as 'user' | 'ops', ports.inlineWorkers);
+  });
   app.get('/metrics', async (_req, res) => {
     let dbHealthy = 0;
     try { const r = await pool.query('SELECT * FROM fw_control.read_state()'); dbHealthy = !r.rows[0].locked && !r.rows[0].maintenance ? 1 : 0; } catch { dbHealthy = 0; }
@@ -1473,6 +1499,19 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       if (result instanceof ApiError) throw result;
       if (result.mail) await mail.send(result.mail); // Send after commit. A retry reuses the encrypted delivery and provider key.
       if (result.cookies) res.header('Set-Cookie', result.cookies);
+      if (config.profile === 'user' && ports.inlineWorkers) {
+        if (op === 'startForecastRun' && ports.inlineWorkers.runForecast) {
+          await ports.inlineWorkers.runForecast().catch(() => false);
+        } else if (['confirmImport', 'ingestNotifications'].includes(op) && ports.inlineWorkers.runIngestion) {
+          await ports.inlineWorkers.runIngestion().catch(() => false);
+        } else if (['startAgentRun', 'answerAgentRun'].includes(op) && ports.inlineWorkers.runAgent) {
+          await ports.inlineWorkers.runAgent().catch(() => false);
+        }
+      }
+      if (Date.now() - lastSweepAt >= sweepIntervalMs) {
+        lastSweepAt = Date.now();
+        await expireAuthArtifacts(pool, config.profile as 'user' | 'ops').catch(() => {});
+      }
       if (['ingestNotifications', 'startForecastRun', 'confirmImport'].includes(op)) res.code(202);
       if (op === 'opsConfirmAction') res.code(202);
       return result.body;
