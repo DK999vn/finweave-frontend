@@ -36,7 +36,9 @@
     "test:operations": "node scripts/test-operations.ts",
     "build:operations": "node scripts/build-operations-release.ts",
     "operations:init": "node scripts/init-operations.ts",
-    "operations": "node scripts/operate.ts"
+    "operations": "node scripts/operate.ts",
+    "migrate:neon": "node scripts/migrate-neon.ts apply",
+    "migrate:neon:rehearsal": "node scripts/migrate-neon.ts rehearsal"
   },
   "dependencies": {
     "@node-rs/argon2": "2.2.2",
