@@ -52,6 +52,9 @@ test('người dùng: cookie cũ bị 401 ở mọi đường sau khi đăng xu�
   const cluster = await startCluster('logout-user-' + Date.now());
   const config = cluster.configs.user;
   const pool = new Pool({ connectionString: config.databaseUrl, max: 4 });
+  // pool.end() trả về trước khi socket đóng hẳn; `pg_ctl stop -m fast` có thể cắt kết nối nhàn rỗi và pg phát
+  // 'error' không ai nghe → uncaughtException lúc dọn dẹp (không phải lỗi test).
+  for (const p of [pool, cluster.admin]) p.on('error', () => {});
   const mails: any[] = [];
   const app = await buildApp(config, pool, { async send(m) { mails.push(m); } });
   const call = client(app, config, true);
@@ -111,6 +114,9 @@ test('Admin: cookie phiên Admin cũ bị 401 sau adminSignOut; đăng xuất l�
   const cluster = await startCluster('logout-admin-' + Date.now());
   const config = cluster.configs.ops;
   const pool = new Pool({ connectionString: config.databaseUrl, max: 3 });
+  // pool.end() trả về trước khi socket đóng hẳn; `pg_ctl stop -m fast` có thể cắt kết nối nhàn rỗi và pg phát
+  // 'error' không ai nghe → uncaughtException lúc dọn dẹp (không phải lỗi test).
+  for (const p of [pool, cluster.admin]) p.on('error', () => {});
   const app = await buildApp(config, pool, { async send() { throw Error('OPS_MAIL_FORBIDDEN'); } });
   const call = client(app, config, false);
   try {
