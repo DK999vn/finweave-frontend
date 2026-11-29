@@ -76,6 +76,7 @@ import {
 } from './agent-wallet.ts';
 import { hasConsentPurpose, isReadOnlyAiPermission } from './data-governance.ts';
 import { classifyNeedTier, normalizeMerchantName } from './data-hygiene.ts';
+import { getPrimaryModel } from './model-manifest.ts';
 
 export type AiToolName =
   | 'add_transaction'
@@ -614,7 +615,7 @@ async function tryGeminiToolOrNarrative(params: {
 } | null> {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) return null;
-  const model = process.env.GEMINI_CHAT_MODEL?.trim() || 'gemini-3.1-flash-lite-preview';
+  const model = getPrimaryModel('chat');
 
   const systemInstruction =
     'Bạn là Trợ lý Tài chính Cá nhân FinWeave bằng tiếng Việt. Hãy phân tích khách quan 2 chiều (lợi thế, rủi ro, bối cảnh vĩ mô và đối chiếu quỹ dự phòng cá nhân) dựa trên dữ liệu đã ẩn danh được cung cấp, kèm ghi chú thông tin chỉ mang tính tham khảo. ' +
@@ -724,7 +725,7 @@ export async function searchShoppingProductsGrounded(
 ): Promise<GroundedProductSeed[] | null> {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) return null;
-  const model = process.env.GEMINI_CHAT_MODEL?.trim() || 'gemini-2.5-flash';
+  const model = getPrimaryModel('chat');
   const budgetLine = budgetCapVnd ? `Ngân sách tối đa khoảng ${budgetCapVnd} VND.` : '';
   const prompt =
     `Dùng Google Search tìm đúng 3 sản phẩm đang được bán tại Việt Nam phù hợp yêu cầu: "${query.slice(0, 300)}". ${budgetLine}\n` +
@@ -810,7 +811,7 @@ async function callGeminiWithWebSearch(params: {
 }): Promise<{ model: string; text: string; citations: AiCitation[] } | null> {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) return null;
-  const model = process.env.GEMINI_CHAT_MODEL?.trim() || 'gemini-2.5-flash';
+  const model = getPrimaryModel('chat');
 
   const systemInstruction =
     'Bạn là Trợ lý Tài chính Cá nhân FinWeave bằng tiếng Việt. ' +
@@ -1462,7 +1463,7 @@ export async function runGeminiReActLoop(params: {
 }): Promise<AiAgentResponse | null> {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) return null;
-  const model = process.env.GEMINI_CHAT_MODEL?.trim() || 'gemini-2.5-flash';
+  const model = getPrimaryModel('chat');
   const fetcher = params.reactFetcher ?? fetch;
 
   const thinkingProfile = selectThinkingProfile(

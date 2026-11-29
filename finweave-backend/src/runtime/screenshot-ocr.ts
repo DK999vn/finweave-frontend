@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fail } from './errors.ts';
+import { getPrimaryModel } from './model-manifest.ts';
 import {parseScreenshot} from './screenshot-parser.ts';
 const run=promisify(execFile);let active=0;
 export interface OcrResult {text:string;language:string;engine:string;warnings?:string[]}
@@ -38,7 +39,7 @@ function detectImageMime(bytes:Buffer): 'image/png'|'image/jpeg' {
 async function recognizeWithGeminiVision(bytes:Buffer):Promise<OcrResult|null> {
  const key=process.env.GEMINI_API_KEY?.trim();
  if(!key)return null;
- const model=process.env.GEMINI_OCR_MODEL?.trim()||'gemini-2.5-flash';
+ const model=getPrimaryModel('ocr');
  const mimeType=detectImageMime(bytes);
  try{
   const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{

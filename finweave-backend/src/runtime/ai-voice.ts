@@ -1,3 +1,5 @@
+import { getPrimaryModel } from './model-manifest.ts';
+
 const ALLOWED_AUDIO_MIMES = new Set(['audio/webm', 'audio/mp4', 'audio/ogg', 'audio/wav', 'audio/mpeg']);
 const MAX_AUDIO_BYTES = 4 * 1024 * 1024;
 
@@ -167,7 +169,7 @@ export async function transcribeAudioWithGemini(params: {
     };
   }
 
-  const model = process.env.GEMINI_VOICE_MODEL?.trim() || process.env.GEMINI_CHAT_MODEL?.trim() || 'gemini-2.5-flash';
+  const model = getPrimaryModel('voice');
   const fetcher = params.fetcher ?? fetch;
   try {
     const res = await fetcher(

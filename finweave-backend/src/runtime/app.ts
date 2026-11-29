@@ -38,6 +38,7 @@ import { issueWebAuthnChallengeDb, consumeWebAuthnChallengeDb, loadPasskeys, sav
 import { unitOfWork, safeSubquery } from './uow.ts';
 import { ApiError, fail } from './errors.ts';
 import { workspaceOperation, authorizeWorkspace } from './workspace.ts';
+import { getModelChain } from './model-manifest.ts';
 import { object, eventRevision, group, opening, history } from './finance-store.ts';
 import { posting } from '../engine/posting.ts';
 import { decodeScreenshot, recognizeScreenshot, type OcrResult } from './screenshot-ocr.ts';
@@ -274,7 +275,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     await writeFile(tagRulesFile, JSON.stringify(rules, null, 2), { mode: 0o600 });
     return { saved: true, count: rules.length };
   });
-  const geminiModels = ['gemini-3.1-flash-lite-preview', 'gemini-3-flash-preview', 'gemini-3.8-flash', 'gemini-2.5-flash'] as const;
+  const geminiModels = getModelChain('chat');
   const formatGeminiEngineLabel = (model: string) =>
     model
       .split('-')

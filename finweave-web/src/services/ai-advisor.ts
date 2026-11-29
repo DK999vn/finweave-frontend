@@ -85,7 +85,7 @@ const AI_STATS_KEY = 'finweave.aiStats.v2';
 const AI_RATE_WINDOW_MS = 60_000;
 const AI_RATE_MAX_PER_MIN = 12;
 const AI_CACHE_TTL_MS = 10 * 60_000;
-const GEMINI_MODELS = ['gemini-3.1-flash-lite-preview', 'gemini-3-flash-preview', 'gemini-3.8-flash', 'gemini-2.5-flash'] as const;
+const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'] as const;
 
 const requestTimestamps: number[] = [];
 const circuitFailures = new Map<string, { count: number; openUntil: number }>();

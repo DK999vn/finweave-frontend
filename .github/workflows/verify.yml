@@ -42,6 +42,11 @@ jobs:
           pnpm test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm test:retention
+      - name: Check AI model manifest (and Gemini models.list when key is set)
+        working-directory: finweave-backend
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: pnpm check:models
       - name: Check frontend types, tests and both builds
         working-directory: finweave-web
         run: |
