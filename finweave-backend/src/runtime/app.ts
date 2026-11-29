@@ -1,6 +1,7 @@
 import { geminiConversation, type ConversationModel } from './conversation-model.ts';
 import { goldQuote, marketCollector } from './market-data.ts';
 import Fastify from 'fastify';
+import type { FastifyRequest } from 'fastify';
 import { Pool } from 'pg';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
@@ -59,6 +60,9 @@ import { screenshotOperations } from './screenshot-contract.ts';
 import { screenshotOperation, type ScreenshotRecognizer } from './screenshots.ts';
 export interface MailSink { send(mail: NonNullable<Delivery['mail']>): Promise<void>; }
 export const userOperations = ['registerIdentity', 'signIn', 'verifyIdentityChallenge', 'verifyNativeIdentityChallenge', 'requestPasswordReset', 'resetIdentityPassword', 'getSession', 'listSessions', 'signOut', 'revokeSession', 'renewSession', 'renewNativeSession', 'requestOwnerReauthentication', 'verifyOwnerReauthentication', 'rotateOwnerRecoveryCodes', 'redeemOwnerRecoveryCode', 'listWorkspaces', 'createWorkspace', 'getWorkspace', 'listAccounts', 'getAccount', 'createAccount', 'archiveAccount', 'getCommandOutcome', 'requestDeviceEnrollment', 'registerDevice', 'listDevices', 'revokeDevice', 'requestCollectorCredentialChallenge', 'issueCollectorCredential', 'renewCollectorCredential'];
+// Thao tác chỉ dành cho app Android (đăng nhập native, thiết bị collector); tắt ở production (P0-11, G-17).
+// listDevices/revokeDevice vẫn mở vì web dùng để xem và thu hồi thiết bị cũ.
+export const nativeOnlyOperations = ['verifyNativeIdentityChallenge', 'renewNativeSession', 'requestDeviceEnrollment', 'registerDevice', 'requestCollectorCredentialChallenge', 'issueCollectorCredential', 'renewCollectorCredential', 'ingestNotifications', 'reconcileReceipts'];
 export const opsOperations = ['adminSignIn', 'adminSignOut', 'adminReauthenticate', ...opsBusinessOperations];
 userOperations.push(...financeOperations);
 userOperations.push(...sourceOperations);
@@ -1390,10 +1394,20 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     res.code(e.status).send(body);
   });
   app.setNotFoundHandler(() => { fail('NOT_FOUND', 404); });
+  // P0-11 (G-17): Android đã bỏ từ SRS v4. Ở production, đường đăng nhập native (Bearer + x-fw-native-proof)
+  // và collector (x-fw-collector-proof) coi như không tồn tại: trả 404 trước mọi xử lý khác.
+  const nativeDisabled = config.mode === 'production' && config.profile === 'user';
+  const isNativeRequest = (op: string, http: FastifyRequest) => nativeOnlyOperations.includes(op)
+    || http.headers['x-fw-native-proof'] !== undefined || http.headers['x-fw-collector-proof'] !== undefined
+    || http.headers['x-fw-client'] === 'android' || /^Bearer\s/i.test(String(http.headers.authorization ?? ''));
+  if (nativeDisabled) app.addHook('onRequest', async http => {
+    if (http.headers['x-fw-native-proof'] !== undefined || http.headers['x-fw-collector-proof'] !== undefined) fail('NOT_FOUND', 404);
+  });
   for (const op of config.profile === 'user' ? userOperations : opsOperations) {
     const path = Object.entries(contract.paths).find(([, value]: any) => value.post?.operationId === op)?.[0];
     if (!path) throw Error('MISSING_OPERATION:' + op);
     app.post(path, async (http, res) => {
+      if (nativeDisabled && isNativeRequest(op, http)) fail('NOT_FOUND', 404);
       if (http.headers['x-fw-contract-revision'] !== revision) fail('CONTRACT_VERSION_UNSUPPORTED', 400);
       if (!String(http.headers['content-type']).startsWith('application/json')) fail('UNSUPPORTED_MEDIA_TYPE', 415);
       const req = parse(op, http.body);
