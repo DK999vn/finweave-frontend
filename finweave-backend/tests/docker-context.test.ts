@@ -1,62 +1,11 @@
 // P0-01 (G-D-01): build context của image không được chứa secret, .local, node_modules cài trên Windows
 // hay tài liệu không cần khi chạy; nhưng phải còn đủ mọi file backend đọc lúc chạy.
-// Bộ so khớp dưới đây làm theo đúng luật của moby/patternmatcher (dockerignore):
-// mẫu sau thắng mẫu trước, một mẫu khớp thư mục cha thì khớp cả file bên trong.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readFile, readdir } from 'node:fs/promises';
-import { resolve, join, relative } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { resolve, relative } from 'node:path';
 import { root } from '../src/pins.ts';
-
-type Rule = { exclusion: boolean; re: RegExp };
-
-export function parseDockerignore(text: string): Rule[] {
-  const rules: Rule[] = [];
-  for (const raw of text.split(/\r?\n/)) {
-    let line = raw.trim();
-    if (!line || line.startsWith('#')) continue;
-    const exclusion = line.startsWith('!');
-    if (exclusion) line = line.slice(1).trim();
-    line = line.replace(/\/+$/, '').replace(/^\/+/, '').replace(/\/\.\//g, '/');
-    let re = '^';
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i]!;
-      if (ch === '*') {
-        if (line[i + 1] === '*') {
-          i++;
-          if (line[i + 1] === '/') i++;
-          re += i + 1 >= line.length ? '.*' : '(.*/)?';
-        } else re += '[^/]*';
-      } else if (ch === '?') re += '[^/]';
-      else re += ch.replace(/[.+^${}()|[\]\\]/g, '\\$&');
-    }
-    rules.push({ exclusion, re: new RegExp(re + '$') });
-  }
-  return rules;
-}
-
-export function excluded(rules: Rule[], file: string): boolean {
-  const parts = file.split('/');
-  let matched = false;
-  for (const rule of rules) {
-    if (rule.exclusion !== matched) continue;
-    let match = rule.re.test(file);
-    for (let i = 1; !match && i < parts.length; i++) match = rule.re.test(parts.slice(0, i).join('/'));
-    if (match) matched = !rule.exclusion;
-  }
-  return matched;
-}
-
-async function walk(dir: string): Promise<string[]> {
-  const out: string[] = [];
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    if (['node_modules', '.local'].includes(entry.name)) continue;
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...await walk(full));
-    else out.push(full);
-  }
-  return out;
-}
+import { excluded, parseDockerignore, runtimeDocs, walk } from './dockerignore.ts';
 
 const backend = parseDockerignore(await readFile(resolve(root, 'Dockerfile.backend.dockerignore'), 'utf8'));
 const shared = parseDockerignore(await readFile(resolve(root, '.dockerignore'), 'utf8'));
@@ -95,14 +44,8 @@ test('mọi file của finweave-backend (trừ .local, node_modules) đều vào
 });
 
 test('mọi file trong docs/ mà runtime đọc đều vào context', async () => {
-  const sources = [resolve(root, 'finweave-backend/src/pins.ts'), ...(await walk(resolve(root, 'finweave-backend/src/runtime')))];
-  // Đường ghép động (`'docs/agent/' + path` trong agent-provider.ts) chỉ dùng tên đã đọc trực tiếp ở chỗ khác.
-  const needed = new Set<string>();
-  for (const source of sources) {
-    const text = await readFile(source, 'utf8');
-    for (const m of text.matchAll(/docs\/[\w./-]+\.(?:json|md)/g)) needed.add(m[0]);
-  }
-  assert.ok(needed.size >= 6, [...needed].join(', '));
+  const needed = await runtimeDocs(root);
+  assert.ok(needed.length >= 6, needed.join(', '));
   for (const file of needed) {
     assert.equal(excluded(backend, file), false, `Dockerfile.backend.dockerignore thiếu ${file}`);
     assert.equal(excluded(shared, file), false, `.dockerignore thiếu ${file}`);

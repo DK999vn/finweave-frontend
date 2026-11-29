@@ -89,6 +89,7 @@ import {
 import type { NeedTier } from './data-hygiene.ts';
 import { computeProactiveBriefing } from './ai-briefing.ts';
 import { transcribeAudioWithGemini } from './ai-voice.ts';
+import { readBuildInfo } from './version.ts';
 
 export async function buildApp(config: Config, pool: Pool, mail: MailSink, telemetry: (event: SafeEvent) => void = () => { }, ports: { recognizeScreenshot?: ScreenshotRecognizer; converse?: ConversationModel } = {}) {
   if (!['user', 'ops'].includes(config.profile)) throw Error('WORKER_HAS_NO_PUBLIC_HTTP');
@@ -141,6 +142,8 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     }
     return res.code(204).send();
   });
+  const buildInfo = await readBuildInfo();
+  app.get('/version', async () => buildInfo);
   app.get('/health', async () => { try { const r = await pool.query('SELECT * FROM fw_control.read_state()'); return { healthy: !r.rows[0].locked && !r.rows[0].maintenance }; } catch { return { healthy: false }; } });
   app.get('/metrics', async (_req, res) => {
     let dbHealthy = 0;
