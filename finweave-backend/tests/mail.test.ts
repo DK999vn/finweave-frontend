@@ -25,7 +25,7 @@ test('retries keep the provider idempotency key and omit the OTP from the subjec
     keys.push(new Headers(init?.headers).get('Idempotency-Key')!);
     const body=JSON.parse(init!.body as string);
     assert.equal(body.subject.includes(mail.code),false);
-    assert.match(body.text,/hiệu lực trong 1 phút/);
+    assert.match(body.text,/hiệu lực trong 10 phút/);
     return new Response('{"id":"accepted"}',{status:200});
   };
   for(let i=0;i<2;i++)await sendEmail(mail,{apiKey:'test',from:'test@example.test',origin:'https://example.test',fetch:fetcher});
