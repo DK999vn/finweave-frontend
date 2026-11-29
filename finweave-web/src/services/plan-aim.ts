@@ -1,3 +1,4 @@
+import { readCsrfCookie } from './csrf';
 import {
   buildWorkbookFromLedger,
   evaluateWorkbookFormulas,
@@ -14,14 +15,7 @@ function apiBase(): string {
 }
 
 function readCsrfToken(): string {
-  if (typeof document === 'undefined') return '';
-  for (const name of ['fw_test_csrf', 'fw_csrf']) {
-    const found = document.cookie
-      .split('; ')
-      .find((entry) => entry.startsWith(`${name}=`));
-    if (found) return decodeURIComponent(found.slice(name.length + 1));
-  }
-  return '';
+  return readCsrfCookie() ?? '';
 }
 
 function buildAuthHeaders(workspaceId?: string | null): Record<string, string> {
