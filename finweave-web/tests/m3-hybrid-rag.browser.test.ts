@@ -21,7 +21,7 @@ test('GATE M3: 3-Way Hybrid Memory RAG (0 VND error), VN Knowledge RAG citations
 
   const hud = page.getByRole('region', { name: 'Live Financial HUD' });
   await hud.getByRole('button', { name: /Nạp Demo MoMo/i }).click();
-  await expect(hud).toContainText('MoMo Contest Sandbox');
+  await expect(hud).toContainText('Dữ liệu mẫu MoMo');
 
   // 1. Semantic Personal Memory query -> finds beverages across receipt line-items & events without keyword match
   await sendPrompt(page, 'Dạo này mình hay mua đồ uống giải khát gì nhất và tốn bao nhiêu?');

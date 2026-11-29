@@ -737,7 +737,7 @@ function AuthScreen() {
                       ? screen === 'login'
                         ? 'Đăng nhập bằng email & mật khẩu tài khoản của bạn để đồng bộ sổ cái, quy tắc Auto-Tag và bảng giá trực tiếp.'
                         : 'Tạo tài khoản bằng email cá nhân (VD: ten@gmail.com). Dữ liệu giao dịch và quy tắc đối tác được lưu trữ bền vững trên thiết bị của bạn.'
-                      : 'Đăng nhập bằng email thật, hoặc bấm Trải nghiệm Sandbox Giám khảo để vào thẳng không gian MoMo Demo có sẵn sổ cái 3 tháng & AI.'}
+                      : 'Đăng nhập bằng email thật, hoặc bấm Dùng thử với dữ liệu mẫu để vào thẳng không gian MoMo Demo có sẵn sổ cái 3 tháng & AI.'}
                   </p>
                   {screen === 'login' && (
                     <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
@@ -787,7 +787,7 @@ function AuthScreen() {
                                 });
                                 const json = await res.json().catch(() => null);
                                 if (!res.ok || !json?.profile) {
-                                  throw new Error(json?.message || 'Sandbox Giám khảo chưa được bật trên máy chủ (FW_ENABLE_DEMO_SANDBOX=1).');
+                                  throw new Error(json?.message || 'Dữ liệu mẫu Giám khảo chưa được bật trên máy chủ (FW_ENABLE_DEMO_SANDBOX=1).');
                                 }
                                 if (json.workspaceId) selectWorkspace(String(json.workspaceId));
                                 setUser({
@@ -801,14 +801,14 @@ function AuthScreen() {
                                 nav('/ai', { replace: true });
                               }
                             } catch (ex: any) {
-                              setError(ex?.message || 'Không thể mở Sandbox MoMo lúc này.');
+                              setError(ex?.message || 'Không thể mở Dữ liệu mẫu MoMo lúc này.');
                             } finally {
                               setBusy(false);
                               submitLock.current = false;
                             }
                           }}
                         >
-                          Trải nghiệm Sandbox Giám khảo (1 chạm)
+                          Dùng thử với dữ liệu mẫu (1 chạm)
                         </button>
                       )}
                     </div>

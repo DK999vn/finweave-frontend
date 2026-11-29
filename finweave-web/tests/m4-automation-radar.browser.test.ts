@@ -21,7 +21,7 @@ test('GATE M4: 7 Forecasting Models ECharts Radar, Agent Wallet 5-Layer Policy +
 
   const hud = page.getByRole('region', { name: 'Live Financial HUD' });
   await hud.getByRole('button', { name: /Nạp Demo MoMo/i }).click();
-  await expect(hud).toContainText('MoMo Contest Sandbox');
+  await expect(hud).toContainText('Dữ liệu mẫu MoMo');
 
   // 1. Forecast Radar shows all 7 models + ECharts SVG confidence chart
   await sendPrompt(page, 'Dự báo dòng tiền, ngày cháy túi, hóa đơn sắp đến hạn và nhắc mua lại đồ tiêu dùng');
@@ -42,7 +42,7 @@ test('GATE M4: 7 Forecasting Models ECharts Radar, Agent Wallet 5-Layer Policy +
   await expect(payCard).toContainText('FW-BILL-');
   await expect(payCard).toContainText('Yêu cầu xác thực Passkey');
 
-  const settleBtn = payCard.getByRole('button', { name: /Thanh toán Sandbox & Ghi sổ kép/i });
+  const settleBtn = payCard.getByRole('button', { name: /Thanh toán mẫu & Ghi sổ giao dịch/i });
   await expect(settleBtn).toBeDisabled();
 
   // 3. Complete Passkey verification -> settle Sandbox payment & record Double-Entry expense

@@ -60,6 +60,11 @@ jobs:
           node --test scripts/market.test.ts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/check-market-pipeline.mjs
+      - name: Check dependency licenses (block GPL/AGPL/SSPL) and UI glossary compliance
+        run: |
+          node tools/check-licenses.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tools/check-glossary-ui.mjs
 
   postgres-integration:
     name: Backend on real PostgreSQL (Linux)

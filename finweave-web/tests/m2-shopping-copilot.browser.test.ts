@@ -21,7 +21,7 @@ test('GATE M2: Shopping Copilot 3-tier matrix, interactive slider, Wishlist, CoT
 
   const hud = page.getByRole('region', { name: 'Live Financial HUD' });
   await hud.getByRole('button', { name: /Nạp Demo MoMo/i }).click();
-  await expect(hud).toContainText('MoMo Contest Sandbox');
+  await expect(hud).toContainText('Dữ liệu mẫu MoMo');
 
   // 1. Shopping query renders AiShoppingDecisionCard with 3 curated products & affordability matrix
   await sendPrompt(page, 'Tìm giúp mình tai nghe chống ồn khoảng 4 triệu đáng mua nhất, xem tháng này ví mình mua nổi không?');
