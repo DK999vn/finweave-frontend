@@ -159,6 +159,49 @@ export interface AiStepEditRequest {
   priorSteps?: ReasoningStep[];
 }
 
+export interface NeedInputResult {
+  code: 'NEED_INPUT';
+  missingFields: string[];
+  prompt: string;
+}
+
+export function isNeedInput(value: unknown): value is NeedInputResult {
+  return Boolean(
+    value &&
+      typeof value === 'object' &&
+      (value as NeedInputResult).code === 'NEED_INPUT' &&
+      Array.isArray((value as NeedInputResult).missingFields),
+  );
+}
+
+function buildNeedInput(missingFields: string[], prompt: string): NeedInputResult {
+  return { code: 'NEED_INPUT', missingFields, prompt };
+}
+
+function parsePositiveNumber(raw: unknown): number | null {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return n;
+}
+
+function parsePositiveAmount(raw: unknown): number | null {
+  const n = parsePositiveNumber(raw);
+  return n === null ? null : Math.round(n);
+}
+
+function parseIsoDateOrNull(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : null;
+}
+
+function parseIsoMonthOrNull(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return /^\d{4}-\d{2}$/.test(trimmed) ? trimmed : null;
+}
+
 export interface AiAgentResponse {
   mode:
     | 'guardrail_blocked'
@@ -183,6 +226,7 @@ export interface AiAgentResponse {
   };
   guardrail?: GuardrailDecision;
   outputVerified: boolean;
+  needInput?: NeedInputResult;
   sqlResult?: StructuredQueryResult;
   goalRoadmap?: GoalRoadmapResult;
   shoppingDecision?: ShoppingDecisionPayload;
@@ -214,7 +258,7 @@ export const GEMINI_FUNCTION_DECLARATIONS = [
         description: { type: 'STRING', description: 'Mô tả ngắn gọn khoản giao dịch' },
         date: { type: 'STRING', description: 'Ngày YYYY-MM-DD' },
       },
-      required: ['kind', 'amountVnd', 'description'],
+      required: ['kind', 'amountVnd', 'category', 'date', 'description'],
     },
   },
   {
@@ -255,7 +299,7 @@ export const GEMINI_FUNCTION_DECLARATIONS = [
         category: { type: 'STRING', description: 'Tên danh mục cần đặt ngân sách' },
         amountVnd: { type: 'NUMBER', description: 'Hạn mức VND cho danh mục hoặc tổng tháng' },
       },
-      required: ['amountVnd'],
+      required: ['month', 'category', 'amountVnd'],
     },
   },
   {
@@ -443,8 +487,9 @@ export const REACT_TOOL_DECLARATIONS = [
     parameters: {
       type: 'OBJECT',
       properties: {
-        horizonMonths: { type: 'NUMBER', description: 'Số tháng dự báo (mặc định 6)' },
+        horizonMonths: { type: 'NUMBER', description: 'Số tháng dự báo (khuyến nghị 3-12)' },
       },
+      required: ['horizonMonths'],
     },
   },
   {
@@ -458,7 +503,7 @@ export const REACT_TOOL_DECLARATIONS = [
         amountVnd: { type: 'NUMBER', description: 'Số tiền thanh toán VND' },
         category: { type: 'STRING' },
       },
-      required: ['merchantCanonical', 'amountVnd'],
+      required: ['merchantCanonical', 'amountVnd', 'category'],
     },
   },
   {
@@ -517,7 +562,7 @@ function parseMoneyAmount(text: string): number | null {
   return Math.round(val);
 }
 
-function guessCategoryFromText(text: string, kind: 'income' | 'expense'): string {
+function detectCategoryFromText(text: string, kind: 'income' | 'expense'): string | null {
   if (kind === 'income') return 'Thu nhập';
   const q = fold(text);
   if (/ca phe|cafe|coffee|tra sua|an sang|an trua|an toi|com|pho|bun|nha hang|an uong/.test(q)) return 'Ăn uống';
@@ -525,7 +570,7 @@ function guessCategoryFromText(text: string, kind: 'income' | 'expense'): string
   if (/fujimart|sieu thi|winmart|coopmart|shopee|lazada|mua sam/.test(q)) return 'Mua sắm';
   if (/apple|google|icloud|netflix|spotify|dich vu so/.test(q)) return 'Dịch vụ số';
   if (/dien|nuoc|internet|wifi|tien nha|thue nha|hoa don/.test(q)) return 'Hóa đơn';
-  return 'Khác';
+  return null;
 }
 
 function findMatchingEvent(factsPayload: any, queryOrId: string) {
@@ -1069,7 +1114,7 @@ function buildProposalFromActionArgs(
   question: string,
   factsPayload: any,
   clockIso: string,
-): ToolCallProposal | null {
+): ToolCallProposal | NeedInputResult | null {
   const q = fold(question);
   const today = (clockIso || new Date().toISOString()).slice(0, 10);
   const curMonth = today.slice(0, 7);
@@ -1077,7 +1122,10 @@ function buildProposalFromActionArgs(
   const primaryAccName = primaryAcc?.payload?.name ?? primaryAcc?.name ?? 'Tài khoản chính';
 
   if (actionName === 'add_transaction') {
-    const amountVnd = Math.max(1000, Math.round(Number(args.amountVnd) || parseMoneyAmount(question) || 50_000));
+    const amountVnd = parsePositiveAmount(args.amountVnd) ?? parseMoneyAmount(question);
+    if (!amountVnd) {
+      return buildNeedInput(['amountVnd'], 'Bạn muốn ghi số tiền bao nhiêu đồng?');
+    }
     const wantsTransfer =
       args.kind === 'transfer' ||
       (/\b(?:chuyen\s*khoan|chuyen\s*tien)\b/.test(q) && /\b(?:tu\b.*\bsang\b)/.test(q));
@@ -1087,7 +1135,7 @@ function buildProposalFromActionArgs(
       const toAccountId = String(args.toAccountId || toAcc?.id || '');
       const fromName = fromAcc?.payload?.name ?? fromAcc?.name ?? primaryAccName;
       const toName = toAcc?.payload?.name ?? toAcc?.name ?? 'Tài khoản đích';
-      const date = typeof args.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(args.date) ? args.date : today;
+      const date = parseIsoDateOrNull(args.date) ?? today;
       const descClean =
         (typeof args.description === 'string' && args.description.trim()) ||
         `Chuyển khoản từ ${fromName} sang ${toName}`;
@@ -1119,12 +1167,21 @@ function buildProposalFromActionArgs(
       args.kind === 'income' || (!args.kind && /\b(?:luong|thu nhap|thu vao|nhan tien|tien thu|khoan thu)\b/.test(q))
         ? 'income'
         : 'expense';
-    const category = typeof args.category === 'string' && args.category.trim() ? args.category.trim() : guessCategoryFromText(question, kind);
+    const category =
+      typeof args.category === 'string' && args.category.trim()
+        ? args.category.trim()
+        : detectCategoryFromText(question, kind);
+    if (!category) {
+      return buildNeedInput(
+        ['category'],
+        'Khoản này thuộc danh mục nào (VD: Ăn uống, Đi lại, Mua sắm, Hóa đơn)?',
+      );
+    }
     const descClean =
       (typeof args.description === 'string' && args.description.trim()) ||
       question.replace(/^(?:hãy|vui lòng|giúp mình|cho mình)?\s*(?:thêm|ghi nhận|tạo|nhập)\s*(?:giao dịch|khoản chi|khoản thu)?/i, '').trim() ||
       `${category} qua AI`;
-    const date = typeof args.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(args.date) ? args.date : today;
+    const date = parseIsoDateOrNull(args.date) ?? today;
     return {
       id: `tool-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       name: 'add_transaction',
@@ -1194,23 +1251,35 @@ function buildProposalFromActionArgs(
   }
 
   if (actionName === 'create_budget') {
-    const amountVnd = Math.max(10000, Math.round(Number(args.amountVnd) || parseMoneyAmount(question) || 4_000_000));
+    const amountVnd = parsePositiveAmount(args.amountVnd) ?? parseMoneyAmount(question);
     const explicitCat =
       (typeof args.category === 'string' && args.category.trim()) ||
       ['Ăn uống', 'Đi lại', 'Mua sắm', 'Hóa đơn', 'Dịch vụ số', 'Giải trí', 'Khác'].find((c) => q.includes(fold(c))) ||
-      'Ăn uống';
-    const month = typeof args.month === 'string' && /^\d{4}-\d{2}$/.test(args.month) ? args.month : curMonth;
+      null;
+    const missing: string[] = [];
+    if (!amountVnd) missing.push('amountVnd');
+    if (!explicitCat) missing.push('category');
+    if (missing.length) {
+      const prompt =
+        missing.length === 2
+          ? 'Bạn muốn đặt ngân sách cho danh mục nào và hạn mức bao nhiêu đồng?'
+          : missing[0] === 'amountVnd'
+            ? `Bạn muốn đặt hạn mức ngân sách ${explicitCat} bao nhiêu đồng?`
+            : 'Bạn muốn đặt hạn mức ngân sách cho danh mục nào?';
+      return buildNeedInput(missing, prompt);
+    }
+    const month = parseIsoMonthOrNull(args.month) ?? curMonth;
     return {
       id: `tool-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       name: 'create_budget',
-      title: `Thiết lập Ngân sách tháng ${month}: ${explicitCat} ${fmtVnd(amountVnd)}`,
-      summary: `Cập nhật hạn mức danh mục ${explicitCat} = ${fmtVnd(amountVnd)} trong Ngân sách tháng ${month}.`,
+      title: `Thiết lập Ngân sách tháng ${month}: ${explicitCat} ${fmtVnd(amountVnd!)}`,
+      summary: `Cập nhật hạn mức danh mục ${explicitCat} = ${fmtVnd(amountVnd!)} trong Ngân sách tháng ${month}.`,
       requiresConfirmation: true,
-      args: { month, category: explicitCat, amountVnd },
+      args: { month, category: explicitCat, amountVnd: amountVnd! },
       impactPreview: [
         { label: 'Tháng áp dụng', value: month, tone: 'info' },
-        { label: 'Danh mục', value: explicitCat, tone: 'info' },
-        { label: 'Hạn mức mới', value: fmtVnd(amountVnd), tone: 'positive' },
+        { label: 'Danh mục', value: explicitCat!, tone: 'info' },
+        { label: 'Hạn mức mới', value: fmtVnd(amountVnd!), tone: 'positive' },
       ],
     };
   }
@@ -1249,7 +1318,11 @@ function buildProposalFromActionArgs(
       null;
     const curName = String(picked?.payload?.name ?? picked?.name ?? (targetType === 'plan' ? 'Kế hoạch định kỳ' : 'Mục tiêu tài chính'));
     const curAmt = Number(picked?.payload?.target?.value ?? picked?.payload?.amount?.value ?? picked?.target ?? picked?.amount ?? 0);
-    const amountVnd = Number(args.amountVnd) > 0 ? Math.round(Number(args.amountVnd)) : parseMoneyAmount(question) ?? curAmt;
+    const parsedAmt = parsePositiveAmount(args.amountVnd) ?? parseMoneyAmount(question);
+    const amountVnd = parsedAmt ?? (curAmt > 0 ? curAmt : null);
+    if (!amountVnd) {
+      return buildNeedInput(['amountVnd'], `Bạn muốn điều chỉnh ${curName} thành số tiền bao nhiêu đồng?`);
+    }
     return {
       id: `tool-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       name: 'update_plan_or_goal',
@@ -1724,7 +1797,10 @@ export async function runGeminiReActLoop(params: {
         const actionName = String(args.action ?? 'add_transaction') as AiToolName;
         const proposal = buildProposalFromActionArgs(actionName, args, params.question, params.factsPayload, params.clockIso);
         title = `Đề xuất ${actionName} (chờ user xác nhận)`;
-        if (proposal) {
+        if (isNeedInput(proposal)) {
+          summary = proposal.prompt;
+          outputPayload = { ...proposal, queuedForUserConfirmation: false };
+        } else if (proposal) {
           toolCalls.push(proposal);
           summary = `Đã dựng thẻ preview ${proposal.name} (requiresConfirmation=true).`;
           outputPayload = { queuedForUserConfirmation: true, proposalTitle: proposal.title, requiresConfirmation: true };
@@ -1793,73 +1869,97 @@ export async function runGeminiReActLoop(params: {
           products: products.map((p) => ({ title: p.title, priceVnd: p.priceVnd, merchantName: p.merchantName, signal: p.priceSignal.label })),
         };
       } else if (name === 'evaluate_purchase_affordability') {
-        const prodTitle = String(args.title ?? params.question).trim() || 'Sản phẩm dự kiến';
-        const priceVnd = Math.max(1000, Math.round(Number(args.priceVnd ?? 2_000_000)));
-        const perks = await loadWorkspacePaymentPerks(params.tx ?? null, params.workspaceId);
-        const sim = simulatePurchaseDecision(
-          params.factsPayload,
-          { title: prodTitle, priceVnd, category: typeof args.category === 'string' ? args.category : 'Mua sắm', query: prodTitle },
-          { clockIso: params.clockIso, installmentMonths: Number(args.installmentMonths) > 0 ? Number(args.installmentMonths) : undefined, perks },
-        );
-        const fallbackProducts = buildCuratedShoppingCatalog(`${prodTitle} ${priceVnd}`, priceVnd, perks);
-        shoppingDecision = {
-          query: prodTitle,
-          budgetCapVnd: priceVnd,
-          tier: sim.tier,
-          tierLabel: tierDisplayLabel(sim.tier),
-          products: fallbackProducts,
-          selectedProductId: fallbackProducts[0]?.id ?? 'eval',
-          simulation: sim,
-        };
-        title = 'Chấm điểm Affordability Score (0–100)';
-        summary = `${prodTitle}: ${sim.affordabilityScore}/100 (${sim.verdictLabel}) · Trễ mục tiêu ~${sim.goalDelayDays} ngày.`;
-        outputPayload = {
-          affordabilityScore: sim.affordabilityScore,
-          verdictLabel: sim.verdictLabel,
-          safeToSpendBeforeVnd: sim.safeToSpendBeforeVnd,
-          safeToSpendAfterVnd: sim.safeToSpendAfterVnd,
-          goalDelayDays: sim.goalDelayDays,
-        };
+        const prodTitle = String(args.title ?? args.itemTitle ?? params.question).trim();
+        const priceVnd = parsePositiveAmount(args.priceVnd);
+        const category = typeof args.category === 'string' && args.category.trim() ? args.category.trim() : null;
+        if (!prodTitle || !priceVnd || !category) {
+          const missing: string[] = [];
+          if (!prodTitle) missing.push('title');
+          if (!priceVnd) missing.push('priceVnd');
+          if (!category) missing.push('category');
+          const need = buildNeedInput(missing, 'Vui lòng cung cấp tên sản phẩm, giá tiền và danh mục để đánh giá khả năng chi trả.');
+          title = 'Thiếu thông tin đánh giá mua sắm';
+          summary = need.prompt;
+          outputPayload = { ...need };
+        } else {
+          const perks = await loadWorkspacePaymentPerks(params.tx ?? null, params.workspaceId);
+          const sim = simulatePurchaseDecision(
+            params.factsPayload,
+            { title: prodTitle, priceVnd, category, query: prodTitle },
+            { clockIso: params.clockIso, installmentMonths: Number(args.installmentMonths) > 0 ? Number(args.installmentMonths) : undefined, perks },
+          );
+          const fallbackProducts = buildCuratedShoppingCatalog(`${prodTitle} ${priceVnd}`, priceVnd, perks);
+          shoppingDecision = {
+            query: prodTitle,
+            budgetCapVnd: priceVnd,
+            tier: sim.tier,
+            tierLabel: tierDisplayLabel(sim.tier),
+            products: fallbackProducts,
+            selectedProductId: fallbackProducts[0]?.id ?? 'eval',
+            simulation: sim,
+          };
+          title = 'Chấm điểm Affordability Score (0–100)';
+          summary = `${prodTitle}: ${sim.affordabilityScore}/100 (${sim.verdictLabel}) · Trễ mục tiêu ~${sim.goalDelayDays} ngày.`;
+          outputPayload = {
+            affordabilityScore: sim.affordabilityScore,
+            verdictLabel: sim.verdictLabel,
+            safeToSpendBeforeVnd: sim.safeToSpendBeforeVnd,
+            safeToSpendAfterVnd: sim.safeToSpendAfterVnd,
+            goalDelayDays: sim.goalDelayDays,
+          };
+        }
       } else if (name === 'manage_wishlist') {
         const wlTitle = String(args.title ?? '').trim().slice(0, 160);
-        const curPrice = Math.max(1000, Math.round(Number(args.currentPriceVnd ?? 0)));
-        const tgtPrice = Number(args.targetPriceVnd) > 0 ? Math.round(Number(args.targetPriceVnd)) : Math.round(curPrice * 0.9);
-        let saved = false;
-        const wishlistReadOnly = params.tx ? await isReadOnlyAiPermission(params.tx, params.workspaceId) : false;
-        if (params.tx && wlTitle && curPrice > 0 && !wishlistReadOnly) {
-          saved = await safeSubquery(
-            params.tx,
-            'react_wishlist',
-            async () => {
-              const wlId = token();
-              await params.tx!.query(
-                `INSERT INTO fw_commerce.shopping_watchlist(
-                   workspace_id, id, title, tier, category, current_price_vnd, target_price_vnd, source_url, merchant_name, auto_alert_enabled
-                 ) VALUES ($1,$2,$3,'tier1_retail',$4,$5,$6,$7,$8,true)`,
-                [
-                  params.workspaceId,
-                  wlId,
-                  wlTitle,
-                  String(args.category ?? 'Mua sắm').slice(0, 80),
-                  curPrice,
-                  tgtPrice,
-                  String(args.sourceUrl ?? '').slice(0, 400),
-                  String(args.merchantName ?? 'TMĐT').slice(0, 120),
-                ],
-              );
-              await params.tx!.query(
-                `INSERT INTO fw_commerce.wishlist_price_history(workspace_id, id, watchlist_id, observed_price_vnd, source)
-                 VALUES ($1,$2,$3,$4,'react_copilot')`,
-                [params.workspaceId, token(), wlId, curPrice],
-              );
-              return true;
-            },
-            false,
-          );
+        const curPrice = parsePositiveAmount(args.currentPriceVnd);
+        const wlCategory = typeof args.category === 'string' && args.category.trim() ? args.category.trim().slice(0, 80) : null;
+        if (!wlTitle || !curPrice || !wlCategory) {
+          const missing: string[] = [];
+          if (!wlTitle) missing.push('title');
+          if (!curPrice) missing.push('currentPriceVnd');
+          if (!wlCategory) missing.push('category');
+          const need = buildNeedInput(missing, 'Vui lòng cho biết tên sản phẩm, giá hiện tại và danh mục trước khi lưu Wishlist.');
+          title = 'Thiếu thông tin lưu Wishlist';
+          summary = need.prompt;
+          outputPayload = { ...need, saved: false };
+        } else {
+          const tgtPrice = parsePositiveAmount(args.targetPriceVnd) ?? Math.round(curPrice * 0.9);
+          let saved = false;
+          const wishlistReadOnly = params.tx ? await isReadOnlyAiPermission(params.tx, params.workspaceId) : false;
+          if (params.tx && !wishlistReadOnly) {
+            saved = await safeSubquery(
+              params.tx,
+              'react_wishlist',
+              async () => {
+                const wlId = token();
+                await params.tx!.query(
+                  `INSERT INTO fw_commerce.shopping_watchlist(
+                     workspace_id, id, title, tier, category, current_price_vnd, target_price_vnd, source_url, merchant_name, auto_alert_enabled
+                   ) VALUES ($1,$2,$3,'tier1_retail',$4,$5,$6,$7,$8,true)`,
+                  [
+                    params.workspaceId,
+                    wlId,
+                    wlTitle,
+                    wlCategory,
+                    curPrice,
+                    tgtPrice,
+                    String(args.sourceUrl ?? '').slice(0, 400),
+                    String(args.merchantName ?? 'TMĐT').slice(0, 120),
+                  ],
+                );
+                await params.tx!.query(
+                  `INSERT INTO fw_commerce.wishlist_price_history(workspace_id, id, watchlist_id, observed_price_vnd, source)
+                   VALUES ($1,$2,$3,$4,'react_copilot')`,
+                  [params.workspaceId, token(), wlId, curPrice],
+                );
+                return true;
+              },
+              false,
+            );
+          }
+          title = 'Lưu sản phẩm vào Wishlist canh giá';
+          summary = `${wlTitle} · Mục tiêu ${fmtVnd(tgtPrice)}${saved ? ' (Đã lưu DB)' : ''}`;
+          outputPayload = { saved, title: wlTitle, currentPriceVnd: curPrice, targetPriceVnd: tgtPrice };
         }
-        title = 'Lưu sản phẩm vào Wishlist canh giá';
-        summary = wlTitle ? `${wlTitle} · Mục tiêu ${fmtVnd(tgtPrice)}${saved ? ' (Đã lưu DB)' : ''}` : 'Đã kiểm tra danh sách Wishlist';
-        outputPayload = { saved, title: wlTitle, currentPriceVnd: curPrice, targetPriceVnd: tgtPrice };
       } else if (name === 'semantic_search_memory') {
         const subQ = sanitizePiiForLlm(String(args.query ?? params.sanitizedQuestion), params.sensitiveList).sanitized;
         const mem = await hybridRetrieveMemory({
@@ -1934,48 +2034,71 @@ export async function runGeminiReActLoop(params: {
           repurchaseCount: radar.repurchaseAlerts.length,
         };
       } else if (name === 'prepare_bill_or_checkout') {
-        const merchantCanonical = String(args.merchantCanonical ?? 'EVN Điện lực').slice(0, 120);
-        const rawAmount = Math.round(Number(args.amountVnd ?? 865_000));
-        const amountVnd = Number.isFinite(rawAmount) && rawAmount > 0 ? rawAmount : 865_000;
-        const readOnly = params.tx ? await isReadOnlyAiPermission(params.tx, params.workspaceId) : false;
-        const pi = readOnly
-          ? readOnlyPaymentBlock()
-          : await prepareBillOrCheckout({
-              tx: params.tx,
-              workspaceId: params.workspaceId,
-              merchantCanonical,
-              amountVnd,
-              category: typeof args.category === 'string' ? args.category : 'Hóa đơn',
-            });
-        paymentIntent = pi;
-        title = 'Chuẩn bị One-Time Token & VietQR Ví Ủy Quyền AI';
-        summary = pi.allowed && pi.intent ? `Phát hành ${pi.intent.billCode} (${fmtVnd(pi.intent.amountVnd)})` : `Bị chặn: ${pi.blockCode}`;
-        outputPayload = pi as unknown as Record<string, unknown>;
+        const merchantCanonical = typeof args.merchantCanonical === 'string' ? args.merchantCanonical.trim().slice(0, 120) : '';
+        const amountVnd = parsePositiveAmount(args.amountVnd);
+        const category = typeof args.category === 'string' && args.category.trim() ? args.category.trim() : null;
+        if (!merchantCanonical || !amountVnd || !category) {
+          const missing: string[] = [];
+          if (!merchantCanonical) missing.push('merchantCanonical');
+          if (!amountVnd) missing.push('amountVnd');
+          if (!category) missing.push('category');
+          const need = buildNeedInput(missing, 'Vui lòng cung cấp đơn vị nhận thanh toán, số tiền và danh mục.');
+          title = 'Thiếu thông tin thanh toán hóa đơn';
+          summary = need.prompt;
+          outputPayload = { ...need };
+        } else {
+          const readOnly = params.tx ? await isReadOnlyAiPermission(params.tx, params.workspaceId) : false;
+          const pi = readOnly
+            ? readOnlyPaymentBlock()
+            : await prepareBillOrCheckout({
+                tx: params.tx,
+                workspaceId: params.workspaceId,
+                merchantCanonical,
+                amountVnd,
+                category,
+              });
+          paymentIntent = pi;
+          title = 'Chuẩn bị One-Time Token & VietQR Ví Ủy Quyền AI';
+          summary = pi.allowed && pi.intent ? `Phát hành ${pi.intent.billCode} (${fmtVnd(pi.intent.amountVnd)})` : `Bị chặn: ${pi.blockCode}`;
+          outputPayload = pi as unknown as Record<string, unknown>;
+        }
       } else if (name === 'manage_debts_shared_funds') {
         const action = String(args.action ?? 'list');
-        if (action === 'create' && args.counterparty && Number(args.amountVnd) > 0) {
-          toolCalls.push({
-            id: `debt-${Date.now()}`,
-            name: 'manage_debts_shared_funds',
-            title: `Ghi sổ nợ/quỹ: ${String(args.counterparty)} (${fmtVnd(Number(args.amountVnd))})`,
-            summary: `Lưu vào Sổ nợ & Quỹ nhóm (${String(args.kind ?? 'lent')})`,
-            requiresConfirmation: true,
-            args: {
-              action: 'create',
-              kind: String(args.kind ?? 'lent'),
-              counterparty: String(args.counterparty),
-              amountVnd: Math.round(Number(args.amountVnd)),
-              dueDate: typeof args.dueDate === 'string' ? args.dueDate : '',
-              note: String(args.note ?? ''),
-            },
-            impactPreview: [
-              { label: 'Đối tác / Quỹ', value: String(args.counterparty), tone: 'info' },
-              { label: 'Số tiền', value: fmtVnd(Number(args.amountVnd)), tone: 'warning' },
-            ],
-          });
-          title = 'Đề xuất ghi Sổ nợ / Quỹ nhóm';
-          summary = `Chờ xác nhận ghi ${String(args.counterparty)} · ${fmtVnd(Number(args.amountVnd))}`;
-          outputPayload = { queuedForUserConfirmation: true };
+        if (action === 'create') {
+          const counterparty = typeof args.counterparty === 'string' ? args.counterparty.trim() : '';
+          const amountVnd = parsePositiveAmount(args.amountVnd);
+          if (!counterparty || !amountVnd) {
+            const missing: string[] = [];
+            if (!counterparty) missing.push('counterparty');
+            if (!amountVnd) missing.push('amountVnd');
+            const need = buildNeedInput(missing, 'Vui lòng cho biết tên đối tác/quỹ và số tiền cần ghi sổ.');
+            title = 'Thiếu thông tin Sổ nợ / Quỹ nhóm';
+            summary = need.prompt;
+            outputPayload = { ...need, queuedForUserConfirmation: false };
+          } else {
+            toolCalls.push({
+              id: `debt-${Date.now()}`,
+              name: 'manage_debts_shared_funds',
+              title: `Ghi sổ nợ/quỹ: ${counterparty} (${fmtVnd(amountVnd)})`,
+              summary: `Lưu vào Sổ nợ & Quỹ nhóm (${String(args.kind ?? 'lent')})`,
+              requiresConfirmation: true,
+              args: {
+                action: 'create',
+                kind: String(args.kind ?? 'lent'),
+                counterparty,
+                amountVnd,
+                dueDate: parseIsoDateOrNull(args.dueDate) ?? '',
+                note: String(args.note ?? ''),
+              },
+              impactPreview: [
+                { label: 'Đối tác / Quỹ', value: counterparty, tone: 'info' },
+                { label: 'Số tiền', value: fmtVnd(amountVnd), tone: 'warning' },
+              ],
+            });
+            title = 'Đề xuất ghi Sổ nợ / Quỹ nhóm';
+            summary = `Chờ xác nhận ghi ${counterparty} · ${fmtVnd(amountVnd)}`;
+            outputPayload = { queuedForUserConfirmation: true };
+          }
         } else {
           const rows = params.tx
             ? await safeSubquery(
@@ -1997,28 +2120,40 @@ export async function runGeminiReActLoop(params: {
         }
       } else if (name === 'manage_automation_rules') {
         const action = String(args.action ?? 'list');
-        if (action === 'create' && args.name) {
-          toolCalls.push({
-            id: `rule-${Date.now()}`,
-            name: 'manage_automation_rules',
-            title: `Tạo quy tắc tự động: ${String(args.name)}`,
-            summary: `Loại: ${String(args.ruleType ?? 'auto_save')}`,
-            requiresConfirmation: true,
-            args: {
-              action: 'create',
-              ruleType: String(args.ruleType ?? 'auto_save'),
-              name: String(args.name),
-              triggerKeyword: String(args.triggerKeyword ?? 'Lương'),
-              percentOrAmount: Number(args.percentOrAmount ?? 20),
-            },
-            impactPreview: [
-              { label: 'Quy tắc', value: String(args.name), tone: 'positive' },
-              { label: 'Loại', value: String(args.ruleType ?? 'auto_save'), tone: 'info' },
-            ],
-          });
-          title = 'Đề xuất Quy tắc Tự động hóa';
-          summary = `Chờ xác nhận bật quy tắc "${String(args.name)}"`;
-          outputPayload = { queuedForUserConfirmation: true };
+        if (action === 'create') {
+          const ruleName = typeof args.name === 'string' ? args.name.trim() : '';
+          const percentOrAmount = parsePositiveNumber(args.percentOrAmount);
+          if (!ruleName || !percentOrAmount) {
+            const missing: string[] = [];
+            if (!ruleName) missing.push('name');
+            if (!percentOrAmount) missing.push('percentOrAmount');
+            const need = buildNeedInput(missing, 'Vui lòng nêu tên quy tắc và tỷ lệ (%) hoặc số tiền áp dụng.');
+            title = 'Thiếu thông tin Quy tắc Tự động hóa';
+            summary = need.prompt;
+            outputPayload = { ...need, queuedForUserConfirmation: false };
+          } else {
+            toolCalls.push({
+              id: `rule-${Date.now()}`,
+              name: 'manage_automation_rules',
+              title: `Tạo quy tắc tự động: ${ruleName}`,
+              summary: `Loại: ${String(args.ruleType ?? 'auto_save')}`,
+              requiresConfirmation: true,
+              args: {
+                action: 'create',
+                ruleType: String(args.ruleType ?? 'auto_save'),
+                name: ruleName,
+                triggerKeyword: String(args.triggerKeyword ?? 'Lương'),
+                percentOrAmount,
+              },
+              impactPreview: [
+                { label: 'Quy tắc', value: ruleName, tone: 'positive' },
+                { label: 'Loại', value: String(args.ruleType ?? 'auto_save'), tone: 'info' },
+              ],
+            });
+            title = 'Đề xuất Quy tắc Tự động hóa';
+            summary = `Chờ xác nhận bật quy tắc "${ruleName}"`;
+            outputPayload = { queuedForUserConfirmation: true };
+          }
         } else {
           const rows = params.tx
             ? await safeSubquery(
@@ -2737,9 +2872,31 @@ export async function runAiAgentOrchestrator(params: {
   if (/\b(?:so\s*no|cho\s*vay|di\s*vay|quy\s*nhom|no\s*nhom)\b/i.test(fold(effectiveQuestion)) && !/\bmua\s*nha\b/i.test(fold(effectiveQuestion))) {
     const qDebt = fold(effectiveQuestion);
     const parsedMoney = parseMoneyAmount(effectiveQuestion);
-    if (/\b(?:ghi|tao|them)\b/.test(qDebt) && parsedMoney && parsedMoney > 0) {
+    if (/\b(?:ghi|tao|them)\b/.test(qDebt)) {
       const mName = effectiveQuestion.match(/(?:no|cho|vay)\s+([A-Za-zÀ-ỹ]{2,25})/i);
-      const counterparty = mName ? mName[1].trim() : 'Bạn bè';
+      const rawParty = mName ? mName[1].trim() : '';
+      const counterparty =
+        rawParty && !['so', 'no', 'vay', 'cho', 'tien', 'quy', 'nhom'].includes(fold(rawParty)) ? rawParty : '';
+      if (!counterparty || !parsedMoney || parsedMoney <= 0) {
+        const missing: string[] = [];
+        if (!counterparty) missing.push('counterparty');
+        if (!parsedMoney || parsedMoney <= 0) missing.push('amountVnd');
+        const need = buildNeedInput(missing, 'Vui lòng cho biết tên người/quỹ và số tiền cần ghi vào Sổ nợ.');
+        return {
+          mode: 'qa_general',
+          turnId,
+          conclusion: need.prompt,
+          narrative: need.prompt,
+          model: 'FinWeave Debt & Shared Fund Assistant',
+          piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+          outputVerified: true,
+          needInput: need,
+          reasoningSteps: [baseGuardrailStep],
+          toolsUsed: ['manage_debts_shared_funds'],
+          toolCalls: [],
+          suggestedFollowUps: ['Ghi sổ nợ Hùng vay 2 triệu'],
+        };
+      }
       const prop: ToolCallProposal = {
         id: `debt-${Date.now()}`,
         name: 'manage_debts_shared_funds',
@@ -2806,7 +2963,24 @@ export async function runAiAgentOrchestrator(params: {
     const qRule = fold(effectiveQuestion);
     if (/\b(?:tao|them|bat|neu|khi)\b/.test(qRule)) {
       const pctMatch = effectiveQuestion.match(/(\d+(?:[.,]\d+)?)\s*%/);
-      const pct = pctMatch ? Number(pctMatch[1].replace(',', '.')) : 20;
+      const pct = pctMatch ? Number(pctMatch[1].replace(',', '.')) : parseMoneyAmount(effectiveQuestion);
+      if (!pct || !Number.isFinite(pct) || pct <= 0) {
+        const need = buildNeedInput(['percentOrAmount'], 'Bạn muốn trích bao nhiêu phần trăm (%) hoặc bao nhiêu đồng khi áp dụng quy tắc tự động?');
+        return {
+          mode: 'qa_general',
+          turnId,
+          conclusion: need.prompt,
+          narrative: need.prompt,
+          model: 'FinWeave Automation Rules Assistant',
+          piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+          outputVerified: true,
+          needInput: need,
+          reasoningSteps: [baseGuardrailStep],
+          toolsUsed: ['manage_automation_rules'],
+          toolCalls: [],
+          suggestedFollowUps: ['Tạo quy tắc tự động khi lương về trích 20%'],
+        };
+      }
       const prop: ToolCallProposal = {
         id: `rule-${Date.now()}`,
         name: 'manage_automation_rules',
@@ -2873,8 +3047,8 @@ export async function runAiAgentOrchestrator(params: {
     const radar = await computeFinancialForecastRadar(factsPayload, { tx, workspaceId, clockIso });
     const qBillFold = fold(effectiveQuestion);
     const parsedMoney = parseMoneyAmount(effectiveQuestion);
-    let merchantCanonical = 'EVN Điện lực';
-    let amountVnd = parsedMoney ?? 865_000;
+    let merchantCanonical = '';
+    let amountVnd: number | null = parsedMoney;
     let expectedBaselineVnd: number | undefined;
 
     if (/\b(?:p2p|nguyen |tran |le |ca nhan|chuyen khoan cho)\b/.test(qBillFold)) {
@@ -2882,13 +3056,46 @@ export async function runAiAgentOrchestrator(params: {
       merchantCanonical = mName ? mName[1].trim() : 'Chuyển khoản cá nhân P2P';
     } else if (/\b(?:vnpt|internet|mang)\b/.test(qBillFold)) {
       const creep = radar.recurringBills.priceCreepAlerts.find((a) => fold(a.merchant).includes('vnpt'));
-      merchantCanonical = 'VNPT Internet';
-      amountVnd = parsedMoney ?? creep?.latestAmountVnd ?? 265_000;
-      expectedBaselineVnd = creep?.previousMedianVnd ?? 220_000;
-    } else {
+      const vnptBill = radar.recurringBills.upcoming30d.find((b) => fold(b.merchant).includes('vnpt'));
+      merchantCanonical = vnptBill?.merchant ?? 'VNPT Internet';
+      amountVnd = parsedMoney ?? creep?.latestAmountVnd ?? vnptBill?.expectedAmountVnd ?? null;
+      expectedBaselineVnd = creep?.previousMedianVnd;
+    } else if (/\b(?:evn|dien|hoa don dien)\b/.test(qBillFold)) {
       const evnBill = radar.recurringBills.upcoming30d.find((b) => fold(b.merchant).includes('evn'));
       merchantCanonical = evnBill?.merchant ?? 'EVN Điện lực';
-      amountVnd = parsedMoney ?? evnBill?.expectedAmountVnd ?? 865_000;
+      amountVnd = parsedMoney ?? evnBill?.expectedAmountVnd ?? null;
+    } else {
+      const nextBill = radar.recurringBills.upcoming30d[0];
+      if (nextBill) {
+        merchantCanonical = nextBill.merchant;
+        amountVnd = parsedMoney ?? nextBill.expectedAmountVnd ?? null;
+      }
+    }
+
+    if (!merchantCanonical || !amountVnd || amountVnd <= 0) {
+      const missing: string[] = [];
+      if (!merchantCanonical) missing.push('merchantCanonical');
+      if (!amountVnd || amountVnd <= 0) missing.push('amountVnd');
+      const need = buildNeedInput(
+        missing,
+        !merchantCanonical
+          ? 'Bạn muốn thanh toán hóa đơn cho đơn vị nào và số tiền bao nhiêu đồng?'
+          : `Chưa có số tiền kỳ này của ${merchantCanonical}. Bạn muốn thanh toán bao nhiêu đồng?`,
+      );
+      return {
+        mode: 'qa_general',
+        turnId,
+        conclusion: need.prompt,
+        narrative: need.prompt,
+        model: 'FinWeave Agent Spend Envelope (5-Layer Policy + VietQR)',
+        piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+        outputVerified: true,
+        needInput: need,
+        reasoningSteps: [baseGuardrailStep],
+        toolsUsed: ['forecast_financial_radar'],
+        toolCalls: [],
+        suggestedFollowUps: [],
+      };
     }
 
     const wallet = await getAgentWallet(tx ?? null, workspaceId, vnMonth(clockIso));
@@ -3228,6 +3435,22 @@ export async function runAiAgentOrchestrator(params: {
               ? 'update_plan_or_goal'
               : 'create_budget';
     const built = buildProposalFromActionArgs(actionToBuild, {}, question, factsPayload, clockIso);
+    if (isNeedInput(built)) {
+      return {
+        mode: 'qa_general',
+        turnId,
+        conclusion: built.prompt,
+        narrative: built.prompt,
+        model: 'FinWeave Function Calling Engine',
+        piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+        outputVerified: true,
+        needInput: built,
+        reasoningSteps: [baseGuardrailStep],
+        toolsUsed: ['propose_ledger_action'],
+        toolCalls: [],
+        suggestedFollowUps: [],
+      };
+    }
     if (built) {
       const proposals = [built];
       const checkedOut = validateOutputGuardrails(
@@ -3467,11 +3690,10 @@ export async function executeConfirmedToolCall(params: {
     const acc = resolvePrimaryAccount(f, typeof args.accountId === 'string' ? args.accountId : undefined);
     if (!acc) fail('NOT_FOUND', 404);
     const kind = args.kind === 'transfer' ? 'transfer' : args.kind === 'income' ? 'income' : 'expense';
-    const amountVal = Math.max(1, Math.round(Number(args.amountVnd ?? 0)));
-    const rawDate =
-      typeof args.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(args.date)
-        ? args.date
-        : new Date(aNow(actor)).toISOString().slice(0, 10);
+    const amountVal = parsePositiveAmount(args.amountVnd);
+    if (!amountVal) fail('NEED_INPUT', 400);
+    const rawDate = parseIsoDateOrNull(args.date);
+    if (!rawDate) fail('NEED_INPUT', 400);
     const dateStr = rawDate < w.tracking_start ? w.tracking_start : rawDate;
     const toAcc =
       kind === 'transfer'
@@ -3482,7 +3704,9 @@ export async function executeConfirmedToolCall(params: {
     const catStr =
       kind === 'transfer'
         ? 'Chuyển tiền'
-        : String(args.category || (kind === 'income' ? 'Thu nhập' : 'Khác'));
+        : typeof args.category === 'string' && args.category.trim()
+          ? args.category.trim()
+          : fail('NEED_INPUT', 400);
     const input = {
       kind,
       accountId: acc.id,
@@ -3573,7 +3797,8 @@ export async function executeConfirmedToolCall(params: {
     const objVersions = { ...versions, [ev.id]: ev.version };
 
     if (p.posting === 'draft' || p.posting === 'pending') {
-      const amountVal = Math.max(1, Math.round(Number(args.amountVnd ?? p.amount?.value ?? 1)));
+      const amountVal = parsePositiveAmount(args.amountVnd ?? p.amount?.value);
+      if (!amountVal) fail('NEED_INPUT', 400);
       const delivery = await applyFinance(
         tx,
         actor,
@@ -3723,12 +3948,10 @@ export async function executeConfirmedToolCall(params: {
   }
 
   if (toolName === 'create_budget') {
-    const month =
-      typeof args.month === 'string' && /^\d{4}-\d{2}$/.test(args.month)
-        ? args.month
-        : new Date(aNow(actor)).toISOString().slice(0, 7);
-    const category = String(args.category || 'Ăn uống');
-    const amountVnd = Math.max(10_000, Math.round(Number(args.amountVnd ?? 3_000_000)));
+    const month = parseIsoMonthOrNull(args.month);
+    const category = typeof args.category === 'string' && args.category.trim() ? args.category.trim() : null;
+    const amountVnd = parsePositiveAmount(args.amountVnd);
+    if (!month || !category || !amountVnd) fail('NEED_INPUT', 400);
     const existing = (f.budgets ?? []).find((b: any) => b.payload?.month === month);
     const prevCats: { category: string; amount: string }[] = (existing?.payload?.categories ?? []).map((c: any) => ({
       category: String(c.category),
@@ -3743,8 +3966,8 @@ export async function executeConfirmedToolCall(params: {
       .map((a: any) => a.id);
     const incomeNum = unwrapMoneyVnd(existing?.payload?.income);
     const reserveNum = unwrapMoneyVnd(existing?.payload?.reserve);
-    const incomeStr = String(incomeNum > 0 ? incomeNum : 25_000_000);
-    const reserveStr = String(reserveNum > 0 ? reserveNum : 5_000_000);
+    const incomeStr = String(incomeNum > 0 ? incomeNum : parsePositiveAmount(args.incomeVnd) ?? 0);
+    const reserveStr = String(reserveNum > 0 ? reserveNum : parsePositiveAmount(args.reserveVnd) ?? 0);
     const objVersions = existing ? { ...versions, [existing.id]: existing.version } : versions;
 
     const delivery = await applyBusiness(
@@ -3865,12 +4088,16 @@ export async function executeConfirmedToolCall(params: {
     const minDueFloor = new Date(Date.parse(planStart + 'T00:00:00Z') + 35 * 86_400_000)
       .toISOString()
       .slice(0, 10);
-    const rawDue = typeof rawGoal.due === 'string' ? rawGoal.due.slice(0, 10) : '2030-12-31';
+    const rawDue = parseIsoDateOrNull(rawGoal.due);
+    const goalTargetVal = parsePositiveAmount(rawGoal.target?.value ?? rawGoal.target);
+    const contribAmount = rawGoal.contributionSchedule?.amount ?? rawPlan.amount;
+    const contribVal = parsePositiveAmount(contribAmount?.value ?? contribAmount);
+    if (!rawDue || !goalTargetVal || !contribVal) fail('NEED_INPUT', 400);
     const clampedDue = rawDue > planStart && rawDue > schedStart ? rawDue : minDueFloor;
 
     const goalPayload = {
       name: String(rawGoal.name || 'Mục tiêu tài chính AI').trim().slice(0, 80) || 'Mục tiêu tài chính AI',
-      target: rawGoal.target ?? { value: '500000000', currency: 'VND' },
+      target: { value: String(goalTargetVal), currency: 'VND' },
       due: clampedDue,
       priority: 1,
       contributionSchedule: rawGoal.contributionSchedule
@@ -3880,7 +4107,7 @@ export async function executeConfirmedToolCall(params: {
             accountId: rawGoal.contributionSchedule.accountId || acc.id,
           }
         : {
-            amount: rawPlan.amount ?? { value: '5000000', currency: 'VND' },
+            amount: { value: String(contribVal), currency: 'VND' },
             accountId: acc.id,
             start: schedStart,
             dayOfMonth: Math.min(28, Math.max(1, tomorrowDate.getUTCDate())),
@@ -3950,9 +4177,10 @@ export async function executeConfirmedToolCall(params: {
     }
     const id = token();
     const kind = ['lent', 'borrowed', 'shared_fund'].includes(String(args.kind)) ? String(args.kind) : 'lent';
-    const counterparty = String(args.counterparty ?? 'Bạn bè').trim().slice(0, 120) || 'Bạn bè';
-    const amountVnd = Math.max(1000, Math.round(Number(args.amountVnd ?? 100_000)));
-    const dueDate = typeof args.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(args.dueDate) ? args.dueDate : null;
+    const counterparty = typeof args.counterparty === 'string' ? args.counterparty.trim().slice(0, 120) : '';
+    const amountVnd = parsePositiveAmount(args.amountVnd);
+    if (!counterparty || !amountVnd) fail('NEED_INPUT', 400);
+    const dueDate = parseIsoDateOrNull(args.dueDate);
     const note = String(args.note ?? '').slice(0, 300);
     await tx.query(
       `INSERT INTO fw_commerce.debts_and_shared_funds(
@@ -3968,10 +4196,12 @@ export async function executeConfirmedToolCall(params: {
     const ruleType = ['recurring_bill', 'price_drop', 'auto_save'].includes(String(args.ruleType))
       ? String(args.ruleType)
       : 'auto_save';
-    const name = String(args.name ?? 'Tự động trích tiết kiệm khi lương về').trim().slice(0, 140);
+    const name = typeof args.name === 'string' ? args.name.trim().slice(0, 140) : '';
+    const percentOrAmount = parsePositiveNumber(args.percentOrAmount);
+    if (!name || !percentOrAmount) fail('NEED_INPUT', 400);
     const configPayload = {
       triggerKeyword: String(args.triggerKeyword ?? 'Lương'),
-      percentOrAmount: Number(args.percentOrAmount ?? 20),
+      percentOrAmount,
     };
     await tx.query(
       `INSERT INTO fw_commerce.automation_rules(
