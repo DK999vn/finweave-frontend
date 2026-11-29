@@ -60,6 +60,8 @@ jobs:
           node --test scripts/market.test.ts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/check-market-pipeline.mjs
+      - name: Check source file size thresholds
+        run: node tools/check-file-sizes.mjs
 
   postgres-integration:
     name: Backend on real PostgreSQL (Linux)

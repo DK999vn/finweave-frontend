@@ -1,0 +1,102 @@
+{
+  "warnThresholdLines": 500,
+  "errorThresholdLines": 800,
+  "exceptions": {
+    "finweave-backend/src/runtime/ai-function-calling.ts": {
+      "maxLines": 4200,
+      "owner": "assistant",
+      "expiresAt": "2027-03-31",
+      "reason": "God file queued for decomposition in P2-04"
+    },
+    "finweave-web/src/services/ai-agent.ts": {
+      "maxLines": 2650,
+      "owner": "web",
+      "expiresAt": "2027-03-31",
+      "reason": "Legacy frontend agent service queued for P2-02/P2-07"
+    },
+    "finweave-backend/src/runtime/app.ts": {
+      "maxLines": 1550,
+      "owner": "platform",
+      "expiresAt": "2027-03-31",
+      "reason": "God file queued for route splitting in P2-04"
+    },
+    "finweave-web/src/components/AiActionCards.tsx": {
+      "maxLines": 1360,
+      "owner": "web",
+      "expiresAt": "2027-03-31",
+      "reason": "Component split queued per code-structure.md §13"
+    },
+    "finweave-web/src/domain/plan-aim-engine.ts": {
+      "maxLines": 1240,
+      "owner": "planning",
+      "expiresAt": "2027-03-31",
+      "reason": "Duplicated domain queued for packages/domain in P2-02"
+    },
+    "finweave-backend/src/runtime/ai-planning-engine.ts": {
+      "maxLines": 1200,
+      "owner": "planning",
+      "expiresAt": "2027-03-31",
+      "reason": "Queued for decomposition in P2-02/P2-04"
+    },
+    "finweave-backend/src/runtime/ai-rag.ts": {
+      "maxLines": 1150,
+      "owner": "assistant",
+      "expiresAt": "2027-03-31",
+      "reason": "Queued for module split in P2-08"
+    },
+    "finweave-backend/src/runtime/agent-wallet.ts": {
+      "maxLines": 1110,
+      "owner": "automation",
+      "expiresAt": "2027-03-31",
+      "reason": "Queued for automation module split in P2-08"
+    },
+    "finweave-web/src/features/PlanAimSheet.tsx": {
+      "maxLines": 1100,
+      "owner": "web",
+      "expiresAt": "2027-03-31",
+      "reason": "Component split queued per code-structure.md §13"
+    },
+    "finweave-backend/src/runtime/shopping-decision.ts": {
+      "maxLines": 1100,
+      "owner": "commerce",
+      "expiresAt": "2027-03-31",
+      "reason": "Queued for commerce module split in P2-02/P2-08"
+    },
+    "finweave-web/src/features/Auth.tsx": {
+      "maxLines": 1090,
+      "owner": "identity",
+      "expiresAt": "2027-03-31",
+      "reason": "Component split queued per code-structure.md §13"
+    },
+    "finweave-web/src/contracts/surface-catalogue.ts": {
+      "maxLines": 1070,
+      "owner": "contracts",
+      "expiresAt": "2027-03-31",
+      "reason": "Queued for P2-07 codegen"
+    },
+    "finweave-web/src/features/ScreenshotImport.tsx": {
+      "maxLines": 1020,
+      "owner": "ingestion",
+      "expiresAt": "2027-03-31",
+      "reason": "Component split queued per code-structure.md §13"
+    },
+    "finweave-backend/src/runtime/ai-text-to-sql.ts": {
+      "maxLines": 1000,
+      "owner": "assistant",
+      "expiresAt": "2027-03-31",
+      "reason": "Queued for P2-08 / P3-04"
+    },
+    "finweave-web/src/services/ai-advisor.ts": {
+      "maxLines": 990,
+      "owner": "web",
+      "expiresAt": "2027-03-31",
+      "reason": "Queued for removal in P2-03"
+    },
+    "finweave-web/src/domain/shopping-decision.ts": {
+      "maxLines": 960,
+      "owner": "commerce",
+      "expiresAt": "2027-03-31",
+      "reason": "Duplicated domain queued for packages/domain in P2-02"
+    }
+  }
+}
