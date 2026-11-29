@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  schedule:
+    # Nightly Windows check at 02:00 UTC+7 (19:00 UTC)
+    - cron: '0 19 * * *'
 
 permissions:
   contents: read
@@ -14,17 +17,34 @@ concurrency:
 
 jobs:
   local-checks:
-    runs-on: windows-latest
+    name: Checks & Builds (Linux + PostgreSQL 18)
+    runs-on: ubuntu-latest
     timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+        env:
+          POSTGRES_USER: fw_ci
+          POSTGRES_PASSWORD: fw_ci_ephemeral_password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U fw_ci -d postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      FINWEAVE_PG_ADMIN_URL: postgresql://fw_ci:fw_ci_ephemeral_password@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v4
         with:
           node-version: '24.22.1'
           package-manager-cache: false
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@v4
         with:
           version: '11.25.0'
           run_install: false
@@ -38,35 +58,43 @@ jobs:
         working-directory: finweave-backend
         run: |
           pnpm typecheck
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm test
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm test:retention
       - name: Check frontend types, tests and both builds
         working-directory: finweave-web
         run: |
           pnpm exec tsc --noEmit
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm exec vitest run --maxWorkers=1 --pool=threads
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm build
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm build:admin
       - name: Check market parsing and pipeline
         working-directory: sites/finweave-demo
         run: |
           pnpm install --frozen-lockfile --ignore-scripts --store-dir .sites-runtime/pnpm-store
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node --test scripts/market.test.ts
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/check-market-pipeline.mjs
 
   postgres-integration:
-    name: Backend on real PostgreSQL (Linux)
-    runs-on: ubuntu-24.04
+    name: Backend on real PostgreSQL 18 (Linux)
+    runs-on: ubuntu-latest
     timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+        env:
+          POSTGRES_USER: fw_ci
+          POSTGRES_PASSWORD: fw_ci_ephemeral_password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U fw_ci -d postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
     env:
       FINWEAVE_PG_INTEGRATION: '1'
+      FINWEAVE_PG_ADMIN_URL: postgresql://fw_ci:fw_ci_ephemeral_password@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@v4
         with:
@@ -81,30 +109,12 @@ jobs:
       - name: Install backend from lockfile
         working-directory: finweave-backend
         run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Point the embedded-postgres import at the runner's PostgreSQL
-        working-directory: finweave-backend
-        shell: bash
-        run: |
-          set -euo pipefail
-          PGBIN=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1 || true)
-          if [ -z "$PGBIN" ]; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-16
-            PGBIN=/usr/lib/postgresql/16/bin
-          fi
-          "$PGBIN/postgres" --version
-          # The cluster listens on TCP, but postmaster still needs a writable Unix-socket directory.
-          sudo install -d -m 1777 /var/run/postgresql
-          shim=node_modules/@embedded-postgres/windows-x64
-          rm -rf "$shim" && mkdir -p "$shim"
-          printf '{"name":"@embedded-postgres/windows-x64","version":"0.0.0-ci-shim","type":"module","main":"index.js"}\n' > "$shim/package.json"
-          printf "export const initdb='%s/initdb', pg_ctl='%s/pg_ctl', postgres='%s/postgres';\n" "$PGBIN" "$PGBIN" "$PGBIN" > "$shim/index.js"
-          printf 'export declare const initdb: string, pg_ctl: string, postgres: string;\n' > "$shim/index.d.ts"
       - name: Typecheck and unit tests (including real-PostgreSQL M0/M7)
         working-directory: finweave-backend
         run: |
           pnpm typecheck
           pnpm test
-      - name: Integration suites against real PostgreSQL
+      - name: Integration suites against real PostgreSQL 18
         working-directory: finweave-backend
         run: |
           for s in runtime finance business async retention screenshots assistant ops; do
@@ -115,7 +125,7 @@ jobs:
 
   browser-e2e:
     name: Browser E2E (Playwright, mock build)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
       FW_PW_BUNDLED_CHROMIUM: '1'
@@ -155,3 +165,41 @@ jobs:
           name: playwright-evidence
           path: pw-evidence
           retention-days: 7
+
+  windows-nightly:
+    name: Windows Nightly Verification
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '11.25.0'
+          run_install: false
+      - name: Install backend from lockfile
+        working-directory: finweave-backend
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Install frontend from lockfile
+        working-directory: finweave-web
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Check backend types and unit tests on Windows
+        working-directory: finweave-backend
+        run: |
+          pnpm typecheck
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm test:retention
+      - name: Check frontend types and unit tests on Windows
+        working-directory: finweave-web
+        run: |
+          pnpm exec tsc --noEmit
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm exec vitest run --maxWorkers=1 --pool=threads
