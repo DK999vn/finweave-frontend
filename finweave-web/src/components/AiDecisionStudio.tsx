@@ -203,9 +203,7 @@ export function useAiStudio() {
 }
 
 function activeProviderLabel(cfg: AiAdvisorConfig): string {
-  if (cfg.provider === 'gemini' && cfg.geminiKey) return 'Gemini · BYO Key';
-  if (cfg.provider === 'server-proxy') return 'Server AI Proxy · Gemini 3 Flash';
-  if (cfg.provider === 'ollama') return `Ollama (${cfg.ollamaModel})`;
+  if (cfg.provider === 'server-proxy') return 'Server AI Proxy · FinWeave Backend';
   return 'FinWeave Quant Engine';
 }
 
@@ -304,10 +302,8 @@ export function AiStudioHeaderBar() {
                 value={aiConfig.provider}
                 onChange={(e) => updateAiConfig({ ...aiConfig, provider: e.target.value as AiAdvisorConfig['provider'] })}
               >
-                <option value="server-proxy">Tier 2 · Server AI Proxy (Gemini Backend — Đã gắn Key)</option>
-                <option value="gemini">Tier 2 · Google Gemini (BYO API Key)</option>
+                <option value="server-proxy">Tier 2 · Server AI Proxy (FinWeave Backend)</option>
                 <option value="local-engine">Tier 1 · FinWeave Quant Engine (0 token · Offline 100%)</option>
-                <option value="ollama">Tier 3 · Local Ollama (On-Premise SLM)</option>
               </select>
             </div>
             <div className="field">
@@ -330,43 +326,8 @@ export function AiStudioHeaderBar() {
                 checked={aiConfig.strictPiiRedaction !== false}
                 onChange={(e) => updateAiConfig({ ...aiConfig, strictPiiRedaction: e.target.checked })}
               />
-              <span>Bật PII Redaction (tự động ẩn STK/SĐT trước khi gọi LLM ngoài)</span>
+              <span>Bật PII Redaction (tự động ẩn STK/SĐT trước khi gửi lên máy chủ AI)</span>
             </label>
-            {aiConfig.provider === 'gemini' && (
-              <div className="field">
-                <label htmlFor="ai-gemini-key">Gemini API Key (lưu tại trình duyệt)</label>
-                <input
-                  id="ai-gemini-key"
-                  type="password"
-                  placeholder="AQ.Ab8... hoặc AIza..."
-                  value={aiConfig.geminiKey}
-                  onChange={(e) => updateAiConfig({ ...aiConfig, geminiKey: e.target.value })}
-                />
-                <span className="meta muted">
-                  Hỗ trợ cả key tiền tố <code>AQ...</code> (Vertex AI Studio mới) và <code>AIza...</code> từ aistudio.google.com/apikey.
-                </span>
-              </div>
-            )}
-            {aiConfig.provider === 'ollama' && (
-              <>
-                <div className="field">
-                  <label htmlFor="ai-ollama-url">Ollama Endpoint</label>
-                  <input
-                    id="ai-ollama-url"
-                    value={aiConfig.ollamaUrl}
-                    onChange={(e) => updateAiConfig({ ...aiConfig, ollamaUrl: e.target.value })}
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="ai-ollama-model">Model name</label>
-                  <input
-                    id="ai-ollama-model"
-                    value={aiConfig.ollamaModel}
-                    onChange={(e) => updateAiConfig({ ...aiConfig, ollamaModel: e.target.value })}
-                  />
-                </div>
-              </>
-            )}
           </div>
         </div>
       )}

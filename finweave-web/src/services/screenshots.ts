@@ -102,7 +102,7 @@ export async function scanScreenshot(
   accountId: string,
   file: File,
   signal: AbortSignal,
-  context?: { startDate?: string; endDate?: string; geminiKey?: string },
+  context?: { startDate?: string; endDate?: string },
 ): Promise<ScreenshotScan> {
   const image = await prepareScreenshot(file);
   if (dataMode === 'synthetic_mock') {
@@ -115,7 +115,6 @@ export async function scanScreenshot(
         imageBase64: image.imageBase64,
         startDate: context?.startDate || '2026-01-01',
         endDate: context?.endDate || '2026-11-30',
-        ...(context?.geminiKey ? { geminiKey: context.geminiKey } : {}),
       }),
       signal,
     });
