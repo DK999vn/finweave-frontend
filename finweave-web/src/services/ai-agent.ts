@@ -44,6 +44,8 @@ import {
   saveLocalAgentWallet,
 } from '../domain/agent-wallet';
 import { loadGovernanceState } from '../domain/data-governance';
+import type { GroundingSearchSuggestions } from '../domain/grounding-suggestions';
+export type { GroundingSearchSuggestions } from '../domain/grounding-suggestions';
 import { API_REVISION, activeWorkspace } from './real-transport';
 import { savePlanAimWorkbook } from './plan-aim';
 import { scanScreenshot, type ScreenshotScan } from './screenshots';
@@ -195,6 +197,7 @@ export interface AiAgentResponse {
   workbookPreview?: PlanAimWorkbook;
   evaluatedPreview?: EvaluatedWorkbook;
   citations?: AiCitation[];
+  groundingSearchSuggestions?: GroundingSearchSuggestions;
   reasoningSteps?: ReasoningStep[];
   thinkingMeta?: ThinkingMeta;
   toolsUsed?: string[];
@@ -1153,6 +1156,66 @@ export async function askAiAgent(params: {
 
   if (isWebSearch) {
     const baseline = executeQueryOnStore(store, 'tóm tắt thu nhập chi tiêu tháng này', clockIso);
+    if (typeof window !== 'undefined' && typeof fetch === 'function') {
+      try {
+        const res = await fetch('/__mock/v1/ai/grounded-search', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-FinWeave-Synthetic': 'true' },
+          body: JSON.stringify({ question: pii.sanitized, clockIso }),
+        });
+        if (res.ok) {
+          const payload = (await res.json()) as {
+            grounded?: boolean;
+            narrative?: string;
+            model?: string;
+            citations?: AiCitation[];
+            groundingSearchSuggestions?: GroundingSearchSuggestions;
+          };
+          if (payload?.grounded) {
+            const citations = Array.isArray(payload.citations) ? payload.citations : [];
+            const suggestions = payload.groundingSearchSuggestions;
+            return {
+              mode: 'web_search',
+              turnId,
+              conclusion: String(payload.narrative || baseline.summary).split('\n')[0] || baseline.summary,
+              narrative: String(payload.narrative || baseline.summary),
+              model: payload.model || 'gemini-3.8-flash + Google Search',
+              piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+              outputVerified: true,
+              sqlResult: baseline,
+              citations,
+              ...(suggestions ? { groundingSearchSuggestions: suggestions } : {}),
+              reasoningSteps: [
+                {
+                  stepNo: 1,
+                  toolName: 'query_personal_ledger_sql',
+                  title: 'Kiểm tra dòng tiền & số dư nền tảng',
+                  thought: 'Lấy bối cảnh tài chính cá nhân trước khi đối chiếu thông tin thị trường.',
+                  inputSummary: question.slice(0, 120),
+                  outputSummary: baseline.summary,
+                  status: 'done',
+                },
+                {
+                  stepNo: 2,
+                  toolName: 'search_financial_web',
+                  title: 'Tìm kiếm Google Search Grounding',
+                  thought: 'Tra cứu nguồn web chính thức và đính kèm Search Suggestions.',
+                  inputSummary: pii.sanitized.slice(0, 120),
+                  outputSummary: `${citations.length} nguồn trích dẫn`,
+                  status: 'done',
+                },
+              ],
+              thinkingMeta: { mode: 'xml_structured', budgetTokens: 0 },
+              toolsUsed: ['query_personal_ledger_sql', 'search_financial_web'],
+              toolCalls: [],
+              suggestedFollowUps: ['Lập kế hoạch mua nhà 2 tỷ trong 5 năm', 'Tháng này mình tiêu bao nhiêu cho cà phê và tăng bao nhiêu phần trăm so với tháng trước?'],
+            };
+          }
+        }
+      } catch {
+        // Fall through cleanly to offline baseline when mock endpoint is unavailable
+      }
+    }
     return {
       mode: 'web_search',
       turnId,
