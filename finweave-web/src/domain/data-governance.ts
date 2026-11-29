@@ -84,12 +84,14 @@ export interface LocalGovernanceState {
   lastForgottenAt?: string | null;
 }
 
+export const DEFAULT_CONSENT_VERSION = 'nd-356-2025-v1';
+
 const GOV_KEY = 'finweave.governance.v1';
 const MEMORY_STATE: { value: LocalGovernanceState | null } = { value: null };
 
 export function defaultGovernanceState(): LocalGovernanceState {
   return {
-    consentVersion: 'decree-13-v1',
+    consentVersion: DEFAULT_CONSENT_VERSION,
     consents: [
       'transaction_analysis',
       'ocr_receipts',
@@ -108,7 +110,7 @@ export function defaultGovernanceState(): LocalGovernanceState {
       {
         id: 'aud-init-1',
         actionType: 'consent_update',
-        summary: 'Kích hoạt Privacy Guard & Ẩn danh hóa PII (Nghị định 13/2023/NĐ-CP)',
+        summary: 'Kích hoạt Privacy Guard & Ẩn danh hóa PII (Nghị định 356/2025/NĐ-CP)',
         createdAt: '2026-11-25T10:00:00+07:00',
         undoneAt: null,
       },
