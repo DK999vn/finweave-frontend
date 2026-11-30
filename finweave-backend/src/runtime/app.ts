@@ -80,6 +80,7 @@ import {
   savePlanAimWorkbookRecord,
   type AiToolName,
 } from './ai-function-calling.ts';
+import { checkProposalFreshness, tryHandleNaturalRecording } from './ai-natural-record.ts';
 import {
   buildWorkbookFromLedger,
   evaluateWorkbookFormulas,
@@ -448,6 +449,8 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       await tx.context(actor.identity.id, w.id);
       if (!(await hasConsentPurpose(tx, w.id, 'transaction_analysis'))) fail('ACTION_NOT_ALLOWED', 403);
       const factRow = await loadWorkspaceFacts(tx, w);
+      const natural = await tryHandleNaturalRecording({ tx, workspaceId: w.id, workspaceVersion: w.version, clockIso: new Date(actor.now).toISOString(), question, factsPayload: factRow.payload, isReadOnly: await isReadOnlyAiPermission(tx, w.id) });
+      if (natural) return natural;
       return runAiAgentOrchestrator({
         tx,
         workspaceId: w.id,
@@ -472,22 +475,14 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       });
     });
   });
-  app.post('/v2/ai/tool-execute', async (http) => {
+  app.post('/v2/ai/tool-execute', async (http, res) => {
     if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
     const body = (http.body ?? {}) as { workspaceId?: string; toolName?: string; args?: Record<string, unknown> };
     const requestedWs = typeof body?.workspaceId === 'string' ? body.workspaceId.trim() : '';
     const toolName = String(body?.toolName ?? '') as AiToolName;
     const allowedTools: AiToolName[] = [
-      'add_transaction',
-      'update_transaction',
-      'delete_transaction',
-      'create_budget',
-      'delete_budget',
-      'update_plan_or_goal',
-      'create_plan_and_aim',
-      'manage_debts_shared_funds',
-      'manage_automation_rules',
-      'configure_agent_wallet',
+      'add_transaction', 'update_transaction', 'delete_transaction', 'create_budget', 'delete_budget',
+      'update_plan_or_goal', 'create_plan_and_aim', 'manage_debts_shared_funds', 'manage_automation_rules', 'configure_agent_wallet',
     ];
     if (!allowedTools.includes(toolName)) fail('VALIDATION', 400);
 
@@ -499,15 +494,12 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       if (!wsId) fail('NOT_FOUND', 404);
       const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
       await tx.context(actor.identity.id, w.id);
-      return executeConfirmedToolCall({
-        tx,
-        config,
-        actor,
-        workspace: w,
-        runtimeStateDir,
-        toolName,
-        args: (body?.args ?? {}) as Record<string, unknown>,
-      });
+      const reqArgs = (body?.args ?? {}) as Record<string, unknown>;
+      if (toolName === 'add_transaction' && reqArgs.expectedWorkspaceVersion !== undefined) {
+        const freshness = checkProposalFreshness((await loadWorkspaceFacts(tx, w)).payload, w.version, reqArgs);
+        if (freshness.stale) return res.code(409).send({ executed: false, code: 'STALE_PROPOSAL', message: freshness.message, diff: freshness });
+      }
+      return executeConfirmedToolCall({ tx, config, actor, workspace: w, runtimeStateDir, toolName, args: reqArgs });
     });
   });
   app.post('/v2/ai/hygiene-scan', async (http) => {

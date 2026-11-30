@@ -1,3 +1,4 @@
+import { tryBuildMockNaturalRecordResponse } from '../domain/natural-record';
 import { readCsrfCookie as readCsrf } from './csrf';
 import type { Command, Store } from '../domain/model';
 import { findSimilarPostedEvent } from '../domain/commands';
@@ -883,6 +884,19 @@ export async function askAiAgent(params: {
       toolCalls: [],
       suggestedFollowUps: guardrail.safeAlternatives ?? [],
     };
+  }
+
+  const naturalMock = !params.editStep && !parseStepEditIntent(question) ? tryBuildMockNaturalRecordResponse(question, store, clockIso) : null;
+  if (naturalMock) {
+    if (loadGovernanceState().aiPermissionTier === 'read_only' && naturalMock.toolCalls?.length) {
+      return {
+        ...naturalMock,
+        conclusion: 'Quyền AI đang ở mức Chỉ đọc.',
+        narrative: 'Quyền AI hiện ở mức Chỉ đọc nên chỉ hiển thị nhận diện, chưa đề xuất thao tác ghi sổ.',
+        toolCalls: [],
+      };
+    }
+    return naturalMock;
   }
 
   const q = fold(question);
