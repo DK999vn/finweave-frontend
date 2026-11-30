@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Button } from '../../src/components/ui';
 import { label, time, StatusBadge } from '../labels';
+import { AdminSourcesPreservationNotice } from '../components/AdminControlsPanels';
 import type { OpsState, OpsActionInput } from '../contracts';
 
 interface SourcesPageProps {
@@ -30,6 +31,7 @@ export function SourcesPage({ state, openAction }: SourcesPageProps) {
           <option value="disabled">Đã tắt</option>
         </select>
       </div>
+      <AdminSourcesPreservationNotice />
 
       {filtered.map(s => (
         <article className="admin-record stack" key={s.id}>

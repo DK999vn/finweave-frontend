@@ -18,9 +18,9 @@
 | FR-PRIV-08 | Must | 🟨 Lưu tùy chọn `"Ẩn số tiền mặc định khi mở app"` (`fw.privacy.default_masked.v1` trong `context.tsx`) che mọi số liệu qua `MoneyValue`/`PrivateText` (code xong, chưa thử) | M09-T03 |
 | FR-ADMIN-01 | Must | 🟨 `admin-access-slo.ts` kiểm header Cloudflare Access (`verifyCloudflareAccessHeaders`), từ chối session app người dùng, ràng buộc phiên Admin 15p không hoạt động / 8h tối đa (code xong, chưa thử) | M09-T04 |
 | FR-ADMIN-02 | Must | 🟨 `GET /v2/ops/slo-summary` + `SloMonitorPanel.tsx` trong `OverviewPage.tsx` hiện SLO 99,5%, độ trễ p95 đọc/ghi, tỷ lệ lỗi, Neon CU-giờ & chi phí Cloud Run/AI (code xong, chưa thử) | M09-T04 |
-| FR-ADMIN-03 | Should | 🔍 | M09-T05 |
-| FR-ADMIN-04 | Should | 🔍 | M09-T05 |
-| FR-ADMIN-05 | Should | 🔍 | M09-T05 |
+| FR-ADMIN-03 | Should | 🟨 `admin-governance.ts` + `AdminAiControlsPanel` công tắc nhanh AI/OCR/Giọng nói/Sandbox/Mua sắm (hiệu lực ≤ 60s), đặt quota & cooldown (`GET/PUT /v2/ops/ai-controls`) (code xong, chưa thử) | M09-T05 |
+| FR-ADMIN-04 | Should | 🟨 `GET/PUT /v2/ops/sources/:id/toggle` + `AdminSourcesPreservationNotice` tắt nguồn giá/OCR có xác nhận & giữ nguyên kết quả đã nhập cũ (code xong, chưa thử) | M09-T05 |
+| FR-ADMIN-05 | Should | 🟨 `GET /v2/ops/jobs` & `POST /v2/ops/jobs/:id/retry` idempotent theo `retryKey`, kiểm lease & lọc trạng thái/loại worker (code xong, chưa thử) | M09-T05 |
 | FR-ADMIN-06 | Must | 🔍 | M09-T06 |
 | FR-ADMIN-07 | Must | 🟨 có thao tác Admin qua xem trước → xác nhận | M09-T06 |
 | FR-ADMIN-08 | Must | 🔍 | M09-T06 |
@@ -65,13 +65,13 @@
 - Kết quả: Chờ duyệt (`feat/M09-privacy-admin`, `feat(M09-T04)`). Đã thêm `admin-access-slo.ts` (`verifyCloudflareAccessHeaders`, chính sách phiên 15p idle / 8h max, `GET /v2/ops/access-policy`, `GET /v2/ops/slo-summary`), tạo `SloMonitorPanel.tsx` gắn vào `OverviewPage.tsx`, tách origin ops không nhận session người dùng. Cách thử trên localhost: mở Cổng quản trị (`vite --config vite.admin.config.ts`) tab `Tổng quan & Giám sát` → thấy `SloMonitorPanel` hiển thị SLO 99,5%, p95 đọc/ghi, Neon CU-h, chi phí Cloud Run & AI cùng quy tắc phiên `15p / 8h / 2FA`. Chưa làm: đối chiếu số liệu Grafana thật & test header Cloudflare Access trên môi trường staging ở giai đoạn D.
 
 ### M09-T05 · Admin: AI, nguồn và bộ đọc, tác vụ nền (FR-ADMIN-03, 04, 05)
-- Trạng thái: ⬜
+- Trạng thái: 🔵
 - Phụ thuộc: M09-T04
 - Đọc: fr/09 §FR-ADMIN-03…05
 - Xong khi:
   - [ ] Tiêu chí chấp nhận FR-ADMIN-03…05 (Should) có test hoặc ghi rõ để sau
   - [ ] Toàn bộ test xanh
-- Kết quả:
+- Kết quả: Chờ duyệt (`feat/M09-privacy-admin`, `feat(M09-T05)`). Đã thêm `admin-governance.ts` (`GET/PUT /v2/ops/ai-controls`, `GET/PUT /v2/ops/sources/:id/toggle` bảo toàn dữ liệu cũ `preservedHistoricalResults: true`, `GET /v2/ops/jobs`, `POST /v2/ops/jobs/:id/retry` idempotent theo `retryKey`) và `AdminControlsPanels.tsx` gắn vào `AiEnginePage.tsx`, `SourcesPage.tsx`, `JobsPage.tsx`. Cách thử trên localhost: mở Cổng quản trị tab `AI Engine` → tắt/bật 5 công tắc nhanh & sửa quota/cooldown; sang tab `Nguồn & bộ đọc` và `Tác vụ` → kiểm cảnh báo giữ dữ liệu cũ & nút kiểm tra lease/retryKey. Chưa làm: test backend tắt AI ≤ 60s trả thông báo bảo trì & retry idempotent trên Postgres ở giai đoạn D.
 
 ### M09-T06 · Admin: tài khoản, kiểm toán, hai người duyệt, cờ tính năng (FR-ADMIN-06…09)
 - Trạng thái: ⬜
