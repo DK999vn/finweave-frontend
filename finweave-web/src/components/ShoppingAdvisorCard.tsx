@@ -72,6 +72,56 @@ export function ShoppingAdvisorCard({
         </div>
       )}
 
+      {advisor.stage === 'recommendations' && advisor.items.length > 0 && (
+        <div className="stack" style={{ gap: 10 }}>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="table" style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
+              <thead>
+                <tr>
+                  <th style={{ position: 'sticky', left: 0, background: 'var(--bg-card, #fff)', textAlign: 'left', padding: 6 }}>Sản phẩm</th>
+                  <th style={{ textAlign: 'left', padding: 6 }}>Giá tham khảo</th>
+                  <th style={{ textAlign: 'left', padding: 6 }}>Nhà bán</th>
+                  <th style={{ textAlign: 'left', padding: 6 }}>Đánh giá</th>
+                  <th style={{ textAlign: 'left', padding: 6 }}>Độ phù hợp</th>
+                </tr>
+              </thead>
+              <tbody>
+                {advisor.items.map((it: any) => (
+                  <tr key={it.id}>
+                    <td style={{ position: 'sticky', left: 0, background: 'var(--bg-card, #fff)', padding: 6, fontWeight: 600 }}>{it.title}</td>
+                    <td style={{ padding: 6 }}>{fmtVnd(it.referencePriceVnd, masked)}</td>
+                    <td style={{ padding: 6 }}>{it.seller}</td>
+                    <td style={{ padding: 6 }}>{it.ratingText}</td>
+                    <td style={{ padding: 6 }}>{it.fitScore}/100</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="stack" style={{ gap: 8 }}>
+            {advisor.items.map((it: any) => (
+              <div key={it.id} className="card stack" style={{ padding: 10, gap: 4 }}>
+                <div className="row between" style={{ gap: 6, flexWrap: 'wrap' }}>
+                  <strong>{it.title}</strong>
+                  <span className="badge">{it.badge}</span>
+                </div>
+                <div className="small">
+                  <strong>{fmtVnd(it.referencePriceVnd, masked)}</strong> · {it.priceNote} ({it.fetchedAt}) · {it.seller} · {it.ratingText}
+                </div>
+                <ul className="small" style={{ margin: '2px 0 2px 16px' }}>
+                  {(it.pros ?? []).map((p: string, pi: number) => <li key={pi}>{p}</li>)}
+                </ul>
+                <p className="small muted">Lưu ý: {it.caveat}</p>
+                <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                  <a className="btn primary" href={it.buyUrl} target="_blank" rel="noopener noreferrer">Mua tại {it.seller}</a>
+                  <a className="btn" href={it.searchUrl} target="_blank" rel="noopener noreferrer">Tìm trên {it.seller}</a>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <p className="meta muted">{advisor.disclaimer}</p>
     </section>
   );

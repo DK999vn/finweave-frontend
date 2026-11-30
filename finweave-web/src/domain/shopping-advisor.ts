@@ -2,6 +2,7 @@ import type { Store } from './model';
 import { computeSafeToSpend } from '../../../packages/domain/src/safe-to-spend';
 import { loadGovernanceState } from './data-governance';
 import type { AiAgentResponse } from '../services/ai-agent';
+import { buildTenProductCards, type CatalogProductItem } from './shopping-catalog';
 
 export interface ShoppingClarificationQuestion {
   id: 'budget' | 'purpose' | 'priority' | 'timing';
@@ -23,7 +24,7 @@ export interface ShoppingAdvisorPayload {
     safeToSpendTodayVnd: number | null;
     monthlySurplusVnd: number | null;
   };
-  items: any[];
+  items: CatalogProductItem[];
   comparisonColumns: string[];
   disclaimer: string;
 }
@@ -127,15 +128,16 @@ export function tryBuildMockShoppingAdvisorResponse(
     };
   }
 
+  const items = buildTenProductCards(question, clockIso);
   return {
     mode: 'shopping_decision',
     turnId: `shop-mock-rec-${Date.now()}`,
-    conclusion: consentGranted ? 'Đã nạp bối cảnh tài chính cho gợi ý mua sắm.' : 'Gợi ý tham khảo (chưa bật cá nhân hóa).',
-    narrative: safeCtx.consentNote,
+    conclusion: consentGranted ? 'Đã nạp 10 lựa chọn kèm bối cảnh tài chính.' : '10 gợi ý tham khảo (chưa bật cá nhân hóa).',
+    narrative: `${safeCtx.consentNote} Giá hiển thị là giá tham khảo kèm thời điểm tra cứu.`,
     model: 'shopping-advisor-v2',
     piiRedaction: { redactedCount: 0, redactedTypes: [] },
     outputVerified: true,
-    toolsUsed: ['shopping_context_loader'],
+    toolsUsed: ['shopping_context_loader', 'shopping_catalog_10'],
     toolCalls: [],
     suggestedFollowUps: [],
     shoppingAdvisor: {
@@ -144,9 +146,9 @@ export function tryBuildMockShoppingAdvisorResponse(
       clarificationTurn: 1,
       canSkipToSuggestions: false,
       context: safeCtx,
-      items: [],
-      comparisonColumns: [],
-      disclaimer: 'FinWeave không bán hàng, không nhận tiền để xếp hạng sản phẩm.',
+      items,
+      comparisonColumns: ['Sản phẩm', 'Giá tham khảo', 'Nhà bán', 'Đánh giá', 'Độ phù hợp'],
+      disclaimer: 'FinWeave không bán hàng, không nhận tiền để xếp hạng. Giá là giá tham khảo.',
     },
   };
 }

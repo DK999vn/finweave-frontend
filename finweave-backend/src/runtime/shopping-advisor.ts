@@ -1,6 +1,7 @@
 import type { Tx } from './uow.ts';
 import type { AiAgentResponse } from './ai-function-calling.ts';
 import { safeSubquery } from './uow.ts';
+import { buildTenProductCards, type CatalogProductItem } from './shopping-catalog.ts';
 
 function computeSafeToSpendSnapshot(spendableBalances: readonly bigint[]): {
   safeToSpend: bigint;
@@ -49,7 +50,7 @@ export interface ShoppingAdvisorPayload {
     safeToSpendTodayVnd: number | null;
     monthlySurplusVnd: number | null;
   };
-  items: any[];
+  items: CatalogProductItem[];
   comparisonColumns: string[];
   disclaimer: string;
 }
@@ -225,19 +226,20 @@ export async function tryHandleShoppingAdvisor(params: {
     };
   }
 
+  const items = buildTenProductCards(params.question, params.clockIso);
   return {
     mode: 'shopping_decision',
     turnId: `shop-rec-${Date.now()}`,
     conclusion: ctx.consentGranted
-      ? 'Đã gắn bối cảnh tài chính cá nhân cho gợi ý mua sắm.'
-      : 'Gợi ý tham khảo (chưa bật cá nhân hóa theo sổ).',
-    narrative: ctx.consentNote,
+      ? 'Đã tổng hợp 10 lựa chọn phù hợp kèm bảng so sánh.'
+      : '10 gợi ý tham khảo (chưa bật cá nhân hóa theo sổ).',
+    narrative: `${ctx.consentNote} Giá hiển thị là giá tham khảo kèm thời điểm tra cứu.`,
     model: 'shopping-advisor-v2',
     piiRedaction: { redactedCount: 0, redactedTypes: [] },
     outputVerified: true,
-    toolsUsed: ['shopping_context_loader'],
+    toolsUsed: ['shopping_context_loader', 'shopping_catalog_10'],
     toolCalls: [],
-    suggestedFollowUps: ['Xem 10 lựa chọn gợi ý'],
+    suggestedFollowUps: [],
     shoppingAdvisor: {
       stage: 'recommendations',
       query: params.question,
@@ -251,9 +253,9 @@ export async function tryHandleShoppingAdvisor(params: {
         safeToSpendTodayVnd: ctx.safeToSpendTodayVnd !== null ? Number(ctx.safeToSpendTodayVnd) : null,
         monthlySurplusVnd: ctx.monthlySurplusVnd !== null ? Number(ctx.monthlySurplusVnd) : null,
       },
-      items: [],
-      comparisonColumns: [],
-      disclaimer: 'FinWeave không bán hàng, không nhận tiền để xếp hạng sản phẩm.',
+      items,
+      comparisonColumns: ['Sản phẩm', 'Giá tham khảo', 'Nhà bán', 'Đánh giá', 'Độ phù hợp'],
+      disclaimer: 'FinWeave không bán hàng, không nhận tiền để xếp hạng. Mọi mức giá là giá tham khảo.',
     },
   };
 }

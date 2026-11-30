@@ -10,9 +10,9 @@
 |---|---|---|---|
 | FR-SHOP-01 | Must | 🟨 hỏi làm rõ ≤3 câu kèm lựa chọn nhanh & "Bỏ qua, gợi ý luôn" (`shopping-advisor.ts`) (code xong, chưa thử) | M06-T01 |
 | FR-SHOP-02 | Must | 🟨 nạp Tiền rảnh/Tiêu được từ `computeSafeToSpend` khi đã đồng ý `personalized_advice`, chưa đồng ý vẫn gợi ý kèm giải thích (code xong, chưa thử) | M06-T01 |
-| FR-SHOP-03 | Must | 🟨 có thẻ sản phẩm từ catalog dựng sẵn (chưa đủ 10, chưa kiểm nguồn) | M06-T02 |
-| FR-SHOP-04 | Must | 🔍 | M06-T02 |
-| FR-SHOP-05 | Must | 🔍 | M06-T02 |
+| FR-SHOP-03 | Must | 🟨 10 thẻ sản phẩm kèm "Giá tham khảo", thời điểm tra cứu, 2 ưu/1 lưu ý, nhãn (`shopping-catalog.ts`) (code xong, chưa thử) | M06-T02 |
+| FR-SHOP-04 | Must | 🟨 bảng so sánh cuộn ngang có cột Sản phẩm ghim & cột theo nguồn (`ShoppingAdvisorCard.tsx`) (code xong, chưa thử) | M06-T02 |
+| FR-SHOP-05 | Must | 🟨 nút "Mua tại <sàn>" & "Tìm trên <sàn>", bỏ tham số theo dõi theo CON-V04 (`sanitizeGroundingProductUrl`) (code xong, chưa thử) | M06-T02 |
 | FR-SHOP-06 | Must | 🟨 có điểm khả năng chi trả 0–100 | M06-T03 |
 | FR-SHOP-07 | Must | 🔍 | M06-T03 |
 | FR-SHOP-08 | Must | 🔍 | M06-T04 |
@@ -32,13 +32,13 @@
 - Kết quả: Chờ duyệt (`feat/M06-shopping`, `feat(M06-T01)`). Đã thêm `shopping-advisor.ts` (backend + web), `ShoppingAdvisorCard.tsx`, `shopping-advisor-bridge.ts`, nối vào `app.ts`, `ai-agent.ts`, `Assistant.tsx` (dùng `computeSafeToSpend` từ `packages/domain/src/safe-to-spend.ts` và kiểm đồng ý `personalized_advice`). Cách thử trên localhost: vào `/ai`, nhập "Mua tai nghe" → hiện tối đa 3 câu làm rõ kèm chip chọn nhanh và nút "Bỏ qua, gợi ý luôn" (lúc chưa đồng ý cá nhân hóa sẽ ghi rõ lý do chưa chấm điểm chi trả). Chưa làm: test tự động giai đoạn D.
 
 ### M06-T02 · 10 thẻ sản phẩm, bảng so sánh, link mua (FR-SHOP-03, 04, 05)
-- Trạng thái: ⬜
+- Trạng thái: 🔵
 - Phụ thuộc: M06-T01
 - Đọc: fr/06 §FR-SHOP-03…05; constraints.md CON-V04; PRD §9 (link mua tới trang sản phẩm, lỗi thì trang tìm kiếm)
 - Xong khi:
   - [ ] Tiêu chí chấp nhận FR-SHOP-03…05 có test; link lấy từ grounding không có tham số affiliate hay theo dõi lượt nhấp
   - [ ] Toàn bộ test xanh
-- Kết quả:
+- Kết quả: Chờ duyệt (`feat/M06-shopping`, `feat(M06-T02)`). Đã thêm `shopping-catalog.ts` (backend + web), bảng so sánh cột ghim và làm sạch URL theo CON-V04 trong `ShoppingAdvisorCard.tsx`. Cách thử trên localhost: vào `/ai`, nhập "Tìm tai nghe chống ồn khoảng 3 triệu" (hoặc bấm "Bỏ qua, gợi ý luôn") → hiện đủ 10 thẻ sản phẩm có "Giá tham khảo", giờ `+07:00`, bảng so sánh cuộn ngang có cột tên ghim và nút "Mua tại ..." / "Tìm trên ...". Chưa làm: gọi Google Search grounding thật lấy link trực tiếp & kiểm tỷ lệ mở 9/10 ở giai đoạn D.
 
 ### M06-T03 · Xếp hạng, điểm khả năng chi trả, ba phương án (FR-SHOP-06, 07)
 - Trạng thái: ⬜
