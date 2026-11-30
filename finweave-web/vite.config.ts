@@ -66,6 +66,8 @@ export default defineConfig(({ command }) => {
       port: webPort,
       strictPort: true,
       watch: { ignored: ['**/android/**', '**/dist*/**', '**/.local/**'] },
+      // M07-T01: web import hàm thuần dùng chung ở ../packages/domain (code-structure.md D-CODE-01); chỉ mở đúng thư mục này.
+      fs: { allow: ['.', '../packages/domain'] },
       proxy: {
         '/v2': {
           target: userApi,

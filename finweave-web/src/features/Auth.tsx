@@ -473,6 +473,8 @@ function AuthScreen() {
         sessionStorage.removeItem('fw:challenge-email');
         const target = (loc.state as { returnTo?: string } | null)?.returnTo;
         const allowed = [
+          '/dashboard',
+          '/dashboard/assets',
           '/home',
           '/home/reports',
           '/home/assets',
@@ -492,7 +494,7 @@ function AuthScreen() {
           '/privacy-center',
           ...(__FW_INCLUDE_DESIGN__ ? ['/design'] : []),
         ];
-        nav(target && allowed.includes(target.split('?')[0]) ? target : isAutomated ? '/home' : '/ai', { replace: true });
+        nav(target && allowed.includes(target.split('?')[0]) ? target : isAutomated ? '/dashboard' : '/ai', { replace: true });
       } else if (screen === 'forgot') {
         setResult((await identityServices.requestPasswordReset({ email: email.trim() }, authOptions({ email: email.trim() }))).message);
       } else if (screen === 'reset') {
@@ -541,6 +543,8 @@ function AuthScreen() {
       setUser(identity);
       const target = (loc.state as { returnTo?: string } | null)?.returnTo;
       const allowed = [
+        '/dashboard',
+        '/dashboard/assets',
         '/home',
         '/home/reports',
         '/home/assets',
@@ -560,7 +564,7 @@ function AuthScreen() {
         '/privacy-center',
         ...(__FW_INCLUDE_DESIGN__ ? ['/design'] : []),
       ];
-      nav(target && allowed.includes(target.split('?')[0]) ? target : isAutomated ? '/home' : '/ai', { replace: true });
+      nav(target && allowed.includes(target.split('?')[0]) ? target : isAutomated ? '/dashboard' : '/ai', { replace: true });
     } catch (ex: any) {
       if (ex?.status === 404 || ex?.code === 'NOT_FOUND') {
         setPasskeyNote('Tài khoản này chưa liên kết Passkey trên máy chủ. Hãy đăng nhập bằng email + OTP rồi nhấn "Liên kết Passkey thiết bị này".');

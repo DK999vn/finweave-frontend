@@ -30,7 +30,7 @@ test('GATE 5: Auto-Match #5, Live-Sync PlanAimSheet #6, and #Tag Breakdown Home/
 
   // 3. Record tagged posted expense (#Siêu thị) on bank at 2026-11-01 via UC-06 on /home
   await page.getByRole('navigation', { name: 'Điều hướng chính', exact: true }).getByRole('link', { name: /^Home/ }).click();
-  await expect(page).toHaveURL(/\/home/);
+  await expect(page).toHaveURL(/\/dashboard/);
   await page.getByRole('button', { name: 'Ghi giao dịch', exact: true }).click();
   await page.locator('#field-kind').selectOption('expense');
   await page.locator('#field-account').selectOption('bank');
