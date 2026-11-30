@@ -76,7 +76,7 @@ test('P2-10 CLI: check-feature-flags.ts exits 0 today and exits 1 when flags exp
   assert.equal(exitCode, 1);
 });
 
-test('P2-10 PostgreSQL: 019_feature_flags table, 60s cache propagation, allowlist, and static stability', async () => {
+test('P2-10 PostgreSQL: 020_feature_flags table, 60s cache propagation, allowlist, and static stability', async () => {
   const cluster = await startCluster('p2-10-flags-' + Date.now());
   const userPool = new Pool({ connectionString: cluster.configs.user.databaseUrl, max: 2 });
 
