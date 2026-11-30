@@ -30,7 +30,7 @@
 - Phụ thuộc: M08-T01
 - Đọc: fr/08 §FR-PLAN-02; planning-and-goals.md (khớp thực tế với kế hoạch)
 - Xong khi:
-  - [ ] Tiêu chí chấp nhận FR-PLAN-02 có test (kế hoạch → khớp thực tế → dự báo phần còn lại; Playwright B07)
+  - [ ] Tiêu chí chấp nhận FR-PLAN-02 có test (kế hoạch → khớp thực tế → dự báo phần còn lại); viết lại Playwright B07 (đang `fixme` từ M00-T02)
   - [ ] Toàn bộ test xanh
 - Kết quả:
 
@@ -38,6 +38,7 @@
 - Trạng thái: ⬜
 - Phụ thuộc: M08-T02, M07-T04
 - Đọc: fr/08 §FR-PLAN-03; ledger-and-portfolio.md
+- **Lỗi nghi ngờ (thấy ở Playwright B07, 30/11):** sau "Clock → 30/11/2026", lưu giao dịch loại đầu tư thì app báo "Đã lưu. Chưa tải được số liệu mới" và danh sách giao dịch không làm mới. Tái hiện và sửa trước.
 - Xong khi:
   - [ ] Tiêu chí chấp nhận FR-PLAN-03 (Should) có test, hoặc ghi rõ để sau
   - [ ] Toàn bộ test xanh
@@ -48,7 +49,7 @@
 - Phụ thuộc: M08-T01
 - Đọc: fr/08 §FR-PLAN-04; planning-and-goals.md; forecast-model.md
 - Xong khi:
-  - [ ] Tiêu chí chấp nhận FR-PLAN-04 có test (dành tiền, thiếu hụt, chi thực không bị chặn, mô phỏng không ghi gì; Playwright B08, B09)
+  - [ ] Tiêu chí chấp nhận FR-PLAN-04 có test (dành tiền, thiếu hụt, chi thực không bị chặn, mô phỏng không ghi gì); B09 đang chạy, viết lại B08 (đang `fixme` từ M00-T02)
   - [ ] Toàn bộ test xanh
 - Kết quả:
 

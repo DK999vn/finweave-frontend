@@ -65,6 +65,7 @@
 - Đọc: fr/07 §FR-DASH-04, 07; data-design.md (giá, nguồn)
 - Xong khi:
   - [ ] Tiêu chí chấp nhận FR-DASH-04, 07 có test; nguồn giá lỗi thì hiện giá thật gần nhất kèm nhãn cũ, thiếu thì "chưa có giá" (đã có từ P0-07, bổ sung test theo SRS v5)
+  - [ ] Viết lại hai bài Playwright đã tạm tắt ở M00-T02: B14b (thêm vàng theo thương hiệu, bảng giá từ `/v2/market/gold`) và OP01 (job cập nhật giá cũ đã bỏ khỏi giao diện); bản mock cần dữ liệu thị trường giả cho các bài này
   - [ ] Toàn bộ test xanh
 - Kết quả:
 

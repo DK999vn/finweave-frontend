@@ -10,6 +10,7 @@
 - Trạng thái: ⬜ (chủ repo)
 - Phụ thuộc: M00-T06
 - Nội dung: bộ màu mới (đỏ thay teal), heo đất (`PiggyBankArt`), ảnh và video linh vật mới, CSS các trang.
+- Lưu ý xung đột khi gộp: `plan-aim-sheet.css` (màu teal) và `tokens.css` (`--color-simulated`) đã được M00-T02 đổi sang màu đậm hơn để đạt tương phản → giữ màu của bản mới, nhưng `--color-simulated: #9a5b00` của bản mới chỉ đạt 4,48 trên nền `#f5e7dd` (chuẩn 4,5): đậm thêm một chút hoặc đổi nền.
 - Xong khi:
   - [ ] Đã gộp; axe không có lỗi critical/serious (Playwright B12)
   - [ ] Toàn bộ test xanh

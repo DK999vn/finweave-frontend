@@ -1,0 +1,2 @@
+# Script shell phải xuống dòng LF trên mọi máy: bash trên Linux (Cloud Run, CI) không chạy được file CRLF.
+*.sh text eol=lf
