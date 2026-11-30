@@ -1,0 +1,22 @@
+{
+  "displayName": "finweave-run-monthly-cap-5usd",
+  "budgetFilter": {
+    "projects": ["projects/finweave-run"],
+    "creditTypesTreatment": "INCLUDE_ALL_CREDITS"
+  },
+  "amount": {
+    "specifiedAmount": {
+      "currencyCode": "USD",
+      "units": "5"
+    }
+  },
+  "thresholdRules": [
+    { "thresholdPercent": 0.2, "spendBasis": "CURRENT_SPEND" },
+    { "thresholdPercent": 0.6, "spendBasis": "CURRENT_SPEND" },
+    { "thresholdPercent": 1.0, "spendBasis": "CURRENT_SPEND" }
+  ],
+  "notificationsRule": {
+    "pubsubTopic": "projects/finweave-run/topics/fw-budget-alerts",
+    "schemaVersion": "1.0"
+  }
+}
