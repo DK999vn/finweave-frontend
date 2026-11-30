@@ -49,6 +49,16 @@ test('stage cuối là image chạy: user node, không curl, không client Postg
   assert.match(install[0]!, /--frozen-lockfile\b/);
 });
 
+test('Tesseract: cài đúng tên gói dữ liệu ngôn ngữ của Alpine cho mọi ngôn ngữ OCR dùng', async () => {
+  const apk = runner.lines.filter(l => /^RUN apk add\b/.test(l)).join(' ');
+  // Alpine đặt tên gói dữ liệu là tesseract-ocr-data-<mã>; "tesseract-ocr-vie" không tồn tại và làm build hỏng.
+  assert.doesNotMatch(apk, /\btesseract-ocr-(?!data-)[a-z]{3}\b/, 'tên gói ngôn ngữ phải có dạng tesseract-ocr-data-<mã>');
+  const ocr = await readFile(resolve(root, 'finweave-backend/src/runtime/screenshot-ocr.ts'), 'utf8');
+  const langs = new Set([...ocr.matchAll(/'-l','([a-z+]+)'/g)].flatMap(m => m[1]!.split('+')));
+  assert.ok(langs.size > 0, 'không đọc được ngôn ngữ OCR trong screenshot-ocr.ts');
+  for (const lang of langs) assert.match(apk, new RegExp(`\\btesseract-ocr-data-${lang}\\b`), `thiếu gói tesseract-ocr-data-${lang}`);
+});
+
 test('stage chạy chỉ chép file runtime cần, mọi nguồn đều có thật và không bị dockerignore loại', async () => {
   const ignore = parseDockerignore(await readFile(resolve(root, 'Dockerfile.backend.dockerignore'), 'utf8'));
   for (const source of copied) {

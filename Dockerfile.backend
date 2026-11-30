@@ -33,8 +33,9 @@ LABEL org.opencontainers.image.source="https://github.com/DK999vn/finweave-front
 WORKDIR /app/finweave-backend
 ENV NODE_ENV=production
 
-# Tesseract OCR (vie + eng) cho quét ảnh chụp màn hình.
-RUN apk add --no-cache tesseract-ocr tesseract-ocr-vie
+# Tesseract OCR (vie + eng) cho quét ảnh chụp màn hình. Gói dữ liệu ngôn ngữ của Alpine tên là tesseract-ocr-data-<mã>;
+# "tesseract-ocr-vie" không tồn tại nên build hỏng từ 15/11. screenshot-ocr.ts gọi -l vie+eng và -l eng.
+RUN apk add --no-cache tesseract-ocr tesseract-ocr-data-vie tesseract-ocr-data-eng
 
 COPY --from=prod-deps /app/finweave-backend/node_modules ./node_modules
 COPY finweave-backend/package.json finweave-backend/pnpm-lock.yaml ./
