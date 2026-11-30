@@ -49,7 +49,7 @@ export function AssistantHomeGreeting({
     if (dataMode !== 'backend') return;
     let cancelled = false;
     const base = (import.meta as { env?: Record<string, string> }).env?.VITE_API_URL ?? '';
-    void fetch(`${base}/v2/ai/home`, { method: 'GET', credentials: 'include', signal: AbortSignal.timeout(3000) })
+    void fetch(`${base}/v2/ai/home/greeting`, { method: 'GET', credentials: 'include', signal: AbortSignal.timeout(3000) })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!cancelled && d?.greeting?.greetingText) {

@@ -225,7 +225,8 @@ export function registerAiChatStreamRoutes(
     });
   };
 
-  app.get('/v2/ai/home', async (http) => {
+  // Tích hợp M03+M05: /v2/ai/home thuộc radar chủ động (ai-proactive.ts); lời chào có đường riêng để không trùng route.
+  app.get('/v2/ai/home/greeting', async (http) => {
     const actor = await getActor(http, false);
     const settings = settingsByUser.get(actor.id) ?? DEFAULT_SETTINGS;
     return {
