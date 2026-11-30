@@ -40,11 +40,11 @@ test('GATE M1: AI-First Live HUD, Safe-to-Spend, Weekly Recap, Dual-Path Voice, 
   await expect(hud).toBeVisible();
   await hud.getByRole('button', { name: /Nạp Demo MoMo/i }).click();
 
-  await expect(hud).toContainText('MoMo Contest Sandbox');
-  await expect(hud).toContainText('Safe-to-Spend');
+  await expect(hud).toContainText('Dữ liệu mẫu MoMo');
+  await expect(hud).toContainText('Tiêu được');
   await expect(hud).toContainText('EVN Điện lực');
 
-  const briefing = page.getByRole('region', { name: 'Tóm tắt chủ động và Weekly Recap' });
+  const briefing = page.getByRole('region', { name: 'Tóm tắt chủ động và Bản tin tuần' });
   await expect(briefing).toBeVisible();
   await expect(briefing).toContainText('VNPT Internet');
   await expect(briefing).toContainText('+20.5%');

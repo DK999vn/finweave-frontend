@@ -12,7 +12,7 @@ test('GATE M5: 4-Pillar Privacy & Governance Center (/privacy-center), AI Cleanu
 
   const hud = page.getByRole('region', { name: 'Live Financial HUD' });
   await hud.getByRole('button', { name: /Nạp Demo MoMo/i }).click();
-  await expect(hud).toContainText('MoMo Contest Sandbox');
+  await expect(hud).toContainText('Dữ liệu mẫu MoMo');
 
   // 1. Navigate to /privacy-center via HUD button
   await hud.getByRole('button', { name: /Quản trị & Bảo mật/i }).click();

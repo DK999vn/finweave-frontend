@@ -64,7 +64,7 @@ export function AiWorkspaceHud({
             <Wallet size={17} />
             <strong>Live Financial HUD</strong>
             <Badge tone={briefing.safeToSpendVnd > 0 ? 'positive' : 'warning'}>
-              {store.scenario === 'F-MOMO-DEMO' ? 'MoMo Contest Sandbox' : 'Dữ liệu thực tế'}
+              {store.scenario === 'F-MOMO-DEMO' ? 'Dữ liệu mẫu MoMo' : 'Dữ liệu thực tế'}
             </Badge>
           </div>
           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
@@ -91,7 +91,7 @@ export function AiWorkspaceHud({
 
         <div className="ai-hud-grid">
           <div className="ai-hud-kpi highlight">
-            <span className="meta muted">Safe-to-Spend (An toàn để chi)</span>
+            <span className="meta muted">Tiêu được (An toàn để chi)</span>
             <strong>{maskMoney(briefing.safeToSpendVnd)}</strong>
             <small className="meta muted">
               {masked
@@ -125,11 +125,11 @@ export function AiWorkspaceHud({
         </div>
       </section>
 
-      <section className="ai-briefing-card card" aria-label="Tóm tắt chủ động và Weekly Recap">
+      <section className="ai-briefing-card card" aria-label="Tóm tắt chủ động và Bản tin tuần">
         <div className="row between" style={{ gap: 8, flexWrap: 'wrap' }}>
           <div className="row" style={{ gap: 8 }}>
             <Sparkles size={16} />
-            <strong>AI Weekly Recap &amp; Cảnh báo chủ động</strong>
+            <strong>AI Bản tin tuần &amp; Cảnh báo chủ động</strong>
           </div>
           {delta !== null && (
             <Badge tone={delta > 10 ? 'warning' : 'positive'}>

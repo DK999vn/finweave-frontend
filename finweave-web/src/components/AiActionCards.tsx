@@ -878,7 +878,7 @@ export function AiShoppingDecisionCard({
 
       <div className="ai-shopping-score-box">
         <div>
-          <div className="small muted">Tác động Safe-to-Spend & Mục tiêu</div>
+          <div className="small muted">Tác động Tiêu được &amp; Mục tiêu</div>
           <strong>
             {fmt(sim.safeToSpendBeforeVnd)} → {fmt(sim.safeToSpendAfterVnd)}
           </strong>
@@ -1145,7 +1145,7 @@ export function AiForecastRadarCard({
       <div className="ai-forecast-grid">
         <div className="ai-forecast-box">
           <strong>1–2. Cashflow & Runway</strong>
-          <span className="small">Safe-to-Spend: <strong>{fmt(radar.cashflowForecast.safeToSpendVnd)}</strong></span>
+          <span className="small">Tiêu được: <strong>{fmt(radar.cashflowForecast.safeToSpendVnd)}</strong></span>
           <span className="small">Đốt tiền BQ/ngày: {fmt(radar.runway.weightedDailyBurnVnd)}</span>
         </div>
 
@@ -1351,7 +1351,7 @@ export function AiPaymentIntentCard({
                 ? 'PAID · Đã ghi sổ kép'
                 : settling
                   ? 'Đang hạch toán...'
-                  : 'Thanh toán Sandbox & Ghi sổ kép'}
+                  : 'Thanh toán mẫu & Ghi sổ giao dịch'}
             </Button>
           </div>
           {passkeyError && (
