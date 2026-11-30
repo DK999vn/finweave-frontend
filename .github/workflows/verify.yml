@@ -67,20 +67,30 @@ jobs:
       - name: Lint and format check with Biome (report only)
         continue-on-error: true
         run: npx --yes @biomejs/biome@2.6.9 ci --reporter=github --max-diagnostics=50 .
-      # Luật R1–R8 đang ở mức warn nên bước này chỉ đỏ khi cấu hình hỏng hoặc có luật mức error.
-      # Dùng npx (không dùng pnpm dlx): dependency-cruiser phải thấy typescript cùng chỗ cài,
-      # nếu không nó bỏ qua mọi file .ts và báo "0 modules" mà vẫn thoát 0.
+      # Luật R1–R8 đang ở mức warn nên bước này chỉ đỏ khi cấu hình hỏng, có luật mức error,
+      # hoặc không đọc được module nào. Dùng npx (không dùng pnpm dlx): dependency-cruiser phải
+      # thấy typescript cùng chỗ cài, nếu không nó bỏ qua mọi file .ts, báo 0 module mà vẫn thoát 0.
       - name: Check module boundaries with dependency-cruiser (rules at warn)
-        shell: pwsh
+        shell: bash
         run: |
-          $out = npx --yes -p dependency-cruiser@18.9.0 -p typescript@5.9.3 depcruise --config .dependency-cruiser.cjs --output-type err finweave-backend/src finweave-web/src 2>&1 | Out-String
-          $code = $LASTEXITCODE
-          Write-Output $out
-          if ($code -ne 0) { exit $code }
-          if ($out -match 'missing-typescript-transpiler' -or $out -match '\(0 modules') {
-            Write-Output '::error::dependency-cruiser không đọc được mã TypeScript (0 modules)'
-            exit 1
+          report="${RUNNER_TEMP:-.}/depcruise.json"
+          status=0
+          npx --yes -p dependency-cruiser@18.9.0 -p typescript@5.9.3 depcruise --config .dependency-cruiser.cjs --output-type json --output-to "$report" finweave-backend/src finweave-web/src || status=$?
+          node - "$report" <<'JS'
+          const { summary } = JSON.parse(require('node:fs').readFileSync(process.argv[2], 'utf8'));
+          for (const v of summary.violations) {
+            const target = v.cycle ? v.cycle.map(c => c.name ?? c).join(' → ') : v.to;
+            console.log(`${v.rule.severity} ${v.rule.name}: ${v.from} → ${target}`);
           }
+          console.log(`${summary.totalCruised} modules, ${summary.error} errors, ${summary.warn} warnings`);
+          if (!(summary.totalCruised > 0)) {
+            console.log('::error::dependency-cruiser không đọc được mã TypeScript (0 modules)');
+            process.exit(1);
+          }
+          // Với --output-type json, depcruise luôn thoát 0, nên phải tự đỏ khi có luật mức error.
+          if (summary.error > 0) process.exit(1);
+          JS
+          exit "$status"
 
   postgres-integration:
     name: Backend on real PostgreSQL (Linux)

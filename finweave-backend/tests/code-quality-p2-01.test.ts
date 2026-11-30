@@ -99,5 +99,7 @@ test('P2-01: CI thật sự chạy Biome (chỉ báo) và dependency-cruiser (c�
   assert.match(workflow, /depcruise --config \.dependency-cruiser\.cjs/);
   assert.match(workflow, /-p dependency-cruiser@\d+\.\d+\.\d+ -p typescript@\d+\.\d+\.\d+ depcruise/,
     'dependency-cruiser cần typescript cài cùng chỗ, nếu không nó bỏ qua mọi file .ts');
-  assert.match(workflow, /missing-typescript-transpiler/, 'thiếu chốt chặn khi dependency-cruiser cruise 0 module');
+  assert.match(workflow, /summary\.totalCruised > 0/, 'thiếu chốt chặn khi dependency-cruiser cruise 0 module');
+  assert.match(workflow, /summary\.error > 0\) process\.exit\(1\)/,
+    'với output json depcruise luôn thoát 0, nên bước CI phải tự đỏ khi có luật mức error');
 });
