@@ -47,7 +47,7 @@
     - **B:** số dư tới hết hôm nay, trừ phần đã để dành cho mục tiêu.
     - **O:** phần còn phải trả của khoản chi trong Kế hoạch, đến hạn trong kỳ H.
     - **G:** phần chưa góp theo lịch góp. Khoản góp trước hạn được trừ.
-    - **E:** trung vị chi ăn uống, đi lại mỗi ngày trong 8 tuần.
+    - **E:** trung bình chi ăn uống, đi lại mỗi ngày trong 8 tuần (tổng ÷ số ngày), theo quyết định Q5. behavior.md §5.1 đã sửa theo.
     - **Ngày nhận tiền:** từ khoản thu trong Kế hoạch, hoặc ngày lương người dùng trả lời. Không có thì dùng 30 ngày cuốn chiếu.
   - **Giao diện:** `SafeToSpendHero` trên cùng `/dashboard`.
     - Số âm hiện màu đỏ khi thiếu tiền trả hóa đơn, màu vàng khi chỉ thiếu phần góp, kèm một câu giải thích.
@@ -70,7 +70,7 @@
     - Trợ lý và Mua sắm vẫn dùng công thức cũ (`ai-briefing.ts`); chuyển sang hàm này ở M04-T04, M06.
     - Chưa có E2E hai tab với backend thật.
     - `Dockerfile.web` đã hỏng từ trước M07-T01: test web import `infra/cloudflare/*` mà `.dockerignore` loại thư mục này. File này không được workflow nào dùng.
-    - Câu hỏi Q5 về cách ước lượng E.
+    - Q5 đã quyết ngày 30/11: E dùng trung bình mỗi ngày. Đã sửa code, test và behavior.md.
 
 ### M07-T02 · Thẻ "Cần bạn xem" và badge (FR-DASH-02)
 - Trạng thái: ⬜

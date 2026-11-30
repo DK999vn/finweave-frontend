@@ -45,7 +45,7 @@ Tổng: 125 FR (104 Must). Chạy `node tools/plan-status.mjs` để đếm lạ
 | Q1 | `/internal/tick` không gọi được hàm dọn dữ liệu hết hạn (quyền chỉ cấp cho role `retention`). Cấp quyền cho role `user`/`ops` hay chạy Cloud Run Job riêng? `startAgentRun` giờ chờ agent chạy xong (tới ~60 giây) mới trả 202 — chấp nhận hay đưa về chạy nền? | Dữ liệu hết hạn không được dọn trên Cloud Run | M00-T04 |
 | Q2 | Thẻ "Chi tiêu" ở Tổng quan là chi **gộp** hay chi **thuần** (gộp − hoàn tiền)? Code đang dùng thuần; test B03 đã sửa theo thuần. Có hai file thuật ngữ (`domain/glossary.md` hiện hành, `requirements/glossary.md` cũ) cần thống nhất | Số trên Tổng quan và Trợ lý (FR-DASH-03) | M07-T03 |
 | Q3 | Hạn nộp đồ án / hạn chấm MoMo là khi nào? | Thứ tự module, cắt bớt Should | — |
-| Q5 | "Tiền rảnh" trừ E = trung vị chi ăn uống, đi lại **mỗi ngày** trong 8 tuần (behavior.md §5.1). Ai không ghi chép hằng ngày (hơn nửa số ngày không có khoản chi thiết yếu) sẽ có E = 0, nên Tiền rảnh = Tiêu được. Giữ trung vị theo ngày, hay đổi sang trung bình mỗi ngày (tổng ÷ số ngày)? | Tiền rảnh trên Tổng quan và khả năng chi trả khi mua sắm (FR-DASH-01, M06) | M07-T01 |
+| ~~Q5~~ | ✅ **Đã quyết 30/11:** E (chi thiết yếu dự kiến) dùng **trung bình** mỗi ngày trong 8 tuần (tổng ÷ số ngày), thay cho trung vị. Đã sửa code và behavior.md §5.1 | Tiền rảnh trên Tổng quan, khả năng chi trả khi mua sắm | M07-T01 |
 | Q4 | Search Suggestions (P0-10) đang dựng lại chip từ `renderedContent` thay vì hiện nguyên; điều khoản Google có thể yêu cầu hiện nguyên | Tuân thủ CON-V04 | M05-T04 |
 
 ---
