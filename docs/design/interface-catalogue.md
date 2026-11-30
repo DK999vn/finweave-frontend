@@ -1,16 +1,19 @@
 # Danh mục giao diện và chức năng hiện hành
 
-> **BE-19 — 12/10/2026:** giữ 50 screen IDs/features. User/admin dùng backend HTTP thật ở profile synthetic-local; API005/native003 adapters và evidence tách khỏi trạng thái mock lịch sử bên dưới. Xem [báo cáo](../frontend/be19-report.md), [consumer mapping](../frontend/be19-consumer-mapping.json), [screen RTM](../frontend/be19-rtm.csv), [scenario RTM](../frontend/be19-scenario-rtm.csv). Android build/JVM PASS; device E2E **NOT RUN**, người dùng xác nhận không có thiết bị. Không coi mọi screen/41 AC đã nghiệm thu.
+> **Cập nhật theo ý tưởng hiện hành (27/11/2026).** Ý tưởng chuẩn: **Baseline v4 + MoMo** — chỉ làm responsive web (`finweave.pages.dev`) + Admin Ops, 5 trụ cột (sổ cái, tài sản & giá thị trường, OCR, Plan & Aim, Trợ lý AI) và lớp AI MoMo (làm sạch dữ liệu, mua sắm, RAG, dự báo, ví ủy quyền AI, quản trị dữ liệu); **không còn Android native** (D-53). File này do `finweave-web/scripts/audit-step4/5.ts` sinh ra cho phạm vi Đời 2; mục "Android" là lịch sử. Giao diện hiện hành gồm các route `/home`, `/transactions`, `/plan` (Plan & Aim, ngân sách tháng), `/data` (nhập ảnh OCR), `/ai`, `/privacy-center` và Admin 6 trang. Xem [baseline](../idea/2026-11-21-baseline-v4-dai-phau-y-tuong.md) và [D-53…D-58](../execution/decisions.md).
+
+
+> **BE-19 — 12/10/2026:** giữ 50 screen IDs/features. User/admin dùng backend HTTP thật ở profile synthetic-local; API005/native003 adapters và evidence tách khỏi trạng thái mock lịch sử bên dưới. Xem [báo cáo](../frontend/be19-report.md), [consumer mapping](../frontend/be19-consumer-mapping.json), [screen RTM](../frontend/be19-rtm.csv), scenario RTM. Android build/JVM PASS; device E2E **NOT RUN**, người dùng xác nhận không có thiết bị. Không coi mọi screen/41 AC đã nghiệm thu.
 
 DES-CAT-001 · rà soát 08/10/2026. **50 screen IDs v3**: 19 user, 8 auth, 10 shared, 6 Android, 7 admin. Nguồn máy đọc được: [surface-catalogue.ts](../../finweave-web/src/contracts/surface-catalogue.ts). Một screen ID không đồng nghĩa một URL, một test hoặc một màn đã nghiệm thu. Admin là bundle riêng; Android hiện có wizard minh họa/bridge interface, chưa APK/native runtime.
 
-13 modules/86 semantic actions bên dưới là **inventory kế thừa v1**, không phải tổng chức năng v3 hay chứng nhận 41 AC. Tham chiếu test chỉ là ánh xạ; trạng thái chạy và giới hạn nằm ở [báo cáo nghiệm thu](../testing/frontend-acceptance-report.md) và [truy vết UI](ui-requirement-traceability.md).
+13 modules/86 semantic actions bên dưới là **inventory kế thừa v1**, không phải tổng chức năng v3 hay chứng nhận 41 AC. Tham chiếu test chỉ là ánh xạ; trạng thái chạy và giới hạn nằm ở báo cáo nghiệm thu và truy vết UI.
 
 ## 1. Danh mục từng màn v3
 
 `mock`: triển khai synthetic; `partial`: mới một phần luồng; `redirect`: tích hợp/chuyển trang cũ; `native_pending`: UI minh họa có thể chạy trên browser nhưng phần native chưa triển khai/kiểm chứng. Không dùng các giá trị này thay PASS.
 
-Đặc tả nguồn: [User/shared](screen-behavior-specification.md), [auth](authentication-specification.md), [Android](android-ui-specification.md), [admin](admin-ui-specification.md).
+Đặc tả nguồn: User/shared, auth, Android, [admin](admin-ui-specification.md).
 
 | ID | Màn / route thực tế | Triển khai | AC cha | Ca kiểm chứng | Phần chưa kiểm chứng |
 |---|---|---|---|---|---|
@@ -65,7 +68,7 @@ DES-CAT-001 · rà soát 08/10/2026. **50 screen IDs v3**: 19 user, 8 auth, 10 s
 | UI-ADM-06 | Phiên bản Android · `/admin/releases` | mock | AC-30, AC-37 | OP06 | Không artifact verified hoặc download APK giả |
 | UI-ADM-07 | Sự cố & nhật ký · `/admin/incidents` | mock | AC-37, AC-41 | OP06 | Audit in-memory, chưa immutable storage/restore |
 
-**Cập nhật backend 11/10/2026:** [BE-16](../execution/backend-ops-local-2026-10-11.md) đã có PostgreSQL services và negative authorization cho đủ bảy màn trên; [mapping theo từng màn/thao tác](../contracts/local-ops/catalogue-mapping.json). Cột `mock` vẫn phản ánh UI gateway hiện tại. Các khoảng cách admin API/worker/audit server của baseline bảng đã được xử lý trong scope local BE-16; nối UI BE-19 và production/restore UAT còn pending.
+**Cập nhật backend 11/10/2026:** BE-16 đã có PostgreSQL services và negative authorization cho đủ bảy màn trên; [mapping theo từng màn/thao tác](../contracts/local-ops/catalogue-mapping.json). Cột `mock` vẫn phản ánh UI gateway hiện tại. Các khoảng cách admin API/worker/audit server của baseline bảng đã được xử lý trong scope local BE-16; nối UI BE-19 và production/restore UAT còn pending.
 
 ## 2. Giao diện/module hiện hành (Kế thừa module logic)
 
@@ -176,4 +179,4 @@ DES-CAT-001 · rà soát 08/10/2026. **50 screen IDs v3**: 19 user, 8 auth, 10 s
 | SYS07 / MOD-SYSTEM | Reset/fault/advance demo fixture | fixture | Không business API; local/control | closed, open, applied, cancelled |
 | SYS08 / MOD-SYSTEM | Design states/dialog/samplebuttons/module links | local | Không business API; local/control | closed, open, applied, cancelled |
 
-[Screen/fields](screen-behavior-specification.md), [Auth](authentication-specification.md), [Services](../../finweave-web/src/services/contracts.ts), [API](../contracts/README.md).
+Screen/fields, Auth, [Services](../../finweave-web/src/services/contracts.ts), API.

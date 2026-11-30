@@ -1,0 +1,411 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 750" width="1200" height="750" style="background:#ffffff; font-family:'Segoe UI', -apple-system, BlinkMacSystemFont, Arial, sans-serif;">
+  <defs>
+    <!-- Arrowhead markers -->
+    <marker id="arr-dark" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+      <path d="M0,0.5 L5,3 L0,5.5 Z" fill="#1e293b"/>
+    </marker>
+    <marker id="arr-purple" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+      <path d="M0,0.5 L5,3 L0,5.5 Z" fill="#581c87"/>
+    </marker>
+    <marker id="arr-orange" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+      <path d="M0,0.5 L5,3 L0,5.5 Z" fill="#c2410c"/>
+    </marker>
+    <marker id="arr-teal" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+      <path d="M0,0.5 L5,3 L0,5.5 Z" fill="#0c4a60"/>
+    </marker>
+    <marker id="arr-blue" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+      <path d="M0,0.5 L5,3 L0,5.5 Z" fill="#2563eb"/>
+    </marker>
+
+    <!-- Drop Shadow -->
+    <filter id="soft-shadow" x="-5%" y="-5%" width="110%" height="110%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.06"/>
+    </filter>
+  </defs>
+
+  <!-- ======================================================== -->
+  <!-- 1. TOP BRAND / TITLE                                     -->
+  <!-- ======================================================== -->
+  <g transform="translate(45, 36)">
+    <!-- FinWeave Leaf / Shield Vector Icon -->
+    <path d="M0, 14 L14, 2 Z" stroke="#059669" stroke-width="4" stroke-linecap="round"/>
+    <path d="M7, 24 L22, 9 L15, 2 Z" fill="#059669"/>
+    <path d="M12, 28 L27, 13" stroke="#10b981" stroke-width="3" stroke-linecap="round"/>
+    <text x="35" y="22" font-size="22" font-weight="900" fill="#0f172a" letter-spacing="-0.5">FinWeave</text>
+    <text x="35" y="36" font-size="9.5" font-weight="700" fill="#059669" letter-spacing="0.8">DUAL-PLANE WEB ARCHITECTURE</text>
+    <text x="35" y="48" font-size="8.5" font-weight="600" fill="#64748b">Calibraint Multi-Tier · Zero-Dollar SaaS</text>
+  </g>
+
+  <!-- ======================================================== -->
+  <!-- 2. TOP BOX: DUAL OPERATIONS & OBSERVABILITY PLANE        -->
+  <!-- ======================================================== -->
+  <g transform="translate(370, 18)">
+    <!-- Outer Container (780px wide) -->
+    <rect width="780" height="145" rx="5" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2" filter="url(#soft-shadow)"/>
+    
+    <!-- Top Teal Header Banner -->
+    <rect width="780" height="34" rx="5" fill="#0c4a60"/>
+    <rect y="26" width="780" height="8" fill="#0c4a60"/>
+    <text x="390" y="23" font-size="14" font-weight="800" fill="#ffffff" text-anchor="middle">Dual Operations Plane: Observability (Grafana Cloud) &amp; Control Plane (FinWeave Operations)</text>
+
+    <!-- Subtitle Banner -->
+    <text x="390" y="48" font-size="9.5" font-weight="600" fill="#64748b" text-anchor="middle">Passive Golden Signals Telemetry + Active AI Engine Quota Controls, Job Management &amp; Ledger Seals Audit</text>
+
+    <!-- 4 Action Blocks inside -->
+    <g transform="translate(14, 56)">
+      <!-- Block 1: Grafana Cloud OTLP -->
+      <rect x="0" y="0" width="176" height="74" rx="4" fill="#e6f6f8" stroke="#a5e5eb" stroke-width="1.2"/>
+      <text x="88" y="20" font-size="11" font-weight="800" fill="#0c4a60" text-anchor="middle">1. Grafana Cloud OTLP</text>
+      <text x="88" y="35" font-size="9.5" font-weight="600" fill="#334155" text-anchor="middle">Passive Telemetry HUD</text>
+      <text x="88" y="49" font-size="9" fill="#64748b" text-anchor="middle">P95 Latency · Status 2xx/4xx/5xx</text>
+      <text x="88" y="63" font-size="8.5" font-weight="700" fill="#0284c7" text-anchor="middle">10k Metrics &amp; 50GB Logs ($0)</text>
+
+      <!-- Block 2: Control Plane (Admin Portal) -->
+      <rect x="190" y="0" width="180" height="74" rx="4" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.2"/>
+      <text x="280" y="20" font-size="11" font-weight="800" fill="#1d4ed8" text-anchor="middle">2. Operations Portal (/admin)</text>
+      <text x="280" y="35" font-size="9.5" font-weight="600" fill="#1e3a8a" text-anchor="middle">6 Modular Tabs (dist-admin)</text>
+      <text x="280" y="49" font-size="9" fill="#475569" text-anchor="middle">Model Armor · Pause AI · Cooldown</text>
+      <text x="280" y="63" font-size="8.5" font-weight="700" fill="#b45309" text-anchor="middle">Worker Cancel &amp; Safe Retry</text>
+
+      <!-- Block 3: Ledger Seal & Security Audit -->
+      <rect x="384" y="0" width="180" height="74" rx="4" fill="#f0fdf4" stroke="#86efac" stroke-width="1.2"/>
+      <text x="474" y="20" font-size="11" font-weight="800" fill="#15803d" text-anchor="middle">3. Ledger Seal &amp; Integrity</text>
+      <text x="474" y="35" font-size="9.5" font-weight="600" fill="#14532d" text-anchor="middle">Invariant ∑Dr = ∑Cr Gate</text>
+      <text x="474" y="49" font-size="9" fill="#475569" text-anchor="middle">004_ledger_seals SHA-256 Audit</text>
+      <text x="474" y="63" font-size="8.5" font-weight="700" fill="#047857" text-anchor="middle">Zero Financial Data Leak</text>
+
+      <!-- Block 4: SRE & Security Gate -->
+      <rect x="578" y="0" width="174" height="74" rx="4" fill="#0c4a60" stroke="#0c4a60" stroke-width="1.2"/>
+      <text x="665" y="20" font-size="11" font-weight="800" fill="#ffffff" text-anchor="middle">4. SRE &amp; Contract Gate</text>
+      <text x="665" y="35" font-size="9.5" font-weight="600" fill="#e2e8f0" text-anchor="middle">verify-pins.ts Fail-Closed</text>
+      <text x="665" y="49" font-size="9" fill="#94a3b8" text-anchor="middle">OpenAPI 3.0 Pinned Spec</text>
+      <text x="665" y="63" font-size="8.5" font-weight="700" fill="#5eead4" text-anchor="middle">MFA TOTP Session Guard</text>
+    </g>
+  </g>
+
+
+  <!-- ======================================================== -->
+  <!-- 3. LEFT BOX: CLIENTS (CRIMSON HEADER)                    -->
+  <!-- ======================================================== -->
+  <g transform="translate(50, 185)">
+    <rect width="230" height="525" rx="4" fill="#ffffff" stroke="#9b1c31" stroke-width="1.4" filter="url(#soft-shadow)"/>
+    
+    <!-- Header Banner -->
+    <rect width="230" height="36" rx="4" fill="#9b1c31"/>
+    <rect y="28" width="230" height="8" fill="#9b1c31"/>
+    <text x="115" y="24" font-size="15" font-weight="800" fill="#ffffff" text-anchor="middle">Clients</text>
+
+    <!-- Subtitle -->
+    <text x="115" y="52" font-size="10" font-weight="600" fill="#94a3b8" text-anchor="middle">Dual Presentation Layers</text>
+
+    <!-- 3 Client Cards -->
+    <g transform="translate(15, 65)">
+      <!-- Client 1: User Web Application -->
+      <g transform="translate(0, 0)">
+        <rect width="200" height="128" rx="3" fill="#fee2e2" stroke="#fca5a5" stroke-width="1.2"/>
+        <text x="100" y="24" font-size="12.5" font-weight="800" fill="#991b1b" text-anchor="middle">User Web Application</text>
+        <line x1="15" y1="33" x2="185" y2="33" stroke="#fca5a5" stroke-width="0.8"/>
+        <text x="12" y="52" font-size="10.5" font-weight="600" fill="#450a0a">• React 18 &amp; Vite 8 SPA (dist)</text>
+        <text x="12" y="69" font-size="10" fill="#7f1d1d">• Botanical Forest UI Theme</text>
+        <text x="12" y="86" font-size="10" fill="#7f1d1d">• Ledger, Cash &amp; Assets Modal</text>
+        <text x="12" y="103" font-size="10" fill="#7f1d1d">• Passwordless OTP Sign-in</text>
+        <text x="12" y="120" font-size="9.5" font-weight="700" fill="#b91c1c">Cloudflare Pages :4310 ($0)</text>
+      </g>
+
+      <!-- Client 2: Operations Admin Portal -->
+      <g transform="translate(0, 146)">
+        <rect width="200" height="136" rx="3" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.2"/>
+        <text x="100" y="24" font-size="12" font-weight="800" fill="#1e40af" text-anchor="middle">Operations Admin Portal</text>
+        <line x1="15" y1="33" x2="185" y2="33" stroke="#bfdbfe" stroke-width="0.8"/>
+        <text x="12" y="52" font-size="10.5" font-weight="700" fill="#1e3a8a">• Vite 8 Admin (dist-admin)</text>
+        <text x="12" y="69" font-size="10" fill="#1e40af">• 6 Modular Ops Tabs</text>
+        <text x="12" y="86" font-size="10" fill="#1e40af">• Model Armor AI Controls</text>
+        <text x="12" y="103" font-size="10" fill="#1e40af">• Internal Telemetry HUD</text>
+        <text x="12" y="120" font-size="9.5" font-weight="700" fill="#0369a1">MFA TOTP Session :4311</text>
+      </g>
+
+      <!-- Client 3: Mobile & Desktop Clients -->
+      <g transform="translate(0, 300)">
+        <rect width="200" height="136" rx="3" fill="#fee2e2" stroke="#fca5a5" stroke-width="1.2"/>
+        <text x="100" y="24" font-size="12" font-weight="800" fill="#991b1b" text-anchor="middle">Mobile &amp; Desktop Clients</text>
+        <line x1="15" y1="33" x2="185" y2="33" stroke="#fca5a5" stroke-width="0.8"/>
+        <text x="12" y="52" font-size="10.5" font-weight="600" fill="#450a0a">• Capacitor WebView Shell</text>
+        <text x="12" y="69" font-size="10" fill="#7f1d1d">• Signed APK v0.1.9 Release</text>
+        <text x="12" y="86" font-size="10" fill="#7f1d1d">• WinRT 3-Pass Layout OCR</text>
+        <text x="12" y="103" font-size="10" fill="#7f1d1d">• Chrome, Edge, Safari Desktop</text>
+        <text x="12" y="120" font-size="9.5" font-weight="700" fill="#b91c1c">Keyboard-First Shortcuts</text>
+      </g>
+    </g>
+  </g>
+
+
+  <!-- ======================================================== -->
+  <!-- 4. MIDDLE BOX: FINWEAVE APPLICATION SERVER (PLUM)        -->
+  <!-- ======================================================== -->
+  <g transform="translate(325, 185)">
+    <rect width="530" height="525" rx="4" fill="#ffffff" stroke="#581c87" stroke-width="1.4" filter="url(#soft-shadow)"/>
+    
+    <!-- Plum Header Banner -->
+    <rect width="530" height="36" rx="4" fill="#581c87"/>
+    <rect y="28" width="530" height="8" fill="#581c87"/>
+    <text x="265" y="24" font-size="15" font-weight="800" fill="#ffffff" text-anchor="middle">FinWeave Application Server (Modular Monolith)</text>
+
+    <!-- Sub-headers for 3 Sub-columns -->
+    <text x="60" y="52" font-size="11" font-weight="700" fill="#64748b" text-anchor="middle">API Layer</text>
+    <text x="225" y="52" font-size="11" font-weight="700" fill="#64748b" text-anchor="middle">Application Layer</text>
+    <text x="430" y="52" font-size="11" font-weight="700" fill="#64748b" text-anchor="middle">Database Layer</text>
+
+    <!-- Vertical Dashed Dividers -->
+    <line x1="125" y1="40" x2="125" y2="512" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="4 3"/>
+    <line x1="335" y1="40" x2="335" y2="512" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="4 3"/>
+
+    <!-- SUB-COLUMN 1: API LAYER (TALL PINK BAR) -->
+    <g transform="translate(15, 65)">
+      <rect width="95" height="440" rx="3" fill="#f3e8ff" stroke="#d8b4fe" stroke-width="1.2"/>
+      
+      <!-- Vertical text block -->
+      <text x="47" y="28" font-size="13" font-weight="800" fill="#581c87" text-anchor="middle">Web</text>
+      <text x="47" y="44" font-size="13" font-weight="800" fill="#581c87" text-anchor="middle">Service</text>
+      <text x="47" y="60" font-size="13" font-weight="800" fill="#581c87" text-anchor="middle">API</text>
+      <line x1="15" y1="72" x2="80" y2="72" stroke="#d8b4fe" stroke-width="1"/>
+
+      <text x="47" y="92" font-size="10" font-weight="700" fill="#4c1d95" text-anchor="middle">Fastify 4</text>
+      <text x="47" y="107" font-size="9" fill="#581c87" text-anchor="middle">Node 24 ESM</text>
+
+      <line x1="15" y1="120" x2="80" y2="120" stroke="#d8b4fe" stroke-width="1"/>
+      <text x="47" y="140" font-size="10" font-weight="700" fill="#4c1d95" text-anchor="middle">Dual Profile</text>
+      <text x="47" y="154" font-size="9.5" font-weight="700" fill="#0369a1" text-anchor="middle">user / ops</text>
+      <text x="47" y="169" font-size="9" fill="#581c87" text-anchor="middle">/metrics SRE</text>
+
+      <line x1="15" y1="182" x2="80" y2="182" stroke="#d8b4fe" stroke-width="1"/>
+      <text x="47" y="202" font-size="10" font-weight="700" fill="#4c1d95" text-anchor="middle">Auth Guard</text>
+      <text x="47" y="217" font-size="9" fill="#581c87" text-anchor="middle">Argon2id + Pep</text>
+      <text x="47" y="231" font-size="9" fill="#581c87" text-anchor="middle">MFA TOTP</text>
+      <text x="47" y="245" font-size="9" fill="#581c87" text-anchor="middle">HttpOnly</text>
+
+      <line x1="15" y1="260" x2="80" y2="260" stroke="#d8b4fe" stroke-width="1"/>
+      <text x="47" y="280" font-size="10" font-weight="700" fill="#4c1d95" text-anchor="middle">CORS Guard</text>
+      <text x="47" y="295" font-size="9" fill="#581c87" text-anchor="middle">Strict Allow</text>
+      <text x="47" y="309" font-size="9" fill="#b91c1c" text-anchor="middle">No Wildcard</text>
+
+      <line x1="15" y1="324" x2="80" y2="324" stroke="#d8b4fe" stroke-width="1"/>
+      <text x="47" y="344" font-size="10" font-weight="700" fill="#4c1d95" text-anchor="middle">Fail-Closed</text>
+      <text x="47" y="359" font-size="9" fill="#581c87" text-anchor="middle">OpenAPI Pin</text>
+      <text x="47" y="374" font-size="9" fill="#581c87" text-anchor="middle">Validation</text>
+
+      <line x1="15" y1="390" x2="80" y2="390" stroke="#d8b4fe" stroke-width="1"/>
+      <text x="47" y="410" font-size="10" font-weight="700" fill="#047857" text-anchor="middle">Model Armor</text>
+      <text x="47" y="425" font-size="9" fill="#065f46" text-anchor="middle">Sandbox Guard</text>
+    </g>
+
+    <!-- SUB-COLUMN 2: APPLICATION LAYER (3 LAVENDER CARDS) -->
+    <g transform="translate(140, 65)">
+      <!-- App Card 1: Double-Entry Ledger Service -->
+      <g transform="translate(0, 0)">
+        <rect width="180" height="130" rx="3" fill="#fae8ff" stroke="#f0abfc" stroke-width="1.2"/>
+        <text x="90" y="24" font-size="12" font-weight="800" fill="#701a75" text-anchor="middle">Double-Entry Ledger</text>
+        <line x1="12" y1="34" x2="168" y2="34" stroke="#f0abfc" stroke-width="0.8"/>
+        <text x="12" y="54" font-size="10.5" font-weight="600" fill="#4a044e">• posting.ts Core Engine</text>
+        <text x="12" y="72" font-size="10.5" fill="#701a75">• exact.ts: Cents / Minor Units</text>
+        <text x="12" y="90" font-size="10.5" fill="#701a75">• Invariant: ∑Debit = ∑Credit</text>
+        <text x="12" y="108" font-size="10.5" fill="#701a75">• Ledger Seals Hash Chain</text>
+        <text x="12" y="124" font-size="9.5" font-weight="700" fill="#047857">Zero Floating-Point Error</text>
+      </g>
+
+      <!-- App Card 2: OCR & Bank Ingestion Service -->
+      <g transform="translate(0, 148)">
+        <rect width="180" height="130" rx="3" fill="#fae8ff" stroke="#f0abfc" stroke-width="1.2"/>
+        <text x="90" y="24" font-size="12" font-weight="800" fill="#701a75" text-anchor="middle">OCR &amp; Ingestion Service</text>
+        <line x1="12" y1="34" x2="168" y2="34" stroke="#f0abfc" stroke-width="0.8"/>
+        <text x="12" y="54" font-size="10.5" font-weight="600" fill="#4a044e">• 3-Pass Layout-Aware OCR</text>
+        <text x="12" y="72" font-size="10.5" fill="#701a75">• Y-bucket 30px + X sorting</text>
+        <text x="12" y="90" font-size="10.5" fill="#701a75">• VCB / TPBank / ZaloPay Match</text>
+        <text x="12" y="108" font-size="10.5" fill="#701a75">• Parser Calibration Rules</text>
+        <text x="12" y="124" font-size="9.5" font-weight="700" fill="#0369a1">NFD Vietnamese #Tag Rules</text>
+      </g>
+
+      <!-- App Card 3: AI Advisor Service -->
+      <g transform="translate(0, 296)">
+        <rect width="180" height="140" rx="3" fill="#fae8ff" stroke="#f0abfc" stroke-width="1.2"/>
+        <text x="90" y="24" font-size="12" font-weight="800" fill="#701a75" text-anchor="middle">AI Financial Advisor</text>
+        <line x1="12" y1="34" x2="168" y2="34" stroke="#f0abfc" stroke-width="0.8"/>
+        <text x="12" y="52" font-size="10.5" font-weight="600" fill="#4a044e">• ai-advisor.ts Simulator</text>
+        <text x="12" y="69" font-size="10.5" fill="#701a75">• Monte Carlo Runway Calc</text>
+        <text x="12" y="86" font-size="10.5" fill="#701a75">• tool-gateway.ts Read-Only</text>
+        <text x="12" y="103" font-size="10.5" fill="#701a75">• Model Armor Guardrail Gate</text>
+        <text x="12" y="120" font-size="10" fill="#701a75">• Draft-Only (draft_plans)</text>
+        <text x="12" y="134" font-size="9.5" font-weight="700" fill="#6d28d9">100% Zero-Hallucination</text>
+      </g>
+    </g>
+
+    <!-- SUB-COLUMN 3: DATABASE LAYER (2 CYLINDERS IN LAVENDER/PINK) -->
+    <g transform="translate(350, 65)">
+      <!-- DB Cylinder 1: Core Ledger (Top) -->
+      <g transform="translate(10, 5)">
+        <path d="M0, 16 C0, 6 140, 6 140, 16 L140, 158 C140, 168 0, 168 0, 158 Z" fill="#fae8ff" stroke="#d8b4fe" stroke-width="1.5"/>
+        <ellipse cx="70" cy="16" rx="70" ry="11" fill="#f3e8ff" stroke="#d8b4fe" stroke-width="1.5"/>
+        <text x="70" y="44" font-size="12" font-weight="800" fill="#581c87" text-anchor="middle">DB (Core Ledger)</text>
+        <text x="70" y="58" font-size="10" font-weight="600" fill="#701a75" text-anchor="middle">PostgreSQL 16</text>
+        <line x1="15" y1="66" x2="125" y2="66" stroke="#d8b4fe" stroke-width="0.8"/>
+        
+        <text x="15" y="84" font-size="10" font-weight="600" fill="#334155">• schema: public</text>
+        <text x="15" y="100" font-size="10" fill="#475569">• Accounts &amp; Postings</text>
+        <text x="15" y="116" font-size="10" fill="#475569">• 004_ledger_seals.sql</text>
+        <text x="15" y="132" font-size="10" font-weight="700" fill="#047857">• SHA-256 Hash Chain</text>
+        <text x="15" y="150" font-size="9" font-style="italic" fill="#581c87">Row-Level Security (RLS)</text>
+      </g>
+
+      <!-- DB Cylinder 2: Ops & Leases (Bottom) -->
+      <g transform="translate(10, 224)">
+        <path d="M0, 16 C0, 6 140, 6 140, 16 L140, 185 C140, 195 0, 195 0, 185 Z" fill="#fae8ff" stroke="#d8b4fe" stroke-width="1.5"/>
+        <ellipse cx="70" cy="16" rx="70" ry="11" fill="#f3e8ff" stroke="#d8b4fe" stroke-width="1.5"/>
+        <text x="70" y="44" font-size="12" font-weight="800" fill="#581c87" text-anchor="middle">DB (Ops &amp; Leases)</text>
+        <text x="70" y="58" font-size="10" font-weight="600" fill="#701a75" text-anchor="middle">Control &amp; State</text>
+        <line x1="15" y1="66" x2="125" y2="66" stroke="#d8b4fe" stroke-width="0.8"/>
+
+        <text x="15" y="84" font-size="10" font-weight="600" fill="#334155">• schema: fw_control</text>
+        <text x="15" y="100" font-size="10" fill="#475569">• Worker Leases &amp; Locks</text>
+        <text x="15" y="116" font-size="10" fill="#475569">• Heartbeat Dispatch (15s)</text>
+        <text x="15" y="132" font-size="10" fill="#475569">• Idempotency Keys (24h)</text>
+        <text x="15" y="148" font-size="10" font-weight="600" fill="#334155">• schema: fw_ops</text>
+        <text x="15" y="164" font-size="9.5" fill="#475569">• Audit Trail &amp; Quota Cache</text>
+        <text x="15" y="180" font-size="9" font-style="italic" fill="#581c87">Zero User Data Leak</text>
+      </g>
+    </g>
+  </g>
+
+
+  <!-- ======================================================== -->
+  <!-- 5. RIGHT BOX: ASYNC WORKER SERVER (ORANGE HEADER)        -->
+  <!-- ======================================================== -->
+  <g transform="translate(885, 185)">
+    <rect width="265" height="340" rx="4" fill="#ffffff" stroke="#c2410c" stroke-width="1.4" filter="url(#soft-shadow)"/>
+    
+    <!-- Orange Header Banner -->
+    <rect width="265" height="36" rx="4" fill="#c2410c"/>
+    <rect y="28" width="265" height="8" fill="#c2410c"/>
+    <text x="132" y="24" font-size="15" font-weight="800" fill="#ffffff" text-anchor="middle">Async Worker Server</text>
+
+    <!-- Subtitle -->
+    <text x="132" y="52" font-size="10" font-weight="600" fill="#94a3b8" text-anchor="middle">Background Processing &amp; Solvers</text>
+
+    <!-- Worker Cards inside -->
+    <g transform="translate(15, 65)">
+      <!-- Card 1: Action-Based Ingestion & Market -->
+      <g transform="translate(0, 0)">
+        <rect width="235" height="118" rx="3" fill="#fef3c7" stroke="#fde68a" stroke-width="1.2"/>
+        <text x="117" y="24" font-size="12" font-weight="800" fill="#92400e" text-anchor="middle">Ingestion &amp; Market Workers</text>
+        <line x1="15" y1="34" x2="220" y2="34" stroke="#fde68a" stroke-width="0.8"/>
+        
+        <text x="15" y="54" font-size="11" font-weight="600" fill="#78350f">• 1. Ingestion Worker:</text>
+        <text x="25" y="70" font-size="10" fill="#92400e">Quét CSV, OCR ảnh hàng đợi</text>
+        <text x="15" y="88" font-size="11" font-weight="600" fill="#78350f">• 2. Market Worker:</text>
+        <text x="25" y="104" font-size="10" fill="#92400e">Polling Vàng SJC &amp; VN30 (15s)</text>
+      </g>
+
+      <!-- Card 2: Analytical & Solvers -->
+      <g transform="translate(0, 132)">
+        <rect width="235" height="130" rx="3" fill="#fef3c7" stroke="#fde68a" stroke-width="1.2"/>
+        <text x="117" y="24" font-size="12" font-weight="800" fill="#92400e" text-anchor="middle">Forecast &amp; Agent Solvers</text>
+        <line x1="15" y1="34" x2="220" y2="34" stroke="#fde68a" stroke-width="0.8"/>
+
+        <text x="15" y="54" font-size="11" font-weight="600" fill="#78350f">• 3. Forecast Worker:</text>
+        <text x="25" y="70" font-size="10" fill="#92400e">Monte Carlo Runway &amp; Dự báo</text>
+        <text x="15" y="88" font-size="11" font-weight="600" fill="#78350f">• 4. Agent Worker &amp; 5. Reaper:</text>
+        <text x="25" y="104" font-size="10" fill="#92400e">Agent kế hoạch, dọn token/drafts</text>
+        <text x="15" y="122" font-size="9" font-style="italic" fill="#047857">Lease &amp; Heartbeat via fw_control</text>
+      </g>
+    </g>
+  </g>
+
+
+  <!-- ======================================================== -->
+  <!-- 6. BOTTOM RIGHT: 3RD PARTY SERVICES & METADATA (YELLOW)  -->
+  <!-- ======================================================== -->
+  <g transform="translate(885, 545)">
+    <rect width="265" height="165" rx="4" fill="#fef9c3" stroke="#fde047" stroke-width="1.4" filter="url(#soft-shadow)"/>
+    <text x="132" y="24" font-size="12" font-weight="800" fill="#854d0e" text-anchor="middle">3rd Party Services &amp; Cloud ($0)</text>
+    <line x1="15" y1="34" x2="250" y2="34" stroke="#fde047" stroke-width="0.8"/>
+
+    <g transform="translate(15, 42)">
+      <text x="0" y="16" font-size="11" font-weight="700" fill="#581c87">🤖 Google Gemini 2.5 Flash Free</text>
+      <text x="14" y="30" font-size="9" fill="#713f12">Tư vấn tài chính ngôn ngữ, ToolGateway</text>
+
+      <text x="0" y="48" font-size="11" font-weight="700" fill="#047857">✉️ Resend API / Mail Sink</text>
+      <text x="14" y="62" font-size="9" fill="#713f12">Giao vận mã OTP đăng nhập không mật khẩu</text>
+
+      <text x="0" y="80" font-size="11" font-weight="700" fill="#0369a1">☁️ Backblaze B2 &amp; Cloudflare D1</text>
+      <text x="14" y="94" font-size="9" fill="#713f12">Backup AES-256 ($0 egress) + Cache 5GB</text>
+
+      <text x="0" y="112" font-size="11" font-weight="700" fill="#b91c1c">🏗️ GitHub Actions CI/CD</text>
+      <text x="14" y="124" font-size="9" fill="#713f12">Chốt chặn verify-pins &amp; 145+ Vitest tests</text>
+    </g>
+  </g>
+
+
+  <!-- ======================================================== -->
+  <!-- 7. CONNECTING ARROWS & INTERFACE DATA FLOWS               -->
+  <!-- ======================================================== -->
+
+  <!-- Flow 1: Clients <==> API Layer -->
+  <g fill="#bfdbfe" stroke="#3b82f6" stroke-width="1.2">
+    <!-- Arrow 1: User Web -> API -->
+    <path d="M 285,310 L 330,310 L 330,305 L 340,315 L 330,325 L 330,320 L 285,320 Z"/>
+    
+    <!-- Arrow 2: Admin Portal -> API (Ops Profile) -->
+    <path d="M 285,455 L 330,455 L 330,450 L 340,460 L 330,470 L 330,465 L 285,465 Z" fill="#93c5fd" stroke="#1d4ed8"/>
+
+    <!-- Arrow 3: Mobile/Desktop -> API -->
+    <path d="M 285,600 L 330,600 L 330,595 L 340,605 L 330,615 L 330,610 L 285,610 Z"/>
+  </g>
+
+  <!-- Flow 2: API Layer <==> Application Layer -->
+  <g stroke="#581c87" stroke-width="1.6">
+    <line x1="440" y1="310" x2="460" y2="310"/>
+    <polygon points="460,310 454,307 454,313" fill="#581c87"/>
+
+    <line x1="440" y1="445" x2="460" y2="445"/>
+    <polygon points="460,445 454,442 454,448" fill="#581c87"/>
+
+    <line x1="440" y1="585" x2="460" y2="585"/>
+    <polygon points="460,585 454,582 454,588" fill="#581c87"/>
+  </g>
+
+  <!-- Flow 3: Application Layer <==> Database Layer -->
+  <g stroke="#c2410c" stroke-width="1.5">
+    <line x1="645" y1="320" x2="685" y2="320"/>
+    <polygon points="685,320 679,317 679,323" fill="#c2410c"/>
+
+    <line x1="685" y1="340" x2="645" y2="340"/>
+    <polygon points="645,340 651,337 651,343" fill="#c2410c"/>
+
+    <line x1="645" y1="535" x2="685" y2="535"/>
+    <polygon points="685,535 679,532 679,538" fill="#c2410c"/>
+
+    <line x1="685" y1="555" x2="645" y2="555"/>
+    <polygon points="645,555 651,552 651,558" fill="#c2410c"/>
+  </g>
+
+  <!-- Flow 4: Database Layer <==> Async Workers -->
+  <g stroke="#581c87" stroke-width="1.6">
+    <path d="M 805,330 L 880,330" marker-end="url(#arr-purple)"/>
+    <path d="M 880,430 L 805,430" marker-end="url(#arr-purple)"/>
+  </g>
+
+  <!-- Flow 5: Async Workers <==> 3rd Party Metadata -->
+  <g stroke="#c2410c" stroke-width="1.5">
+    <path d="M 970,526 L 970,542" marker-end="url(#arr-orange)"/>
+    <path d="M 1050,542 L 1050,526" marker-end="url(#arr-orange)"/>
+  </g>
+
+  <!-- Flow 6: Observability & Control Plane <==> Core & Workers -->
+  <g stroke="#0c4a60" stroke-width="1.5" stroke-dasharray="4 3">
+    <!-- Telemetry export from API /metrics to Grafana -->
+    <path d="M 450,183 L 450,165" marker-end="url(#arr-teal)"/>
+    <!-- Control commands from Admin Portal to App Layer -->
+    <path d="M 645,165 L 645,183" marker-end="url(#arr-teal)"/>
+    <!-- SRE & Quota Cooldown controls down to Worker Fleet -->
+    <path d="M 980,165 L 980,183" marker-end="url(#arr-teal)"/>
+  </g>
+
+</svg>

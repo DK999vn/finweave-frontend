@@ -1,7 +1,7 @@
 # Admin web — giao diện vận hành
 
-DES-ADMIN-001 · v2.0 · 16/11/2026 · Kiến trúc Control Plane 6 màn modular kết hợp Observability HUD nội bộ (Prometheus Golden Signals) và cổng liên kết Grafana Cloud. API/session/authorization tuân thủ Zero-Trust metadata. Trạng thái kiểm UI xem [nghiệm thu frontend](../testing/frontend-acceptance-report.md) và [UI RTM](ui-requirement-traceability.md).
-Nguồn: REQ-SURFACE-01/ADMIN-01, NFR-20, BR-44, [API delta](../contracts/operational-api-spec.md), [trust profiles](../architecture/adr/ADR-006-deployment-trust-profiles.md).
+DES-ADMIN-001 · v2.0 · 16/11/2026 · Kiến trúc Control Plane 6 màn modular kết hợp Observability HUD nội bộ (Prometheus Golden Signals) và cổng liên kết Grafana Cloud. API/session/authorization tuân thủ Zero-Trust metadata. Trạng thái kiểm UI xem nghiệm thu frontend và UI RTM.
+Nguồn: REQ-SURFACE-01/ADMIN-01, NFR-20, BR-44, API delta, trust profiles.
 
 Admin là build/shell/session/role riêng (`dist-admin`); user không thấy module này trong các luồng thông thường. App admin chỉ gọi operational endpoints (`fw_ops.*`). Tuyệt đối không hiển thị finance charts, balances/amounts, transaction descriptions/raw notifications, prompts/answers/drafts, bank secrets, private emails hoặc impersonation/decryption. Quyền application-admin không giải quyết anti-root-Ops; PROTECTED-REAL vẫn gate riêng biệt.
 

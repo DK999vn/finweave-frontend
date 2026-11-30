@@ -1,6 +1,6 @@
 # Local Assistant / Planning — FW-ASSISTANT-002
 
-11/10/2026: local additive runtime hiện có **25 owner operations**, migration 009, ToolGateway/grounded renderer/scoped model context, observation-driven deterministic selection, model-round/token/admission journals và `getAgentEvidence`. `getToolResult` đã có frozen Q&A snapshot port. Request extensions: `startAgentRun` nhận optional `proposalBody`, `draftId`, `reserveConfirmed`; `answerAgentRun` nhận optional `proposalBody`, `reserveConfirmed:true`, `settings`. Response header local là `FW-ASSISTANT-002`. Historical API005/DB005/bridge003 giữ nguyên. [Runbook](../../../finweave-backend/ASSISTANT.md) và [report hiện hành](../../execution/backend-agent-runtime-2026-10-11.md).
+11/10/2026: local additive runtime hiện có **25 owner operations**, migration 009, ToolGateway/grounded renderer/scoped model context, observation-driven deterministic selection, model-round/token/admission journals và `getAgentEvidence`. `getToolResult` đã có frozen Q&A snapshot port. Request extensions: `startAgentRun` nhận optional `proposalBody`, `draftId`, `reserveConfirmed`; `answerAgentRun` nhận optional `proposalBody`, `reserveConfirmed:true`, `settings`. Response header local là `FW-ASSISTANT-002`. Historical API005/DB005/bridge003 giữ nguyên. [Runbook](../../../finweave-backend/ASSISTANT.md) và report hiện hành.
 
 Các đoạn dưới mô tả baseline FW-ASSISTANT-001 trước bổ sung; trạng thái model/API consumer trong report hiện hành có hiệu lực.
 
@@ -16,4 +16,4 @@ Mã SQL mới: `finweave-backend/database/runtime/008_assistant_planning.sql`. W
 
 Messages/runs có cửa sổ đọc 90 ngày; draft chưa confirm 30 ngày. Job deadline 24 giờ. Physical retention, projection terminal khi dispatcher cạn retries, eval/model admission và production recovery/release vẫn cần hoàn thiện riêng; không coi các TTL đọc là chứng minh retention đầy đủ.
 
-Tái lập: [Assistant runbook](../../../finweave-backend/ASSISTANT.md), [kết quả](../../execution/backend-assistant-local-2026-10-11.md).
+Tái lập: [Assistant runbook](../../../finweave-backend/ASSISTANT.md), kết quả.

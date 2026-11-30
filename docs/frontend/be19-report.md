@@ -1,6 +1,9 @@
-> **03/11/2026:** [báo cáo hiện hành](../execution/completion-2026-11-03.md) bổ sung 14 integration web/HTTP/PostgreSQL và sáu luồng Android native trên giả lập. Các bằng chứng tháng 10 dưới đây giữ nguyên phạm vi lịch sử. Chưa nghiệm thu điện thoại và nguồn tài chính thật.
+> **03/11/2026:** báo cáo hiện hành bổ sung 14 integration web/HTTP/PostgreSQL và sáu luồng Android native trên giả lập. Các bằng chứng tháng 10 dưới đây giữ nguyên phạm vi lịch sử. Chưa nghiệm thu điện thoại và nguồn tài chính thật.
 
 # BE-19 — tích hợp API005/native003
+
+> **Cập nhật theo ý tưởng hiện hành (27/11/2026).** Ý tưởng chuẩn: **Baseline v4 + MoMo** — chỉ làm responsive web (`finweave.pages.dev`) + Admin Ops, 5 trụ cột (sổ cái, tài sản & giá thị trường, OCR, Plan & Aim, Trợ lý AI) và lớp AI MoMo (làm sạch dữ liệu, mua sắm, RAG, dự báo, ví ủy quyền AI, quản trị dữ liệu); **không còn Android native** (D-53). Báo cáo tích hợp API005 vẫn đúng cho web và admin; phần native bridge003 / Android không còn thuộc sản phẩm. Xem [baseline](../idea/2026-11-21-baseline-v4-dai-phau-y-tuong.md) và [D-53…D-58](../execution/decisions.md).
+
 
 12/10/2026 · **User web và admin: local integration đã kiểm; Android: adapter/build/JVM đã kiểm, device E2E chưa chạy.** Người dùng xác nhận không có thiết bị Android. Vì vậy chưa nghiệm thu cả ba clients end-to-end hoặc đóng toàn bộ BE-19/41 AC.
 
@@ -10,22 +13,22 @@
 
 API header `FW-API-T1-D1J2-005`, body `2.0.0`, native `FW-NATIVE-BRIDGE-003`. File canonical [API005](../contracts/v2-t1-r5/openapi.json) giữ SHA256 `35ebbbabd8d6dbc6f19cc9a123c2c6c2df3e1d0a3046c16d795adc9ed8b81802`. Runtime extensions `FW-BUSINESS-001`, `FW-ASSISTANT-002`, `FW-OPS-001` được ghi riêng; không gọi prototype v1.1 là canonical v2.
 
-[Evidence index](be19-evidence-index.json) liên kết từng manifest, source/backend hash và loại transport. Build/JVM/mock regression dùng source digest `42df01251e391010f1d9c6c2f103628d644de6d327aedb8fb814fe38c54f8944`; integration 13 ca và typecheck mới dùng `b2d8fa27202dce16684e3e36d6d5db6da5951a8c6ff0bf9e6b718a8899c5d9ec`. Khác biệt duy nhất trong source set là file test integration bổ sung loading/error và assertion UI client thứ hai; runtime source giống nhau, digest riêng trong index. Backend subset digest giữ `5c5137fe66bf31c60ddecf5113ef95febf619ad61342571e7c395ac0e543a69f`. Working tree có thay đổi chưa commit; Git HEAD `fac053c` không đại diện riêng cho implementation này. Manifest lưu SHA256 từng file, config, lockfile, contract và build artifacts.
+Evidence index liên kết từng manifest, source/backend hash và loại transport. Build/JVM/mock regression dùng source digest `42df01251e391010f1d9c6c2f103628d644de6d327aedb8fb814fe38c54f8944`; integration 13 ca và typecheck mới dùng `b2d8fa27202dce16684e3e36d6d5db6da5951a8c6ff0bf9e6b718a8899c5d9ec`. Khác biệt duy nhất trong source set là file test integration bổ sung loading/error và assertion UI client thứ hai; runtime source giống nhau, digest riêng trong index. Backend subset digest giữ `5c5137fe66bf31c60ddecf5113ef95febf619ad61342571e7c395ac0e543a69f`. Working tree có thay đổi chưa commit; Git HEAD `fac053c` không đại diện riêng cho implementation này. Manifest lưu SHA256 từng file, config, lockfile, contract và build artifacts.
 
 | Kiểm chứng | Kết quả | Evidence trên source nêu trên |
 |---|---|---|
-| TypeScript + build user/admin backend mode | PASS | [manifest](../execution/evidence/be19/build-1791817266988/manifest.json) |
-| Genuine HTTP/PostgreSQL browser integration | 13/13 PASS, 0 skipped/flaky | [results](../execution/evidence/be19/integration-1791822427706/integration-results.json), [manifest](../execution/evidence/be19/integration-1791822427706/manifest.json) |
-| Unit regression, gồm decimal/time formatting | 140/140 PASS | [results](../execution/evidence/be19/unit-1791817284122/mock-unit-results.json), [manifest](../execution/evidence/be19/unit-1791817284122/manifest.json) |
-| Static browser regression user/admin synthetic mock | 67/67 PASS, 0 skipped/flaky | [results](../execution/evidence/be19/mockbrowser-1791817327854/mock-browser-results.json), [manifest](../execution/evidence/be19/mockbrowser-1791817327854/manifest.json) |
-| Hai bundles explicit synthetic mock | PASS | [manifest và artifact hashes](../execution/evidence/be19/mockbuild-1791817324495/manifest.json) |
-| Android debug build + JVM | PASS; 44 JVM tests, trong đó 5 ApiSchema tests | [native result](../execution/evidence/be19/android-1791817279713/native-result.json), [XML](../execution/evidence/be19/android-1791817279713/jvm-tests/), [manifest](../execution/evidence/be19/android-1791817279713/manifest.json) |
+| TypeScript + build user/admin backend mode | PASS | manifest |
+| Genuine HTTP/PostgreSQL browser integration | 13/13 PASS, 0 skipped/flaky | results, manifest |
+| Unit regression, gồm decimal/time formatting | 140/140 PASS | results, manifest |
+| Static browser regression user/admin synthetic mock | 67/67 PASS, 0 skipped/flaky | results, manifest |
+| Hai bundles explicit synthetic mock | PASS | manifest và artifact hashes |
+| Android debug build + JVM | PASS; 44 JVM tests, trong đó 5 ApiSchema tests | native result, XML, manifest |
 | Android Keystore/device E2E | **NOT RUN — user confirmed no device** | Không dùng build/JVM hoặc evidence pilot cũ thay kết quả run này |
-| Backend Ops PostgreSQL/roles/concurrency | 9 groups PASS, revision riêng trong raw evidence | [raw](../execution/evidence/backend-ops-local-2026-10-11/ops-1791815763972.json) |
-| TypeScript sau bổ sung test | PASS | [manifest](../execution/evidence/be19/typecheck-1791822670607/manifest.json) |
-| Backend TypeScript, pin/mapping checker, frontend AST lint | PASS | [config manifest](../execution/evidence/be19/final-config-1791821525946/config-manifest.json), [lint](../execution/evidence/be19/final-config-1791821525946/lint-results.json) |
+| Backend Ops PostgreSQL/roles/concurrency | 9 groups PASS, revision riêng trong raw evidence | raw |
+| TypeScript sau bổ sung test | PASS | manifest |
+| Backend TypeScript, pin/mapping checker, frontend AST lint | PASS | config manifest, lint |
 
-Gradle có thể reuse task outputs theo inputs; XML giữ timestamp gốc. Debug APK [finweave-be19-local-debug.apk](../../artifacts/android/be19/finweave-be19-local-debug.apk) SHA256 `ecbe139c16113eaa211212ea1c69b5fe81a18c19682362bd72f4c467ec5bcc8a`, Android debug signing, không thay pilot/release APK và chưa cài thiết bị.
+Gradle có thể reuse task outputs theo inputs; XML giữ timestamp gốc. Debug APK finweave-be19-local-debug.apk SHA256 `ecbe139c16113eaa211212ea1c69b5fe81a18c19682362bd72f4c467ec5bcc8a`, Android debug signing, không thay pilot/release APK và chưa cài thiết bị.
 
 Các run thử trước vẫn giữ nguyên: lỗi setup PostgreSQL timeout, dev browser failures khi HMR/build thay source, và `SOURCE_DRIFT` của run mock khi source còn thay đổi. Không chuyển chúng thành PASS. Các manifests được chọn trong index là evidence hiện hành; mỗi run giữ chính xác revision đã kiểm. Mock browser PASS chứng minh regression synthetic; nó không chứng minh backend integration của từng màn.
 
@@ -43,7 +46,7 @@ Các run thử trước vẫn giữ nguyên: lỗi setup PostgreSQL timeout, dev
 
 [Consumer mapping](be19-consumer-mapping.json) được sinh từ effective runtime contract và catalogue: 162 operation entries, 150 registered user/Ops operations. Đây là inventory implementation, không phải 150 operations đã chạy E2E. Map ghi route/request/reply/profile, runtime extensions, consumer actions, derived operations và unimplemented entries. Các schema/native assets được sinh từ cùng contract và kiểm bằng `verify:be19`.
 
-[Screen RTM](be19-rtm.csv) giữ đầy đủ 50 screens, source, parent AC, surface và transport; [scenario RTM](be19-scenario-rtm.csv) chỉ rõ evidence runtime/mocked/native-not-run. Catalogue TypeScript có integration metadata riêng; bản consumer map API004/bridge002 trong hồ sơ Android cũ là lịch sử, asset generated005/003 mới là pin của APK này.
+[Screen RTM](be19-rtm.csv) giữ đầy đủ 50 screens, source, parent AC, surface và transport; scenario RTM chỉ rõ evidence runtime/mocked/native-not-run. Catalogue TypeScript có integration metadata riêng; bản consumer map API004/bridge002 trong hồ sơ Android cũ là lịch sử, asset generated005/003 mới là pin của APK này.
 
 13 integration cases trong [source](../../finweave-web/tests/be19.integration.test.ts) bao phủ:
 
