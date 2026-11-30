@@ -84,8 +84,8 @@ test('P1-16: datasource-cloud-monitoring, contact-points va dashboard-slo.json h
 });
 
 test('P1-16: moi luat canh bao co [P1]/[P2], du Neon 70%/90%, link runbook ton tai va khong dung file P1-14', async () => {
-  assert.equal(existsSync(resolve(root, 'docs/operations/runbooks/uptime-health-down.md')), false);
-  assert.equal(existsSync(resolve(root, 'docs/operations/runbooks/internal-tick-failing.md')), false);
+  const rulesText = await readFile(resolve(root, 'infra/grafana/alert-rules.yaml'), 'utf8');
+  assert.ok(!rulesText.includes('uptime-health-down.md') && !rulesText.includes('internal-tick-failing.md'), 'cảnh báo P1-16 không dùng runbook của P1-14');
 
   const rulesYaml = await readFile(resolve(root, 'infra/grafana/alert-rules.yaml'), 'utf8');
   const rules = parseAlertRules(rulesYaml);

@@ -487,6 +487,7 @@ export function PlanAimSheet() {
                             <td className="pa-row-num">{rowNum}</td>
                             <td>
                               <input
+                                aria-label={`Tên khoản dòng ${rowNum}`}
                                 className="pa-cell-input"
                                 value={item.label}
                                 disabled={masked}
@@ -498,6 +499,7 @@ export function PlanAimSheet() {
                               onClick={() => setSelectedRef(`Goals!C${rowNum}`)}
                             >
                               <input
+                                aria-label={`Mục tiêu dòng ${rowNum}`}
                                 className="pa-cell-input pa-num-cell"
                                 disabled={masked}
                                 value={masked ? '•••' : item.goal}
@@ -509,6 +511,7 @@ export function PlanAimSheet() {
                               onClick={() => setSelectedRef(`Goals!D${rowNum}`)}
                             >
                               <input
+                                aria-label={`Thực tế dòng ${rowNum}`}
                                 className="pa-cell-input pa-num-cell"
                                 disabled={masked}
                                 value={masked ? '•••' : item.actual}
@@ -601,6 +604,7 @@ export function PlanAimSheet() {
                     {(['y1', 'y2', 'y3', 'y4', 'y5'] as const).map((yk) => (
                       <td key={yk} className="pa-num-cell">
                         <input
+                          aria-label={`${row.label} ${yk}`}
                           className="pa-cell-input pa-num-cell"
                           disabled={masked}
                           value={masked ? '•••' : row[yk]}
@@ -719,6 +723,7 @@ export function PlanAimSheet() {
                       <td>{loan.name}</td>
                       <td className="pa-num-cell">
                         <input
+                          aria-label={`Gốc vay ${loan.name}`}
                           className="pa-cell-input pa-num-cell"
                           disabled={masked}
                           value={masked ? '•••' : loan.principal}
@@ -738,6 +743,7 @@ export function PlanAimSheet() {
                       </td>
                       <td className="pa-num-cell">
                         <input
+                          aria-label={`Lãi suất năm (%) ${loan.name}`}
                           className="pa-cell-input pa-num-cell"
                           disabled={masked}
                           value={(loan.annualRate * 100).toFixed(1)}
@@ -757,6 +763,7 @@ export function PlanAimSheet() {
                       </td>
                       <td className="pa-num-cell">
                         <input
+                          aria-label={`Số tháng vay ${loan.name}`}
                           className="pa-cell-input pa-num-cell"
                           disabled={masked}
                           value={loan.months}
@@ -820,6 +827,7 @@ export function PlanAimSheet() {
                   {workbook.whatIfSheet.scenarioNames.map((name, i) => (
                     <th key={i} className="pa-num-cell">
                       <input
+                        aria-label={`Tên kịch bản ${i + 1}`}
                         className="pa-cell-input pa-num-cell"
                         value={name}
                         onChange={(e) => {
@@ -846,6 +854,7 @@ export function PlanAimSheet() {
                     <td>{fx.label}</td>
                     <td className="pa-num-cell">
                       <input
+                        aria-label={`Chi phí năm ${fx.label}`}
                         className="pa-cell-input pa-num-cell"
                         disabled={masked}
                         value={masked ? '•••' : fx.annualCost}
@@ -897,6 +906,7 @@ export function PlanAimSheet() {
                     <td>{vr.label} (₫/tháng gốc)</td>
                     <td className="pa-num-cell">
                       <input
+                        aria-label={`${vr.label} gốc mỗi tháng`}
                         className="pa-cell-input pa-num-cell"
                         disabled={masked}
                         value={masked ? '•••' : vr.monthlyBase}
@@ -917,6 +927,7 @@ export function PlanAimSheet() {
                     {(['s1Pct', 's2Pct', 's3Pct', 's4Pct'] as const).map((pk) => (
                       <td key={pk} className="pa-num-cell">
                         <input
+                          aria-label={`${vr.label} ${pk} (%)`}
                           className="pa-cell-input pa-num-cell"
                           value={Math.round(vr[pk] * 100)}
                           onChange={(e) => {
@@ -948,6 +959,7 @@ export function PlanAimSheet() {
                     <td>{inc.label}</td>
                     <td className="pa-num-cell">
                       <input
+                        aria-label={`${inc.label} gốc mỗi năm`}
                         className="pa-cell-input pa-num-cell"
                         disabled={masked}
                         value={masked ? '•••' : inc.annualBase}

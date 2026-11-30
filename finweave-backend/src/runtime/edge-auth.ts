@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
 
 // P1-10 (G-D-05, deploy-infrastructure §4.1 bước 5): gateway luôn gửi X-FW-Edge-Auth. Ở production,
 // backend từ chối mọi request thiếu header này trừ /health. Lúc đổi secret, chấp nhận cả giá trị mới
@@ -33,4 +34,15 @@ export function matchesEdgeSecret(given: string, secrets: readonly string[]): bo
 
 export function isEdgeAuthExempt(url: string): boolean {
   return EDGE_AUTH_EXEMPT_PATHS.includes(url.split('?', 1)[0]!);
+}
+
+/** Ở production (config.edgeSecrets có giá trị) mọi request trừ /health phải mang X-FW-Edge-Auth khớp một secret. */
+export function registerEdgeAuth(app: FastifyInstance, secrets: readonly string[] | undefined): void {
+  if (!secrets?.length) return;
+  app.addHook('onRequest', async (req, res) => {
+    if (isEdgeAuthExempt(req.url)) return;
+    if (!matchesEdgeSecret(headerValue(req.headers, 'x-fw-edge-auth'), secrets)) {
+      return res.code(401).header('Cache-Control', 'no-store').send({ error: 'EDGE_AUTH_REQUIRED' });
+    }
+  });
 }

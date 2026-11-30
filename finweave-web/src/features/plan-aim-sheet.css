@@ -34,7 +34,7 @@
   font-size: 12px;
   font-weight: 600;
   background: rgba(13, 148, 136, 0.12);
-  color: #0d9488;
+  color: #0f766e;
 }
 
 .pa-ribbon-actions {
@@ -70,7 +70,7 @@
 .pa-fx-badge {
   font-weight: 800;
   font-style: italic;
-  color: #0d9488;
+  color: #0f766e;
   padding: 0 4px;
 }
 
@@ -85,7 +85,7 @@
 
 .pa-fx-val {
   font-weight: 700;
-  color: #0284c7;
+  color: #0369a1;
 }
 
 .pa-kpi-strip {
@@ -171,7 +171,7 @@
 }
 
 .pa-cell-selected {
-  outline: 2px solid #0d9488;
+  outline: 2px solid #0f766e;
   outline-offset: -2px;
   background: rgba(13, 148, 136, 0.08);
 }
@@ -190,7 +190,7 @@
 
 .pa-cell-input:focus {
   outline: none;
-  border-color: #0d9488;
+  border-color: #0f766e;
   background: var(--surface, #ffffff);
 }
 
@@ -210,12 +210,12 @@
 
 .pa-toggle-btn.active {
   background: rgba(13, 148, 136, 0.16);
-  border-color: #0d9488;
+  border-color: #0f766e;
   color: #0d4a3a;
 }
 
 .pa-pos {
-  color: #0d9488;
+  color: #0f766e;
   font-weight: 600;
 }
 
@@ -255,7 +255,7 @@
 .pa-sheet-tab.active {
   background: var(--surface, #ffffff);
   color: #0d4a3a;
-  border-color: #0d9488;
+  border-color: #0f766e;
   box-shadow: 0 2px 6px rgba(13, 74, 58, 0.08);
 }
 

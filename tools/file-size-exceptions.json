@@ -15,10 +15,10 @@
       "reason": "Legacy frontend agent service queued for P2-02/P2-07"
     },
     "finweave-backend/src/runtime/app.ts": {
-      "maxLines": 1575,
+      "maxLines": 1577,
       "owner": "platform",
       "expiresAt": "2027-03-31",
-      "reason": "God file queued for route splitting in P2-04 (cap = size after merging P0-02 + P1-03 + P1-04)"
+      "reason": "God file queued for route splitting in P2-04 (cap = size after merging P0-02 + P1-03 + P1-04 + P1-10)"
     },
     "finweave-web/src/components/AiActionCards.tsx": {
       "maxLines": 1367,
