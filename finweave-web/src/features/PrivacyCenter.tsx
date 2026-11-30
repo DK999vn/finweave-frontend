@@ -737,6 +737,15 @@ export function PrivacyCenter() {
             </div>
           )}
         </section>
+        <section className="card row between" style={{ padding: 12, gap: 8, flexWrap: 'wrap' }}>
+          <span className="small">
+            <strong>Công tắc Trợ lý AI &amp; Minh bạch:</strong> Tắt hẳn AI bất cứ lúc nào (sổ cái và nhập tay vẫn chạy).{' '}
+            <a href="/ai-system">Mô tả hệ thống AI (`/ai-system`)</a>
+          </span>
+          <Button onClick={() => { const next = localStorage.getItem('fw.ai.killed.v1') !== 'true'; localStorage.setItem('fw.ai.killed.v1', String(next)); setExportNotice(next ? 'Đã tắt hẳn Trợ lý AI (sổ cái & nhập tay vẫn hoạt động).' : 'Đã bật lại Trợ lý AI.'); }}>
+            Bật / Tắt AI
+          </Button>
+        </section>
         <DataProcessorsTable />
       </div>
     </div>

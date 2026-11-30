@@ -88,6 +88,7 @@ import { registerAiChatStreamRoutes } from './ai-chat-stream.ts';
 import { registerAiVoiceTtsRoutes } from './ai-voice-tts.ts';
 import { registerDataProcessorRoutes } from './data-processors.ts';
 import { registerAiPiiShieldRoutes } from './ai-pii-shield.ts';
+import { registerAiGovernanceExtendedRoutes } from './ai-content-policy.ts';
 import { facts as loadWorkspaceFacts } from './business.ts';
 import {
   executeConfirmedToolCall,
@@ -1521,5 +1522,6 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
   registerAiVoiceTtsRoutes(app, { config, pool, identity, authorizeWorkspace, ownedWorkspaceIds });
   registerDataProcessorRoutes(app);
   registerAiPiiShieldRoutes(app, { config, pool, identity, authorizeWorkspace, ownedWorkspaceIds });
+  registerAiGovernanceExtendedRoutes(app, { config, pool, identity, authorizeWorkspace, ownedWorkspaceIds });
   return app;
 }

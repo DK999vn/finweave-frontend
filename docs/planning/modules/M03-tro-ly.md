@@ -20,11 +20,11 @@
 | FR-AI-GOV-02 | Must | 🟨 `ai-pii-shield.ts` kiểm Luhn số thẻ, STK, SĐT, email, CCCD, tên người kèm `BRAND_MERCHANT_ALLOWLIST` không che nhầm cửa hàng & `needsRealAmounts: false` (code xong, chưa thử) | M03-T04 |
 | FR-AI-GOV-03 | Must | 🟨 Chính sách 3 mức quyền `read_only` / `co_pilot` (mặc định) / `auto_envelope` (500k/lần, 2M/ngày, hạn 24h/7d/30d, chặn khi khóa bảo mật 24h, thu hồi 1 chạm, `PUT /v2/privacy/ai-tier-policy`) (code xong, chưa thử) | M03-T04 |
 | FR-AI-GOV-04 | Must | 🟨 Đồng ý tách riêng từng mục đích (`ai_memory`, `vector_index`, `voice_recording`, `ocr_receipts`, `personalized_advice`), `GET/PUT /v2/privacy/purposes`, chưa đồng ý mặc định `false` (code xong, chưa thử) | M03-T04 |
-| FR-AI-GOV-05 | Must | 🔍 | M03-T05 |
-| FR-AI-GOV-06 | Must | 🟨 có bảng `ai_audit_trail` | M03-T05 |
-| FR-AI-GOV-07 | Must | 🔍 | M03-T05 |
-| FR-AI-GOV-08 | Should | ⬜ chưa có trang mô tả hệ thống AI | M03-T05 |
-| FR-AI-GOV-09 | Must | 🔍 | M03-T05 |
+| FR-AI-GOV-05 | Must | 🟨 Công tắc tắt hẳn AI (`PUT /v2/ai/kill-switch` & `fw.ai.killed.v1` giữ nguyên sổ cái/nhập tay), xóa bộ nhớ AI (`DELETE /v2/ai/memory`) & nhật ký việc Trợ lý (code xong, chưa thử) | M03-T05 |
+| FR-AI-GOV-06 | Must | 🟨 `purgeExpiredAiAuditContent` (`ai-content-policy.ts`) xóa nội dung đã che quá 30 ngày & giữ hash 12 tháng, `GET /v2/ai/audit` (code xong, chưa thử) | M03-T05 |
+| FR-AI-GOV-07 | Must | 🟨 Nhãn `AI` + `data-ai-generated="true"` trên bong bóng Trợ lý, `AssistantHomeGreeting`, thẻ & `"Giọng đọc do AI tạo"` (code xong, chưa thử) | M03-T05 |
+| FR-AI-GOV-08 | Should | 🟨 Trang công khai `/ai-system` (`AiSystemPage.tsx`) & `GET /v2/ai/system-info` mô tả Luật AI 2025, giới hạn & giám sát con người (code xong, chưa thử) | M03-T05 |
+| FR-AI-GOV-09 | Must | 🟨 Cấu hình tập trung `BANNED_CONTENT_PHRASES` & `evaluateAiOutputContentPolicy` gắn `"Thông tin tham khảo, không phải tư vấn đầu tư"` (code xong, chưa thử) | M03-T05 |
 
 ---
 
@@ -67,10 +67,10 @@
 - Kết quả: Chờ duyệt (`feat/M03-assistant-voice-gov`, `feat(M03-T04)`). Đã thêm `data-processors.ts` (8 bên xử lý đồng bộ nguồn), `ai-pii-shield.ts` (Luhn số thẻ, STK, SĐT, email, CCCD, tên người kèm `BRAND_MERCHANT_ALLOWLIST`, `needsRealAmounts: false`, 3 mức quyền 500k/2M hạn 24h/7d/30d, thu hồi 1 chạm, đồng ý riêng từng mục đích), `DataProcessorsTable.tsx` và nối vào `Assistant.tsx` (`Dữ liệu của tôi đi đâu?`) + `PrivacyCenter.tsx`. Cách thử trên localhost: vào `/ai` → bấm nút `Dữ liệu của tôi đi đâu?` ở đầu trang → cuộn xem bảng 8 bên xử lý tại `/privacy-center#processors`. Chưa làm: test 200 câu recall ≥95% tên người & check CI adapter sync ở giai đoạn D.
 
 ### M03-T05 · Tự kiểm soát, nhật ký AI, nhãn AI, mô tả hệ thống, chính sách nội dung (FR-AI-GOV-05…09)
-- Trạng thái: ⬜
+- Trạng thái: 🔵
 - Phụ thuộc: M03-T04
 - Đọc: fr/03 §FR-AI-GOV-05…09; constraints.md CON-L13; kế hoạch cũ P5-08 (golden set), P5-09, P5-10
 - Xong khi:
   - [ ] Tiêu chí chấp nhận FR-AI-GOV-05, 06, 07, 09 có test; FR-AI-GOV-08 (Should) có test hoặc ghi rõ để sau
   - [ ] Toàn bộ test xanh
-- Kết quả:
+- Kết quả: Chờ duyệt (`feat/M03-assistant-voice-gov`, `feat(M03-T05)`). Đã thêm `ai-content-policy.ts` (`BANNED_CONTENT_PHRASES`, `evaluateAiOutputContentPolicy`, `purgeExpiredAiAuditContent` dọn nội dung quá 30 ngày giữ hash 12 tháng, `PUT /v2/ai/kill-switch`, `DELETE /v2/ai/memory`, `GET /v2/ai/audit`, `GET /v2/ai/system-info`), trang công khai `AiSystemPage.tsx` (`/ai-system`), nối `Bật / Tắt AI` trong `PrivacyCenter.tsx` và giữ `data-ai-generated="true"` trên các bề mặt AI. Cách thử trên localhost: mở `/ai-system` xem mô tả hệ thống AI theo Luật AI 2025; vào `/privacy-center` bấm `Bật / Tắt AI` → quay lại `/ai` thấy banner AI đang tắt nhưng `/transactions` & nhập tay vẫn dùng bình thường. Chưa làm: test dọn bảng 30 ngày Postgres, golden set 30 câu dụ & E2E tắt AI ở giai đoạn D.
