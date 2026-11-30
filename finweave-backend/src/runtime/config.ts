@@ -38,3 +38,10 @@ export async function loadConfig(): Promise<Config> {
   if(profile==='ops'&&(!factorKey||factorKey.length!==32||factorKey.equals(replayKey)||factorKey.equals(pepper)))throw Error('OPS_FACTOR_KEY_REQUIRED');
   return { profile, mode, databaseUrl: secret.databaseUrl, ...(profile==='ops'?{opsBusinessDatabaseUrl:secret.opsBusinessDatabaseUrl}:{}),origin: origin.origin, pepper, replayKey, factorKey,recoveryEpoch:secret.recoveryEpoch,local: secret.local };
 }
+
+// Địa chỉ nghe của process; main.ts và HEALTHCHECK của container dùng chung để không lệch cổng (G-D-04).
+export function listenAddress(config: Pick<Config,'mode'|'origin'|'profile'>, env: NodeJS.ProcessEnv = process.env): { host: string; port: number } {
+  const origin = new URL(config.origin);
+  const host = env.FW_BIND_HOST || (config.mode === 'production' || !['127.0.0.1','localhost'].includes(origin.hostname) ? '0.0.0.0' : '127.0.0.1');
+  return { host, port: Number(origin.port || env.PORT || (config.profile === 'ops' ? 4311 : 4310)) };
+}

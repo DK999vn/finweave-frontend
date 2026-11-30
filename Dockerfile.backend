@@ -1,41 +1,56 @@
 # syntax=docker/dockerfile:1
-# FinWeave Backend API Container (Node 24 + Fastify + PostgreSQL 16 client)
+# FinWeave backend (Node 24 + Fastify). Một image chạy được cả hai profile: FW_PROFILE=user (4310), ops (4311).
+#
+#   docker build -f Dockerfile.backend --build-arg GIT_SHA=$(git rev-parse HEAD) -t finweave-backend .
+#
+# Build context lấy theo Dockerfile.backend.dockerignore (P0-01). Luật đóng gói: deploy-infrastructure §6.1.
+# Image chạy không có curl và client Postgres (G-D-03): Cloud Run tự probe /health, HEALTHCHECK dùng node;
+# backup chạy bằng image riêng có client Postgres 18 (P1-13).
 
-FROM node:24-alpine AS base
+# Ghim theo digest của manifest đa kiến trúc (node:24.22.1-alpine). Đổi bản Node thì đổi cả tag lẫn digest:
+#   docker buildx imagetools inspect node:24.22.1-alpine
+ARG NODE_IMAGE=node:24.22.1-alpine@sha256:06d7adf3e0ef61a13f1d28682726366f97a15aa1888c934d3ecec86c33918b53
+
+# Stage 1: chỉ dependency production, đúng theo lockfile (bỏ typescript, @types, embedded-postgres).
+FROM ${NODE_IMAGE} AS prod-deps
 WORKDIR /app/finweave-backend
-
-# Enable corepack for pnpm@11.25.0
 RUN corepack enable && corepack prepare pnpm@11.25.0 --activate
-
-# Stage 1: Install production & dev dependencies deterministically (ignore postinstall scripts like embedded-postgres on Windows)
-FROM base AS deps
 COPY finweave-backend/package.json finweave-backend/pnpm-lock.yaml ./
-RUN pnpm install --frozen-lockfile --ignore-scripts
+RUN pnpm install --prod --frozen-lockfile --ignore-scripts
 
-# Stage 2: Verify TypeScript & static pins during image build
-FROM deps AS check
-COPY finweave-backend/ ./
-COPY docs/ /app/docs/
-RUN pnpm exec tsc --noEmit
+# Stage 2: thông tin build cho GET /version (G-D-12). Không dùng biến FW_*: config.ts dừng khi gặp biến lạ.
+FROM ${NODE_IMAGE} AS meta
+ARG GIT_SHA=unknown
+ARG BUILD_TIME=
+RUN mkdir /out && GIT_SHA="$GIT_SHA" BUILD_TIME="$BUILD_TIME" node -e "require('node:fs').writeFileSync('/out/version.json',JSON.stringify({sha:process.env.GIT_SHA,builtAt:process.env.BUILD_TIME||new Date().toISOString()}))"
 
-# Stage 3: Minimal non-root runtime image
-FROM node:24-alpine AS runner
+# Stage 3: image chạy, user node, chỉ file runtime cần.
+FROM ${NODE_IMAGE} AS runner
+ARG GIT_SHA=unknown
+LABEL org.opencontainers.image.source="https://github.com/DK999vn/finweave-frontend" \
+      org.opencontainers.image.revision="${GIT_SHA}" \
+      org.opencontainers.image.title="finweave-backend"
 WORKDIR /app/finweave-backend
 ENV NODE_ENV=production
 
-# Install postgresql16-client, curl & Tesseract OCR (vie+eng) for Linux container screenshot scanning
-RUN apk add --no-cache curl postgresql16-client tesseract-ocr tesseract-ocr-vie
+# Tesseract OCR (vie + eng) cho quét ảnh chụp màn hình.
+RUN apk add --no-cache tesseract-ocr tesseract-ocr-vie
 
-COPY --from=deps /app/finweave-backend/node_modules ./node_modules
-COPY finweave-backend/ ./
-COPY docs/ /app/docs/
+COPY --from=prod-deps /app/finweave-backend/node_modules ./node_modules
+COPY finweave-backend/package.json finweave-backend/pnpm-lock.yaml ./
+COPY finweave-backend/src ./src
+COPY finweave-backend/knowledge-base ./knowledge-base
+COPY finweave-backend/database/runtime ./database/runtime
+# Đúng các file docs/ runtime đọc (hợp đồng API, mô hình dữ liệu, cầu nối native được ghim; registry tool cho AI).
+COPY docs/contracts/v2-t1-r5/openapi.json /app/docs/contracts/v2-t1-r5/openapi.json
+COPY docs/data/target-t1-async/target-model.json /app/docs/data/target-t1-async/target-model.json
+COPY docs/agent/native-bridge-003.json docs/agent/tool-registry.json docs/agent/decision-schemas.json docs/agent/prompt-template.md /app/docs/agent/
+COPY --from=meta /out/version.json ./version.json
 
-RUN chown -R node:node /app
 USER node
-
-EXPOSE 4310
+EXPOSE 4310 4311
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD curl -fsS http://127.0.0.1:4310/health || exit 1
+  CMD ["node", "src/runtime/healthcheck.ts"]
 
 CMD ["node", "src/runtime/main.ts"]
