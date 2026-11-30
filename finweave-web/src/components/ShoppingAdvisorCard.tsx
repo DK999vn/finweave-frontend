@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { ShoppingAdvisorPayload } from '../domain/shopping-advisor';
 import { useApp } from '../app/context';
 import type { Store } from '../domain/model';
-import { safeToSpendImpact } from '../domain/safe-to-spend';
+import { safeToSpendFor, safeToSpendImpact } from '../domain/safe-to-spend';
 import { money } from '../domain/selectors';
 import { paydayDay, readPayday } from '../services/payday';
 
@@ -37,6 +37,8 @@ export function ShoppingAdvisorCard({
   const [selected, setSelected] = useState<Record<string, string>>({});
   const [openInstId, setOpenInstId] = useState<string | null>(null);
   if (!advisor) return null;
+  // M04-T06: một nơi tính, số trên thẻ khớp Tổng quan cả khi backend tự tính khác.
+  const local = advisor.context.consentGranted && store ? safeToSpendFor(store, paydayDay(readPayday())) : null;
 
   return (
     <section className="card stack" data-ai-generated="true" style={{ padding: 12, gap: 10 }}>
@@ -48,8 +50,8 @@ export function ShoppingAdvisorCard({
       <p className="small muted">{advisor.context.consentNote}</p>
       {advisor.context.consentGranted && (
         <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
-          <span className="small">Tiền rảnh: <strong>{fmtVnd(advisor.context.freeCashVnd, masked)}</strong></span>
-          <span className="small">Tiêu được: <strong>{fmtVnd(advisor.context.safeToSpendVnd, masked)}</strong></span>
+          <span className="small">Tiền rảnh: <strong>{fmtVnd(local ? Number(local.tier3Free) : advisor.context.freeCashVnd, masked)}</strong></span>
+          <span className="small">Tiêu được: <strong>{fmtVnd(local ? Number(local.safeToSpend) : advisor.context.safeToSpendVnd, masked)}</strong></span>
         </div>
       )}
 
