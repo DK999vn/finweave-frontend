@@ -2,7 +2,7 @@ import type { Store } from './model';
 import { computeSafeToSpend } from '../../../packages/domain/src/safe-to-spend';
 import { loadGovernanceState } from './data-governance';
 import type { AiAgentResponse } from '../services/ai-agent';
-import { buildTenProductCards, type CatalogProductItem } from './shopping-catalog';
+import { buildTenProductCards, rankAndAttachOptions, type CatalogProductItem } from './shopping-catalog';
 
 export interface ShoppingClarificationQuestion {
   id: 'budget' | 'purpose' | 'priority' | 'timing';
@@ -62,8 +62,9 @@ export function tryBuildMockShoppingAdvisorResponse(
     monthlySurplusVnd: null as number | null,
   };
 
+  let spendableList: bigint[] = [];
   if (consentGranted) {
-    const spendableBalances = store.accounts
+    spendableList = store.accounts
       .filter((a) => !a.archived && ['cash', 'bank', 'wallet'].includes(a.kind))
       .map((a) => {
         let b = BigInt(a.opening || '0');
@@ -78,7 +79,7 @@ export function tryBuildMockShoppingAdvisorResponse(
     const sts = computeSafeToSpend({
       today,
       nextIncomeDate: null,
-      spendableBalances,
+      spendableBalances: spendableList,
       creditCardDebt: 0n,
       obligations: [],
       sinkingUnfunded: 0n,
@@ -94,6 +95,21 @@ export function tryBuildMockShoppingAdvisorResponse(
       monthlySurplusVnd: sts.tier3Free > 0n ? Math.round(Number(sts.tier3Free) / 2) : 0,
     };
   }
+
+  const calcSafeToSpendTodayAfter = (priceVnd: bigint): bigint | null => {
+    if (!consentGranted) return null;
+    const stsAfter = computeSafeToSpend({
+      today,
+      nextIncomeDate: null,
+      spendableBalances: [...spendableList, -priceVnd],
+      creditCardDebt: 0n,
+      obligations: [],
+      sinkingUnfunded: 0n,
+      goalUnfunded: 0n,
+      essentialPerDay: 150_000n,
+    });
+    return stsAfter.safeToSpendToday;
+  };
 
   const questions: ShoppingClarificationQuestion[] = [];
   if (!hasBudget) {
@@ -128,7 +144,14 @@ export function tryBuildMockShoppingAdvisorResponse(
     };
   }
 
-  const items = buildTenProductCards(question, clockIso);
+  const items = rankAndAttachOptions(buildTenProductCards(question, clockIso), {
+    consentGranted: safeCtx.consentGranted,
+    todayIso: today,
+    freeCashVnd: safeCtx.freeCashVnd,
+    safeToSpendVnd: safeCtx.safeToSpendVnd,
+    monthlySurplusVnd: safeCtx.monthlySurplusVnd,
+    calcSafeToSpendTodayAfter,
+  });
   return {
     mode: 'shopping_decision',
     turnId: `shop-mock-rec-${Date.now()}`,

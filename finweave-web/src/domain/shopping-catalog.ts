@@ -1,3 +1,13 @@
+export interface PurchasePlanOption {
+  id: 'pay_now' | 'installment' | 'wait';
+  label: string;
+  summary: string;
+  safeToSpendTodayAfterVnd: number | null;
+  monthlyPaymentVnd?: number;
+  effectiveAprPct?: number;
+  targetDateText?: string;
+}
+
 export interface CatalogProductItem {
   id: string;
   title: string;
@@ -12,6 +22,10 @@ export interface CatalogProductItem {
   buyUrl: string;
   searchUrl: string;
   fitScore: number;
+  affordabilityScore: number | null;
+  verdict: 'Nên mua' | 'Nên đợi' | 'Cân nhắc kỹ' | null;
+  goalDelayDays: number;
+  options: PurchasePlanOption[];
   sourcedSpecs: Record<string, string>;
 }
 
@@ -73,7 +87,88 @@ export function buildTenProductCards(query: string, clockIso: string): CatalogPr
       buyUrl: urls.buyUrl,
       searchUrl: urls.searchUrl,
       fitScore: fit,
+      affordabilityScore: null,
+      verdict: null,
+      goalDelayDays: 0,
+      options: [],
       sourcedSpecs: { 'Nhà bán': seller, 'Đánh giá': `${(4.3 + (i % 6) * 0.1).toFixed(1)}/5`, 'Độ phù hợp': `${fit}/100` },
     };
   });
+}
+
+export function rankAndAttachOptions(
+  items: CatalogProductItem[],
+  ctx: {
+    consentGranted: boolean;
+    todayIso: string;
+    freeCashVnd: number | null;
+    safeToSpendVnd: number | null;
+    monthlySurplusVnd: number | null;
+    calcSafeToSpendTodayAfter: (priceVnd: bigint) => bigint | null;
+  },
+): CatalogProductItem[] {
+  const fmtVnd = (n: number) => `${new Intl.NumberFormat('vi-VN').format(Math.round(n))} ₫`;
+  const m = Number(ctx.todayIso.slice(5, 7)) || 11;
+  const nextPayText = `05/${String(m === 12 ? 1 : m + 1).padStart(2, '0')}`;
+  const saleHint = m === 12 ? '12/12' : `${m}/${m}`;
+
+  const enriched: CatalogProductItem[] = items.map((it): CatalogProductItem => {
+    const fee = Math.round(it.referencePriceVnd * 0.03);
+    const totalInst = it.referencePriceVnd + fee;
+    const monthly = Math.round(totalInst / 6);
+    const instOpt: PurchasePlanOption = {
+      id: 'installment',
+      label: 'Trả góp 0% (6 tháng)',
+      summary: `Góp ${fmtVnd(monthly)}/tháng · phí chuyển đổi 3% (${fmtVnd(fee)}), lãi thực ~10,3%/năm`,
+      safeToSpendTodayAfterVnd: null,
+      monthlyPaymentVnd: monthly,
+      effectiveAprPct: 10.3,
+    };
+    const waitOpt: PurchasePlanOption = {
+      id: 'wait',
+      label: 'Đợi dịp an toàn',
+      summary: `Mua sau lương ngày ${nextPayText} hoặc đợt giảm giá ${saleHint} để giữ an toàn ngân sách.`,
+      safeToSpendTodayAfterVnd: null,
+      targetDateText: nextPayText,
+    };
+
+    if (!ctx.consentGranted || ctx.safeToSpendVnd === null || ctx.freeCashVnd === null) {
+      return {
+        ...it,
+        options: [
+          { id: 'pay_now' as const, label: 'Trả thẳng', summary: `Trả ngay ${fmtVnd(it.referencePriceVnd)} (cần bật cá nhân hóa để tính Tiêu được).`, safeToSpendTodayAfterVnd: null },
+          instOpt,
+          waitOpt,
+        ],
+      };
+    }
+    const free = Math.max(0, ctx.freeCashVnd);
+    const rawScore = Math.max(0, Math.min(100, Math.round(100 - (free > 0 ? it.referencePriceVnd / free : 2) * 55)));
+    const surp = ctx.monthlySurplusVnd && ctx.monthlySurplusVnd > 0 ? ctx.monthlySurplusVnd : 1_000_000;
+    const goalDelayDays = Math.max(0, Math.round((it.referencePriceVnd / surp) * 30));
+    const afterTodayBig = ctx.calcSafeToSpendTodayAfter(BigInt(it.referencePriceVnd));
+    const afterToday = afterTodayBig !== null ? Number(afterTodayBig) : null;
+    const verdict: 'Nên mua' | 'Nên đợi' | 'Cân nhắc kỹ' =
+      ctx.safeToSpendVnd - it.referencePriceVnd < 0 ? 'Cân nhắc kỹ' : goalDelayDays > 30 || it.referencePriceVnd > ctx.safeToSpendVnd ? 'Nên đợi' : rawScore >= 65 ? 'Nên mua' : 'Nên đợi';
+
+    return {
+      ...it,
+      affordabilityScore: rawScore,
+      verdict,
+      goalDelayDays,
+      options: [
+        {
+          id: 'pay_now',
+          label: 'Trả thẳng',
+          summary: `Tiêu được hôm nay nếu mua: ${afterToday !== null ? fmtVnd(afterToday) + '/ngày' : '—'} · mục tiêu chậm ~${goalDelayDays} ngày`,
+          safeToSpendTodayAfterVnd: afterToday,
+        },
+        instOpt,
+        waitOpt,
+      ],
+    };
+  });
+
+  enriched.sort((a, b) => ((b.affordabilityScore ?? 70) * 0.55 + b.fitScore * 0.45) - ((a.affordabilityScore ?? 70) * 0.55 + a.fitScore * 0.45));
+  return enriched.map((it, idx) => ({ ...it, badge: idx === 0 ? 'Phù hợp nhất' : it.verdict === 'Nên đợi' ? 'Nên đợi' : it.badge }));
 }

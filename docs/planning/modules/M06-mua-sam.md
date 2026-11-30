@@ -13,8 +13,8 @@
 | FR-SHOP-03 | Must | 🟨 10 thẻ sản phẩm kèm "Giá tham khảo", thời điểm tra cứu, 2 ưu/1 lưu ý, nhãn (`shopping-catalog.ts`) (code xong, chưa thử) | M06-T02 |
 | FR-SHOP-04 | Must | 🟨 bảng so sánh cuộn ngang có cột Sản phẩm ghim & cột theo nguồn (`ShoppingAdvisorCard.tsx`) (code xong, chưa thử) | M06-T02 |
 | FR-SHOP-05 | Must | 🟨 nút "Mua tại <sàn>" & "Tìm trên <sàn>", bỏ tham số theo dõi theo CON-V04 (`sanitizeGroundingProductUrl`) (code xong, chưa thử) | M06-T02 |
-| FR-SHOP-06 | Must | 🟨 có điểm khả năng chi trả 0–100 | M06-T03 |
-| FR-SHOP-07 | Must | 🔍 | M06-T03 |
+| FR-SHOP-06 | Must | 🟨 xếp hạng & điểm 0–100 đơn điệu, kết luận 3 mức chặn "Nên mua" khi trễ mục tiêu >30 ngày (`shopping-catalog.ts`) (code xong, chưa thử) | M06-T03 |
+| FR-SHOP-07 | Must | 🟨 3 phương án Trả thẳng (`Tiêu được hôm nay`), Trả góp (lãi thực), Đợi ngày lương + nút lưu/mục tiêu/trả góp (code xong, chưa thử) | M06-T03 |
 | FR-SHOP-08 | Must | 🔍 | M06-T04 |
 | FR-SHOP-09 | Must | 🔍 | M06-T04 |
 | FR-SHOP-10 | Must | 🟨 có cờ tính năng affiliate (tắt sẵn) | M06-T04 |
@@ -41,13 +41,13 @@
 - Kết quả: Chờ duyệt (`feat/M06-shopping`, `feat(M06-T02)`). Đã thêm `shopping-catalog.ts` (backend + web), bảng so sánh cột ghim và làm sạch URL theo CON-V04 trong `ShoppingAdvisorCard.tsx`. Cách thử trên localhost: vào `/ai`, nhập "Tìm tai nghe chống ồn khoảng 3 triệu" (hoặc bấm "Bỏ qua, gợi ý luôn") → hiện đủ 10 thẻ sản phẩm có "Giá tham khảo", giờ `+07:00`, bảng so sánh cuộn ngang có cột tên ghim và nút "Mua tại ..." / "Tìm trên ...". Chưa làm: gọi Google Search grounding thật lấy link trực tiếp & kiểm tỷ lệ mở 9/10 ở giai đoạn D.
 
 ### M06-T03 · Xếp hạng, điểm khả năng chi trả, ba phương án (FR-SHOP-06, 07)
-- Trạng thái: ⬜
+- Trạng thái: 🔵
 - Phụ thuộc: M06-T02, M07-T01
 - Đọc: fr/06 §FR-SHOP-06, 07; glossary §3 (Tiêu được hôm nay nếu mua)
 - Xong khi:
   - [ ] Tiêu chí chấp nhận FR-SHOP-06, 07 có test; hiện "Tiêu được hôm nay" nếu mua (dùng hàm của M07-T01)
   - [ ] Toàn bộ test xanh
-- Kết quả:
+- Kết quả: Chờ duyệt (`feat/M06-shopping`, `feat(M06-T03)`). Đã thêm `rankAndAttachOptions` dùng `computeSafeToSpend` tính "Tiêu được hôm nay nếu mua", điểm khả năng chi trả 0–100, kết luận 3 mức (trễ mục tiêu >30 ngày không ra "Nên mua") và đủ 3 phương án + nút hành động trên `ShoppingAdvisorCard.tsx`. Cách thử trên localhost: mở `/ai`, bật đồng ý cá nhân hóa trong Quyền riêng tư rồi hỏi "Tìm tai nghe chống ồn 3 triệu" → mỗi thẻ hiện điểm chi trả, 3 phương án và các nút Lưu theo dõi giá / Đưa vào mục tiêu / Xem trả góp. Chưa làm: property test giai đoạn D.
 
 ### M06-T04 · Trung lập, không cào dữ liệu, lớp affiliate, cảnh báo trước khi mua (FR-SHOP-08…11)
 - Trạng thái: ⬜

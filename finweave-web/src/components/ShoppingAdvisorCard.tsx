@@ -11,12 +11,17 @@ export function ShoppingAdvisorCard({
   advisor,
   masked,
   onPickPrompt,
+  onSaveWishlist,
+  onOpenPlanAim,
 }: {
   advisor?: ShoppingAdvisorPayload;
   masked: boolean;
   onPickPrompt: (text: string) => void;
+  onSaveWishlist?: (item: { title: string; referencePriceVnd: number; seller: string; buyUrl: string }) => void;
+  onOpenPlanAim?: (item: { title: string; referencePriceVnd: number }) => void;
 }) {
   const [selected, setSelected] = useState<Record<string, string>>({});
+  const [openInstId, setOpenInstId] = useState<string | null>(null);
   if (!advisor) return null;
 
   return (
@@ -83,6 +88,7 @@ export function ShoppingAdvisorCard({
                   <th style={{ textAlign: 'left', padding: 6 }}>Nhà bán</th>
                   <th style={{ textAlign: 'left', padding: 6 }}>Đánh giá</th>
                   <th style={{ textAlign: 'left', padding: 6 }}>Độ phù hợp</th>
+                  <th style={{ textAlign: 'left', padding: 6 }}>Khả năng chi trả</th>
                 </tr>
               </thead>
               <tbody>
@@ -93,6 +99,7 @@ export function ShoppingAdvisorCard({
                     <td style={{ padding: 6 }}>{it.seller}</td>
                     <td style={{ padding: 6 }}>{it.ratingText}</td>
                     <td style={{ padding: 6 }}>{it.fitScore}/100</td>
+                    <td style={{ padding: 6 }}>{it.affordabilityScore !== null ? `${it.affordabilityScore}/100 · ${it.verdict}` : '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -103,18 +110,46 @@ export function ShoppingAdvisorCard({
               <div key={it.id} className="card stack" style={{ padding: 10, gap: 4 }}>
                 <div className="row between" style={{ gap: 6, flexWrap: 'wrap' }}>
                   <strong>{it.title}</strong>
-                  <span className="badge">{it.badge}</span>
+                  <span className="badge">{it.badge}{it.verdict ? ` · ${it.verdict}` : ''}</span>
                 </div>
                 <div className="small">
                   <strong>{fmtVnd(it.referencePriceVnd, masked)}</strong> · {it.priceNote} ({it.fetchedAt}) · {it.seller} · {it.ratingText}
+                  {it.affordabilityScore !== null && ` · Điểm chi trả ${it.affordabilityScore}/100`}
                 </div>
                 <ul className="small" style={{ margin: '2px 0 2px 16px' }}>
                   {(it.pros ?? []).map((p: string, pi: number) => <li key={pi}>{p}</li>)}
                 </ul>
                 <p className="small muted">Lưu ý: {it.caveat}</p>
-                <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                {(it.options ?? []).length > 0 && (
+                  <div className="stack" style={{ gap: 3, marginTop: 4 }}>
+                    {it.options.map((op: any) => (
+                      <div key={op.id} className="small">
+                        <strong>{op.label}:</strong> {masked ? op.summary.replace(/\d[\d.,]*\s*₫/g, '•••••• ₫') : op.summary}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {openInstId === it.id && (
+                  <p className="small muted">
+                    Trả góp 0% gồm phí chuyển đổi 3%: nên so với lãi suất tiết kiệm trước khi chốt để tránh vượt ngân sách tháng.
+                  </p>
+                )}
+                <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
                   <a className="btn primary" href={it.buyUrl} target="_blank" rel="noopener noreferrer">Mua tại {it.seller}</a>
                   <a className="btn" href={it.searchUrl} target="_blank" rel="noopener noreferrer">Tìm trên {it.seller}</a>
+                  {onSaveWishlist && (
+                    <button type="button" className="btn" disabled={masked} onClick={() => onSaveWishlist(it)}>
+                      Lưu danh sách theo dõi giá
+                    </button>
+                  )}
+                  {onOpenPlanAim && (
+                    <button type="button" className="btn" disabled={masked} onClick={() => onOpenPlanAim(it)}>
+                      Đưa vào mục tiêu
+                    </button>
+                  )}
+                  <button type="button" className="btn" onClick={() => setOpenInstId(openInstId === it.id ? null : it.id)}>
+                    Xem trả góp
+                  </button>
                 </div>
               </div>
             ))}

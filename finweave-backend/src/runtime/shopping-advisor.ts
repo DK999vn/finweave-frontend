@@ -1,7 +1,7 @@
 import type { Tx } from './uow.ts';
 import type { AiAgentResponse } from './ai-function-calling.ts';
 import { safeSubquery } from './uow.ts';
-import { buildTenProductCards, type CatalogProductItem } from './shopping-catalog.ts';
+import { buildTenProductCards, rankAndAttachOptions, type CatalogProductItem } from './shopping-catalog.ts';
 
 function computeSafeToSpendSnapshot(spendableBalances: readonly bigint[]): {
   safeToSpend: bigint;
@@ -226,7 +226,13 @@ export async function tryHandleShoppingAdvisor(params: {
     };
   }
 
-  const items = buildTenProductCards(params.question, params.clockIso);
+  const items = rankAndAttachOptions(buildTenProductCards(params.question, params.clockIso), {
+    consentGranted: ctx.consentGranted,
+    todayIso: ctx.todayIso,
+    freeCashVnd: ctx.freeCashVnd,
+    safeToSpendVnd: ctx.safeToSpendVnd,
+    monthlySurplusVnd: ctx.monthlySurplusVnd,
+  });
   return {
     mode: 'shopping_decision',
     turnId: `shop-rec-${Date.now()}`,
