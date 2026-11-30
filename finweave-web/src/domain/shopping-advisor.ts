@@ -1,5 +1,6 @@
 import type { Store } from './model';
-import { computeSafeToSpend } from '../../../packages/domain/src/safe-to-spend';
+import { safeToSpendFor, safeToSpendImpact } from './safe-to-spend';
+import { paydayDay, readPayday } from '../services/payday';
 import { loadGovernanceState } from './data-governance';
 import type { AiAgentResponse } from '../services/ai-agent';
 import { buildTenProductCards, rankAndAttachOptions, type CatalogProductItem } from './shopping-catalog';
@@ -63,30 +64,11 @@ export function tryBuildMockShoppingAdvisorResponse(
     monthlySurplusVnd: null as number | null,
   };
 
-  let spendableList: bigint[] = [];
+  // M04-T06: "một nơi tính" (behavior.md §5.1) — dùng đúng hàm của Tổng quan và Tool Card, không tự dựng đầu vào riêng,
+  // để "Tiêu được hôm nay nếu mua" khớp với số người dùng thấy ở Tổng quan.
+  const payday = paydayDay(readPayday());
   if (consentGranted) {
-    spendableList = store.accounts
-      .filter((a) => !a.archived && ['cash', 'bank', 'wallet'].includes(a.kind))
-      .map((a) => {
-        let b = BigInt(a.opening || '0');
-        for (const e of store.events) {
-          if (e.posting !== 'posted' || e.reversal) continue;
-          const v = BigInt(e.amount || '0');
-          if (e.account === a.id) b += e.kind === 'income' || e.kind === 'refund' ? v : -v;
-          if (e.to === a.id && e.kind === 'transfer') b += v;
-        }
-        return b > 0n ? b : 0n;
-      });
-    const sts = computeSafeToSpend({
-      today,
-      nextIncomeDate: null,
-      spendableBalances: spendableList,
-      creditCardDebt: 0n,
-      obligations: [],
-      sinkingUnfunded: 0n,
-      goalUnfunded: 0n,
-      essentialPerDay: 150_000n,
-    });
+    const sts = safeToSpendFor(store, payday);
     safeCtx = {
       consentGranted: true,
       consentNote: 'Đã gắn bối cảnh sổ cái theo đồng ý "Cá nhân hóa tư vấn".',
@@ -99,17 +81,8 @@ export function tryBuildMockShoppingAdvisorResponse(
 
   const calcSafeToSpendTodayAfter = (priceVnd: bigint): bigint | null => {
     if (!consentGranted) return null;
-    const stsAfter = computeSafeToSpend({
-      today,
-      nextIncomeDate: null,
-      spendableBalances: [...spendableList, -priceVnd],
-      creditCardDebt: 0n,
-      obligations: [],
-      sinkingUnfunded: 0n,
-      goalUnfunded: 0n,
-      essentialPerDay: 150_000n,
-    });
-    return stsAfter.safeToSpendToday;
+    // Mua hôm nay = một khoản chi hôm nay → trừ thẳng vào "Tiêu được hôm nay" (glossary §3).
+    return safeToSpendImpact(store, { kind: 'expense', amountVnd: priceVnd.toString(), date: today, category: 'Mua sắm' }, payday)?.after.safeToSpendToday ?? null;
   };
 
   const questions: ShoppingClarificationQuestion[] = [];

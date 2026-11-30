@@ -1,3 +1,4 @@
+import { loadGovernanceState, saveGovernanceState } from '../domain/data-governance';
 import { useState, type FormEvent } from 'react';
 import { Button } from './ui';
 import { BrandLogo } from './BrandLogo';
@@ -51,6 +52,7 @@ export function DemoEntryRoute({
   const [analysisConsent, setAnalysisConsent] = useState(true);
   const [ocrConsent, setOcrConsent] = useState(true);
   const [voiceConsent, setVoiceConsent] = useState(false);
+  const [adviceConsent, setAdviceConsent] = useState(true); // M04-T06: dữ liệu mẫu, bật sẵn để thấy khả năng chi trả
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -64,6 +66,9 @@ export function DemoEntryRoute({
       if (analysisConsent) consents.push('transaction_analysis');
       if (ocrConsent) consents.push('ocr_receipts');
       if (voiceConsent) consents.push('voice_recording');
+      if (adviceConsent) consents.push('personalized_advice');
+      const gov = loadGovernanceState();
+      saveGovernanceState({ ...gov, consents: adviceConsent ? [...new Set([...gov.consents, 'personalized_advice' as const])] : gov.consents.filter((c) => c !== 'personalized_advice') });
       const json = await requestDemoSession(consents);
       onSessionReady(
         {
@@ -122,6 +127,15 @@ export function DemoEntryRoute({
             <span>
               Ghi âm giọng nói để chuyển thành chữ (đoạn thu âm của bạn là dữ liệu thật nên chỉ bật khi bạn muốn dùng micro)
             </span>
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              data-testid="consent-personalized-advice"
+              checked={adviceConsent}
+              onChange={(e) => setAdviceConsent(e.target.checked)}
+            />
+            <span>Cá nhân hóa tư vấn và mua sắm: dùng số liệu mẫu để chấm khả năng chi trả khi bạn hỏi mua món gì</span>
           </label>
           {error && (
             <div className="notice error" role="alert">
