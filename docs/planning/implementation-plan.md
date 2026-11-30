@@ -15,9 +15,9 @@ Hiện trạng FR: 🟨 có một phần · ⬜ chưa có · 🔍 chưa kiểm �
 
 | Thứ tự | Module | SRS | FR (Must) | Hiện trạng FR | Trạng thái | Đang làm |
 |---|---|---|---|---|---|---|
-| 0 | [M00 Điểm xuất phát](modules/M00-diem-xuat-phat.md) | — | — | — | 🟡 Đang làm | M00-T01 |
-| 1 | [M04 Dùng thử & đường chấm](modules/M04-dung-thu-duong-cham.md) | [fr/04](../requirements/fr/04-demo.md) | 7 (7) | 🟨 3 · ⬜ 2 · 🔍 2 | ⬜ | — |
-| 2 | [M07 Tổng quan & Giao dịch](modules/M07-tong-quan-giao-dich.md) | [fr/07](../requirements/fr/07-dashboard-transactions.md) | 17 (14) | 🟨 15 · 🔍 2 | ⬜ | — |
+| 0 | [M00 Điểm xuất phát](modules/M00-diem-xuat-phat.md) | — | — | — | 🔵 T01–T03 chờ duyệt · ⛔ T04 · 👤 T05, T06 | — |
+| 1 | [M04 Dùng thử & đường chấm](modules/M04-dung-thu-duong-cham.md) | [fr/04](../requirements/fr/04-demo.md) | 7 (7) | 🟨 3 · ⬜ 2 · 🔍 2 | 🟡 T01–T03 chờ duyệt (trên nhánh của Antigravity) | — |
+| 2 | [M07 Tổng quan & Giao dịch](modules/M07-tong-quan-giao-dich.md) | [fr/07](../requirements/fr/07-dashboard-transactions.md) | 17 (14) | 🟨 15 · 🔍 2 | ⬜ | M07-T01 (tiếp theo) |
 | 3 | [M05 Năng lực AI](modules/M05-nang-luc-ai.md) | [fr/05](../requirements/fr/05-ai-capabilities.md) | 28 (25) | 🟨 18 · ⬜ 1 · 🔍 9 | ⬜ | — |
 | 4 | [M08 Kế hoạch](modules/M08-ke-hoach.md) | [fr/08](../requirements/fr/08-plan.md) | 5 (3) | 🟨 5 | ⬜ | — |
 | 5 | [M06 Mua sắm](modules/M06-mua-sam.md) | [fr/06](../requirements/fr/06-shopping.md) | 11 (11) | 🟨 3 · 🔍 8 | ⬜ | — |
@@ -35,7 +35,8 @@ Tổng: 125 FR (104 Must). Chạy `node tools/plan-status.mjs` để đếm lạ
 
 | Ai | Thẻ | Nhánh | Bắt đầu |
 |---|---|---|---|
-| — | — | — | — |
+| Antigravity | M04-T01, T02, T03: đã báo xong (🔵), chờ duyệt | `feat/M04-T01-sandbox-workspace`, `feat/M04-T02-sandbox-limits-session`, `feat/M04-T03-sandbox-banner-menu` (T02 và T03 cùng tách từ T01, gộp phải để ý `app.ts`, `sandbox.ts`) | 30/11 |
+| Claude | M07-T01 (sau đó M05-T01) | sẽ tách từ `integration/m00` | 30/11 |
 
 ### Chờ bạn quyết
 
