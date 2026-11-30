@@ -20,9 +20,9 @@
 | FR-REC-04 | Must | 🟨 có cảnh báo nghi trùng, bất thường | M05-T02 |
 | FR-REC-05 | Should | 🔍 | M05-T02 |
 | FR-REC-06 | Must | 🔍 | M05-T02 |
-| FR-ANA-01 | Must | 🟨 có tổng hợp theo kỳ, danh mục | M05-T05 |
+| FR-ANA-01 | Must | 🟨 `ai-analytics.ts` tổng hợp kỳ/danh mục/`#Tag`/tài khoản/cửa hàng & so sánh kỳ trước, loại trừ chuyển khoản & đầu tư (code xong, chưa thử) | M05-T05 |
 | FR-ANA-02 | Must | 🟨 có dự báo; chạy ngầm cần tick mỗi giờ (P1-03, P1-14) | M05-T06 |
-| FR-ANA-03 | Must | 🔍 | M05-T05 |
+| FR-ANA-03 | Must | 🟨 `ChatAnalyticsCard.tsx` vẽ biểu đồ kèm bảng số liệu thay thế & hỗ trợ Ẩn số tiền (code xong, chưa thử) | M05-T05 |
 | FR-ANA-04 | Should | 🔍 | M05-T06 |
 | FR-ANA-05 | Must | 🟨 có bản tin tuần (đổi tên khỏi "Weekly Recap" ở P2-11) | M05-T06 |
 | FR-ANA-06 | Must | 🟨 có briefing chủ động (`GET /v2/ai/briefing`) | M05-T06 |
@@ -79,13 +79,13 @@
 - Kết quả:
 
 ### M05-T05 · Tổng hợp, so sánh, biểu đồ trong chat (FR-ANA-01, 03)
-- Trạng thái: ⬜
+- Trạng thái: 🔵
 - Phụ thuộc: M05-T03, M07-T03
 - Đọc: fr/05 §FR-ANA-01, 03; fr/07 §FR-DASH-03 (định nghĩa chỉ số dùng chung)
 - Xong khi:
   - [ ] Tiêu chí chấp nhận FR-ANA-01, 03 có test; chuyển khoản nội bộ không tính là chi, mua đầu tư không tính là chi sinh hoạt
   - [ ] Toàn bộ test xanh
-- Kết quả:
+- Kết quả: Chờ duyệt (`feat/M05-ai-capabilities`, `feat(M05-T05)`). Đã thêm `ai-analytics.ts` (backend + web), `ChatAnalyticsCard.tsx`, `ai-stage-a-bridge.ts`, nối gọn vào `app.ts`, `ai-agent.ts`, `Assistant.tsx` (dùng chi tiêu thuần theo Q2; chỉ tính `expense` đã niêm phong, bỏ chuyển khoản nội bộ & đầu tư). Cách thử trên localhost: mở `/ai`, nhập "Phân bổ chi tiêu tháng này theo danh mục" hoặc "So sánh chi tiêu tháng này với tháng trước" → thấy thẻ biểu đồ cột/xu hướng kèm bảng số liệu thay thế (tự ẩn khi bật Ẩn số tiền). Chưa làm: test tự động giai đoạn D (số liệu bằng nhau hai đường Tổng quan ↔ Trợ lý, axe trình đọc màn hình).
 
 ### M05-T06 · Radar dự báo, cảnh báo chủ động, bản tin tuần, gợi ý (FR-ANA-02, 04, 05, 06)
 - Trạng thái: ⬜

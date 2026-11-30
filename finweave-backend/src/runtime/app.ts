@@ -84,6 +84,7 @@ userOperations.push(...businessOperations, ...importOperations);
 userOperations.push(...assistantOperations);
 userOperations.push(...screenshotOperations);
 import { ownedWorkspaceIds } from './workspace.ts';
+import { tryHandleChatAnalytics } from './ai-analytics.ts';
 import { facts as loadWorkspaceFacts } from './business.ts';
 import {
   executeConfirmedToolCall,
@@ -466,6 +467,8 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       if (natural) return natural;
       const qa = await tryHandleLedgerQa({ tx, workspaceId: w.id, clockIso: new Date(actor.now).toISOString(), question, factsPayload: factRow.payload, hasEditStep: Boolean(body?.editStep) });
       if (qa) return qa;
+      const analytics = await tryHandleChatAnalytics({ tx, workspaceId: w.id, clockIso: new Date(actor.now).toISOString(), question, factsPayload: factRow.payload, hasEditStep: Boolean(body?.editStep) });
+      if (analytics) return analytics;
       return runAiAgentOrchestrator({
         tx,
         workspaceId: w.id,
