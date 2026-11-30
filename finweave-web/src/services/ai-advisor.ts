@@ -43,10 +43,7 @@ export interface AllocationPlan {
 }
 
 export interface AiAdvisorConfig {
-  provider: 'local-engine' | 'server-proxy' | 'gemini' | 'ollama';
-  geminiKey: string;
-  ollamaUrl: string;
-  ollamaModel: string;
+  provider: 'local-engine' | 'server-proxy';
   dailyTokenBudget?: number;
   strictPiiRedaction?: boolean;
 }
@@ -65,7 +62,7 @@ export interface AiExecutionTelemetry {
   dailyTokenBudget: number;
   guardrailVerified: boolean;
   guardrailNote: string;
-  tier: 'Tier 0 (Semantic Cache)' | 'Tier 1 (Quant Engine)' | 'Tier 2 (Cloud LLM)' | 'Tier 3 (Local Ollama)';
+  tier: 'Tier 0 (Semantic Cache)' | 'Tier 1 (Quant Engine)' | 'Tier 2 (Server AI Proxy)';
 }
 
 export interface AiSystemStats {
@@ -86,7 +83,6 @@ const AI_STATS_KEY = 'finweave.aiStats.v2';
 const AI_RATE_WINDOW_MS = 60_000;
 const AI_RATE_MAX_PER_MIN = 12;
 const AI_CACHE_TTL_MS = 10 * 60_000;
-const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'] as const;
 
 const requestTimestamps: number[] = [];
 const circuitFailures = new Map<string, { count: number; openUntil: number }>();
@@ -94,16 +90,17 @@ const memoryCache = new Map<string, { expiresAt: number; text: string; engine: s
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
+function normalizeProvider(raw: unknown): AiAdvisorConfig['provider'] {
+  return raw === 'local-engine' ? 'local-engine' : 'server-proxy';
+}
+
 export function loadAiConfig(): AiAdvisorConfig {
   try {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(AI_CONFIG_KEY) : null;
     if (raw) {
       const parsed = JSON.parse(raw);
       return {
-        provider: parsed.provider || 'server-proxy',
-        geminiKey: parsed.geminiKey || '',
-        ollamaUrl: parsed.ollamaUrl || 'http://127.0.0.1:11434',
-        ollamaModel: parsed.ollamaModel || 'qwen3:4b',
+        provider: normalizeProvider(parsed.provider),
         dailyTokenBudget: Number(parsed.dailyTokenBudget) || 50000,
         strictPiiRedaction: parsed.strictPiiRedaction !== false,
       };
@@ -113,9 +110,6 @@ export function loadAiConfig(): AiAdvisorConfig {
   }
   return {
     provider: 'server-proxy',
-    geminiKey: '',
-    ollamaUrl: 'http://127.0.0.1:11434',
-    ollamaModel: 'qwen3:4b',
     dailyTokenBudget: 50000,
     strictPiiRedaction: true,
   };
@@ -124,7 +118,12 @@ export function loadAiConfig(): AiAdvisorConfig {
 export function saveAiConfig(config: AiAdvisorConfig): void {
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(AI_CONFIG_KEY, JSON.stringify(config));
+      const sanitized: AiAdvisorConfig = {
+        provider: normalizeProvider(config.provider),
+        dailyTokenBudget: Number(config.dailyTokenBudget) || 50000,
+        strictPiiRedaction: config.strictPiiRedaction !== false,
+      };
+      localStorage.setItem(AI_CONFIG_KEY, JSON.stringify(sanitized));
     }
   } catch {
     // ignore
@@ -692,13 +691,6 @@ export async function askHybridAiAdvisor(
   let llmResult: { text: string; engine: string; tier: AiExecutionTelemetry['tier'] } | null = null;
   let fallbackTriggered = false;
 
-  const formatModelEngine = (model: string, suffix: string) =>
-    `${model
-      .split('-')
-      .filter((part) => part !== 'preview')
-      .map((part) => (part === 'gemini' ? 'Gemini' : part === 'flash' ? 'Flash' : part === 'lite' ? 'Lite' : part === 'latest' ? 'Latest' : part))
-      .join(' ')} (${suffix})`;
-
   const callServerAiProxy = async () => {
     const apiBase = (typeof import.meta !== 'undefined' ? (import.meta as any).env?.VITE_API_URL : '') || '';
     const dataMode = (typeof import.meta !== 'undefined' ? (import.meta as any).env?.VITE_DATA_MODE : '') || 'synthetic_mock';
@@ -714,116 +706,31 @@ export async function askHybridAiAdvisor(
     if (!res.ok) return null;
     const json = await res.json().catch(() => null);
     if (json?.available && json?.text) {
-      return { text: String(json.text), engine: String(json.engine || 'Gemini 3.1 Flash Lite (Server Proxy)'), tier: 'Tier 2 (Cloud LLM)' as const };
+      return { text: String(json.text), engine: String(json.engine || 'FinWeave Server AI Proxy'), tier: 'Tier 2 (Server AI Proxy)' as const };
     }
     return null;
   };
 
-  const callDirectGemini = async (apiKey: string) => {
-    const prompt = `Bạn là Cố vấn Tài chính Cá nhân FinWeave. Chỉ sử dụng số liệu được cung cấp dưới đây (không bịa số), trả lời súc tích bằng tiếng Việt theo 3 phần: (1) Chẩn đoán nhanh bằng số liệu thực, (2) Phân tích rủi ro/cơ hội, (3) Khuyến nghị hành động cụ thể.\n\nDỮ LIỆU SỔ SÁCH (ĐÃ ẨN PII):\n${groundedContext}\n\nCÂU HỎI NGƯỜI DÙNG:\n${safeQuestion}`;
-    for (const model of GEMINI_MODELS) {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-      try {
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0.25, maxOutputTokens: 700 },
-          }),
-          signal: AbortSignal.timeout(8000),
-        });
-        const json = await res.json().catch(() => null);
-        if (res.ok) {
-          const text = String(json?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
-          if (text) return { text, engine: formatModelEngine(model, 'BYO Key'), tier: 'Tier 2 (Cloud LLM)' as const };
-        }
-        continue;
-      } catch {
-        continue;
-      }
-    }
-    return null;
-  };
-
-  if (!rateExceeded && !budgetExceeded && !circuitOpen) {
-    if (config.provider === 'server-proxy' || (config.provider === 'gemini' && !config.geminiKey.trim())) {
-      try {
-        llmResult = await callServerAiProxy();
-        if (!llmResult && config.geminiKey.trim()) {
-          llmResult = await callDirectGemini(config.geminiKey.trim());
-        }
-        if (llmResult) {
-          circuitFailures.delete(config.provider);
-        } else {
-          const prev = circuitFailures.get(config.provider) || { count: 0, openUntil: 0 };
-          prev.count++;
-          if (prev.count >= 3) prev.openUntil = Date.now() + 60_000;
-          circuitFailures.set(config.provider, prev);
-          fallbackTriggered = true;
-        }
-      } catch {
-        const prev = circuitFailures.get(config.provider) || { count: 0, openUntil: 0 };
+  if (!rateExceeded && !budgetExceeded && !circuitOpen && normalizeProvider(config.provider) === 'server-proxy') {
+    try {
+      llmResult = await callServerAiProxy();
+      if (llmResult) {
+        circuitFailures.delete('server-proxy');
+      } else {
+        const prev = circuitFailures.get('server-proxy') || { count: 0, openUntil: 0 };
         prev.count++;
         if (prev.count >= 3) prev.openUntil = Date.now() + 60_000;
-        circuitFailures.set(config.provider, prev);
+        circuitFailures.set('server-proxy', prev);
         fallbackTriggered = true;
       }
-    } else if (config.provider === 'gemini' && config.geminiKey.trim()) {
-      try {
-        llmResult = await callDirectGemini(config.geminiKey.trim());
-        if (!llmResult) {
-          llmResult = await callServerAiProxy().catch(() => null);
-        }
-        if (llmResult) {
-          circuitFailures.delete(config.provider);
-        } else {
-          const prev = circuitFailures.get(config.provider) || { count: 0, openUntil: 0 };
-          prev.count++;
-          if (prev.count >= 3) prev.openUntil = Date.now() + 60_000;
-          circuitFailures.set(config.provider, prev);
-          fallbackTriggered = true;
-        }
-      } catch {
-        const prev = circuitFailures.get(config.provider) || { count: 0, openUntil: 0 };
-        prev.count++;
-        if (prev.count >= 3) prev.openUntil = Date.now() + 60_000;
-        circuitFailures.set(config.provider, prev);
-        fallbackTriggered = true;
-      }
-    } else if (config.provider === 'ollama' && config.ollamaUrl.trim()) {
-      try {
-        const baseUrl = config.ollamaUrl.replace(/\/$/, '');
-        const res = await fetch(`${baseUrl}/api/chat`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model: config.ollamaModel || 'qwen3:4b',
-            stream: false,
-            messages: [
-              {
-                role: 'system',
-                content: 'Bạn là Cố vấn Tài chính FinWeave. Trả lời bằng tiếng Việt ngắn gọn, trung thực với số liệu được cung cấp.',
-              },
-              { role: 'user', content: `SỐ LIỆU:\n${groundedContext}\n\nCÂU HỎI:\n${safeQuestion}` },
-            ],
-          }),
-          signal: AbortSignal.timeout(15000),
-        });
-        if (res.ok) {
-          const json = await res.json();
-          const text = json?.message?.content;
-          if (text) {
-            circuitFailures.delete(config.provider);
-            llmResult = { text, engine: `Local Ollama (${config.ollamaModel})`, tier: 'Tier 3 (Local Ollama)' };
-          }
-        }
-        if (!llmResult) fallbackTriggered = true;
-      } catch {
-        fallbackTriggered = true;
-      }
+    } catch {
+      const prev = circuitFailures.get('server-proxy') || { count: 0, openUntil: 0 };
+      prev.count++;
+      if (prev.count >= 3) prev.openUntil = Date.now() + 60_000;
+      circuitFailures.set('server-proxy', prev);
+      fallbackTriggered = true;
     }
-  } else if (config.provider !== 'local-engine') {
+  } else if (normalizeProvider(config.provider) !== 'local-engine') {
     fallbackTriggered = true;
   }
 

@@ -11,7 +11,6 @@ import { Button, Badge } from '../components/ui';
 import { dataMode } from '../services/api';
 import { day } from '../domain/selectors';
 import { scanScreenshot, saveScreenshot, saveInput, screenshotDateError, fetchLocalOcrStatus, type ScreenshotScan, type ScreenshotRow, type ScreenshotResult } from '../services/screenshots';
-import { loadAiConfig } from '../services/ai-advisor';
 import {
   CATEGORY_OPTIONS,
   deleteTagRule,
@@ -353,11 +352,9 @@ export function ScreenshotImport() {
     controller.current = c;
     try {
       setImage(URL.createObjectURL(file));
-      const aiCfg = loadAiConfig();
       const value = await scanScreenshot(targetAcc, file, c.signal, {
         startDate: store.tracking,
         endDate: '2026-11-30',
-        geminiKey: aiCfg.geminiKey,
       });
       if (c.signal.aborted || !alive.current || ticket.current !== currentTicket) return;
       const latestRules = loadTagRules();
