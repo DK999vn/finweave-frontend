@@ -1,0 +1,167 @@
+# SRS FinWeave v5.0 — Tổng quan và Giao dịch (FR-DASH, FR-TXN)
+
+> Thuộc [SRS v5.0](../srs.md) · Cập nhật 29/11/2026 · Từ ngữ theo [Từ điển thuật ngữ](../../domain/glossary.md).
+> **Mẫu mỗi FR:** Mô tả · Yêu cầu chi tiết · Tiêu chí chấp nhận · Ưu tiên · Nguồn.
+
+---
+
+## Tổng quan (FR-DASH)
+
+### FR-DASH-01. Ba con số chính
+
+**Mô tả:** Mở app là biết ngay hôm nay tiêu được bao nhiêu mà vẫn an toàn tới ngày nhận tiền.
+
+**Yêu cầu chi tiết:**
+1. Ở `/dashboard`, trên cùng: **Tiêu được hôm nay** (số lớn); dưới là **Còn sau hóa đơn** và **Tiền rảnh**; dòng phụ "đến ngày nhận tiền DD/MM (còn N ngày)" (công thức ở từ điển thuật ngữ §3, Hành vi §5.1).
+2. Số âm không chặn ở 0: hiện màu đỏ kèm lời giải thích một câu; màu vàng khi dưới ngưỡng an toàn.
+3. Bấm vào số mở phần "Cách tính" bằng lời: số dư trừ những gì.
+4. Chưa biết ngày nhận tiền thì dùng 30 ngày cuốn chiếu và hỏi một lần "Ngày lương của bạn là ngày mấy?".
+5. `/home` chuyển hướng sang `/dashboard`.
+
+**Tiêu chí chấp nhận:** so với oracle trên 100 bộ dữ liệu tổng hợp: trùng tới đồng; Given ghi một khoản 45.000 ₫, Then "Tiêu được hôm nay" cập nhật trong ≤ 1 giây ở tab hiện tại và ≤ 30 giây ở tab khác.
+
+**Ưu tiên:** Must · **Nguồn:** UC-09; UXUI Q3.
+
+### FR-DASH-02. Thẻ "Cần bạn xem"
+
+**Mô tả:** Người dùng không quên những giao dịch đang chờ duyệt.
+
+**Yêu cầu chi tiết:** khi hàng chờ có mục, thẻ ở đầu Tổng quan ghi số mục và nút mở; tab Tổng quan có badge số đếm; gồm giao dịch từ ảnh, file, chat, giọng nói rảnh tay và các khoản nghi trùng.
+
+**Tiêu chí chấp nhận:** Given 3 mục chờ, Then badge hiện 3.
+
+**Ưu tiên:** Must · **Nguồn:** UXUI §3.2.
+
+### FR-DASH-03. Tổng hợp
+
+**Yêu cầu chi tiết:** tiền hiện có, tổng tài sản; 4 chỉ số (thu nhập, chi tiêu, hiệu suất đầu tư, dòng tiền ròng); biểu đồ dòng tiền; chi theo danh mục và `#Tag`; nhóm chi cần chú ý. Định nghĩa chỉ số dùng chung với Trợ lý (FR-ANA-01).
+
+**Tiêu chí chấp nhận:** cùng kỳ và bộ lọc, số trên Tổng quan bằng số Trợ lý trả.
+
+**Ưu tiên:** Must · **Nguồn:** UC-09.
+
+### FR-DASH-04. Tài khoản và tài sản
+
+**Yêu cầu chi tiết:** `/dashboard/assets`: số dư từng tài khoản, cơ cấu tài sản, vàng và cổ phiếu kèm giá, nguồn, thời điểm.
+
+**Tiêu chí chấp nhận:** mọi giá có nguồn và thời điểm.
+
+**Ưu tiên:** Must · **Nguồn:** UC-09.
+
+### FR-DASH-05. Bộ lọc và đi sâu
+
+**Yêu cầu chi tiết:** bộ lọc kỳ, tài khoản, danh mục, `#Tag` áp cho mọi biểu đồ, lưu trong URL, giữ khi chuyển tab; bấm một phần biểu đồ mở `/transactions` đã lọc; nút Back giữ ngữ cảnh.
+
+**Tiêu chí chấp nhận:** dán URL có bộ lọc vào tab mới: cùng kết quả.
+
+**Ưu tiên:** Must · **Nguồn:** UC-09.
+
+### FR-DASH-06. Dễ tiếp cận và ẩn số tiền
+
+**Yêu cầu chi tiết:** mọi biểu đồ có bảng thay thế; tuân theo "Ẩn số tiền".
+
+**Tiêu chí chấp nhận:** axe không lỗi; bật Ẩn số tiền thì không còn chữ số tiền nào trên trang.
+
+**Ưu tiên:** Must · **Nguồn:** NFR-12, NFR-32.
+
+### FR-DASH-07. Giá không thật phải có nhãn
+
+**Yêu cầu chi tiết:** giá từ nguồn dự phòng hoặc tổng hợp có nhãn "Không phải giá thật"; giá quá hạn (> 24 giờ) có nhãn "cũ"; thiếu giá thì "chưa có giá", không bao giờ tự gán 0.
+
+**Tiêu chí chấp nhận:** Given nguồn giá lỗi, Then hiện giá gần nhất kèm thời điểm và nhãn.
+
+**Ưu tiên:** Must · **Nguồn:** UC-09.
+
+### FR-DASH-08. Hỏi Trợ lý về biểu đồ
+
+**Yêu cầu chi tiết:** nút "Giải thích" trên mỗi biểu đồ mở Trợ lý kèm ngữ cảnh (biểu đồ, kỳ, bộ lọc).
+
+**Ưu tiên:** Should · **Nguồn:** UC-09, UC-19.
+
+---
+
+## Giao dịch và dữ liệu (FR-TXN)
+
+### FR-TXN-01. Bố cục
+
+**Yêu cầu chi tiết:** `/transactions` gồm Sổ giao dịch · Nhập (ảnh, CSV) · Đối soát · Nguồn tiền; "Dữ liệu và nguồn" cũng vào được từ trang Tôi; nút (+) Ghi nhanh ở giữa thanh điều hướng mở: form, tiền mặt nhanh, chụp hóa đơn, nói.
+
+**Ưu tiên:** Must · **Nguồn:** UC-05…08, UC-13…15; UXUI Q1.
+
+### FR-TXN-02. Danh sách và tìm kiếm
+
+**Yêu cầu chi tiết:** tìm theo chữ (không dấu cũng tìm được), lọc theo kỳ, loại, tài khoản, danh mục, `#Tag`, nguồn, trạng thái; tải thêm khi cuộn (cursor).
+
+**Tiêu chí chấp nhận:** tìm "pho" ra "Phở Thìn".
+
+**Ưu tiên:** Must · **Nguồn:** UC-08.
+
+### FR-TXN-03. Chi tiết giao dịch
+
+**Yêu cầu chi tiết:** thông tin, dòng món, nguồn, độ tin cậy, lịch sử sửa (các bút toán đảo), ảnh chứng từ nếu người dùng bật "lưu chứng từ".
+
+**Ưu tiên:** Must · **Nguồn:** UC-08.
+
+### FR-TXN-04. Thêm, sửa, xóa mà không mất lịch sử
+
+**Mô tả:** Người dùng sửa được mọi sai sót, nhưng sổ không bao giờ bị ghi đè.
+
+**Yêu cầu chi tiết:**
+1. Thêm qua xem trước và xác nhận.
+2. **Sửa giao dịch đã ghi sổ** = bút toán đảo + giao dịch mới; **xóa** = bút toán đảo. Không `UPDATE/DELETE` bút toán đã niêm phong (NFR-28).
+3. Các loại: thu, chi, chuyển khoản hai chân (tổng tiền không đổi), phí, hoàn tiền, vốn đầu kỳ.
+4. Hai thiết bị sửa cùng lúc: `version` lệch → 409 → hiện hai bản để chọn (Hành vi §8).
+5. **Ghi khi mất mạng:** chỉ cho tạo giao dịch mới (ID sinh ở máy + idempotency key), đồng bộ khi có mạng; sửa, xóa cần có mạng.
+
+**Tiêu chí chấp nhận:** property test: đảo một giao dịch thì mọi số dư về như trước; gửi lại cùng idempotency key không ghi hai lần.
+
+**Ưu tiên:** Must · **Nguồn:** UC-06, UC-08; data-design.md §7.
+
+### FR-TXN-05. Đọc ảnh hóa đơn và ảnh chụp màn hình (OCR)
+
+**Mô tả:** Chụp hay dán ảnh hóa đơn, ảnh lịch sử ngân hàng hay ví là ra giao dịch, tách từng món.
+
+**Yêu cầu chi tiết:**
+1. Dùng chung đường xử lý với ô chat (FR-AI-01).
+2. Ba lượt: tiền xử lý → trích xuất (`gemini-3.5-flash-lite`) → kiểm (tổng các món bằng tổng hóa đơn; ngày không ở tương lai). Lượt kiểm sai thì vào "Cần bạn xem", không tự sửa (Hành vi §4.1).
+3. Trích từng trường kèm độ tin cậy; tách dòng món, mỗi dòng một danh mục.
+4. Vòng đời: nhận → đang xử lý → đọc xong / cần xem / lỗi → đã ghi / bỏ / hết hạn sau 30 ngày.
+5. **Mặc định không lưu ảnh**; người dùng bật "lưu chứng từ" thì ảnh lên R2 riêng tư, tự xóa sau 90 ngày; app nói rõ lợi và hại khi bật (data-design.md §10).
+6. Cần đồng ý mục đích OCR (FR-AI-GOV-04); quota 20 ảnh/ngày.
+7. p95 ≤ 10 giây từ lúc tải lên tới bảng điền sẵn.
+
+**Tiêu chí chấp nhận:** 9/9 ảnh mẫu (TPBank, ZaloPay, FujiMart) đọc đúng số tiền; hóa đơn có tổng sai → vào "Cần bạn xem".
+
+**Ưu tiên:** Must · **Nguồn:** UC-13.
+
+### FR-TXN-06. Nhập file sao kê (CSV)
+
+**Yêu cầu chi tiết:** ghép cột; xem trước; báo lỗi từng dòng; chọn dòng cần nhập; khử trùng cứng (cùng tài khoản, ngày, số tiền, mô tả) bỏ qua có ghi chú, nghi trùng mềm vào "Cần bạn xem"; ghi theo lô 200 dòng, lô lỗi thì "ghi một phần" kèm nút ghi tiếp (Hành vi §4.2, §5.7).
+
+**Tiêu chí chấp nhận:** nhập cùng một file hai lần: lần hai không tạo giao dịch mới.
+
+**Ưu tiên:** Should · **Nguồn:** UC-14.
+
+### FR-TXN-07. Đối soát
+
+**Yêu cầu chi tiết:** liệt kê nghi trùng, thiếu danh mục, bất thường, chuyển khoản thiếu một chân, hoàn tiền vượt gốc; duyệt từng mục; nút "Trợ lý dọn sổ" có xem trước và hoàn tác.
+
+**Tiêu chí chấp nhận:** sau khi duyệt hết, "Cần bạn xem" về 0.
+
+**Ưu tiên:** Must · **Nguồn:** UC-15, UC-32.
+
+### FR-TXN-08. Nguồn tiền
+
+**Yêu cầu chi tiết:** tạo và theo dõi tiền mặt, ngân hàng, ví điện tử, thẻ tín dụng; đánh dấu tài khoản chi tiêu được; lưu trữ tài khoản cũ mà vẫn giữ lịch sử; ghi nhanh tiền mặt theo mệnh giá (20k…1tr) và kiểm đếm tiền mặt, lệch thì tạo mục "Cần bạn xem".
+
+**Tiêu chí chấp nhận:** kiểm đếm lệch 50.000 ₫ → có mục cần xem ghi rõ chênh lệch.
+
+**Ưu tiên:** Must · **Nguồn:** UC-05, UC-07.
+
+### FR-TXN-09. Học từ lần sửa tay
+
+**Yêu cầu chi tiết:** người dùng sửa danh mục hay tên cửa hàng → hỏi "Áp dụng cho các lần sau ở cửa hàng này?"; đồng ý thì lưu quy tắc (`merchant_aliases`), có độ tin cậy 1,0 ở chuỗi phân loại.
+
+**Tiêu chí chấp nhận:** sau khi lưu quy tắc, giao dịch mới cùng cửa hàng tự có danh mục đúng.
+
+**Ưu tiên:** Should · **Nguồn:** UC-08, UC-13.

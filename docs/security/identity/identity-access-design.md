@@ -1,6 +1,9 @@
 # ARCH-06 — Identity, sessions và quyền truy cập
 
-FW-AUTH-T1-001 · 08/10/2026 · **ACCEPTED DESIGN theo ủy quyền kỹ thuật; IMPLEMENTATION / SECURITY PoC NOT RUN**. Kế thừa A+T1, S1+P2, I0+I1, D1+J2. [ADR-013](../../architecture/adr/ADR-013-first-party-identity-and-scoped-credentials.md), [API revision002](../../contracts/v2-t1-r2/README.md), [DB identity delta](../../data/target-t1-auth/README.md). Đây là đặc tả hiện hành cho identity; các mô tả auth cũ chỉ còn lịch sử khi mâu thuẫn.
+> **Cập nhật theo ý tưởng hiện hành (27/11/2026).** Ý tưởng chuẩn: **Baseline v4 + MoMo** — chỉ làm responsive web (`finweave.pages.dev`) + Admin Ops, 5 trụ cột (sổ cái, tài sản & giá thị trường, OCR, Plan & Aim, Trợ lý AI) và lớp AI MoMo (làm sạch dữ liệu, mua sắm, RAG, dự báo, ví ủy quyền AI, quản trị dữ liệu); **không còn Android native** (D-53). Phần định danh web (email OTP, phiên cookie + CSRF, tái xác thực, mã khôi phục), RLS và tách role DB vẫn là thiết kế đang chạy. Đã bổ sung passkey/WebAuthn (step-up cho ví AI) và TOTP cho admin. Phần credential thiết bị native / collector Android không còn dùng. Xem [baseline](../../idea/2026-11-21-baseline-v4-dai-phau-y-tuong.md) và [D-53…D-58](../../execution/decisions.md).
+
+
+FW-AUTH-T1-001 · 08/10/2026 · **ACCEPTED DESIGN theo ủy quyền kỹ thuật; IMPLEMENTATION / SECURITY PoC NOT RUN**. Kế thừa A+T1, S1+P2, I0+I1, D1+J2. ADR-013, API revision002, DB identity delta. Đây là đặc tả hiện hành cho identity; các mô tả auth cũ chỉ còn lịch sử khi mâu thuẫn.
 
 ## 1. Lựa chọn và giới hạn
 
@@ -46,7 +49,7 @@ Email OTP6digits CSPRNG, server chỉ keyed digest bind challenge/purpose, tối
 
 Email gửi sau commit challenge ngoài DB transaction qua adapter riêng, best-effort; crash/deliveryfail không tạo session hoặc tuyên bố mail đã đến, user xin challenge mới dưới rate limit. Không queue finance/J2 giả workspace cho auth mail, không chứa raw mail/code trong Ops jobs. Nếu cần durable mail dispatch sau này, ARCH-09 phải mở rộng global scope của **cùng dispatch authority** trước; hiện không có worker mail riêng. Raw OTP chỉ tồn tại trong memory gửi mail; không lưu plaintext để retry nền.
 
-requestOwnerReauthentication kiểm password của session hiện tại rồi phát email challenge; verifyOwnerReauthentication consume cùng subject/session/auth_epoch, ghi reauthenticated_at. Window5min; không gia hạn absolute/không tăng role. adminReauthenticate kiểm password+TOTP trong transaction, window5min. Owner export/erasure, collector enroll/issue, recovery-code rotation cần fresh reauth; admin control mutation cần fresh reauth, signout được miễn. [Operation matrix](operation-permissions.csv) ghi từng API, không heuristic role từ frontend. logout/revoke an toàn được phép ngay khi session còn hiệu lực, không bắt OTP trước khi chặn thiết bị bị mất.
+requestOwnerReauthentication kiểm password của session hiện tại rồi phát email challenge; verifyOwnerReauthentication consume cùng subject/session/auth_epoch, ghi reauthenticated_at. Window5min; không gia hạn absolute/không tăng role. adminReauthenticate kiểm password+TOTP trong transaction, window5min. Owner export/erasure, collector enroll/issue, recovery-code rotation cần fresh reauth; admin control mutation cần fresh reauth, signout được miễn. Operation matrix ghi từng API, không heuristic role từ frontend. logout/revoke an toàn được phép ngay khi session còn hiệu lực, không bắt OTP trước khi chặn thiết bị bị mất.
 
 Rate baseline: login/register/reset/recovery5 attempts/15min per HMAC(login+purpose) và30/IP-prefix/15min; global hash2; challenge5/lifetime; renew30/min/family; admin5/15min/principal và20/IP-prefix/15min. Trusted reverse proxy xác nhận IP, không tin arbitrary X-Forwarded-For; IP chỉ memory→HMAC prefix, counters TTL24h. Distributed atomic counters PostgreSQL, fail closed429/503 khi store hỏng; no permanent attacker-induced lock. Calibrate spike, không tăng giới hạn tùy ý theo client. Generic reset responses không chứng minh mailbox/principal tồn tại.
 
@@ -98,6 +101,6 @@ Restore backup khác auth recovery: isolated restore, reconcile latest independe
 
 ## 9. Kiểm chứng bắt buộc và phần còn mở
 
-[Acceptance plan](acceptance-plan.md) và [DB migration](../../data/target-t1-auth/migration-plan.md) là đầu vào implementation. Checks hiện tại chỉ schema/refs/mapping/hash và synthetic protocol rules; không đo password hashing, ECDSA Android/Node, TOTP concurrency, cookie browser, actual grants, mail, restore hoặc penetration tests. SEC-REAL-T1 vẫn NOT RUN.
+Acceptance plan và DB migration là đầu vào implementation. Checks hiện tại chỉ schema/refs/mapping/hash và synthetic protocol rules; không đo password hashing, ECDSA Android/Node, TOTP concurrency, cookie browser, actual grants, mail, restore hoặc penetration tests. SEC-REAL-T1 vẫn NOT RUN.
 
 Real auth mail provider, exact crypto libraries/ARM64 build, cert/key custody/rotation/backup destination, native proof availability/OEM và independent checkpoint triển khai là dependencies được ghi cụ thể; không thiếu quyết định vai trò/quy trình auth trong phạm vi ARCH-06. Không sửa frontend, không dùng dữ liệu thật, không thêm phí. Full feature backlog/41 parent AC được giữ.

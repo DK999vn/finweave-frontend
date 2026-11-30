@@ -1,5 +1,8 @@
 # Async/Sources — recovery và kiểm định, 13/10/2026
 
+> **Cập nhật theo ý tưởng hiện hành (27/11/2026).** Ý tưởng chuẩn: **Baseline v4 + MoMo** — chỉ làm responsive web (`finweave.pages.dev`) + Admin Ops, 5 trụ cột (sổ cái, tài sản & giá thị trường, OCR, Plan & Aim, Trợ lý AI) và lớp AI MoMo (làm sạch dữ liệu, mua sắm, RAG, dự báo, ví ủy quyền AI, quản trị dữ liệu); **không còn Android native** (D-53). Biên bản thực thi ngày 13/10 (bằng chứng lịch sử, script `verify-async-acceptance.ts` ghi hash file này). Xem [baseline](../idea/2026-11-21-baseline-v4-dai-phau-y-tuong.md) và [D-53…D-58](decisions.md).
+
+
 **PASS_LOCAL_RECOVERY_AND_CURRENT_SOURCE; SEVEN_DAY_PENDING.** Hai worker ingestion/market chạy trên cluster quan sát cũ. Migration 001–011 và Ops broker grants đã có khi kiểm tra lần này; đã xác nhận checksum và readiness, không tạo DB mới hoặc tự grant để né lỗi.
 
 Nguyên nhân lỗi 12/10 là runtime mới gọi `fw_ops.apply_controls` trong khi cluster lúc đó chỉ có 001–006. Mẫu lỗi/overdue và log recovery được giữ nguyên. Không coi giai đoạn đó là vận hành khỏe liên tục.
@@ -18,21 +21,21 @@ Restore hiện đóng quyền nguồn và quota chưa biết cho đến trusted 
 
 | Bộ kiểm | Kết quả | Evidence |
 |---|---|---|
-| Async/Sources | 18 nhóm PASS | [Async](evidence/backend-async-local-2026-10-09/async-1791895633712.json) |
-| Auth/J2 | 19 nhóm PASS | [Runtime](evidence/backend-auth-local-2026-10-09/runtime-1791895633995.json) |
-| Finance/Engine | 19 nhóm, 54 oracle actions PASS | [Finance](evidence/backend-finance-local-2026-10-09/finance-1791895641531.json) |
-| TypeScript/pins/Engine units | PASS, 32 unit tests | [Checks](evidence/backend-foundation-2026-10-09/checks-2026-10-13T12-49-12-978Z.json) |
+| Async/Sources | 18 nhóm PASS | Async |
+| Auth/J2 | 19 nhóm PASS | Runtime |
+| Finance/Engine | 19 nhóm, 54 oracle actions PASS | Finance |
+| TypeScript/pins/Engine units | PASS, 32 unit tests | Checks |
 
 Nhóm Async mới kiểm trực tiếp role worker trên PostgreSQL disposable: migration drift và broker EXECUTE bị revoke đều chặn preflight; grant được khôi phục trong test fixture. Các ca crash/lost ACK/retry/revoke/stale worker/shared quota/restore counters/clients tắt vẫn PASS. Không fault-inject cluster quan sát. Năm unit tests qualification kiểm elapsed/healthy/source/gaps/future samples và rolling window; chúng không tính thành quan sát thật.
 
-[Acceptance index hiện hành](evidence/backend-async-local-2026-10-09/acceptance-latest.json) đối chiếu SHA nguồn của ba suite và snapshot quan sát. Chạy lại theo [runbook](../../finweave-backend/ASYNC.md).
+Acceptance index hiện hành đối chiếu SHA nguồn của ba suite và snapshot quan sát. Chạy lại theo [runbook](../../finweave-backend/ASYNC.md).
 
 ## Quan sát thực tế
 
-[Evidence preservation](evidence/backend-async-observation/recovery-1791895942706.json) ghi SHA trước/sau bằng nhau cho một receipt, sáu jobs và bốn quota buckets. StartedAt giữ `2026-10-09T17:21:28.222Z`, tức **10/10 00:21 Bangkok**. Không reset attempts/budgets/deadlines hoặc recovery epoch.
+Evidence preservation ghi SHA trước/sau bằng nhau cho một receipt, sáu jobs và bốn quota buckets. StartedAt giữ `2026-10-09T17:21:28.222Z`, tức **10/10 00:21 Bangkok**. Không reset attempts/budgets/deadlines hoặc recovery epoch.
 
 Mẫu **13/10 19:52 Bangkok**: cả hai worker alive/ready/codeMatches, stderr rỗng; failed/queued/running/overdue/missing đều 0, receipt posted 1, daily occurrences 4, tổng quota reserved 5. QuoteAsOf và fetchedAt gốc giữ nguyên; hai quote stub stale đúng dự kiến. Daily tiếp tục 18:00, heartbeat 18:10 Bangkok; thời gian host/app ngủ/tắt được ghi nhận bằng gap/catch-up, không thay bằng mẫu giả.
 
-Hiện **3,81 ngày elapsed, bốn ngày địa phương**, gap lớn nhất **25,38 giờ**. Seven-day qualification vẫn false vì chưa đủ thời gian/ngày và còn các mẫu unhealthy/source-changed. Một rolling window khỏe và cùng source mới có thể được nghiệm thu; mốc 17/10 đủ elapsed từ start cũ không tự chứng minh bản hiện tại đủ bảy ngày. Raw history và startedAt được giữ nguyên. Theo dõi [latest](evidence/backend-async-observation/latest.json) và [samples](evidence/backend-async-observation/samples.ndjson).
+Hiện **3,81 ngày elapsed, bốn ngày địa phương**, gap lớn nhất **25,38 giờ**. Seven-day qualification vẫn false vì chưa đủ thời gian/ngày và còn các mẫu unhealthy/source-changed. Một rolling window khỏe và cùng source mới có thể được nghiệm thu; mốc 17/10 đủ elapsed từ start cũ không tự chứng minh bản hiện tại đủ bảy ngày. Raw history và startedAt được giữ nguyên. Theo dõi latest và samples.
 
 Phạm vi vẫn là native simulator/provider stub; Android thật, nguồn giá thật và REAL deployment chưa được bật. Không upload raw/OTP hoặc tạo historical quote giả. Runtime seven-day acceptance và fresh-real-quote UAT là hai kết quả riêng.

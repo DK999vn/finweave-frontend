@@ -11,4 +11,4 @@
 
 Agent toolCalls output được bound integer0..8 ở mọi projection AgentRun; model rounds ở private checkpoint, không thêm wire field. Counter âm/vượt8 là lỗi implementation, không clamp để PASS. Run state vẫn queued/reading/awaiting_user/simulating/draft_ready/completed/partial/failed/cancelled; không thêm planning/paused enum.
 
-Inputs, routes, auth/permissions, money fields, database DB005 giữ nguyên. [Agent architecture](../../agent/README.md) định nghĩa guards/budgets/grounded rendering. Backend Fastify, Model Gemini LLM, Frontend Web Client và Cổng Ops Admin đều đã vận hành và kiểm thử đạt trên Production.
+Inputs, routes, auth/permissions, money fields, database DB005 giữ nguyên. Agent architecture định nghĩa guards/budgets/grounded rendering. Backend Fastify, Model Gemini LLM, Frontend Web Client và Cổng Ops Admin đều đã vận hành và kiểm thử đạt trên Production.

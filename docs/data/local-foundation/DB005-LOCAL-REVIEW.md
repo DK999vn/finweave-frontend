@@ -1,5 +1,8 @@
 # Kiểm tiếp nhận và thực thi DB005 local — 09/10/2026
 
+> **Cập nhật theo ý tưởng hiện hành (27/11/2026).** Ý tưởng chuẩn: **Baseline v4 + MoMo** — chỉ làm responsive web (`finweave.pages.dev`) + Admin Ops, 5 trụ cột (sổ cái, tài sản & giá thị trường, OCR, Plan & Aim, Trợ lý AI) và lớp AI MoMo (làm sạch dữ liệu, mua sắm, RAG, dự báo, ví ủy quyền AI, quản trị dữ liệu); **không còn Android native** (D-53). Đây là biên bản kiểm DB005 ngày 09/10 (lịch sử). Schema hiện hành chạy migration `database/runtime/001`–`018`, gồm thêm vàng/cổ phiếu (013–015), ngân sách tháng (016), lõi AI MoMo `fw_commerce` / `fw_ai` (017) và hardening (018). Xem [baseline](../../idea/2026-11-21-baseline-v4-dai-phau-y-tuong.md) và [D-53…D-58](../../execution/decisions.md).
+
+
 Gói bàn giao đủ các baseline physical001–003, D1, AUTH002, SECURITY003,
 DOMAIN004, ASYNC005, dictionary/model và migration plans. API005/DB005/native003
 vẫn là pin hiện hành. Các target là expand design, không phải SQL đã chạy.
@@ -8,7 +11,7 @@ Migration004 là triển khai ledger có sẵn;001–004 giữ nguyên checksum.
 Kết quả cuối: **97/97 ca DB005 local PASS**, trace676 SQL statements; PG16.14,
 source không đổi trong run và cluster đã dừng. Regression foundation:41PASS,
 2KNOWN_DEFECT baseline được tái hiện có rollback. Typecheck/pins/kernel unit
-checks PASS. [Tổng hợp evidence](../../execution/evidence/db005-local-2026-10-09/latest-verified.json)
+checks PASS. Tổng hợp evidence
 trỏ tới actual catalogs, schema diffs, cases và SQL trace theo source cuối.
 **FULL_DB005_ACCEPTANCE: NOT MET** do các gaps nghiệp vụ/quyền/provenance bên dưới.
 

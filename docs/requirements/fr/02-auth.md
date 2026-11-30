@@ -1,0 +1,49 @@
+# SRS FinWeave v5.0 — Đăng ký và đăng nhập (FR-AUTH)
+
+> Thuộc [SRS v5.0](../srs.md) · Cập nhật 29/11/2026 · Từ ngữ theo [Từ điển thuật ngữ](../../domain/glossary.md).
+> **Mẫu mỗi FR:** Mô tả · Yêu cầu chi tiết · Tiêu chí chấp nhận · Ưu tiên · Nguồn. Nhóm nhiều FR nhỏ cùng mục tiêu viết dạng bảng, có Mô tả chung.
+> Nguồn gốc chi tiết và lý do: `docs/requirements/fr-rationale.md` và các file A đã chốt.
+
+## Đăng ký và đăng nhập (FR-AUTH)
+
+**Mô tả chung:** Không ai vượt được lớp đăng nhập và OTP để vào app hay lấy được thông tin đăng nhập, mà người dùng thật vẫn vào được nhanh. Mỗi FR ghi các dòng tương ứng trong bảng 30 kiểu tấn công (Security §6). Mỗi FR và mỗi dòng của bảng có ít nhất một test tự động.
+
+### Các FR
+
+| Mã | Tên | Yêu cầu chi tiết | Chặn tấn công số | Ưu tiên |
+|---|---|---|---|---|
+| FR-AUTH-01 | Đăng ký | **Ô nhập:** email, tên hiển thị, mật khẩu (độ dài tối thiểu theo Q2, tối đa 128 ký tự; chuẩn hóa NFKC; đếm theo ký tự Unicode).<br>**Bước bắt buộc:** **xác nhận đủ 18 tuổi** (CON-V03); **thông báo xử lý dữ liệu** và đồng ý theo mục đích, mỗi mục đích một ô tích riêng, có link chính sách, lưu bản ghi đồng ý kèm phiên bản chính sách (CON-L02).<br>**Chặn các mật khẩu:** nằm trong danh sách 100.000 mật khẩu phổ biến; chứa phần trước `@` khi phần đó ≥ 4 ký tự; chứa chữ `finweave`; đã lộ theo Pwned Passwords (k-anonymity, timeout 1,5 giây, dịch vụ lỗi thì cho qua và ghi log).<br>**Câu báo lỗi bằng lời thường:** "Mật khẩu này từng bị lộ ở trang khác nên dễ bị đoán. Bạn chọn mật khẩu khác nhé."<br>**Hỗ trợ khi nhập:** gợi ý "dùng một câu dễ nhớ"; có nút hiện mật khẩu; `autocomplete="new-password"`.<br>**Trạng thái tài khoản:** `pending` cho tới khi nhập đúng OTP; `pending` quá 24 giờ thì xóa; đăng ký lại khi đang `pending` thì gửi mã mới | 1, 2, 12 | Must |
+| FR-AUTH-02 | OTP qua email | **Mã và hạn:** 6 chữ số, hạn 10 phút; 5 lần thử mỗi mã.<br>**Gửi lại:** sau 60 giây; tối đa 3 mã mỗi 10 phút cho một email, cộng trần theo IP và trần toàn hệ thống; mã mới làm mã cũ mất hiệu lực.<br>**Phạm vi dùng:** mã gắn với một mục đích và không dùng chéo.<br>**Lưu và so mã:** lưu `HMAC-SHA256(mã, pepper)`; so digest bằng `timingSafeEqual`; đếm lần thử bằng một lệnh `UPDATE … WHERE attempts < 5 RETURNING` nguyên tử.<br>**Thư gửi mã:** tiêu đề "123456 là mã xác nhận FinWeave"; nội dung ghi mục đích, thời điểm, thiết bị, khu vực gần đúng (lấy từ `request.cf` ở edge, chuyển tiếp bằng header), và câu "FinWeave không bao giờ hỏi mã này qua điện thoại".<br>**Màn nhập mã:** `autocomplete="one-time-code"`, dán được cả 6 số; hiện email dạng che (`ng***@gmail.com`); dòng "Không thấy thư? Xem mục Spam hoặc Quảng cáo"; đếm ngược nút gửi lại; quay lại tab thì giữ nguyên bước đang làm.<br>**Tốc độ:** thư tới hộp thư trong ≤ 30 giây p95 | 3, 4, 5, 6, 9, 12 | Must |
+| FR-AUTH-03 | Đăng nhập 2 bước | **Bước 1:** email + mật khẩu đúng thì cấp cookie `__Host-fw_preauth` (hạn 10 phút, gắn với `challenge_id`, không gọi được API nào khác).<br>**Bước 2:** nhập OTP đúng thì mới tạo phiên.<br>**Chống dò:** Turnstile từ lần sai thứ 3 (đếm theo email, về 0 khi đăng nhập thành công). Sai nhiều lần thì **chậm dần** theo tài khoản và IP (chờ 1, 2, 4… giây, tối đa 60 giây), không khóa cứng, vì khóa cứng giúp kẻ xấu khóa tài khoản người khác (Hành vi §10); từ lần sai thứ 10 trong 1 giờ thì gửi thư báo; passkey vẫn dùng được | 7, 8, 18 | Must |
+| FR-AUTH-04 | Không lộ tài khoản có tồn tại | **Thông báo:** mọi lỗi đăng ký, đăng nhập, quên mật khẩu dùng chung một câu.<br>**Đăng ký bằng email đã có tài khoản:** vẫn báo "Đã gửi thư tới email này"; thư gửi tới nói "Bạn đã có tài khoản" kèm link đăng nhập và link đặt lại mật khẩu.<br>**Thời gian phản hồi:** như nhau trong mọi trường hợp (băm hash giả). Việc gửi thư đi qua outbox, không chạy trong lúc request đang chờ 🟡 cách xả outbox trên Cloud Run, xem §11 | 13 | Must |
+| FR-AUTH-05 | Quên mật khẩu | Link đặt lại hạn 15 phút, dùng một lần, token sau dấu `#` của URL; link dựng từ origin trong cấu hình. Đặt xong thì thu hồi mọi phiên và gửi thư báo. **Nếu đang bật "Chỉ dùng passkey", đặt lại mật khẩu phải nhập thêm một mã khôi phục** | 14, 15, 25 | Must |
+| FR-AUTH-06 | Passkey ("đăng nhập bằng vân tay hoặc khuôn mặt") | **Mời bật:** ngay sau lần đăng nhập đầu, bằng một màn ngắn có nút "Bật" và "Để sau".<br>**Giới hạn và hiển thị:** tối đa 10 passkey, có tên thiết bị và ngày dùng gần nhất.<br>**Thêm hoặc xóa:** cần xác thực lại.<br>**Cài đặt:** dùng `@simplewebauthn/server`; challenge dùng một lần, lưu trong DB, hạn 5 phút | 16, 27 | Should |
+| FR-AUTH-07 | "Chỉ dùng passkey" | **Mặc định:** tắt.<br>**Điều kiện bật:** có passkey vừa dùng trong 5 phút; đã tạo mã khôi phục và nhập lại đúng một mã. Mã nhập lại để kiểm này không bị tiêu.<br>**Khi đã bật:** đăng nhập bằng mật khẩu + OTP bị tắt; không xóa được passkey cuối cùng | 16, 25 | Should |
+| FR-AUTH-08 | Phiên | **Cookie và CSRF:** cookie `__Host-fw_session` (HttpOnly, Secure, SameSite=Lax). CSRF kiểu token đồng bộ: token trả trong body khi đăng nhập và qua `GET /v2/session/csrf`, gửi lại trong header `X-FW-CSRF` cho mọi request dùng cookie.<br>**Fetch Metadata:** từ chối `Sec-Fetch-Site: cross-site` ở **request không phải GET**, để link trong email vẫn mở được.<br>**Thời hạn:**<br>• Phiên thường: 30 phút không hoạt động hoặc tối đa 12 giờ.<br>• Phiên "ghi nhớ thiết bị" (theo Q1): 7 ngày không hoạt động hoặc tối đa 30 ngày.<br>• **Chỉ request do người dùng chủ động** (có header `X-FW-Activity: 1`) mới gia hạn phiên; đồng bộ nền và stream SSE không gia hạn.<br>**Token:** cấp mới mỗi lần đăng nhập và xác thực lại.<br>**Gateway:** giữ đủ các header `Set-Cookie` khi chuyển tiếp (`Headers.getSetCookie()`) | 17, 18, 19 | Must |
+| FR-AUTH-09 | Xác thực lại | Bằng passkey nếu có, không thì OTP, trong 5 phút gần nhất. Áp cho: xuất dữ liệu; xóa dữ liệu; đổi email; đổi mật khẩu; thêm hoặc xóa passkey; bật "Chỉ dùng passkey"; **bật mức AI Tự động**; tạo lại mã khôi phục | 16, 24 | Must |
+| FR-AUTH-10 | Khóa 24 giờ sau khi đặt lại mật khẩu hoặc đổi email | **Bị chặn trong 24 giờ:** xuất dữ liệu; đổi email; đổi mật khẩu; **thêm** hoặc xóa passkey; bật "Chỉ dùng passkey"; bật mức AI Tự động; tạo lại mã khôi phục.<br>**Vẫn dùng bình thường:** ghi chép, hỏi số liệu, tư vấn mua sắm.<br>**Hiển thị:** banner bằng lời thường cho biết còn bao lâu và vì sao | 24 | Must |
+| FR-AUTH-11 | Đăng xuất, quản lý phiên | **Đăng xuất:** thu hồi phiên ở DB, xóa cookie, xóa cache nhạy cảm trên trình duyệt.<br>**Danh sách phiên:** thiết bị, lần dùng gần nhất, khu vực gần đúng; thu hồi từng phiên hoặc tất cả.<br>**Máy dùng chung:** tùy chọn ở màn đăng nhập; không ghi nhớ, đăng xuất khi đóng tab.<br>**Chuyển hướng sau đăng nhập:** chỉ tới đường dẫn trong danh sách cho phép | 17 | Must |
+| FR-AUTH-12 | Thư cảnh báo | **Khi nào gửi:** đăng nhập từ thiết bị mới; đăng nhập bằng mật khẩu khi đã có passkey; thêm passkey; đổi email (gửi cả địa chỉ cũ, link hoàn tác 7 ngày); đặt lại mật khẩu; sai mật khẩu 10 lần trong 1 giờ.<br>**Nội dung thư:** nút "Không phải tôi"; thêm câu "Bạn cũng có thể tự mở FinWeave → Tôi → Thiết bị đăng nhập"; nhắc tên miền chính thức `finweave.pages.dev`; không chứa số tiền | 16, 24, 25 | Must |
+| FR-AUTH-13 | Mã khôi phục | **Tạo khi nào:** bắt buộc khi bật "Chỉ dùng passkey"; các trường hợp khác là tùy chọn, có lời mời.<br>**Định dạng và lưu:** 10 mã dạng `XXXX-XXXX-XXXX-XXXX` (80 bit); **chỉ hiện đúng một lần**; lưu SHA-256; có nút tải file hoặc lưu ảnh.<br>**Một mã dùng được để:** đăng nhập thay cho OTP hoặc passkey một lần, sau đó bắt buộc thiết lập lại; hoặc đặt lại mật khẩu ở chế độ "Chỉ dùng passkey".<br>**Tạo lại:** bộ cũ hết hiệu lực.<br>**Cảnh báo lúc tạo:** "Nếu mất cả máy, email lẫn mã này, FinWeave không thể giúp bạn lấy lại tài khoản". Mỗi 6 tháng nhắc kiểm tra mã | 23, 26 | Must |
+| FR-AUTH-14 | Chống bot, giới hạn tần suất | **Turnstile:** chạy ở trang đăng ký, gửi OTP, quên mật khẩu, `/sandbox`, và đăng nhập từ lần sai thứ 3; không tải trên landing (CSP chỉ mở `challenges.cloudflare.com` cho các trang này); token kiểm ở server, dùng một lần, hạn 300 giây; không tải được trong 10 giây thì báo "Không kiểm tra được kết nối, bấm thử lại".<br>**Giới hạn tần suất:** theo tài khoản, email, IP (/24 với IPv4, /64 với IPv6) và toàn hệ thống; đếm trong Postgres; IP chỉ lấy từ header có secret của edge | 1, 10, 11, 12 | Must |
+| FR-AUTH-15 | Từ ngữ | **Giao diện:** "đăng nhập bằng vân tay hoặc khuôn mặt (passkey)", "mã xác nhận" thay cho OTP.<br>**Lỗi:** mọi câu báo lỗi có bước tiếp theo | — | Must |
+
+**Cố ý không làm:**
+- SMS OTP (tấn công số 22).
+- Xác nhận bằng thông báo đẩy (số 21).
+- Câu hỏi bảo mật (NIST cấm).
+- Khôi phục qua tổng đài (số 23).
+- Đăng nhập chỉ bằng mã gửi email, không có mật khẩu: NIST không coi email là kênh xác thực đủ mạnh (Security §4.1). Xem Q1.
+
+### Tiêu chí chấp nhận (ví dụ; đủ mọi FR và 30 dòng ở bước viết spec)
+
+| Kiểm | Given / When / Then |
+|---|---|
+| Dò OTP (số 3) | Given mã đúng là X, When gửi 5 mã sai rồi gửi X, Then lần thứ 6 trả `OTP_LOCKED` |
+| Gửi song song (số 4) | Given 20 request nhập mã sai cùng lúc, Then đúng 5 phản hồi `OTP_INVALID` và 15 phản hồi `OTP_LOCKED` |
+| Dùng chéo mục đích (số 6) | Given mã của luồng đăng ký, When dùng để đăng nhập, Then bị từ chối |
+| Bỏ qua bước 2 (số 8) | Given chỉ có cookie `preauth`, When gọi một API khác, Then `401` |
+| Dò tài khoản (số 13) | Given 1 email có thật và 1 email không có, DB đã được đánh thức trước, When đăng nhập sai 50 lần mỗi email, Then thông điệp giống hệt và trung vị thời gian lệch < 50 ms |
+| Vượt "Chỉ dùng passkey" (số 25) | Given đã bật, When đặt lại mật khẩu không kèm mã khôi phục, Then bị từ chối |
+| Chiếm hộp thư (số 24) | Given vừa đặt lại mật khẩu, When thêm passkey trong 24 giờ, Then `SECURITY_LOCK` kèm thời điểm mở |
+| Phiên (AUTH-08) | Given phiên thường, When chỉ có request đồng bộ nền trong 31 phút, Then phiên hết hạn |

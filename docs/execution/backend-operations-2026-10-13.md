@@ -1,5 +1,8 @@
 # BE-18/21 — Operations runtime, 13/10/2026
 
+> **Cập nhật theo ý tưởng hiện hành (27/11/2026).** Ý tưởng chuẩn: **Baseline v4 + MoMo** — chỉ làm responsive web (`finweave.pages.dev`) + Admin Ops, 5 trụ cột (sổ cái, tài sản & giá thị trường, OCR, Plan & Aim, Trợ lý AI) và lớp AI MoMo (làm sạch dữ liệu, mua sắm, RAG, dự báo, ví ủy quyền AI, quản trị dữ liệu); **không còn Android native** (D-53). Biên bản thực thi ngày 13/10 (bằng chứng lịch sử). Lưu ý: `tools/operations/write-report.mjs` ghi đè file này khi chạy lại. Xem [baseline](../idea/2026-11-21-baseline-v4-dai-phau-y-tuong.md) và [D-53…D-58](decisions.md).
+
+
 Đã triển khai và diễn tập local synthetic. REAL vẫn bị chặn; không nhận DONE cho toàn bộ21BE/41AC hoặc OPS-01…32.
 
 - Host CLI: strict secrets/config, role/schema readiness, maintenance→drain/fence→migration, compatibility-only rollback checks, source/artifact evidence gates.
@@ -18,11 +21,11 @@ Không dùng hashes/typecheck/gate unit tests thay runtime drills. TTL2s dùng w
 Artifact source gzip được tạo trước test và chính bytes đã giải nén được test/typecheck rồi ký bằng ephemeral synthetic signer. Dependency junction, signer và runner chưa có production custody/attestation. Không publish/deploy tự động.
 Source manifest giữ snapshot tại lúc build. Acceptance/report được cập nhật sau build là output evidence; runtime backend bytes vẫn phải khớp artifact khi mở service.
 
-[Runbooks chạy được](../operations/runtime-runbooks.md) · [32 OPS RTM](../operations/runtime-acceptance.json) · [real gates/implementation gaps](../operations/real-gates.md)
+Runbooks chạy được · [32 OPS RTM](../operations/runtime-acceptance.json) · real gates/implementation gaps
 
-Raw operations: [JSON](evidence/backend-operations-2026-10-12/final-operations.json); [regression receipt](evidence/backend-operations-2026-10-12/regressions-1791875749087.json).
-Tested artifact receipt: [release.json](<D:/HK1-26-27/MoHinhHoa/Information Systems Modeling and Design/finweave-backend/.local/releases/OY78cI3WIXNLHsG3TDRdg1NnIZcDLmnk8hiUflGefTE/release.json>). Artifact digest: f4220287c9d16b2564c08bfabd2f5ff7192e75c8a917620cdd055cb673821acb.
-Host CLI receipt: [JSON](evidence/backend-operations-2026-10-12/release-smoke-1791877157377.json).
+Raw operations: JSON; regression receipt.
+Tested artifact receipt: release.json. Artifact digest: f4220287c9d16b2564c08bfabd2f5ff7192e75c8a917620cdd055cb673821acb.
+Host CLI receipt: JSON.
 
 Evidence raw/.local đang gitignored theo repository policy. Summary và runbooks được lưu trong docs; muốn chia sẻ raw cần chọn bản đã review riêng.
 

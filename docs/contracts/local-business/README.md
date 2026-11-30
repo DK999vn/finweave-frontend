@@ -1,6 +1,6 @@
 # Contract nghiệp vụ thực thi local
 
-**FW-BUSINESS-001** kế thừa API005 đã pin, cung cấp 49 operations/223 schemas cho BE-05/09/10/11/12/13 và các ports tài chính dùng chung. [OpenAPI](openapi.json), [runtime policy](runtime-policy.json), [hướng dẫn chạy](../../../finweave-backend/BUSINESS.md), [evidence và mapping](../../execution/backend-business-local-2026-10-10.md).
+**FW-BUSINESS-001** kế thừa API005 đã pin, cung cấp 49 operations/223 schemas cho BE-05/09/10/11/12/13 và các ports tài chính dùng chung. [OpenAPI](openapi.json), [runtime policy](runtime-policy.json), [hướng dẫn chạy](../../../finweave-backend/BUSINESS.md), evidence và mapping.
 
 Request JSON strict, credential owner/workspace, cookie CSRF/Origin hoặc owner native bearer. Headers: `X-FW-Contract-Revision: FW-API-T1-D1J2-005`; response thêm `X-FW-Business-Revision: FW-BUSINESS-001`. Reply được validate trước COMMIT. Historical API005/DB005/native003 không sửa byte; subset này là contract runtime local và phải được consumer chọn rõ khi tích hợp.
 

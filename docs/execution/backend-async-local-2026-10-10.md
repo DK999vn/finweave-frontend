@@ -1,5 +1,8 @@
 # BE-07/08/17 — Async/Sources local, 10/10/2026
 
+> **Cập nhật theo ý tưởng hiện hành (27/11/2026).** Ý tưởng chuẩn: **Baseline v4 + MoMo** — chỉ làm responsive web (`finweave.pages.dev`) + Admin Ops, 5 trụ cột (sổ cái, tài sản & giá thị trường, OCR, Plan & Aim, Trợ lý AI) và lớp AI MoMo (làm sạch dữ liệu, mua sắm, RAG, dự báo, ví ủy quyền AI, quản trị dữ liệu); **không còn Android native** (D-53). Biên bản thực thi ngày 10/10 (bằng chứng lịch sử, script `verify-async-acceptance.ts` ghi hash file này). Pipeline nền hiện hành: ingestion, market (thu giá 30 giây trong service user), forecast, agent; nguồn thông báo Android không còn dùng. Xem [baseline](../idea/2026-11-21-baseline-v4-dai-phau-y-tuong.md) và [D-53…D-58](decisions.md).
+
+
 > 13/10/2026: [recovery and current-source verification](backend-async-recovery-2026-10-13.md) supersedes this report's initial test counts and day-zero observation snapshot. The original start/history remain preserved; seven-day acceptance is still pending.
 
 **PASS_LOCAL_ASYNC_PIPELINES; SEVEN_DAY_OBSERVATION_PENDING.** Receipt → ingestion → ledger/Review và price refresh → quota → quote/coverage chạy trên PostgreSQL local, với DTO native giả lập và provider stub. Chưa nghiệm thu Android thật, nguồn giá thật, toàn bộ target DB005 hoặc toàn bộ backend.
@@ -28,10 +31,10 @@ Suite chạy trên cluster PostgreSQL dùng một lần, dừng cluster trong `f
 
 | Kiểm định | Kết quả | Bằng chứng |
 |---|---|---|
-| Async/Sources | 17 nhóm PASS | [Async](evidence/backend-async-local-2026-10-09/async-1791567325104.json) |
-| Auth/security/J2 | 19 nhóm PASS | [Runtime](evidence/backend-auth-local-2026-10-09/runtime-1791566948086.json) |
-| Finance/Engine integration | 19 nhóm, 54 oracle actions PASS | [Finance](evidence/backend-finance-local-2026-10-09/finance-1791566904493.json) |
-| TypeScript/static pins/Engine units | PASS, 32 unit tests | [Final checks](evidence/backend-foundation-2026-10-09/checks-2026-10-09T17-39-03-213Z.json) |
+| Async/Sources | 17 nhóm PASS | Async |
+| Auth/security/J2 | 19 nhóm PASS | Runtime |
+| Finance/Engine integration | 19 nhóm, 54 oracle actions PASS | Finance |
+| TypeScript/static pins/Engine units | PASS, 32 unit tests | Final checks |
 
 17 nhóm Async gồm: lost/malformed ACK và restart outbox; rollback giữa ledger seal/commit; immutable identity/digest/semantic duplicate; Review preview/confirm/replay; rút consent sau claim fence heartbeat/effect/replay; binding/device revoke; lease equality/stale generation/manual retry/cancel; frozen selection/coalescing/cooldown; atomic fanout/coverage; observation dedupe; invalid provider/stale last-good; rights unconfirmed/revoked; worker process thực sự exit sau reservation commit; concurrent workspaces/shared quota; persisted Retry-After; host scheduler khi clients tắt; capability isolation/Ops metrics; recovery restore fence; counter cũ từ backup.
 
@@ -49,13 +52,13 @@ node scripts/verify-finance-evidence.ts
 node scripts/verify-async-acceptance.ts
 ```
 
-[Acceptance index](evidence/backend-async-local-2026-10-09/acceptance-latest.json) kiểm SHA-256 source hiện hành của ba suite, final checks, migration quan sát và operational scripts. Giữ evidence FAIL cũ; kết quả hiện hành là những lần PASS ở trên.
+Acceptance index kiểm SHA-256 source hiện hành của ba suite, final checks, migration quan sát và operational scripts. Giữ evidence FAIL cũ; kết quả hiện hành là những lần PASS ở trên.
 
 ## Quan sát daily theo thời gian thật
 
 Cluster quan sát riêng ở loopback; secrets/keys/DB dưới `.local` đã ignore. Workers ingestion/market dùng credentials non-superuser riêng. Intake đầu dùng normalized payload đúng native contract, đã durable ACK và posted một receipt. Initial manual price refresh publish fixture stock/gold, reserve một request. Clients/API simulator đã đóng; host workers/scheduler tiếp tục chạy.
 
-StartedAt giữ nguyên **10/10/2026 00:21:28.222 Asia/Bangkok** (`2026-10-09T17:21:28.222Z`). Worker được reload mã cuối đã kiểm định, giữ nguyên receipts/attempts/deadlines/quota. Mẫu thực tế kiểm PID/start time/readiness/stderr và metrics ở [latest.json](evidence/backend-async-observation/latest.json); mẫu append-only ở [samples.ndjson](evidence/backend-async-observation/samples.ndjson).
+StartedAt giữ nguyên **10/10/2026 00:21:28.222 Asia/Bangkok** (`2026-10-09T17:21:28.222Z`). Worker được reload mã cuối đã kiểm định, giữ nguyên receipts/attempts/deadlines/quota. Mẫu thực tế kiểm PID/start time/readiness/stderr và metrics ở latest.json; mẫu append-only ở samples.ndjson.
 
 Market tick mỗi 60 giây, refresh **18:00 Asia/Ho_Chi_Minh**. Heartbeat `finweave-async-sources-daily-observation` đang ACTIVE lúc **18:10 Asia/Bangkok**, resume đúng cluster/workers và lưu mẫu mới; chỉ báo lỗi/thay đổi cần hành động hoặc mốc bảy ngày. Không reset/backdate hay chạy fault tests trong lượt quan sát.
 

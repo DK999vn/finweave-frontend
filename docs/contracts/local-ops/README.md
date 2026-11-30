@@ -16,4 +16,4 @@ those domains generic retry authority. Unrecorded job/device timestamps are null
 Free-text reasons remain prohibited; API005 reason enums are enforced.
 
 See [service and test runbook](../../../finweave-backend/OPS.md) and
-[execution report](../../execution/backend-ops-local-2026-10-11.md).
+execution report.

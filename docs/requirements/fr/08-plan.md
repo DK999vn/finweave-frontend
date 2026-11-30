@@ -1,0 +1,78 @@
+# SRS FinWeave v5.0 — Kế hoạch (FR-PLAN)
+
+> Thuộc [SRS v5.0](../srs.md) · Cập nhật 29/11/2026 · Từ ngữ theo [Từ điển thuật ngữ](../../domain/glossary.md).
+> **Mẫu mỗi FR:** Mô tả · Yêu cầu chi tiết · Tiêu chí chấp nhận · Ưu tiên · Nguồn.
+
+### FR-PLAN-01. Ngân sách tháng
+
+**Mô tả:** Người dùng đặt hạn mức chi cho từng danh mục và thấy mình đang đi đúng hay lệch kế hoạch.
+
+**Yêu cầu chi tiết:**
+1. Ba bước: Phân bổ → Theo dõi → Điều chỉnh; hiện kế hoạch so với thực tế theo từng danh mục.
+2. Gợi ý mức ban đầu từ trung bình 3 tháng gần nhất (nếu có dữ liệu).
+3. Cảnh báo ở 80% và 100%, mỗi ngưỡng một lần mỗi kỳ; dự báo vượt theo tốc độ chi ("Với tốc độ này sẽ vượt vào ngày X"), báo từ ngày 10 (Hành vi §5.4).
+4. Ngân sách là một phần của S và E trong công thức Tiêu được.
+
+**Tiêu chí chấp nhận:** Given ngân sách ăn uống 3.000.000 ₫, đã chi 2.400.000 ₫, Then có đúng một cảnh báo 80%.
+
+**Ưu tiên:** Must · **Nguồn:** UC-16.
+
+### FR-PLAN-02. Lịch thu và khoản định kỳ
+
+**Mô tả:** Người dùng thấy trước tiền vào, tiền ra theo lịch, và biết khoản nào sắp trừ.
+
+**Yêu cầu chi tiết:**
+1. Lịch thu nhập (ngày, số tiền dự kiến); thu nhập không đều thì khai khoảng.
+2. Khoản định kỳ (tiền nhà, điện thoại, gói, trả góp): ngày trừ, tài khoản bị trừ, số tiền.
+3. Khoản Radar tự phát hiện (FR-ANA-02) được đánh dấu riêng, **chỉ thành khoản định kỳ khi người dùng xác nhận**.
+4. Báo trước ngày trừ khi tài khoản bị trừ không đủ tiền ("Ngày mai Netflix trừ 260.000 ₫, ví MoMo chỉ còn 120.000 ₫").
+5. Gói có vẻ đã hủy (quá 1,5 chu kỳ không thấy) thì hỏi lại.
+6. Khoản chi không theo tháng (học phí, bảo hiểm năm, Tết): số tiền, hạn, phần đã để dành.
+
+**Tiêu chí chấp nhận:** Given Netflix trừ ngày 05 từ ví còn 120.000 ₫, Then ngày 04 có cảnh báo.
+
+**Ưu tiên:** Must · **Nguồn:** UC-16, UC-31.
+
+### FR-PLAN-03. Đầu tư: vàng và cổ phiếu
+
+**Mô tả:** Người dùng khai báo vàng và cổ phiếu đang giữ và thấy giá trị theo giá thị trường, mà không làm méo sổ thu chi.
+
+**Yêu cầu chi tiết:**
+1. **Cổ phiếu:** mã (tra danh mục, mã mơ hồ thì hỏi, không đoán), số lượng, giá vốn tùy chọn; giá từ VNDIRECT 🟡 (kiểm điều khoản dùng thương mại).
+2. **Vàng:** loại (SJC, nhẫn 9999…), đơn vị chỉ hoặc lượng (1 lượng = 10 chỉ); giá từ PNJ, BTMC 🟡.
+3. Giá lấy theo kiểu singleflight, giữ giá gần nhất khi nguồn lỗi kèm nhãn cũ; thiếu giá thì "chưa có giá", không gán 0.
+4. **Đổi giá chỉ đổi giá trị tài sản, không tạo thu nhập**; mua đầu tư từ tài khoản tiền là chuyển khoản, không tính là chi sinh hoạt.
+5. Không dự báo giá, không khuyến nghị mua bán.
+
+**Tiêu chí chấp nhận:** 100 cổ × 25.000 ₫ = 2.500.000 ₫; giá lên 26.000 ₫ → 2.600.000 ₫, thu nhập không đổi (kế thừa AC-34). 2 chỉ × 8.000.000 ₫ = 16.000.000 ₫ (AC-35).
+
+**Ưu tiên:** Should · **Nguồn:** UC-10, UC-11, UC-12.
+
+### FR-PLAN-04. Mục tiêu
+
+**Mô tả:** Người dùng đặt mục tiêu tiết kiệm và biết có kịp hạn không, cần góp thêm bao nhiêu.
+
+**Yêu cầu chi tiết:**
+1. Tạo mục tiêu: tên, số tiền, hạn, ưu tiên; quỹ dự phòng là một mục tiêu (gợi ý mặc định 1–3 tháng chi thiết yếu).
+2. Góp tiền, cột mốc, phân bổ tiền hiện có; khoản góp của kỳ là G trong công thức Tiêu được.
+3. Khả năng kịp hạn nói bằng lời ("Khả năng kịp hạn đang thấp. Góp thêm 300.000 ₫/tháng là kịp"); dự kiến ngày đạt.
+4. Mô phỏng: đổi số tiền góp hoặc hạn và thấy kết quả ngay.
+
+**Tiêu chí chấp nhận:** so với oracle Python: ngày dự kiến đạt và số góp cần thêm trùng.
+
+**Ưu tiên:** Must · **Nguồn:** UC-17.
+
+### FR-PLAN-05. Bảng kế hoạch dài hạn (Plan & Aim)
+
+**Mô tả:** Người dùng có một bảng tính 3 sheet đồng bộ với sổ thật để lập kế hoạch nhiều năm, không phải tự dựng Excel.
+
+**Yêu cầu chi tiết:**
+1. Sheet 1 mục tiêu so với thực tế; Sheet 2 kế hoạch 5 năm (thu, chi, tài sản, nợ, tài sản ròng, trả góp `PMT`); Sheet 3 so sánh 4 kịch bản.
+2. Ô nhập sửa trực tiếp; thanh công thức hiện tham chiếu ô; tính lại tức thì; xuất CSV.
+3. Lưu qua `GET/PUT` workbook có `version` (lệch thì 409).
+4. Trợ lý dựng được bảng từ hội thoại (FR-AGT-06) rồi mở `/plan/sheet`.
+5. Biểu đồ đi kèm có bảng thay thế.
+
+**Tiêu chí chấp nhận:** sửa một ô thu nhập → các ô phụ thuộc và biểu đồ cập nhật trong ≤ 200 ms; PMT khớp oracle.
+
+**Ưu tiên:** Should · **Nguồn:** UC-18, UC-21.
