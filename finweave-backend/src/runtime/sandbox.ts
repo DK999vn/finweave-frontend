@@ -169,14 +169,15 @@ export async function seedSandboxWorkspace(
         workspaceId,
         `BUDGET_${month}`,
         JSON.stringify({
+          // Cùng dạng với saveMonthlyBudgetInput (budget-contract.ts): số tiền là chuỗi số nguyên VND.
           month,
-          income: { value: '33500000', currency: 'VND' },
-          reserve: { value: '5000000', currency: 'VND' },
+          income: '33500000',
+          reserve: '5000000',
           accountIds: [accBank, accWallet],
           categories: [
-            { category: 'Ăn uống', amount: { value: '6000000', currency: 'VND' } },
-            { category: 'Hóa đơn', amount: { value: '3000000', currency: 'VND' } },
-            { category: 'Cà phê', amount: { value: '1200000', currency: 'VND' } },
+            { category: 'Ăn uống', amount: '6000000' },
+            { category: 'Hóa đơn', amount: '3000000' },
+            { category: 'Cà phê', amount: '1200000' },
           ],
         }),
       ]);
@@ -189,10 +190,13 @@ export async function seedSandboxWorkspace(
           target: { value: '2000000000', currency: 'VND' },
           due: '2031-11-01',
           status: 'active',
+          // business-presentation.ts đọc accountId, amount.value, dayOfMonth; thiếu dayOfMonth thì ảnh chụp sai hợp đồng (503).
           contributionSchedule: {
             accountId: accBank,
             amount: { value: '10000000', currency: 'VND' },
             start: trackingStart,
+            dayOfMonth: 5,
+            skipMonths: [],
           },
         }),
       ]);
