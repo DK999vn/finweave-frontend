@@ -96,7 +96,7 @@ const AuthContext = createContext<{
   user: MockIdentity | null;
   sessionDestination: string | null;
   setUser: (user: MockIdentity | null) => void;
-  endSession: (expired?: boolean) => Promise<void>;
+  endSession: (expired?: boolean, nextPath?: string) => Promise<void>;
 }>({
   sessionNotice: '',
   restoring: false,
@@ -190,10 +190,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const endSession = async (expired = false) => {
+  const endSession = async (expired = false, nextPath?: string) => {
     if (ending.current) return;
     ending.current = true;
-    const destination = expired ? '/auth/expired' : '/auth/login';
+    const destination = nextPath || (expired ? '/auth/expired' : '/auth/login');
     if (nativeShellAvailable()) await nativeCollector('stop').catch(() => undefined);
     invalidateTransport();
     selectWorkspace(null);
@@ -219,6 +219,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     sessionStorage.removeItem('fw:forecast:v2');
     sessionStorage.removeItem('fw:gold-profile');
     sessionStorage.removeItem('fw:synthetic-challenge');
+    if (isSandboxIdentity(user)) { try { localStorage.removeItem('finweave.vault.store.v1'); } catch {} }
     setSessionDestination(destination);
     setUser(null);
     nav(destination, { replace: true });

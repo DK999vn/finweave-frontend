@@ -76,9 +76,12 @@ export class MockRepository {
  dispatchV2(raw:unknown,sessionId:string|null){const call=this.sequence.then(async()=>{this.owner(sessionId);return this.operational.dispatch(raw,{get:()=>this.store,replace:next=>{this.stamp(this.store,next);this.store=next;persistBrowserVault(next);},conversation:id=>{this.record([...this.conversations.values()],id);}});});this.sequence=call.then(()=>undefined,()=>undefined);return call;}
  store:Store=loadInitialVaultStore();versions=new Map<string,number>();private auth=new MockAuthService();private sessions=new Map<string,DTO<'Session'>>();private identityKeys=new Map<string,{payload:string;value:any}>();private keys=new Map<string,{payload:string;value:any}>();private previews=new Map<string,BoundPreview>();private imports=new Map<string,StagedImport>();private cursors=new Map<string,{version:number;signature:string;offset:number}>();private jobs=new Map<string,{dto:DTO<'ImportJob'>;due:number;stage:StagedImport;selected:string[];key:string}>();private conversations=new Map<string,DTO<'Conversation'>>();private messages=new Map<string,DTO<'Message'>>();private pendingAI=new Map<string,{due:number;store:Store}>();private simulationMeta=new Map<string,{input:any;store:Store;refs:DTO<'SnapshotRefs'>}>();private sequence=Promise.resolve();requestLog:{operation:string;status:number;version:number}[]=[];
  constructor(restored?:DTO<'Session'>){
+  if(restored&&restored.synthetic&&Date.parse(restored.expiresAt)>Date.now()){
+   if(restored.subjectId==='SANDBOX-GUEST')this.store=fixture('F-MOMO-DEMO');
+   this.sessions.set(restored.sessionId,restored);
+  }
   this.stamp(undefined,this.store);
-  if(restored&&restored.synthetic&&Date.parse(restored.expiresAt)>Date.now())this.sessions.set(restored.sessionId,restored);
-  if(canPersistBrowserVault()&&typeof fetch==='function'&&!localStorage.getItem(VAULT_STORAGE_KEY)){
+  if(restored?.subjectId!=='SANDBOX-GUEST'&&canPersistBrowserVault()&&typeof fetch==='function'&&!localStorage.getItem(VAULT_STORAGE_KEY)){
    void fetch('/__local/vault').then(r=>r.ok?r.json():null).then(d=>{if(d?.exists&&d.store?.accounts&&d.store?.events){const clean=sanitizeRealVaultStore(d.store as Store);this.store=clean;this.versions.clear();this.stamp(undefined,this.store);localStorage.setItem(VAULT_STORAGE_KEY,JSON.stringify(clean));}}).catch(()=>{});
   }
  }
@@ -111,6 +114,17 @@ export class MockRepository {
   const session:DTO<'Session'>={sessionId:uid('SESSION'),subjectId:'SANDBOX-GUEST',deviceId:'DEVICE-DEMO',workspaceIds:[workspaceId,'W-DEMO'],role:'owner',expiresAt,synthetic:true};
   this.sessions.set(session.sessionId,session);
   return{session,profile:{email:'demo@finweave.local',name:'Khách dùng thử'},workspaceId,seeded:true,isSandbox:true,scenario,synthetic:true};
+ }
+ resetSandboxSession(sessionId:string|null,rawScenario?:unknown){
+  if(!sessionId)this.fail('UNAUTHENTICATED','Cần phiên dùng thử để làm lại dữ liệu mẫu.',401);
+  const session=this.sessions.get(sessionId);
+  if(!session)this.fail('UNAUTHENTICATED','Phiên dùng thử không tồn tại hoặc đã hết hạn.',401);
+  if(session.subjectId!=='SANDBOX-GUEST')this.fail('FORBIDDEN','Chỉ áp dụng cho phiên dùng thử.',403);
+  const scenario=rawScenario==='F-BASE'||rawScenario==='F-EMPTY'?rawScenario:'F-MOMO-DEMO';
+  this.reset(scenario);
+  const workspaceId='ws-sbx-'+uid('W').toLowerCase();
+  session.workspaceIds=[workspaceId,'W-DEMO'];
+  return{workspaceId,seeded:true,isSandbox:true,scenario};
  }
  private reset(scenario:string){this.operational.reset();const version=this.store.version+1;const next=fixture(scenario);this.store=canPersistBrowserVault()?sanitizeRealVaultStore(next):next;this.store.version=version;this.versions.clear();this.stamp(undefined,this.store);this.keys.clear();this.previews.clear();this.imports.clear();this.cursors.clear();this.jobs.clear();this.conversations.clear();this.messages.clear();this.pendingAI.clear();this.simulationMeta.clear();persistBrowserVault(this.store);}
  control(raw:any,sessionId:string|null){this.owner(sessionId);const input=z.discriminatedUnion('action',[z.strictObject({action:z.literal('reset'),scenario:z.enum(['F-BASE','F-MOMO-DEMO','F-COMPLETE','F-EMPTY','F-MISSING','F-STALE','F-TRANSFER','F-PENDING'])}),z.strictObject({action:z.literal('fault'),mode:z.enum(['none','offline','timeout','conflict','tool','quota'])}),z.strictObject({action:z.literal('advance'),date:z.literal('2026-11-30')}),z.strictObject({action:z.literal('sourceScenario'),sourceId:schemas.Id,outcome:z.enum(['fail','revoke'])})]).parse(raw);if(input.action==='reset')this.reset(input.scenario);else if(input.action==='fault')this.store={...this.store,fault:input.mode};else{const next=applyCommand(this.store,{kind:input.action==='advance'?'advance':'source',data:input.action==='advance'?{date:input.date}:{id:input.sourceId,action:input.outcome},key:uid('CTRL'),version:this.store.version});this.stamp(this.store,next);this.store=next;persistBrowserVault(next);}return {workspaceVersion:this.store.version,synthetic:true};}

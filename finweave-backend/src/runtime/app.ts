@@ -1323,6 +1323,37 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       scenario: result.scenario,
     };
   });
+  app.post('/v2/demo/sandbox/reset', async (http) => {
+    if (config.profile !== 'user') fail('FORBIDDEN', 403);
+    if (http.headers.origin !== undefined && http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    if (!isSandboxEnabled(config)) fail('FORBIDDEN', 403);
+    const body = (http.body && typeof http.body === 'object' ? http.body : {}) as { scenario?: unknown };
+    const scenario = normalizeSandboxScenario(body.scenario);
+    const result = await unitOfWork(pool, async (tx) => {
+      const env = {
+        contractVersion: '2.0.0',
+        requestId: token(),
+        workspaceId: null,
+        operationId: 'demoSandboxReset',
+        input: {},
+        mutation: { idempotencyKey: token(), expectedWorkspaceVersion: null, expectedObjectVersions: {}, previewToken: null },
+      } as any;
+      const actor = await identity.actor(tx, env, http);
+      if (!actor.session.is_sandbox) fail('FORBIDDEN', 403);
+      await tx.query(`UPDATE fw_finance.workspaces SET blocked = true WHERE subject_id = $1 AND is_sandbox = true`, [actor.identity.id]);
+      const wsId = 'ws-sbx-' + randomUUID().replace(/-/g, '').slice(0, 16);
+      await seedSandboxWorkspace(tx, {
+        subjectId: actor.identity.id,
+        workspaceId: wsId,
+        identity: actor.identity,
+        now: actor.now,
+        recovery: actor.recovery,
+        scenario,
+      });
+      return { workspaceId: wsId, scenario, seeded: true, isSandbox: true };
+    });
+    return result;
+  });
   app.get('/v2/dev/latest-otp', async (_http, res) => {
     if (config.mode === 'production' || !config.local) return res.code(404).send({ available: false });
     try {

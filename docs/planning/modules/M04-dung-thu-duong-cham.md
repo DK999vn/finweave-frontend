@@ -17,8 +17,8 @@ Các thẻ in đậm thuộc module khác, làm đầy đủ theo thẻ đó (kh
 | FR-DEMO-02 | Must | 🟨 đã thêm cột `is_sandbox` (migration 022), seed riêng từng workspace `F-MOMO-DEMO` và test cô lập trên PostgreSQL thật | M04-T01 |
 | FR-DEMO-03 | Must | 🔍 | M04-T02 |
 | FR-DEMO-04 | Must | 🔍 | M04-T02 |
-| FR-DEMO-05 | Must | ⬜ chưa thấy banner "Đăng ký để lưu sổ thật" | M04-T03 |
-| FR-DEMO-06 | Must | 🟨 có menu reset demo với các kịch bản (`App.tsx`, "Chế độ khởi tạo") | M04-T03 |
+| FR-DEMO-05 | Must | 🟨 đã thêm `DemoBanner` ("Dữ liệu mẫu · Đăng ký để lưu sổ thật" + nút Đăng ký `data-testid="sandbox-register-btn"`) trên mọi màn trong app, thoát sạch về `/auth/register` không mang dữ liệu mẫu sang sổ thật | M04-T03 |
+| FR-DEMO-06 | Must | 🟨 đã thêm menu Demo (`F-MOMO-DEMO` Dữ liệu cuộc thi, `F-BASE` Sổ mới, `F-EMPTY` Trống) và endpoint `POST /v2/demo/sandbox/reset` ("Làm lại dữ liệu mẫu") trả số dư về đúng bản mẫu | M04-T03 |
 | FR-DEMO-07 | Must | ⬜ chưa có E2E ba khoảnh khắc | M04-T04…T07 |
 
 ---
@@ -49,14 +49,16 @@ Các thẻ in đậm thuộc module khác, làm đầy đủ theo thẻ đó (kh
 - Kết quả:
 
 ### M04-T03 · Banner Sandbox và menu Demo (FR-DEMO-05, 06)
-- Trạng thái: ⬜
+- Trạng thái: 🔵
 - Phụ thuộc: M04-T01
 - Đọc: fr/04 §FR-DEMO-05, 06
 - Xong khi:
-  - [ ] Mọi màn trong Sandbox có banner và nút Đăng ký (`data-testid`); dữ liệu Sandbox không chuyển sang tài khoản thật (test)
-  - [ ] "Làm lại dữ liệu mẫu" đưa số dư về đúng bản mẫu (test)
-  - [ ] Toàn bộ test xanh
+  - [x] Mọi màn trong Sandbox có banner và nút Đăng ký (`data-testid`); dữ liệu Sandbox không chuyển sang tài khoản thật (test)
+  - [x] "Làm lại dữ liệu mẫu" đưa số dư về đúng bản mẫu (test)
+  - [ ] Toàn bộ test xanh (đang gộp `integration/m00` để chạy lại toàn bộ backend)
 - Kết quả:
+  - Nhánh `feat/M04-T03-sandbox-banner-menu`: thêm `DemoBanner.tsx` gắn vào `App.tsx`, `endSession(..., '/auth/register')` xóa sạch cache/vault khi đăng ký thật (`Auth.tsx`), `POST /v2/demo/sandbox/reset` (`app.ts`) có kiểm phiên sandbox + CSRF, và mock `/__mock/v1/demo/sandbox/reset` (`handlers.ts`, `repository.ts`, `browser.ts`).
+  - Test M04-T03: backend `m04-sandbox-banner-reset.test.ts` `1/1` qua (PostgreSQL thật); web `m04-sandbox-banner-menu.unit.test.ts` `2/2` qua; Playwright `m04-sandbox.browser.test.ts` `3/3` qua.
 
 ### M04-T04 · Khoảnh khắc 1: nói một câu ghi chép → "Tiêu được hôm nay" giảm (FR-DEMO-07 bước 1)
 - Trạng thái: ⬜

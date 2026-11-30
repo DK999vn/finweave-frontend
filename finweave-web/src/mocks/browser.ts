@@ -1,7 +1,7 @@
 import {setupWorker} from 'msw/browser';
 import {MockRepository} from './repository';
 import {createHandlers} from './handlers';
-function restore(){try{const user=JSON.parse(sessionStorage.getItem('fw:synthetic-session')||'null');if(user?.synthetic===true&&user?.sessionId&&user.expiresAt>Date.now())return {sessionId:user.sessionId,subjectId:'OWNER-DEMO',deviceId:'DEVICE-DEMO',workspaceIds:['W-DEMO'],role:'owner' as const,expiresAt:new Date(user.expiresAt).toISOString(),synthetic:true};}catch{}return undefined;}
+function restore(){try{const user=JSON.parse(sessionStorage.getItem('fw:synthetic-session')||'null');if(user?.synthetic===true&&user?.sessionId&&user.expiresAt>Date.now())return {sessionId:user.sessionId,subjectId:user.isSandbox?'SANDBOX-GUEST':'OWNER-DEMO',deviceId:'DEVICE-DEMO',workspaceIds:['W-DEMO'],role:'owner' as const,expiresAt:new Date(user.expiresAt).toISOString(),synthetic:true};}catch{}return undefined;}
 export const repository=new MockRepository(restore());
 export const handlers=createHandlers(repository);
 export const worker=setupWorker(...handlers);

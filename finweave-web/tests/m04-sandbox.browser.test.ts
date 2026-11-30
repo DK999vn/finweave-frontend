@@ -29,3 +29,54 @@ test('FR-DEMO-01: clicking sandbox button on login opens Assistant with 3 non-au
 
   expect(pageErrors).toEqual([]);
 });
+
+test('FR-DEMO-05: sandbox banner and register button appear on all main routes and registering exits to /auth/register', async ({ page }) => {
+  test.setTimeout(60000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+
+  await page.goto('/auth/login');
+  await page.getByTestId('enter-sandbox-btn').click();
+  await expect(page).toHaveURL(/\/ai/);
+
+  for (const route of ['/ai', '/home', '/transactions', '/plan', '/data', '/privacy-center']) {
+    await page.goto(route);
+    const banner = page.getByTestId('sandbox-banner');
+    await expect(banner).toBeVisible();
+    await expect(banner).toContainText('Dữ liệu mẫu · Đăng ký để lưu sổ thật');
+    await expect(page.getByTestId('sandbox-register-btn')).toBeVisible();
+  }
+
+  await page.getByTestId('sandbox-register-btn').click();
+  await expect(page).toHaveURL(/\/auth\/register/);
+  await expect(page.getByTestId('sandbox-banner')).toHaveCount(0);
+
+  expect(pageErrors).toEqual([]);
+});
+
+test('FR-DEMO-06: demo menu switches datasets and reset restores clean sample balance', async ({ page }) => {
+  test.setTimeout(60000);
+  const pageErrors: string[] = [];
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+
+  await page.goto('/auth/login');
+  await page.getByTestId('enter-sandbox-btn').click();
+  await expect(page).toHaveURL(/\/ai/);
+
+  await page.getByRole('navigation', { name: 'Điều hướng chính' }).getByRole('link', { name: /Home/ }).click();
+  await expect(page).toHaveURL(/\/home/);
+  const heroMoney = page.locator('.hero-money');
+  await expect(heroMoney).toBeVisible();
+  const cashBefore = await heroMoney.textContent();
+
+  await page.getByTestId('demo-scenario-select').selectOption('F-EMPTY');
+  await page.getByTestId('demo-reset-btn').click();
+  await expect(page.getByText('Bắt đầu từ số dư hiện có')).toBeVisible();
+
+  await page.getByTestId('demo-scenario-select').selectOption('F-MOMO-DEMO');
+  await page.getByTestId('demo-reset-btn').click();
+  await expect(page.getByText('Bắt đầu từ số dư hiện có')).toHaveCount(0);
+  await expect(heroMoney).toHaveText(cashBefore!);
+
+  expect(pageErrors).toEqual([]);
+});
