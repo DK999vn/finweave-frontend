@@ -7,6 +7,7 @@
 *
 !finweave-backend/
 !finweave-web/
+!packages/domain/
 !docs/contracts/v2-t1-r5/openapi.json
 !docs/data/target-t1-async/target-model.json
 !docs/agent/native-bridge-003.json
