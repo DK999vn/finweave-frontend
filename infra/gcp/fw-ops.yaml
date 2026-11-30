@@ -11,6 +11,7 @@ metadata:
     cloud.googleapis.com/location: asia-southeast1
   annotations:
     run.googleapis.com/ingress: all
+    run.googleapis.com/custom-audiences: '["fw-ops"]'
 spec:
   template:
     metadata:

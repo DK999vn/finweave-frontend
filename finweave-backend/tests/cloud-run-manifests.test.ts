@@ -189,6 +189,10 @@ test('P1-08: fw-user.yaml va fw-ops.yaml khop quy dinh Cloud Run va config.ts al
     assert.equal(doc.metadata.labels.env, 'prod');
     assert.equal(doc.metadata.labels.component, spec.name);
     assert.equal(doc.metadata.annotations['run.googleapis.com/ingress'], 'all');
+    assert.deepEqual(
+      JSON.parse(String(doc.metadata.annotations['run.googleapis.com/custom-audiences'] ?? 'null')),
+      [spec.name],
+    );
 
     const tpl = doc.spec.template;
     assert.equal(tpl.metadata.annotations['autoscaling.knative.dev/minScale'], '0');
