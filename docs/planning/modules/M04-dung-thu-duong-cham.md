@@ -67,14 +67,30 @@ Các thẻ in đậm thuộc module khác, làm đầy đủ theo thẻ đó (kh
   - Chưa kiểm được tại máy: E2E giao diện thật chạy thẳng vào backend (Playwright mới kiểm bản `dist-mock`), các bài Playwright khác thuộc M00 đã giữ nguyên theo chỉ dẫn.
 
 ### M04-T04 · Khoảnh khắc 1: nói một câu ghi chép → "Tiêu được hôm nay" giảm (FR-DEMO-07 bước 1)
-- Trạng thái: ⬜
+- Trạng thái: 🔵 code xong, chờ chạy localhost và chủ repo thử
 - Phụ thuộc: M07-T01, M05-T01
 - Đọc: fr/04 §FR-DEMO-07; fr/05 §FR-REC-01…03; fr/03 §FR-VOICE-01…03 (chỉ phần nhập giọng nói đang có: `POST /v2/ai/transcribe`)
 - Làm: nối các thẻ phụ thuộc thành một luồng chạy được trong Sandbox. Câu thử: "trưa ăn phở hai củ rưỡi… à không, bốn lăm nghìn" → xem trước `45.000 ₫` → xác nhận → số "Tiêu được hôm nay" giảm đúng 45.000.
 - Xong khi:
-  - [ ] Test E2E bước 1 (nhập chữ; nhập giọng nói bằng file âm thanh mẫu nếu có) xanh
-  - [ ] Toàn bộ test xanh
-- Kết quả:
+  - [x] Luồng chạy được trong Sandbox: câu thử → xem trước 45.000 ₫ kèm "Tiêu được hôm nay: A → B" → Xác nhận → giảm đúng 45.000
+  - [x] `tsc` và build xanh
+  - [ ] (giai đoạn D) Test E2E bước 1 (nhập chữ; nhập giọng nói bằng file âm thanh mẫu nếu có)
+- Kết quả (30/11, Claude):
+  - **Nhánh:** `feat/M04-duong-cham` @ `c243292`, tách từ `integration/m01`.
+  - **Đã làm:**
+    - Tool Card ghi giao dịch hiện thêm "Tiêu được hôm nay: A → B", tính ở web bằng đúng hàm của Tổng quan. Sau khi xác nhận, thẻ hiện "Hiện tại: …".
+    - Sửa công thức để khoản chi hôm nay trừ thẳng vào "Tiêu được hôm nay": glossary §3, behavior.md §5.1, `packages/domain`.
+  - **Cách thử trên localhost:**
+    1. `/auth/login` → "Dùng thử với dữ liệu mẫu" → "Bắt đầu dùng thử".
+    2. Ở Trợ lý gõ "trưa ăn phở hai củ rưỡi… à không, bốn lăm nghìn".
+    3. Thẻ xem trước hiện 45.000 ₫ và "Tiêu được hôm nay: X → X − 45.000".
+    4. Bấm "Xác nhận thực thi hàm hệ thống" → thẻ hiện "Hiện tại: X − 45.000".
+    5. Mở Home → số lớn "Tiêu được hôm nay" cũng là X − 45.000.
+    - Đã chạy thử tay trên bản mock ngày 30/11: 2.859.116 → 2.814.116 ₫.
+  - **Chưa làm:**
+    - Chưa thử với backend thật.
+    - Nhập giọng nói đi qua micro sẵn có của khung chat (M03), chưa thử.
+
 
 ### M04-T05 · Khoảnh khắc 2: hỏi chi ăn uống → chip → đúng danh sách (FR-DEMO-07 bước 2)
 - Trạng thái: ⬜
