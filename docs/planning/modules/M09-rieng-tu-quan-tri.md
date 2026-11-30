@@ -8,8 +8,8 @@
 
 | FR | Ưu tiên | Hiện trạng (30/11) | Thẻ |
 |---|---|---|---|
-| FR-PRIV-01 | Must | 🟨 có trang Trung tâm quyền riêng tư (`/privacy-center`; SRS yêu cầu `/me/privacy`) | M09-T01 |
-| FR-PRIV-02 | Must | 🟨 có đồng ý theo mục đích, phiên bản NĐ 356 (P0-13) | M09-T01 |
+| FR-PRIV-01 | Must | 🟨 Thêm route `/me/privacy`, chuyển hướng `/privacy-center` & `/ai/settings` trong `App.tsx`, neo đủ 9 mục trên `PrivacySections.tsx` (code xong, chưa thử) | M09-T01 |
+| FR-PRIV-02 | Must | 🟨 Ô đồng ý tách rời từng mục đích theo NĐ 356/2025 (`ND356_PURPOSE_SPECS` mặc định chưa tích, lợi ích + rủi ro, lưu phiên bản chính sách) (code xong, chưa thử) | M09-T01 |
 | FR-PRIV-03 | Should | 🔍 | M09-T03 |
 | FR-PRIV-04 | — | 🟨 trùng FR-AI-GOV-03 (SRS giữ mã để truy vết) | M03-T04 |
 | FR-PRIV-05 | Must | 🟨 có `GET /v2/privacy/export` | M09-T02 |
@@ -29,13 +29,13 @@
 ---
 
 ### M09-T01 · Trang Quyền riêng tư và AI, đồng ý theo mục đích (FR-PRIV-01, 02)
-- Trạng thái: ⬜
+- Trạng thái: 🔵
 - Phụ thuộc: M03-T04
 - Đọc: fr/09 §FR-PRIV-01, 02; constraints.md CON-L02, CON-L06 (màn đồng ý mặc định chưa tích); kế hoạch cũ P6-14
 - Xong khi:
   - [ ] Tiêu chí chấp nhận FR-PRIV-01, 02 có test
   - [ ] Toàn bộ test xanh
-- Kết quả:
+- Kết quả: Chờ duyệt (`feat/M09-privacy-admin`, `feat(M09-T01)`). Đã thêm route `/me/privacy`, chuyển hướng từ `/privacy-center` và `/ai/settings` vào `App.tsx` / `workspace-routes.ts`, tạo `PrivacySections.tsx` (điều hướng đủ 9 mục, 6 ô tích đồng ý tách rời theo NĐ 356/2025 mặc định tắt kèm lợi ích/rủi ro, khu vực cài đặt Trợ lý & khôi phục mặc định) và gắn vào `PrivacyCenter.tsx`. Cách thử trên localhost: truy cập `/privacy-center` hoặc `/ai/settings` → tự chuyển sang `/me/privacy`, kiểm 6 ô đồng ý độc lập mặc định chưa tích và mục Cài đặt Trợ lý. Chưa làm: E2E kiểm chứng rút đồng ý chặn lượt AI kế tiếp ở giai đoạn D.
 
 ### M09-T02 · Xuất dữ liệu, xóa dữ liệu và tài khoản (FR-PRIV-05, 06)
 - Trạng thái: ⬜

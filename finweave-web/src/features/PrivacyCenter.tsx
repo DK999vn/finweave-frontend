@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { MoneyValue, PrivateText, useApp } from '../app/context';
 import { Badge, Button } from '../components/ui';
+import { PrivacySections } from '../components/PrivacySections';
 import { loadLocalAgentWallet, saveLocalAgentWallet } from '../domain/agent-wallet';
 import {
   CONSENT_PURPOSE_OPTIONS,
@@ -479,6 +480,7 @@ export function PrivacyCenter() {
           </Badge>
         </div>
       </div>
+      <PrivacySections activeSection={typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('section') : null} />
 
       <div className="privacy-pillars-grid">
         {/* PILLAR 1: Security & Privacy (Decree 13) */}

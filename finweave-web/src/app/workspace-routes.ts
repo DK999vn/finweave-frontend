@@ -20,7 +20,7 @@ export const PrivacyCenter = lazy(privacyCenter);
 
 const bySection = new Map<string, () => Promise<unknown>>([
   ['', home], ['dashboard', home], ['home', home], ['transactions', transactions], ['plan', plan],
-  ['data', data], ['ai', assistant], ...(design ? [['design', design] as const] : []), ['privacy-center', privacyCenter],
+  ['data', data], ['ai', assistant], ...(design ? [['design', design] as const] : []), ['privacy-center', privacyCenter], ['me', privacyCenter],
 ]);
 
 export function preloadWorkspaceRoute(pathname: string) {
