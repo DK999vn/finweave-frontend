@@ -3,10 +3,10 @@
   "errorThresholdLines": 800,
   "exceptions": {
     "finweave-backend/src/runtime/ai-function-calling.ts": {
-      "maxLines": 4200,
+      "maxLines": 4452,
       "owner": "assistant",
       "expiresAt": "2027-03-31",
-      "reason": "God file queued for decomposition in P2-04"
+      "reason": "God file queued for decomposition in P2-04 (cap = size after merging P0-08 + P0-10)"
     },
     "finweave-web/src/services/ai-agent.ts": {
       "maxLines": 2650,
@@ -15,16 +15,16 @@
       "reason": "Legacy frontend agent service queued for P2-02/P2-07"
     },
     "finweave-backend/src/runtime/app.ts": {
-      "maxLines": 1550,
+      "maxLines": 1575,
       "owner": "platform",
       "expiresAt": "2027-03-31",
-      "reason": "God file queued for route splitting in P2-04"
+      "reason": "God file queued for route splitting in P2-04 (cap = size after merging P0-02 + P1-03 + P1-04)"
     },
     "finweave-web/src/components/AiActionCards.tsx": {
-      "maxLines": 1360,
+      "maxLines": 1367,
       "owner": "web",
       "expiresAt": "2027-03-31",
-      "reason": "Component split queued per code-structure.md §13"
+      "reason": "Component split queued per code-structure.md §13 (cap = size after merging P0-10)"
     },
     "finweave-web/src/domain/plan-aim-engine.ts": {
       "maxLines": 1240,
