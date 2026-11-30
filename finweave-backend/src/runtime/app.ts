@@ -85,6 +85,7 @@ userOperations.push(...assistantOperations);
 userOperations.push(...screenshotOperations);
 import { ownedWorkspaceIds } from './workspace.ts';
 import { tryHandleChatAnalytics } from './ai-analytics.ts';
+import { tryHandleWebSafetyFastpath } from './ai-web-safety.ts';
 import { facts as loadWorkspaceFacts } from './business.ts';
 import {
   executeConfirmedToolCall,
@@ -462,6 +463,8 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
       await tx.context(actor.identity.id, w.id);
       if (!(await hasConsentPurpose(tx, w.id, 'transaction_analysis'))) fail('ACTION_NOT_ALLOWED', 403);
+      const safety = tryHandleWebSafetyFastpath({ workspaceId: w.id, question, clockIso: new Date(actor.now).toISOString(), sensitiveNames: [actor.identity.name, actor.identity.email] });
+      if (safety) return safety;
       const factRow = await loadWorkspaceFacts(tx, w);
       const natural = await tryHandleNaturalRecording({ tx, workspaceId: w.id, workspaceVersion: w.version, clockIso: new Date(actor.now).toISOString(), question, factsPayload: factRow.payload, isReadOnly: await isReadOnlyAiPermission(tx, w.id) });
       if (natural) return natural;
