@@ -24,6 +24,7 @@ export const RUNTIME_MIGRATION_FILES = [
   '018_security_hardening.sql',
   '019_consent_version_nd356.sql',
   '020_feature_flags.sql',
+  '021_password_pepper_version.sql',
 ] as const;
 
 export async function migrateRuntime(pool: Pool, options?: UnitOfWorkOptions) {

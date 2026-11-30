@@ -2,6 +2,7 @@ import { randomBytes, createHmac, createHash, createCipheriv, createDecipheriv, 
 import { hash, verify } from '@node-rs/argon2';
 import canonicalize from 'canonicalize';
 import { fail } from './errors.ts';
+import { checkContextualAndBlocklist, normalizePasswordInput } from './password-policy.ts';
 export const token = () => randomBytes(32).toString('base64url');
 export const jcs = (value: unknown): string => { const s = canonicalize(value); if (!s) throw Error('CANONICALIZATION_FAILED'); return s; };
 export const sha = (value: string|Buffer) => createHash('sha256').update(value).digest('hex');
@@ -23,13 +24,73 @@ async function bounded<T>(work: ()=>Promise<T>): Promise<T> {
   else active++;
   try { return await work(); } finally { const next=queue.shift(); if(next) next(); else active--; }
 }
+export const CURRENT_PASSWORD_PEPPER_VERSION = 1;
+
+export function derivePasswordPepper(masterPepper: Buffer, version: number): Buffer {
+  if (!Number.isInteger(version) || version < 1) {
+    throw Error('INVALID_PASSWORD_PEPPER_VERSION');
+  }
+  return createHmac('sha256', masterPepper).update(`fw-password-pepper:v${version}`).digest();
+}
+
+export function parseStoredPasswordHash(stored: string): { version: number; phc: string } {
+  const match = /^pv(\d+):(\$argon2.+)$/.exec(stored);
+  if (match) {
+    return { version: Number(match[1]), phc: match[2]! };
+  }
+  return { version: 0, phc: stored };
+}
+
+export function needsPasswordRehash(stored: string, targetVersion = CURRENT_PASSWORD_PEPPER_VERSION): boolean {
+  return parseStoredPasswordHash(stored).version !== targetVersion;
+}
+
 export function password(value: string): string {
-  const normalized=value.normalize('NFC');
-  if ([...normalized].length<15 || [...normalized].length>128 || Buffer.byteLength(normalized)>1024 || ['passwordpassword','123456789012345'].includes(normalized.toLowerCase())) fail('PASSWORD_POLICY');
+  const normalized = normalizePasswordInput(value);
+  const check = checkContextualAndBlocklist(normalized);
+  if (!check.ok) fail('PASSWORD_POLICY');
   return normalized;
 }
-export const hashPassword = (value: string) => bounded(()=>hash(password(value), { algorithm: 2, memoryCost:65536, timeCost:3, parallelism:4, outputLen:32, salt: randomBytes(16) }));
-export const checkPassword = (phc: string, value: string) => bounded(()=>verify(phc,password(value)));
+
+export interface PasswordHashOptions {
+  pepper?: Buffer;
+  version?: number;
+  previousPeppers?: Record<number, Buffer>;
+}
+
+export const hashPassword = (value: string, opts?: PasswordHashOptions) =>
+  bounded(async () => {
+    const normalized = password(value);
+    const version = opts?.version ?? CURRENT_PASSWORD_PEPPER_VERSION;
+    const secret = opts?.pepper ? derivePasswordPepper(opts.pepper, version) : undefined;
+    const phc = await hash(normalized, {
+      algorithm: 2,
+      memoryCost: 65536,
+      timeCost: 3,
+      parallelism: 4,
+      outputLen: 32,
+      salt: randomBytes(16),
+      ...(secret ? { secret } : {}),
+    });
+    return secret ? `pv${version}:${phc}` : phc;
+  });
+
+export const checkPassword = (stored: string, value: string, opts?: PasswordHashOptions) =>
+  bounded(async () => {
+    const normalized = normalizePasswordInput(value);
+    const { version, phc } = parseStoredPasswordHash(stored);
+    if (version === 0) {
+      return verify(phc, normalized);
+    }
+    const previous = opts?.previousPeppers?.[version];
+    const secret = previous
+      ? derivePasswordPepper(previous, version)
+      : opts?.pepper
+        ? derivePasswordPepper(opts.pepper, version)
+        : undefined;
+    if (!secret) return false;
+    return verify(phc, normalized, { secret });
+  });
 export function publicKey(wire: string) {
   try {
     if (!/^[A-Za-z0-9_-]+$/.test(wire)) throw Error();
