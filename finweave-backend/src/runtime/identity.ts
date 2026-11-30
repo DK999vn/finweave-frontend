@@ -4,7 +4,21 @@ import type { Tx } from './uow.ts';
 import type { Config } from './config.ts';
 import type { Envelope } from './contracts.ts';
 import { revision } from './contracts.ts';
-import { token, digest, sha, jcs, publicKey, signature, password, hashPassword, checkPassword, equal } from './crypto.ts';
+import {
+  token,
+  digest,
+  sha,
+  jcs,
+  publicKey,
+  signature,
+  password,
+  hashPassword,
+  checkPassword,
+  equal,
+  CURRENT_PASSWORD_PEPPER_VERSION,
+  needsPasswordRehash,
+} from './crypto.ts';
+import { checkPwnedPassword, validateNewPassword, type PasswordLogger } from './password-policy.ts';
 import { ApiError, fail } from './errors.ts';
 import { authReplay } from './replay.ts';
 import type { Delivery } from './replay.ts';
@@ -15,9 +29,13 @@ import { ownedWorkspaceIds,blockOwnedWorkspaces } from './workspace.ts';
 // xác thực lại không chặn người dùng đăng nhập); thời gian chờ gửi lại của nó tính theo từng phiên.
 export const EMAIL_OTP_TTL_MS = 600_000, OTP_MAX_ATTEMPTS = 5, OTP_RESEND_AFTER_MS = 60_000, OTP_SEND_LIMIT = 3, OTP_SEND_WINDOW_S = 600;
 export interface Actor { identity:any; session:any; now:number; recovery:number; bearer:string|null; }
+export interface IdentityOptions {
+  checkPwned?: typeof checkPwnedPassword;
+  logger?: PasswordLogger;
+}
 export class Identity {
-  config:Config; private dummy:string;
-  constructor(config: Config, dummy: string) {this.config=config;this.dummy=dummy;}
+  config:Config; private dummy:string; private checkPwned?: typeof checkPwnedPassword; private logger?: PasswordLogger;
+  constructor(config: Config, dummy: string, opts: IdentityOptions = {}) {this.config=config;this.dummy=dummy;this.checkPwned=opts.checkPwned;this.logger=opts.logger;}
   d(purpose:string,value:string) { return digest(this.config.pepper,purpose,value); }
   async control(tx:Tx) { const c=await tx.one('SELECT * FROM fw_control.read_state()'); if(c!.locked) fail('RECOVERY_FENCE',503); return c!.epoch as number; }
   async rate(tx: Tx, key:string, limit=5, seconds=900) {
@@ -102,14 +120,20 @@ export class Identity {
       if(req.operationId==='registerIdentity') {
         if(password(i.password)!==password(i.passwordConfirmation)) fail('PASSWORD_MISMATCH');
         if(!i.syntheticAcknowledgement) fail('BAD_REQUEST');
-        const phc=await hashPassword(i.password);
+        const normalized=await validateNewPassword(i.password,{email,runPwnedCheck:Boolean(this.checkPwned)||(!this.config.local&&this.config.mode==='production'),pwnedChecker:this.checkPwned,logger:this.logger});
+        const phc=await hashPassword(normalized,{pepper:this.config.pepper,version:CURRENT_PASSWORD_PEPPER_VERSION});
         if(identity) {
-          if(identity.state!=='pending'||!await checkPassword(identity.password,i.password))return new ApiError('INVALID_CREDENTIALS',401);
+          if(identity.state!=='pending'||!await checkPassword(identity.password,normalized,{pepper:this.config.pepper}))return new ApiError('INVALID_CREDENTIALS',401);
         }
-        else { identity={id:token(),email,name:i.name,password:phc,epoch:0,state:'pending'}; await tx.query("INSERT INTO fw_auth.identities(id,email,name,password,state) VALUES($1,$2,$3,$4,'pending')",[identity.id,email,i.name,phc]); }
+        else { identity={id:token(),email,name:i.name,password:phc,epoch:0,state:'pending'}; await tx.query("INSERT INTO fw_auth.identities(id,email,name,password,password_pepper_version,state) VALUES($1,$2,$3,$4,$5,'pending')",[identity.id,email,i.name,phc,CURRENT_PASSWORD_PEPPER_VERSION]); }
       } else {
-        const matches=await checkPassword(identity?.password??this.dummy,i.password);
+        const matches=await checkPassword(identity?.password??this.dummy,i.password,{pepper:this.config.pepper});
         if(!matches||!['active','pending'].includes(identity?.state))return new ApiError('INVALID_CREDENTIALS',401);
+        if(identity.state==='active'&&this.config.pepper&&needsPasswordRehash(identity.password,CURRENT_PASSWORD_PEPPER_VERSION)) {
+          const upgradedPhc=await hashPassword(i.password,{pepper:this.config.pepper,version:CURRENT_PASSWORD_PEPPER_VERSION});
+          await tx.query('UPDATE fw_auth.identities SET password=$1,password_pepper_version=$2 WHERE id=$3',[upgradedPhc,CURRENT_PASSWORD_PEPPER_VERSION,identity.id]);
+          identity.password=upgradedPhc;
+        }
       }
       return this.challenge(tx,identity,(identity.state==='pending'?'register':'login')+(android?'_native':'_web'),i.installationPublicKey);
     });
@@ -173,9 +197,10 @@ export class Identity {
     if(r!.epoch!==i!.epoch||new Date(r!.expires_at).getTime()<=await tx.now()||i!.state==='erased')fail('RESET_INVALID',401);
     return authReplay(tx,this.config,scope,req,async()=>{
     if(password(req.input.password)!==password(req.input.passwordConfirmation))fail('PASSWORD_MISMATCH');
-    const phc=await hashPassword(req.input.password), epoch=i!.epoch+1, prod=this.config.mode==='production', nextState=prod?'active':'blocked';
+    const normalizedReset=await validateNewPassword(req.input.password,{email:i?.email,runPwnedCheck:Boolean(this.checkPwned)||(!this.config.local&&this.config.mode==='production'),pwnedChecker:this.checkPwned,logger:this.logger});
+    const phc=await hashPassword(normalizedReset,{pepper:this.config.pepper,version:CURRENT_PASSWORD_PEPPER_VERSION}), epoch=i!.epoch+1, prod=this.config.mode==='production', nextState=prod?'active':'blocked';
     await tx.context(i!.id,null);
-    await tx.query('UPDATE fw_auth.identities SET password=$1,epoch=$2,state=$3 WHERE id=$4',[phc,epoch,nextState,i!.id]);
+    await tx.query('UPDATE fw_auth.identities SET password=$1,epoch=$2,state=$3,password_pepper_version=$5 WHERE id=$4',[phc,epoch,nextState,i!.id,CURRENT_PASSWORD_PEPPER_VERSION]);
     await tx.query('UPDATE fw_auth.sessions SET revoked=true WHERE subject_id=$1',[i!.id]);
     await tx.query('UPDATE fw_auth.devices SET revoked=true,epoch=epoch+1 WHERE subject_id=$1',[i!.id]);
     await tx.query('UPDATE fw_auth.challenges SET consumed=true WHERE subject_id=$1',[i!.id]);
@@ -190,7 +215,7 @@ export class Identity {
   async reauth(tx:Tx,req:Envelope,a:Actor):Promise<Delivery|ApiError> {
     if(req.operationId==='requestOwnerReauthentication') {
       const limited=await this.rate(tx,'reauth:'+a.identity.id); if(limited)return limited;
-      if(!await checkPassword(a.identity.password,req.input.password))return new ApiError('INVALID_CREDENTIALS',401);
+      if(!await checkPassword(a.identity.password,req.input.password,{pepper:this.config.pepper}))return new ApiError('INVALID_CREDENTIALS',401);
       return authReplay(tx,this.config,'reauth:'+a.session.id+':'+a.identity.epoch,req,()=>this.challenge(tx,a.identity,'reauth',null,a.session));
     }
     const c=await tx.one('SELECT * FROM fw_auth.challenges WHERE id=$1 FOR UPDATE',[req.input.challengeId]);
