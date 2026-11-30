@@ -1,0 +1,17 @@
+# P1-16: Grafana Cloud data source doc Cloud Monitoring (deploy-infrastructure.md §11).
+apiVersion: 1
+
+datasources:
+  - name: FinWeave Cloud Monitoring
+    uid: gcp-cloud-monitoring
+    type: stackdriver
+    access: proxy
+    isDefault: true
+    editable: false
+    jsonData:
+      authenticationType: jwt
+      defaultProject: finweave-run
+      clientEmail: grafana-reader@finweave-run.iam.gserviceaccount.com
+      tokenUri: https://oauth2.googleapis.com/token
+    secureJsonData:
+      privateKey: ${GCP_GRAFANA_READER_PRIVATE_KEY}

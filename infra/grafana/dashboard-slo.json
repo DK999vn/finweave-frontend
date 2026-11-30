@@ -1,0 +1,256 @@
+{
+  "uid": "finweave-slo-overview",
+  "title": "FinWeave Production SLO & Quota Overview",
+  "tags": ["finweave", "slo", "cloud-run", "neon"],
+  "timezone": "Asia/Ho_Chi_Minh",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "1m",
+  "time": { "from": "now-24h", "to": "now" },
+  "annotations": {
+    "list": [
+      {
+        "name": "Deploys",
+        "datasource": { "type": "grafana", "uid": "-- Grafana --" },
+        "enable": true,
+        "hide": false,
+        "iconColor": "#3274D9",
+        "tags": ["deploy"],
+        "type": "tags"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Availability SLO (30d >= 99.5%)",
+      "datasource": { "type": "stackdriver", "uid": "gcp-cloud-monitoring" },
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "metrics",
+          "metricQuery": {
+            "metricType": "run.googleapis.com/request_count",
+            "perSeriesAligner": "ALIGN_RATE",
+            "filter": "resource.type = \"cloud_run_revision\" AND metric.label.response_code_class != \"5xx\""
+          }
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percent", "min": 95, "max": 100 } }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Error Budget Remaining (0.5% / 30d) & Burn Rate (1h 14x / 6h 6x)",
+      "datasource": { "type": "stackdriver", "uid": "gcp-cloud-monitoring" },
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "metrics",
+          "metricQuery": {
+            "metricType": "run.googleapis.com/request_count",
+            "perSeriesAligner": "ALIGN_RATE",
+            "filter": "resource.type = \"cloud_run_revision\" AND metric.label.response_code_class = \"5xx\""
+          }
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percent" } }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Ledger & AI Invariants (0 unbalanced / 0 VND diff)",
+      "datasource": { "type": "stackdriver", "uid": "gcp-cloud-monitoring" },
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "metrics",
+          "metricQuery": {
+            "metricType": "logging.googleapis.com/user/fw_invariant_violations",
+            "perSeriesAligner": "ALIGN_SUM"
+          }
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short" } }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Backup Heartbeat Age (Alert > 26h)",
+      "datasource": { "type": "stackdriver", "uid": "gcp-cloud-monitoring" },
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "metrics",
+          "metricQuery": {
+            "metricType": "run.googleapis.com/job/completed_execution_count",
+            "perSeriesAligner": "ALIGN_SUM",
+            "filter": "resource.type = \"cloud_run_job\" AND resource.label.job_name = \"fw-backup\""
+          }
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "h" } }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Latency SLIs: Read p95 <= 500ms, Write p95 <= 800ms, Assistant SSE <= 2s, OCR <= 10s, Cold Start <= 5s",
+      "datasource": { "type": "stackdriver", "uid": "gcp-cloud-monitoring" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "metrics",
+          "metricQuery": {
+            "metricType": "run.googleapis.com/request_latencies",
+            "perSeriesAligner": "ALIGN_PERCENTILE_95",
+            "filter": "resource.type = \"cloud_run_revision\" AND (resource.label.service_name = \"fw-user\" OR resource.label.service_name = \"fw-ops\")"
+          }
+        },
+        {
+          "refId": "B",
+          "queryType": "metrics",
+          "metricQuery": {
+            "metricType": "logging.googleapis.com/user/fw_op_latency_ms",
+            "perSeriesAligner": "ALIGN_PERCENTILE_95"
+          }
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ms" } }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Cloud Run Resources: Instances, Billable vCPU-s / GiB-s & Egress (> 5 GB Review)",
+      "datasource": { "type": "stackdriver", "uid": "gcp-cloud-monitoring" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "metrics",
+          "metricQuery": {
+            "metricType": "run.googleapis.com/container/instance_count",
+            "perSeriesAligner": "ALIGN_MAX"
+          }
+        },
+        {
+          "refId": "B",
+          "queryType": "metrics",
+          "metricQuery": {
+            "metricType": "run.googleapis.com/container/billable_instance_time",
+            "perSeriesAligner": "ALIGN_RATE"
+          }
+        },
+        {
+          "refId": "C",
+          "queryType": "metrics",
+          "metricQuery": {
+            "metricType": "run.googleapis.com/container/network/sent_bytes_count",
+            "perSeriesAligner": "ALIGN_SUM"
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "gauge",
+      "title": "Neon Free-Tier CU-hours (100 CU-h/mo: Warn 70%, Crit 90%)",
+      "datasource": { "type": "stackdriver", "uid": "gcp-cloud-monitoring" },
+      "gridPos": { "h": 6, "w": 8, "x": 0, "y": 12 },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "metrics",
+          "metricQuery": {
+            "metricType": "logging.googleapis.com/user/fw_neon_cu_hours_pct",
+            "perSeriesAligner": "ALIGN_MAX"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 70 },
+              { "color": "red", "value": 90 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 8,
+      "type": "gauge",
+      "title": "Neon Free-Tier Egress (5 GB/mo: Warn 70%, Crit 90%)",
+      "datasource": { "type": "stackdriver", "uid": "gcp-cloud-monitoring" },
+      "gridPos": { "h": 6, "w": 8, "x": 8, "y": 12 },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "metrics",
+          "metricQuery": {
+            "metricType": "logging.googleapis.com/user/fw_neon_egress_pct",
+            "perSeriesAligner": "ALIGN_MAX"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 70 },
+              { "color": "red", "value": 90 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 9,
+      "type": "gauge",
+      "title": "Neon Storage Used (1 GB Cap: Warn 70%)",
+      "datasource": { "type": "stackdriver", "uid": "gcp-cloud-monitoring" },
+      "gridPos": { "h": 6, "w": 8, "x": 16, "y": 12 },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "metrics",
+          "metricQuery": {
+            "metricType": "logging.googleapis.com/user/fw_neon_storage_pct",
+            "perSeriesAligner": "ALIGN_MAX"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 70 },
+              { "color": "red", "value": 90 }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
