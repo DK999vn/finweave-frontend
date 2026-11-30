@@ -43,15 +43,22 @@ test('P0-08 static check: tool schemas and handlers contain zero default amounts
     for (const [propName, schema] of Object.entries(props)) {
       assert.equal('default' in schema, false, `${decl.name}.${propName} must not declare a default value`);
     }
+    const req = (decl.parameters as { required?: readonly string[] })?.required ?? [];
+    assert.equal(req.includes('category'), false, `${decl.name} must not require category (otherwise Gemini hallucinates it)`);
+    assert.equal(req.includes('date'), false, `${decl.name} must not require date (otherwise Gemini hallucinates it)`);
   }
 
   const addTxDecl = GEMINI_FUNCTION_DECLARATIONS.find((d) => d.name === 'add_transaction');
   assert(addTxDecl);
-  assert.deepEqual([...addTxDecl.parameters.required], ['kind', 'amountVnd', 'category', 'date', 'description']);
+  assert.deepEqual([...addTxDecl.parameters.required], ['kind', 'amountVnd', 'description']);
 
   const createBudgetDecl = GEMINI_FUNCTION_DECLARATIONS.find((d) => d.name === 'create_budget');
   assert(createBudgetDecl);
-  assert.deepEqual([...createBudgetDecl.parameters.required], ['month', 'category', 'amountVnd']);
+  assert.deepEqual([...createBudgetDecl.parameters.required], ['month', 'amountVnd']);
+
+  const billDecl = REACT_TOOL_DECLARATIONS.find((d) => d.name === 'prepare_bill_or_checkout');
+  assert(billDecl);
+  assert.deepEqual([...billDecl.parameters.required], ['merchantCanonical', 'amountVnd']);
 
   const sourcePath = fileURLToPath(new URL('../src/runtime/ai-function-calling.ts', import.meta.url));
   const source = await readFile(sourcePath, 'utf8');
