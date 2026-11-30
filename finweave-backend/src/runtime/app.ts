@@ -85,6 +85,7 @@ userOperations.push(...assistantOperations);
 userOperations.push(...screenshotOperations);
 import { ownedWorkspaceIds } from './workspace.ts';
 import { registerPersonalDataPortRoutes } from './personal-data-port.ts';
+import { registerAdminAccessAndSloRoutes } from './admin-access-slo.ts';
 import { facts as loadWorkspaceFacts } from './business.ts';
 import {
   executeConfirmedToolCall,
@@ -1515,5 +1516,6 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     });
   }
   registerPersonalDataPortRoutes(app, { config, pool, identity, authorizeWorkspace, loadWorkspaceFacts, ownedWorkspaceIds });
+  registerAdminAccessAndSloRoutes(app, { config, pool });
   return app;
 }

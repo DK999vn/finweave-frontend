@@ -16,8 +16,8 @@
 | FR-PRIV-06 | Must | 🟨 Migration `023_privacy_admin_workflows.sql` + `PersonalDataPort.erase` máy trạng thái đóng băng ngay/chờ 7 ngày hoặc xóa ngay kèm hủy khóa mã hóa (crypto-shredding) & hủy yêu cầu (code xong, chưa thử) | M09-T02 |
 | FR-PRIV-07 | Must | 🟨 `GET/POST/DELETE /v2/privacy/support-access` quyền hỗ trợ 24h chỉ đọc, thu hồi mọi lúc kèm nhật ký người dùng xem được (code xong, chưa thử) | M09-T03 |
 | FR-PRIV-08 | Must | 🟨 Lưu tùy chọn `"Ẩn số tiền mặc định khi mở app"` (`fw.privacy.default_masked.v1` trong `context.tsx`) che mọi số liệu qua `MoneyValue`/`PrivateText` (code xong, chưa thử) | M09-T03 |
-| FR-ADMIN-01 | Must | ⬜ chưa có Cloudflare Access | M09-T04 |
-| FR-ADMIN-02 | Must | 🟨 có trang tổng quan Admin; SLO, dashboard ở nhánh P1-16 | M09-T04 |
+| FR-ADMIN-01 | Must | 🟨 `admin-access-slo.ts` kiểm header Cloudflare Access (`verifyCloudflareAccessHeaders`), từ chối session app người dùng, ràng buộc phiên Admin 15p không hoạt động / 8h tối đa (code xong, chưa thử) | M09-T04 |
+| FR-ADMIN-02 | Must | 🟨 `GET /v2/ops/slo-summary` + `SloMonitorPanel.tsx` trong `OverviewPage.tsx` hiện SLO 99,5%, độ trễ p95 đọc/ghi, tỷ lệ lỗi, Neon CU-giờ & chi phí Cloud Run/AI (code xong, chưa thử) | M09-T04 |
 | FR-ADMIN-03 | Should | 🔍 | M09-T05 |
 | FR-ADMIN-04 | Should | 🔍 | M09-T05 |
 | FR-ADMIN-05 | Should | 🔍 | M09-T05 |
@@ -56,13 +56,13 @@
 - Kết quả: Chờ duyệt (`feat/M09-privacy-admin`, `feat(M09-T03)`). Đã thêm `GET/POST/DELETE /v2/privacy/support-access` trong `personal-data-port.ts`, tạo `PrivacyLineageSupportPanel.tsx` (nguồn gốc & quy tắc cửa hàng, nút cấp/thu hồi quyền hỗ trợ 24h chỉ đọc + nhật ký xem, công tắc `"Ẩn số tiền mặc định mỗi lần mở app"`), và khởi tạo trạng thái `masked` từ `localStorage` trong `context.tsx`. Cách thử trên localhost: vào `/me/privacy` → thử xóa một quy tắc cửa hàng hoặc bấm `Cho phép hỗ trợ xem tài khoản (24h)` rồi `Thu hồi`; bật `"Ẩn số tiền mặc định mỗi lần mở app"` rồi reload trang → thấy số tiền tự ẩn sẵn. Chưa làm: test RLS Postgres khi chưa có support grant & quét DOM ở giai đoạn D.
 
 ### M09-T04 · Admin: đăng nhập qua Cloudflare Access, giám sát SLO (FR-ADMIN-01, 02)
-- Trạng thái: ⬜
+- Trạng thái: 🔵
 - Phụ thuộc: M00-T01, M00-T05 (Cloudflare Access cấu hình trên tài khoản thật)
 - Đọc: fr/09 §FR-ADMIN-01, 02; security-design.md (cổng Admin); nfr-operations.md §4, §7; nhánh P1-16
 - Xong khi:
   - [ ] Tiêu chí chấp nhận FR-ADMIN-01, 02 có test (kiểm header Cloudflare Access ở backend ops)
   - [ ] Toàn bộ test xanh
-- Kết quả:
+- Kết quả: Chờ duyệt (`feat/M09-privacy-admin`, `feat(M09-T04)`). Đã thêm `admin-access-slo.ts` (`verifyCloudflareAccessHeaders`, chính sách phiên 15p idle / 8h max, `GET /v2/ops/access-policy`, `GET /v2/ops/slo-summary`), tạo `SloMonitorPanel.tsx` gắn vào `OverviewPage.tsx`, tách origin ops không nhận session người dùng. Cách thử trên localhost: mở Cổng quản trị (`vite --config vite.admin.config.ts`) tab `Tổng quan & Giám sát` → thấy `SloMonitorPanel` hiển thị SLO 99,5%, p95 đọc/ghi, Neon CU-h, chi phí Cloud Run & AI cùng quy tắc phiên `15p / 8h / 2FA`. Chưa làm: đối chiếu số liệu Grafana thật & test header Cloudflare Access trên môi trường staging ở giai đoạn D.
 
 ### M09-T05 · Admin: AI, nguồn và bộ đọc, tác vụ nền (FR-ADMIN-03, 04, 05)
 - Trạng thái: ⬜

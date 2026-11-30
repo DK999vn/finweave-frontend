@@ -3,6 +3,7 @@ import { NavLink } from 'react-router';
 import { Activity, Database, Workflow, ShieldAlert, Users, ExternalLink, Cpu, HardDrive, Clock, CheckCircle2, AlertTriangle, XCircle, ChevronDown, ChevronUp } from 'lucide-react';
 import { Button, Badge } from '../../src/components/ui';
 import { MetricCard } from '../components/MetricCard';
+import { SloMonitorPanel } from '../components/SloMonitorPanel';
 import { DistributionBar } from '../components/DistributionBar';
 import { Sparkline } from '../components/Sparkline';
 import { label, time, StatusBadge, canRetry } from '../labels';
@@ -283,6 +284,7 @@ export function OverviewPage({
             ))
         )}
       </section>
+      <SloMonitorPanel />
     </div>
   );
 }
