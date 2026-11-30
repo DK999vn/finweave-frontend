@@ -345,9 +345,9 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       );
       return { actor: a, rules: nextRules };
     });
-    await mkdir(runtimeStateDir, { recursive: true });
+    await mkdir(runtimeStateDir, { recursive: true }).catch(() => {}); // M07-T09: Postgres (fw_auth.replays) là bản chính; file chỉ là bản sao phụ
     const tagRulesFile = resolve(runtimeStateDir, `tag-rules-${actor.identity.id}.json`);
-    await writeFile(tagRulesFile, JSON.stringify(rules, null, 2), { mode: 0o600 });
+    await writeFile(tagRulesFile, JSON.stringify(rules, null, 2), { mode: 0o600 }).catch(() => {});
     return { saved: true, count: rules.length };
   });
   const geminiModels = getModelChain('chat');
