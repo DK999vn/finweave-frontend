@@ -1,0 +1,94 @@
+import type { FastifyInstance } from 'fastify';
+
+export interface DataProcessorEntry {
+  id: string;
+  adapterKey: string;
+  name: string;
+  dataSent: string;
+  location: string;
+  retention: string;
+  policyUrl: string;
+}
+
+export const DATA_PROCESSORS_REGISTRY: readonly DataProcessorEntry[] = [
+  {
+    id: 'google_cloud_gemini',
+    adapterKey: 'conversation-model',
+    name: 'Google Cloud & Gemini API',
+    dataSent: 'Câu hỏi đã che PII/tài khoản, ảnh hóa đơn khi bật đồng ý OCR (không dùng huấn luyện model công khai)',
+    location: 'Hoa Kỳ / Singapore',
+    retention: 'Không lưu dùng để huấn luyện; log vận hành theo chính sách API trả phí',
+    policyUrl: 'https://ai.google.dev/gemini-api/terms',
+  },
+  {
+    id: 'groq_whisper',
+    adapterKey: 'voice-transcribe-groq',
+    name: 'Groq (Whisper)',
+    dataSent: 'Đoạn thu âm giọng nói ngắn (16 kHz WAV), gợi ý từ vựng đã che định danh cá nhân',
+    location: 'Hoa Kỳ',
+    retention: 'Không lưu (zero data retention)',
+    policyUrl: 'https://groq.com/privacy-policy/',
+  },
+  {
+    id: 'microsoft_azure_tts',
+    adapterKey: 'voice-tts-azure',
+    name: 'Microsoft Azure Speech F0',
+    dataSent: 'Tối đa 3 câu trả lời đã che số khi bật Ẩn số tiền để chuyển thành tiếng',
+    location: 'Đông Nam Á (Singapore)',
+    retention: 'Không lưu tệp âm thanh',
+    policyUrl: 'https://privacy.microsoft.com/',
+  },
+  {
+    id: 'neon_postgres',
+    adapterKey: 'postgres-pool',
+    name: 'Neon PostgreSQL',
+    dataSent: 'Sổ cái giao dịch, kế hoạch, mục tiêu, nhật ký kiểm toán đã mã hóa theo workspace',
+    location: 'Singapore (aws-ap-southeast-1)',
+    retention: 'Lưu đến khi người dùng xóa tài khoản hoặc hết hạn 12 tháng đối với hash kiểm toán',
+    policyUrl: 'https://neon.tech/privacy-policy',
+  },
+  {
+    id: 'cloudflare_edge',
+    adapterKey: 'edge-pages-r2-turnstile',
+    name: 'Cloudflare (Pages, R2, Turnstile)',
+    dataSent: 'Lưu lượng web TLS, tệp export tạm 24h (R2), tín hiệu chống bot (Turnstile)',
+    location: 'Biên mạng toàn cầu / Singapore',
+    retention: 'Tệp export R2 xóa sau 24 giờ',
+    policyUrl: 'https://www.cloudflare.com/privacypolicy/',
+  },
+  {
+    id: 'gmail_otp',
+    adapterKey: 'mail-otp-sink',
+    name: 'Gmail (Gửi OTP & Cảnh báo)',
+    dataSent: 'Địa chỉ email, mã xác thực 1 lần và thông báo bảo mật tài khoản',
+    location: 'Hoa Kỳ / Toàn cầu',
+    retention: 'Theo hộp thư nhận của người dùng',
+    policyUrl: 'https://policies.google.com/privacy',
+  },
+  {
+    id: 'hibp_pwned',
+    adapterKey: 'hibp-k-anonymity',
+    name: 'Have I Been Pwned (k-anonymity)',
+    dataSent: 'Chỉ 5 ký tự đầu của mã băm SHA-1 mật khẩu (không bao giờ gửi mật khẩu gốc)',
+    location: 'Úc / CDN Cloudflare',
+    retention: 'Không lưu truy vấn cá nhân',
+    policyUrl: 'https://haveibeenpwned.com/Privacy',
+  },
+  {
+    id: 'google_search',
+    adapterKey: 'web-grounding-search',
+    name: 'Google Search Grounding',
+    dataSent: 'Từ khóa tra cứu thông tin công khai (giá tham khảo, lãi suất, thuế) đã loại bỏ mọi dữ liệu sổ',
+    location: 'Toàn cầu',
+    retention: 'Theo truy vấn tìm kiếm công khai, không gắn dữ liệu cá nhân',
+    policyUrl: 'https://policies.google.com/privacy',
+  },
+];
+
+export function registerDataProcessorRoutes(app: FastifyInstance): void {
+  app.get('/v2/privacy/processors', async () => ({
+    version: '2026.11',
+    count: DATA_PROCESSORS_REGISTRY.length,
+    processors: DATA_PROCESSORS_REGISTRY,
+  }));
+}

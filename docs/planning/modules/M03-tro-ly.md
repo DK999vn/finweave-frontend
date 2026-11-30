@@ -16,10 +16,10 @@
 | FR-VOICE-05 | Must | 🟨 `voice-tts.ts` + `POST /v2/ai/tts`: tách câu giữ `45.000`/`TP.HCM`, tối đa 3 câu/2 request TTS, đọc số tiếng Việt, che khi bật Ẩn số tiền (`"con số mình để trên màn hình"`), fallback `speechSynthesis` khi `TTS_QUOTA_EXCEEDED` (code xong, chưa thử) | M03-T03 |
 | FR-VOICE-06 | Must | 🟨 `stopTtsImmediately()` ngắt `AudioContext` + xóa hàng đợi + hủy fetch `/v2/ai/tts` & lượt đang chạy trong `<= 100ms` (code xong, chưa thử) | M03-T03 |
 | FR-VOICE-07 | Must | 🟨 Màn giải thích 3 dòng (`VOICE_PRIVACY_LINES`) & cổng đồng ý `voice_recording` chặn `getUserMedia` trước khi đồng ý (code xong, chưa thử) | M03-T03 |
-| FR-AI-GOV-01 | Must | ⬜ chưa có bảng "dữ liệu của tôi đi đâu" | M03-T04 |
-| FR-AI-GOV-02 | Must | 🟨 có che PII trước khi gửi model (`sanitizePiiForLlm`) | M03-T04 |
-| FR-AI-GOV-03 | Must | 🟨 có ba mức quyền `read_only` / `co_pilot` / `auto_envelope` | M03-T04 |
-| FR-AI-GOV-04 | Must | 🟨 có đồng ý theo mục đích, phiên bản NĐ 356 (P0-13) | M03-T04 |
+| FR-AI-GOV-01 | Must | 🟨 `data-processors.ts` (nguồn cấu hình 8 bên xử lý: Gemini, Groq, Azure, Neon, Cloudflare, Gmail, HIBP, Google Search) + `GET /v2/privacy/processors` + `DataProcessorsTable.tsx` & nút `"Dữ liệu của tôi đi đâu?"` ở `/ai` & `/privacy-center` (code xong, chưa thử) | M03-T04 |
+| FR-AI-GOV-02 | Must | 🟨 `ai-pii-shield.ts` kiểm Luhn số thẻ, STK, SĐT, email, CCCD, tên người kèm `BRAND_MERCHANT_ALLOWLIST` không che nhầm cửa hàng & `needsRealAmounts: false` (code xong, chưa thử) | M03-T04 |
+| FR-AI-GOV-03 | Must | 🟨 Chính sách 3 mức quyền `read_only` / `co_pilot` (mặc định) / `auto_envelope` (500k/lần, 2M/ngày, hạn 24h/7d/30d, chặn khi khóa bảo mật 24h, thu hồi 1 chạm, `PUT /v2/privacy/ai-tier-policy`) (code xong, chưa thử) | M03-T04 |
+| FR-AI-GOV-04 | Must | 🟨 Đồng ý tách riêng từng mục đích (`ai_memory`, `vector_index`, `voice_recording`, `ocr_receipts`, `personalized_advice`), `GET/PUT /v2/privacy/purposes`, chưa đồng ý mặc định `false` (code xong, chưa thử) | M03-T04 |
 | FR-AI-GOV-05 | Must | 🔍 | M03-T05 |
 | FR-AI-GOV-06 | Must | 🟨 có bảng `ai_audit_trail` | M03-T05 |
 | FR-AI-GOV-07 | Must | 🔍 | M03-T05 |
@@ -58,13 +58,13 @@
 - Kết quả: Chờ duyệt (`feat/M03-assistant-voice-gov`, `feat(M03-T03)`). Đã thêm `ai-voice-tts.ts` (`POST /v2/ai/tts` Azure Speech F0 kèm fallback `TTS_QUOTA_EXCEEDED`, `buildVoiceAccentHint`, `/v2/ai/voice-confirmations`) và `voice-tts.ts` (tách câu giữ `45.000`/`TP.HCM`, tối đa 3 câu thành 2 request TTS, đọc số tiếng Việt, che `"con số mình để trên màn hình"` khi Ẩn số tiền, ngắt `stopTtsImmediately` `<=100ms`, giải thích 3 dòng & chặn `getUserMedia` khi chưa đồng ý `voice_recording`, hàng chờ rảnh tay `"Bạn có N khoản chờ xác nhận"`). Cách thử trên localhost: vào `/ai` → xem thẻ `Quyền riêng tư giọng nói` (3 dòng) trước khi bấm micro; chọn chế độ đọc to, bật micro nói một câu → bấm `Dừng nói` để ngắt ngay, hoặc bật Ẩn số tiền rồi nghe đọc lại. Chưa làm: golden set 50 câu sai dấu & đo p50/p95 TTS Azure thật ở giai đoạn D.
 
 ### M03-T04 · Bên xử lý dữ liệu, che dữ liệu, ba mức quyền, đồng ý theo mục đích (FR-AI-GOV-01…04, FR-PRIV-04)
-- Trạng thái: ⬜
+- Trạng thái: 🔵
 - Phụ thuộc: M00-T01
 - Đọc: fr/03 §FR-AI-GOV-01…04; fr/09 §FR-PRIV-02, 04; ai-design.md (bảng bên xử lý); kế hoạch cũ P5-06
 - Xong khi:
   - [ ] Tiêu chí chấp nhận FR-AI-GOV-01…04 có test; che 100% trường có cấu trúc trước khi gửi model và trước khi tạo vector
   - [ ] Toàn bộ test xanh
-- Kết quả:
+- Kết quả: Chờ duyệt (`feat/M03-assistant-voice-gov`, `feat(M03-T04)`). Đã thêm `data-processors.ts` (8 bên xử lý đồng bộ nguồn), `ai-pii-shield.ts` (Luhn số thẻ, STK, SĐT, email, CCCD, tên người kèm `BRAND_MERCHANT_ALLOWLIST`, `needsRealAmounts: false`, 3 mức quyền 500k/2M hạn 24h/7d/30d, thu hồi 1 chạm, đồng ý riêng từng mục đích), `DataProcessorsTable.tsx` và nối vào `Assistant.tsx` (`Dữ liệu của tôi đi đâu?`) + `PrivacyCenter.tsx`. Cách thử trên localhost: vào `/ai` → bấm nút `Dữ liệu của tôi đi đâu?` ở đầu trang → cuộn xem bảng 8 bên xử lý tại `/privacy-center#processors`. Chưa làm: test 200 câu recall ≥95% tên người & check CI adapter sync ở giai đoạn D.
 
 ### M03-T05 · Tự kiểm soát, nhật ký AI, nhãn AI, mô tả hệ thống, chính sách nội dung (FR-AI-GOV-05…09)
 - Trạng thái: ⬜

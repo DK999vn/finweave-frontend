@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { MoneyValue, PrivateText, useApp } from '../app/context';
 import { Badge, Button } from '../components/ui';
+import { DataProcessorsTable } from '../components/DataProcessorsTable';
 import { loadLocalAgentWallet, saveLocalAgentWallet } from '../domain/agent-wallet';
 import {
   CONSENT_PURPOSE_OPTIONS,
@@ -736,6 +737,7 @@ export function PrivacyCenter() {
             </div>
           )}
         </section>
+        <DataProcessorsTable />
       </div>
     </div>
   );
