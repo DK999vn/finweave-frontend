@@ -8,7 +8,7 @@
 
 | FR | Ưu tiên | Hiện trạng (30/11) | Thẻ |
 |---|---|---|---|
-| FR-AI-01 | Must | 🟨 có khung chat, nhập ảnh OCR, giọng nói; chưa có SSE (việc cũ P5-04) | M03-T01 |
+| FR-AI-01 | Must | 🟨 `ai-chat-stream.ts` (SSE `/v2/ai/turns/stream`, `/cancel`, `GET /v2/ai/home` Tết 2026–2036 chống lặp 10 lần, `GET/PUT /v2/ai/settings` 409) + `AssistantHomeGreeting`, `AssistantHistoryDrawer`, nén/xóa EXIF tối đa 5 ảnh (`ai-chat-media.ts`), giữ draft, hàng đợi mất mạng, cỡ chữ Lớn (code xong, chưa thử) | M03-T01 |
 | FR-VOICE-01 | Must | 🟨 có nút nhập giọng nói | M03-T02 |
 | FR-VOICE-02 | Must | ⬜ chưa có VAD, lọc ồn, tự cắt câu | M03-T02 |
 | FR-VOICE-03 | Must | 🟨 chép lời qua Gemini (`ai-voice.ts`); chưa đo ba miền | M03-T02 |
@@ -29,14 +29,14 @@
 ---
 
 ### M03-T01 · Khung chat đa phương thức (FR-AI-01)
-- Trạng thái: ⬜
+- Trạng thái: 🔵
 - Phụ thuộc: M00-T01
 - Đọc: fr/03 §FR-AI-01; api-design.md (SSE, `turns/{id}/cancel`); kế hoạch cũ P5-04, P6-08, P6-09
 - Xong khi:
   - [ ] Tiêu chí chấp nhận FR-AI-01 có test (chữ, ảnh, giọng nói cùng một khung; hủy câu đang trả lời không có câu trả lời muộn — Playwright N04)
   - [ ] Viết lại Playwright B10 (đang `fixme` từ M00-T02: chat theo ngữ cảnh, lịch sử, che dữ liệu, lỗi quota)
   - [ ] Toàn bộ test xanh
-- Kết quả:
+- Kết quả: Chờ duyệt (`feat/M03-assistant-voice-gov`, `feat(M03-T01)`). Đã thêm `ai-chat-stream.ts` (SSE `/v2/ai/turns/stream`, `/v2/ai/turns/:id/cancel`, `GET /v2/ai/home` gồm bảng Tết 2026–2036 & chống lặp 10 lần không gọi LLM, `GET/PUT /v2/ai/settings` kiểm version 409), `ai-chat-media.ts` (giữ nháp, hàng đợi offline, nén canvas `<=2048px`/xóa EXIF tối đa 5 ảnh kiểm đồng ý OCR), `AssistantHomeGreeting.tsx`, `AssistantHistoryDrawer.tsx`, và nối vào `Assistant.tsx` (`data-ai-generated`, tự giãn 6 dòng, IME `isComposing`, nút Dừng -> `Đã dừng`, cỡ chữ Lớn). Cách thử trên localhost: mở `/ai` → thấy lời chào 1 dòng + cỡ chữ Thường/Lớn, kéo/dán tối đa 5 ảnh (hoặc gõ nháp rồi reload vẫn giữ), bấm gửi rồi bấm nút Dừng để thấy nhãn `Đã dừng`. Chưa làm: Playwright N04 & B10 ở giai đoạn D.
 
 ### M03-T02 · Giọng nói: giao diện, thu âm, chép lời (FR-VOICE-01, 02, 03)
 - Trạng thái: ⬜
