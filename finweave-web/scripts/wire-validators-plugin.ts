@@ -86,7 +86,12 @@ export const loadValidators = { ${loaders.join(',\n')} };`;
         if (!imports.has(path)) imports.set(path, 'ajvHelper' + imports.size);
         return imports.get(path)!;
       });
-      const declarations = [...imports].map(([path, name]) => `import * as ${name} from ${JSON.stringify(path)};`);
+      // Vite dev bọc namespace CJS thành {...exports, default: exports}, còn bản build trả default = exports.default.
+      // Chuẩn hóa về đúng object exports để `ajvHelperN.default` (equal, ucs2length) là hàm ở cả hai chế độ.
+      const declarations = [...imports].flatMap(([path, name]) => [
+        `import * as ${name}Ns from ${JSON.stringify(path)};`,
+        `const ${name} = ${name}Ns.default && typeof ${name}Ns.default === 'object' && ${name}Ns.default.__esModule ? ${name}Ns.default : ${name}Ns;`,
+      ]);
       return [...declarations, code].join('\n');
     },
   };
