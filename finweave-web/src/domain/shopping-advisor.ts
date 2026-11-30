@@ -3,6 +3,7 @@ import { computeSafeToSpend } from '../../../packages/domain/src/safe-to-spend';
 import { loadGovernanceState } from './data-governance';
 import type { AiAgentResponse } from '../services/ai-agent';
 import { buildTenProductCards, rankAndAttachOptions, type CatalogProductItem } from './shopping-catalog';
+import { applyAffiliateLayer, evaluatePrePurchaseWarnings, isAffiliateFlagEnabledLocal, rankProductsNeutrally } from './shopping-governance';
 
 export interface ShoppingClarificationQuestion {
   id: 'budget' | 'purpose' | 'priority' | 'timing';
@@ -144,7 +145,7 @@ export function tryBuildMockShoppingAdvisorResponse(
     };
   }
 
-  const items = rankAndAttachOptions(buildTenProductCards(question, clockIso), {
+  const rawItems = rankAndAttachOptions(buildTenProductCards(question, clockIso), {
     consentGranted: safeCtx.consentGranted,
     todayIso: today,
     freeCashVnd: safeCtx.freeCashVnd,
@@ -152,6 +153,22 @@ export function tryBuildMockShoppingAdvisorResponse(
     monthlySurplusVnd: safeCtx.monthlySurplusVnd,
     calcSafeToSpendTodayAfter,
   });
+  const neutralOrder = rankProductsNeutrally(
+    rawItems.map((it) => ({ ...it, rating: parseFloat(it.ratingText) || 4.5 })),
+  ).map((r) => {
+    const pre = evaluatePrePurchaseWarnings({
+      priceVnd: r.item.referencePriceVnd,
+      safeToSpendVnd: safeCtx.safeToSpendVnd,
+      todayIso: today,
+    });
+    return {
+      ...r.item,
+      ...(pre.saleTag ? { badge: pre.saleTag } : {}),
+      ...(pre.shouldDefer && r.item.verdict === 'Nên mua' ? { verdict: 'Nên đợi' as const } : {}),
+      prePurchaseWarnings: pre.warnings,
+    };
+  });
+  const items = applyAffiliateLayer(neutralOrder, { affiliateEnabled: isAffiliateFlagEnabledLocal() });
   return {
     mode: 'shopping_decision',
     turnId: `shop-mock-rec-${Date.now()}`,

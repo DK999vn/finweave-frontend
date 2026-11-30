@@ -120,6 +120,14 @@ export function ShoppingAdvisorCard({
                   {(it.pros ?? []).map((p: string, pi: number) => <li key={pi}>{p}</li>)}
                 </ul>
                 <p className="small muted">Lưu ý: {it.caveat}</p>
+                {Array.isArray(it.prePurchaseWarnings) && it.prePurchaseWarnings.length > 0 && (
+                  <div className="notice info small" role="note">
+                    {it.prePurchaseWarnings.map((w: string, wi: number) => <div key={wi}>{w}</div>)}
+                  </div>
+                )}
+                {it.affiliateDisclosure && (
+                  <p className="meta muted small">{it.affiliateDisclosure}</p>
+                )}
                 {(it.options ?? []).length > 0 && (
                   <div className="stack" style={{ gap: 3, marginTop: 4 }}>
                     {it.options.map((op: any) => (

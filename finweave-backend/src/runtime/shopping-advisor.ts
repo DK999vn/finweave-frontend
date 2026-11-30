@@ -2,6 +2,7 @@ import type { Tx } from './uow.ts';
 import type { AiAgentResponse } from './ai-function-calling.ts';
 import { safeSubquery } from './uow.ts';
 import { buildTenProductCards, rankAndAttachOptions, type CatalogProductItem } from './shopping-catalog.ts';
+import { applyAffiliateLayer, evaluatePrePurchaseWarnings, isAffiliateFlagEnabled, rankProductsNeutrally } from './shopping-governance.ts';
 
 function computeSafeToSpendSnapshot(spendableBalances: readonly bigint[]): {
   safeToSpend: bigint;
@@ -226,13 +227,32 @@ export async function tryHandleShoppingAdvisor(params: {
     };
   }
 
-  const items = rankAndAttachOptions(buildTenProductCards(params.question, params.clockIso), {
+  const rawItems = rankAndAttachOptions(buildTenProductCards(params.question, params.clockIso), {
     consentGranted: ctx.consentGranted,
     todayIso: ctx.todayIso,
     freeCashVnd: ctx.freeCashVnd,
     safeToSpendVnd: ctx.safeToSpendVnd,
     monthlySurplusVnd: ctx.monthlySurplusVnd,
   });
+  const safeVnd = ctx.safeToSpendVnd !== null ? Number(ctx.safeToSpendVnd) : null;
+  const catRemVnd = ctx.categoryBudgetRemainingVnd !== null ? Number(ctx.categoryBudgetRemainingVnd) : null;
+  const neutralOrder = rankProductsNeutrally(
+    rawItems.map((it) => ({ ...it, rating: parseFloat(it.ratingText) || 4.5 })),
+  ).map((r) => {
+    const pre = evaluatePrePurchaseWarnings({
+      priceVnd: r.item.referencePriceVnd,
+      safeToSpendVnd: safeVnd,
+      categoryRemainingBudgetVnd: catRemVnd,
+      todayIso: ctx.todayIso,
+    });
+    return {
+      ...r.item,
+      ...(pre.saleTag ? { badge: pre.saleTag } : {}),
+      ...(pre.shouldDefer && r.item.verdict === 'Nên mua' ? { verdict: 'Nên đợi' as const } : {}),
+      prePurchaseWarnings: pre.warnings,
+    };
+  });
+  const items = applyAffiliateLayer(neutralOrder, { affiliateEnabled: isAffiliateFlagEnabled() });
   return {
     mode: 'shopping_decision',
     turnId: `shop-rec-${Date.now()}`,
