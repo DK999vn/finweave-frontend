@@ -91,6 +91,11 @@ import { executeGatedToolRequest, registerAiAgentGatewayRoutes } from './ai-agen
 import { registerAiMultiStepPlanRoutes, tryHandleMultiStepPlanFastpath } from './ai-multi-step-plan.ts';
 import { registerAiFinancialAdvisorRoutes, tryHandleFinancialAdvisorFastpath } from './ai-financial-advisor.ts';
 import { tryHandleShoppingAdvisor } from './shopping-advisor.ts';
+import { registerAiChatStreamRoutes } from './ai-chat-stream.ts';
+import { registerAiVoiceTtsRoutes } from './ai-voice-tts.ts';
+import { registerDataProcessorRoutes } from './data-processors.ts';
+import { registerAiPiiShieldRoutes } from './ai-pii-shield.ts';
+import { registerAiGovernanceExtendedRoutes } from './ai-content-policy.ts';
 import { facts as loadWorkspaceFacts } from './business.ts';
 import {
   executeConfirmedToolCall,
@@ -1546,5 +1551,10 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       return result.body;
     });
   }
+  registerAiChatStreamRoutes(app, { config, pool, identity, authorizeWorkspace, ownedWorkspaceIds });
+  registerAiVoiceTtsRoutes(app, { config, pool, identity, authorizeWorkspace, ownedWorkspaceIds });
+  registerDataProcessorRoutes(app);
+  registerAiPiiShieldRoutes(app, { config, pool, identity, authorizeWorkspace, ownedWorkspaceIds });
+  registerAiGovernanceExtendedRoutes(app, { config, pool, identity, authorizeWorkspace, ownedWorkspaceIds });
   return app;
 }
