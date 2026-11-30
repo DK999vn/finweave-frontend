@@ -669,8 +669,9 @@ function AuthScreen() {
       <div className="auth-layout">
         <header className="auth-header">
           <div className="auth-brand-row">
-            {/* FR-LAND-01: logo về landing "/" bằng tải trang thật (route "/" của app chỉ chuyển hướng, landing do edge phục vụ). */}
-            <a className="auth-brand" href="/" aria-label="FinWeave · Trang chủ">
+            {/* FR-LAND-01: logo về landing bằng tải trang thật. Dùng "/landing/" chứ không "/": còn cookie phiên cũ (phiên
+                của app gắn theo tab) thì "/" chuyển sang /dashboard rồi lại về đây. */}
+            <a className="auth-brand" href="/landing/" aria-label="FinWeave · Trang chủ">
               <BrandLogo />
             </a>
             <div>
