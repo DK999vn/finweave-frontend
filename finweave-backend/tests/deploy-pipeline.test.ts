@@ -108,6 +108,13 @@ test('workflow deploy-production.yml: đúng thứ tự §7.1, một lần deplo
   assert.match(wf, /pnpm migrate:neon:rehearsal[\s\S]*pnpm migrate:neon\b/, 'diễn tập trước khi chạy thật');
   assert.match(wf, /exit-code: '1'/, 'Trivy phải chặn được');
   assert.match(wf, /deploy --config infra\/cloudflare\/wrangler\.toml/, 'deploy Worker cron (G-D-13)');
+  // M00-T03: ID token của smoke dùng custom audience khai báo trong manifest Cloud Run, không dùng URL service.
+  const audiences = [...wf.matchAll(/id_token_audience: ([^\r\n]+)/g)].map(m => m[1]);
+  assert.deepEqual(audiences, ['fw-user', 'fw-ops']);
+  for (const svc of audiences) {
+    const manifest = await readFile(resolve(root, `infra/gcp/${svc}.yaml`), 'utf8');
+    assert.ok(manifest.includes(`run.googleapis.com/custom-audiences: '["${svc}"]'`), `${svc}.yaml phải khai báo custom audience ${svc}`);
+  }
   const old = await readFile(resolve(root, '.github/workflows/ci-cd-production.yml'), 'utf8');
   assert.match(old, /vars\.ENABLE_CLOUD_RUN_DEPLOY != 'true'/, 'workflow cũ không deploy Pages lần hai');
 });
