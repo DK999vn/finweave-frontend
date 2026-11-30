@@ -89,7 +89,8 @@ describe('FR-DASH-01 tính chất ở mức sổ', () => {
     s.events.push(ev({ amount: '45000', category: 'Ăn uống', description: 'Phở' }));
     const after = safeToSpendFor(s);
     expect(after.safeToSpend).toBe(before.safeToSpend - 45_000n);
-    expect(after.safeToSpendToday).toBeLessThan(before.safeToSpendToday);
+    expect(after.safeToSpendToday).toBe(before.safeToSpendToday - 45_000n);
+    expect(after.spentToday).toBe(45_000n);
   });
 
   it('FR-DASH-01 chuyển tiền giữa hai tài khoản chi tiêu được thì không đổi', () => {

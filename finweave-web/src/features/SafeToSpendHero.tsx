@@ -4,23 +4,7 @@ import { MoneyValue, useApp } from '../app/context';
 import { Badge, Button } from '../components/ui';
 import { safeToSpendFor } from '../domain/safe-to-spend';
 import { fmtDate } from '../domain/selectors';
-import { dataMode } from '../services/api';
-import { activeWorkspace } from '../services/real-transport';
-
-// FR-DASH-01 mục 4: hỏi ngày lương một lần. Chưa có trường lưu trên máy chủ (hợp đồng API đang ghim), nên lưu theo workspace trên thiết bị.
-type PaydayAnswer = { day: number } | { skipped: true };
-const paydayKey = () => 'finweave.payday.v1:' + (dataMode === 'synthetic_mock' ? 'W-DEMO' : activeWorkspace() ?? 'none');
-function readPayday(): PaydayAnswer | null {
-  try {
-    const value = JSON.parse(localStorage.getItem(paydayKey()) || 'null');
-    if (Number.isInteger(value?.day) && value.day >= 1 && value.day <= 31) return { day: value.day };
-    if (value?.skipped === true) return { skipped: true };
-  } catch { /* bộ nhớ trình duyệt bị chặn: hỏi lại là chấp nhận được */ }
-  return null;
-}
-function writePayday(answer: PaydayAnswer) {
-  try { localStorage.setItem(paydayKey(), JSON.stringify(answer)); } catch { /* như trên */ }
-}
+import { paydayDay, readPayday, writePayday, type PaydayAnswer } from '../services/payday';
 
 const str = (value: bigint) => value.toString();
 
@@ -44,7 +28,7 @@ export function SafeToSpendHero() {
   const [answer, setAnswer] = useState<PaydayAnswer | null>(() => readPayday());
   const [open, setOpen] = useState(false);
   const [draftDay, setDraftDay] = useState('');
-  const view = useMemo(() => (store ? safeToSpendFor(store, answer && 'day' in answer ? answer.day : null) : null), [store, answer]);
+  const view = useMemo(() => (store ? safeToSpendFor(store, paydayDay(answer)) : null), [store, answer]);
   if (!view) return null;
   const until = fmtDate(view.periodEnd).slice(0, 5);
   const toggle = () => setOpen(x => !x);
@@ -86,7 +70,8 @@ export function SafeToSpendHero() {
             <Row testId="explain-after-bills" label="Còn sau hóa đơn" value={view.tier1AfterBills} sign="= " />
             <Row testId="explain-sinking" label="Trừ phần để dành cho khoản chi không theo tháng" value={view.sinkingUnfunded} sign="− " />
             <Row testId="explain-goals" label="Trừ phần chưa góp cho mục tiêu kỳ này" value={view.goalUnfunded} sign="− " />
-            <Row testId="explain-safe" label={`Tiêu được tới ngày ${until}, chia ${view.daysLeft} ngày ra Tiêu được hôm nay`} value={view.safeToSpend} sign="= " />
+            <Row testId="explain-safe" label={`Tiêu được tới ngày ${until}`} value={view.safeToSpend} sign="= " />
+            <Row testId="explain-spent-today" label={`Đã chi hôm nay. Tiêu được hôm nay = (Tiêu được + đã chi hôm nay) chia ${view.daysLeft} ngày, rồi trừ đã chi hôm nay`} value={view.spentToday} />
             <Row testId="explain-essential" label={`Trừ chi thiết yếu dự kiến ${view.daysLeft} ngày${view.essentialLowConfidence ? ' (ước lượng, chưa đủ 3 tuần dữ liệu)' : ''}`} value={view.essentialRemaining} sign="− " />
             <Row testId="explain-free" label="Tiền rảnh" value={view.tier3Free} sign="= " />
           </dl>
