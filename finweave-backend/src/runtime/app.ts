@@ -96,6 +96,10 @@ import { registerAiVoiceTtsRoutes } from './ai-voice-tts.ts';
 import { registerDataProcessorRoutes } from './data-processors.ts';
 import { registerAiPiiShieldRoutes } from './ai-pii-shield.ts';
 import { registerAiGovernanceExtendedRoutes } from './ai-content-policy.ts';
+import { registerPersonalDataPortRoutes } from './personal-data-port.ts';
+import { registerAdminAccessAndSloRoutes } from './admin-access-slo.ts';
+import { registerAdminGovernanceRoutes } from './admin-governance.ts';
+import { registerAdminApprovalAndFlagRoutes } from './admin-approvals.ts';
 import { facts as loadWorkspaceFacts } from './business.ts';
 import {
   executeConfirmedToolCall,
@@ -1556,5 +1560,9 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
   registerDataProcessorRoutes(app);
   registerAiPiiShieldRoutes(app, { config, pool, identity, authorizeWorkspace, ownedWorkspaceIds });
   registerAiGovernanceExtendedRoutes(app, { config, pool, identity, authorizeWorkspace, ownedWorkspaceIds });
+  registerPersonalDataPortRoutes(app, { config, pool, identity, authorizeWorkspace, loadWorkspaceFacts, ownedWorkspaceIds });
+  registerAdminAccessAndSloRoutes(app, { config, pool });
+  registerAdminGovernanceRoutes(app, { config });
+  registerAdminApprovalAndFlagRoutes(app, { config });
   return app;
 }

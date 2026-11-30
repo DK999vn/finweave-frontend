@@ -22,7 +22,7 @@ export const AiSystemPage = lazy(aiSystem);
 
 const bySection = new Map<string, () => Promise<unknown>>([
   ['', home], ['dashboard', home], ['home', home], ['transactions', transactions], ['plan', plan],
-  ['data', data], ['ai', assistant], ...(design ? [['design', design] as const] : []), ['privacy-center', privacyCenter], ['ai-system', aiSystem],
+  ['data', data], ['ai', assistant], ...(design ? [['design', design] as const] : []), ['privacy-center', privacyCenter], ['me', privacyCenter], ['ai-system', aiSystem],
 ]);
 
 export function preloadWorkspaceRoute(pathname: string) {

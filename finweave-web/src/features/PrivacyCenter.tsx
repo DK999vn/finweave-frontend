@@ -15,6 +15,9 @@ import {
 import { MoneyValue, PrivateText, useApp } from '../app/context';
 import { Badge, Button } from '../components/ui';
 import { DataProcessorsTable } from '../components/DataProcessorsTable';
+import { PrivacySections } from '../components/PrivacySections';
+import { PrivacyExportDeletePanel } from '../components/PrivacyExportDeletePanel';
+import { PrivacyLineageSupportPanel } from '../components/PrivacyLineageSupportPanel';
 import { loadLocalAgentWallet, saveLocalAgentWallet } from '../domain/agent-wallet';
 import {
   CONSENT_PURPOSE_OPTIONS,
@@ -97,7 +100,7 @@ function scanStoreWithRules(
 }
 
 export function PrivacyCenter() {
-  const { store, masked, perform, setToast } = useApp();
+  const { store, masked, setMasked, perform, setToast } = useApp();
   const qc = useContext(QueryClientContext);
   const isBackend = dataMode === 'backend';
 
@@ -480,6 +483,7 @@ export function PrivacyCenter() {
           </Badge>
         </div>
       </div>
+      <PrivacySections activeSection={typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('section') : null} />
 
       <div className="privacy-pillars-grid">
         {/* PILLAR 1: Security & Privacy (Decree 13) */}
@@ -747,6 +751,8 @@ export function PrivacyCenter() {
           </Button>
         </section>
         <DataProcessorsTable />
+        <PrivacyExportDeletePanel masked={masked} onNotice={setToast} />
+        <PrivacyLineageSupportPanel store={store} masked={masked} setMasked={setMasked} onNotice={setToast} />
       </div>
     </div>
   );

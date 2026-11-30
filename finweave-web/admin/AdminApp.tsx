@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback, lazy, Suspense } from 'react';
 import { NavLink, Navigate, useLocation } from 'react-router';
-import { Activity, Users, Database, Workflow, ShieldAlert, Bot, RefreshCw, LogOut, ShieldCheck } from 'lucide-react';
+import { Activity, Users, Database, Workflow, ShieldAlert, Bot, RefreshCw, LogOut, ShieldCheck, Flag } from 'lucide-react';
 import { Button, Modal } from '../src/components/ui';
 import { adminGateway, adminDataMode, reauthenticateAdmin, adminTelemetry, type TelemetryReadResult } from './api';
 import { deriveSignals, type TelemetrySample, type DerivedSignals } from './telemetry';
@@ -13,6 +13,7 @@ const SourcesPage = lazy(() => import('./pages/SourcesPage').then((m) => ({ defa
 const JobsPage = lazy(() => import('./pages/JobsPage').then((m) => ({ default: m.JobsPage })));
 const AccountsPage = lazy(() => import('./pages/AccountsPage').then((m) => ({ default: m.AccountsPage })));
 const AuditPage = lazy(() => import('./pages/AuditPage').then((m) => ({ default: m.AuditPage })));
+const FeatureFlagsPage = lazy(() => import('./pages/FeatureFlagsPage').then((m) => ({ default: m.FeatureFlagsPage })));
 
 const pages = [
   { path: 'overview', label: 'Tổng quan & Giám sát', icon: Activity },
@@ -21,6 +22,7 @@ const pages = [
   { path: 'jobs', label: 'Tác vụ', icon: Workflow },
   { path: 'accounts', label: 'Tài khoản & thiết bị', icon: Users },
   { path: 'audit', label: 'Kiểm toán & sự cố', icon: ShieldAlert },
+  { path: 'flags', label: 'Cờ tính năng', icon: Flag },
 ];
 
 export function AdminApp() {
@@ -410,6 +412,10 @@ export function AdminApp() {
 
               {currentPath === 'audit' && (
                 <AuditPage state={state} isBackendMode={isBackend} />
+              )}
+
+              {currentPath === 'flags' && (
+                <FeatureFlagsPage />
               )}
 
               {/* ROUTE REDIRECTS FOR LEGACY 7-TAB PATHS */}

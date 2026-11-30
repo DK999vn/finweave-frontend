@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Button } from '../../src/components/ui';
 import { label, time, StatusBadge, canRetry, type JobItem } from '../labels';
+import { AdminIdempotentRetryToolbar } from '../components/AdminControlsPanels';
 import type { OpsState, OpsActionInput } from '../contracts';
 
 interface JobsPageProps {
@@ -103,6 +104,7 @@ export function JobsPage({ state, openAction, onSelectDetail }: JobsPageProps) {
         </table>
       </div>
 
+      <AdminIdempotentRetryToolbar />
       <p className="small muted">
         Chỉ thử lại tác vụ thất bại, không còn lease và nguồn chưa bị tắt. Không có thao tác ép thành công.
       </p>

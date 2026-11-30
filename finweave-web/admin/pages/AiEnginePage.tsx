@@ -2,6 +2,7 @@ import React from 'react';
 import { Bot, Shield, Gauge, AlertTriangle, Sparkles, CheckCircle2, Lock, Pause, Play, Ban } from 'lucide-react';
 import { Badge, Button } from '../../src/components/ui';
 import { MetricCard } from '../components/MetricCard';
+import { AdminAiControlsPanel } from '../components/AdminControlsPanels';
 import { label, time, StatusBadge } from '../labels';
 import type { OpsState, OpsActionInput } from '../contracts';
 import type { TelemetrySample } from '../telemetry';
@@ -234,6 +235,7 @@ export function AiEnginePage({ state, isBackendMode, telemetrySample, openAction
           Tác vụ AI không hỗ trợ nút thử lại tự động để bảo toàn hạn mức Free Tier. Quản trị viên có thể hủy tác vụ bị kẹt nếu cần.
         </p>
       </section>
+      <AdminAiControlsPanel />
     </div>
   );
 }
