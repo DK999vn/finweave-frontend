@@ -1127,7 +1127,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       if (!wsId) fail('NOT_FOUND', 404);
       const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
       await tx.context(actor.identity.id, w.id);
-      const saved = await savePlanAimWorkbookRecord(tx, config, runtimeStateDir, actor.identity.id, w.id, wb);
+      const saved = await savePlanAimWorkbookRecord(tx, config, runtimeStateDir, actor.identity.id, w.id, wb, { checkVersion: true });
       return { saved: true, workbook: saved, evaluated: evaluateWorkbookFormulas(saved) };
     });
   });

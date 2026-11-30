@@ -115,6 +115,7 @@ export async function savePlanAimWorkbook(params: {
       body: JSON.stringify({ workspaceId: params.workspaceId, workbook: nextWb }),
     });
     if (!res.ok) {
+      if (res.status === 409) throw new Error('Bảng tính vừa được lưu ở thiết bị khác. Tải lại trang để xem bản mới nhất rồi sửa tiếp.');
       throw new Error(`Không lưu được bảng tính Plan & Aim (HTTP ${res.status}).`);
     }
     const json = await res.json();

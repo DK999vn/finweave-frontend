@@ -3,10 +3,10 @@
   "errorThresholdLines": 800,
   "exceptions": {
     "finweave-backend/src/runtime/ai-function-calling.ts": {
-      "maxLines": 4452,
+      "maxLines": 4453,
       "owner": "assistant",
       "expiresAt": "2027-03-31",
-      "reason": "God file queued for decomposition in P2-04 (cap = size after merging P0-08 + P0-10)"
+      "reason": "God file queued for decomposition in P2-04 (cap = size after merging P0-08 + P0-10) (+1 line: M08-T05 workbook version check)"
     },
     "finweave-web/src/services/ai-agent.ts": {
       "maxLines": 2650,
