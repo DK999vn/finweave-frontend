@@ -174,7 +174,8 @@ jobs:
     name: Deploy Frontend to Cloudflare Pages ($0 Free Tier)
     permissions: {}
     needs: quality-and-security-gate
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ENABLE_CLOUDFLARE_DEPLOY == 'true'
+    # P1-11: khi bật pipeline Cloud Run (deploy-production.yml) thì Pages do pipeline đó deploy, không deploy hai lần.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ENABLE_CLOUDFLARE_DEPLOY == 'true' && vars.ENABLE_CLOUD_RUN_DEPLOY != 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Download built dist artifact
