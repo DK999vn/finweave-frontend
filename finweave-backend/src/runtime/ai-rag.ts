@@ -5,6 +5,7 @@ import { sanitizePiiForLlm } from './ai-guardrails.ts';
 import { unwrapMoneyVnd } from './ai-briefing.ts';
 import { safeSubquery, type Tx } from './uow.ts';
 import { hasConsentPurpose } from './data-governance.ts';
+import { getPrimaryModel } from './model-manifest.ts';
 
 export const RAG_EMBEDDING_DIMENSIONS = 768;
 const CONCEPT_OFFSET = 640;
@@ -280,7 +281,7 @@ export async function embedText(
   options: { allowRemote?: boolean; fetcher?: typeof fetch } = {},
 ): Promise<EmbeddingResult> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  const model = process.env.GEMINI_EMBEDDING_MODEL?.trim() || 'gemini-embedding-001';
+  const model = getPrimaryModel('embedding');
   if (apiKey && options.allowRemote !== false) {
     const doFetch = options.fetcher ?? fetch;
     try {

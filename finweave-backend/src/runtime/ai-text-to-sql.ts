@@ -1,4 +1,5 @@
 import type { Tx } from './uow.ts';
+import { getPrimaryModel } from './model-manifest.ts';
 
 export interface SafeSqlValidation {
   valid: boolean;
@@ -389,7 +390,7 @@ export async function generateAdHocSqlWithGemini(
 ): Promise<string | null> {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) return null;
-  const model = process.env.GEMINI_CHAT_MODEL?.trim() || 'gemini-3.1-flash-lite-preview';
+  const model = getPrimaryModel('textToSql');
   const errorHint = options.previousError
     ? `\nCâu SQL trước bị lỗi PostgreSQL: "${options.previousError.slice(0, 180)}". Hãy sửa lại cho đúng cú pháp và tên cột.`
     : '';

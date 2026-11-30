@@ -1,0 +1,42 @@
+{
+  "schemaVersion": "1.0.0",
+  "updatedAt": "2026-11-29",
+  "sourceOfTruth": "docs/agent/ai-design.md#4",
+  "tasks": {
+    "chat": {
+      "primary": "gemini-3.8-flash",
+      "fallbacks": ["gemini-3.6-flash", "gemini-3.5-flash-lite"],
+      "thinkingLevel": "low"
+    },
+    "planning": {
+      "primary": "gemini-3.8-flash",
+      "fallbacks": ["gemini-3.6-flash"],
+      "thinkingLevel": "medium"
+    },
+    "lightweight": {
+      "primary": "gemini-3.5-flash-lite",
+      "fallbacks": ["gemini-3.1-flash-lite"],
+      "thinkingLevel": "minimal"
+    },
+    "ocr": {
+      "primary": "gemini-3.5-flash-lite",
+      "fallbacks": ["gemini-3.8-flash"],
+      "thinkingLevel": "minimal"
+    },
+    "textToSql": {
+      "primary": "gemini-3.5-flash-lite",
+      "fallbacks": ["gemini-3.8-flash"],
+      "thinkingLevel": "minimal"
+    },
+    "voice": {
+      "primary": "gemini-3.5-flash-lite",
+      "fallbacks": ["gemini-3.8-flash"],
+      "thinkingLevel": "minimal"
+    },
+    "embedding": {
+      "primary": "gemini-embedding-2",
+      "fallbacks": [],
+      "dimensions": 768
+    }
+  }
+}

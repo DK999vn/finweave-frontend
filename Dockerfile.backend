@@ -41,10 +41,10 @@ COPY finweave-backend/package.json finweave-backend/pnpm-lock.yaml ./
 COPY finweave-backend/src ./src
 COPY finweave-backend/knowledge-base ./knowledge-base
 COPY finweave-backend/database/runtime ./database/runtime
-# Đúng các file docs/ runtime đọc (hợp đồng API, mô hình dữ liệu, cầu nối native được ghim; registry tool cho AI).
+# Đúng các file docs/ runtime đọc (hợp đồng API, mô hình dữ liệu, cầu nối native được ghim; registry tool cho AI, manifest model AI).
 COPY docs/contracts/v2-t1-r5/openapi.json /app/docs/contracts/v2-t1-r5/openapi.json
 COPY docs/data/target-t1-async/target-model.json /app/docs/data/target-t1-async/target-model.json
-COPY docs/agent/native-bridge-003.json docs/agent/tool-registry.json docs/agent/decision-schemas.json docs/agent/prompt-template.md /app/docs/agent/
+COPY docs/agent/native-bridge-003.json docs/agent/tool-registry.json docs/agent/decision-schemas.json docs/agent/prompt-template.md docs/agent/model-manifest.json /app/docs/agent/
 COPY --from=meta /out/version.json ./version.json
 
 USER node

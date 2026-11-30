@@ -13,6 +13,7 @@
 !docs/agent/tool-registry.json
 !docs/agent/decision-schemas.json
 !docs/agent/prompt-template.md
+!docs/agent/model-manifest.json
 
 # Không bao giờ vào image, kể cả khi nằm trong thư mục đã mở ở trên.
 **/.env

@@ -9,6 +9,7 @@
   "packageManager": "pnpm@11.25.0",
   "scripts": {
     "check": "node scripts/check.ts",
+    "check:models": "node scripts/check-model-manifest.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-concurrency=1 tests/*.test.ts",
     "test:postgres": "node scripts/test-postgres.ts",
