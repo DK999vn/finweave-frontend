@@ -15,6 +15,7 @@ import {
 import { MoneyValue, PrivateText, useApp } from '../app/context';
 import { Badge, Button } from '../components/ui';
 import { PrivacySections } from '../components/PrivacySections';
+import { PrivacyExportDeletePanel } from '../components/PrivacyExportDeletePanel';
 import { loadLocalAgentWallet, saveLocalAgentWallet } from '../domain/agent-wallet';
 import {
   CONSENT_PURPOSE_OPTIONS,
@@ -738,6 +739,7 @@ export function PrivacyCenter() {
             </div>
           )}
         </section>
+        <PrivacyExportDeletePanel masked={masked} onNotice={setToast} />
       </div>
     </div>
   );

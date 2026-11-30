@@ -12,8 +12,8 @@
 | FR-PRIV-02 | Must | 🟨 Ô đồng ý tách rời từng mục đích theo NĐ 356/2025 (`ND356_PURPOSE_SPECS` mặc định chưa tích, lợi ích + rủi ro, lưu phiên bản chính sách) (code xong, chưa thử) | M09-T01 |
 | FR-PRIV-03 | Should | 🔍 | M09-T03 |
 | FR-PRIV-04 | — | 🟨 trùng FR-AI-GOV-03 (SRS giữ mã để truy vết) | M03-T04 |
-| FR-PRIV-05 | Must | 🟨 có `GET /v2/privacy/export` | M09-T02 |
-| FR-PRIV-06 | Must | 🟨 có `POST /v2/privacy/forget`; chưa có máy trạng thái xóa tài khoản (kế hoạch cũ P3-09) | M09-T02 |
+| FR-PRIV-05 | Must | 🟨 `PersonalDataPort.export` (`personal-data-port.ts`) + `PrivacyExportDeletePanel.tsx`: JSON/CSV yêu cầu xác thực lại (chặn khóa 24h), cấp liên kết tải 24h dùng 1 lần (code xong, chưa thử) | M09-T02 |
+| FR-PRIV-06 | Must | 🟨 Migration `023_privacy_admin_workflows.sql` + `PersonalDataPort.erase` máy trạng thái đóng băng ngay/chờ 7 ngày hoặc xóa ngay kèm hủy khóa mã hóa (crypto-shredding) & hủy yêu cầu (code xong, chưa thử) | M09-T02 |
 | FR-PRIV-07 | Must | ⬜ | M09-T03 |
 | FR-PRIV-08 | Must | 🟨 có ẩn số tiền | M09-T03 |
 | FR-ADMIN-01 | Must | ⬜ chưa có Cloudflare Access | M09-T04 |
@@ -38,13 +38,13 @@
 - Kết quả: Chờ duyệt (`feat/M09-privacy-admin`, `feat(M09-T01)`). Đã thêm route `/me/privacy`, chuyển hướng từ `/privacy-center` và `/ai/settings` vào `App.tsx` / `workspace-routes.ts`, tạo `PrivacySections.tsx` (điều hướng đủ 9 mục, 6 ô tích đồng ý tách rời theo NĐ 356/2025 mặc định tắt kèm lợi ích/rủi ro, khu vực cài đặt Trợ lý & khôi phục mặc định) và gắn vào `PrivacyCenter.tsx`. Cách thử trên localhost: truy cập `/privacy-center` hoặc `/ai/settings` → tự chuyển sang `/me/privacy`, kiểm 6 ô đồng ý độc lập mặc định chưa tích và mục Cài đặt Trợ lý. Chưa làm: E2E kiểm chứng rút đồng ý chặn lượt AI kế tiếp ở giai đoạn D.
 
 ### M09-T02 · Xuất dữ liệu, xóa dữ liệu và tài khoản (FR-PRIV-05, 06)
-- Trạng thái: ⬜
+- Trạng thái: 🔵
 - Phụ thuộc: M09-T01
 - Đọc: fr/09 §FR-PRIV-05, 06; data-design.md (xóa, thời hạn lưu); kế hoạch cũ P3-08 (`PersonalDataPort`), P3-09 (máy trạng thái xóa), P3-10
 - Xong khi:
   - [ ] Tiêu chí chấp nhận FR-PRIV-05, 06 có test (Postgres thật: sau khi xóa không còn dữ liệu cá nhân, sổ cái vẫn cân)
   - [ ] Toàn bộ test xanh
-- Kết quả:
+- Kết quả: Chờ duyệt (`feat/M09-privacy-admin`, `feat(M09-T02)`). Đã tạo migration `023_privacy_admin_workflows.sql` (kèm `lock_timeout = '5s'`, RLS cho `fw_privacy.*`), `personal-data-port.ts` (`PersonalDataPort.export` link 24h dùng 1 lần + `PersonalDataPort.erase` đóng băng AI/job ngay, xóa sau 7 ngày hoặc xóa ngay kèm crypto-shredding & `POST /v2/privacy/delete/cancel`), `PrivacyExportDeletePanel.tsx` gắn vào `/me/privacy`. Cách thử trên localhost: mở `/me/privacy` → tích xác thực lại → bấm `Tạo link tải JSON` rồi bấm `Tải ngay (1 lần)`; ở mục Xóa tài khoản gõ `XOA TAI KHOAN` → bấm `Đóng băng & xóa sau 7 ngày` để thấy banner đóng băng kèm nút `Hủy yêu cầu xóa`. Chưa làm: test Postgres khôi phục backup kiểm crypto-shredding & CI kiểm đủ module trong `PersonalDataPort` ở giai đoạn D.
 
 ### M09-T03 · Nguồn gốc dữ liệu, quyền hỗ trợ có hạn, ẩn số tiền (FR-PRIV-03, 07, 08)
 - Trạng thái: ⬜
