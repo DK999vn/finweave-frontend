@@ -1,5 +1,18 @@
 import { useState } from 'react';
 import type { ShoppingAdvisorPayload } from '../domain/shopping-advisor';
+import { useApp } from '../app/context';
+import type { Store } from '../domain/model';
+import { safeToSpendImpact } from '../domain/safe-to-spend';
+import { money } from '../domain/selectors';
+import { paydayDay, readPayday } from '../services/payday';
+
+/** M04-T06: thay số "Tiêu được hôm nay nếu mua" bằng số tính ở web (mua hôm nay trừ thẳng, glossary §3). */
+function withLocalTodayAfter(summary: string, store: Store | undefined, priceVnd: number): string {
+  if (!store) return summary;
+  const after = safeToSpendImpact(store, { kind: 'expense', amountVnd: Math.round(priceVnd), category: 'Mua sắm' }, paydayDay(readPayday()))?.after.safeToSpendToday;
+  if (after === undefined) return summary;
+  return summary.replace(/Tiêu được hôm nay nếu mua: [^·]*/, () => 'Tiêu được hôm nay nếu mua: ' + money(after.toString()) + '/ngày ');
+}
 
 const fmtVnd = (n: number | null, masked: boolean) => {
   if (n === null) return 'Chưa bật cá nhân hóa';
@@ -20,6 +33,7 @@ export function ShoppingAdvisorCard({
   onSaveWishlist?: (item: { title: string; referencePriceVnd: number; seller: string; buyUrl: string }) => void;
   onOpenPlanAim?: (item: { title: string; referencePriceVnd: number }) => void;
 }) {
+  const store = useApp()?.store;
   const [selected, setSelected] = useState<Record<string, string>>({});
   const [openInstId, setOpenInstId] = useState<string | null>(null);
   if (!advisor) return null;
@@ -130,11 +144,15 @@ export function ShoppingAdvisorCard({
                 )}
                 {(it.options ?? []).length > 0 && (
                   <div className="stack" style={{ gap: 3, marginTop: 4 }}>
-                    {it.options.map((op: any) => (
-                      <div key={op.id} className="small">
-                        <strong>{op.label}:</strong> {masked ? op.summary.replace(/\d[\d.,]*\s*₫/g, '•••••• ₫') : op.summary}
-                      </div>
-                    ))}
+                    {it.options.map((op: any) => {
+                      // M04-T06: "Tiêu được hôm nay nếu mua" luôn tính ở web bằng đúng hàm của Tổng quan, kể cả khi số đến từ backend.
+                      const summary = op.id === 'pay_now' && op.safeToSpendTodayAfterVnd !== null ? withLocalTodayAfter(op.summary, store, it.referencePriceVnd) : op.summary;
+                      return (
+                        <div key={op.id} className="small">
+                          <strong>{op.label}:</strong> {masked ? summary.replace(/\d[\d.,]*\s*₫/g, '•••••• ₫') : summary}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
                 {openInstId === it.id && (
