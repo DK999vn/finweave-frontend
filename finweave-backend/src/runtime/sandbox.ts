@@ -19,6 +19,7 @@ export const SANDBOX_ABSOLUTE_TTL_MS = 24 * 3600_000;
 export const DEFAULT_SANDBOX_CONSENTS: readonly ConsentPurpose[] = [
   'transaction_analysis',
   'ocr_receipts',
+  'personalized_advice', // M04-T06: dữ liệu mẫu, để Khoảnh khắc 3 chấm được khả năng chi trả
 ];
 
 const ALLOWED_SANDBOX_CONSENTS = new Set<ConsentPurpose>([
@@ -26,6 +27,7 @@ const ALLOWED_SANDBOX_CONSENTS = new Set<ConsentPurpose>([
   'ocr_receipts',
   'semantic_memory_rag',
   'price_watch_alerts',
+  'personalized_advice',
   'voice_recording',
 ]);
 
