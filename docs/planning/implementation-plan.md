@@ -17,7 +17,7 @@ Hiện trạng FR: 🟨 có một phần · ⬜ chưa có · 🔍 chưa kiểm �
 |---|---|---|---|---|---|---|
 | 0 | [M00 Điểm xuất phát](modules/M00-diem-xuat-phat.md) | — | — | — | 🔵 T01–T03 chờ duyệt · ⛔ T04 · 👤 T05, T06 | — |
 | 1 | [M04 Dùng thử & đường chấm](modules/M04-dung-thu-duong-cham.md) | [fr/04](../requirements/fr/04-demo.md) | 7 (7) | 🟨 3 · ⬜ 2 · 🔍 2 | 🟡 T01–T03 chờ duyệt (trên nhánh của Antigravity) | — |
-| 2 | [M07 Tổng quan & Giao dịch](modules/M07-tong-quan-giao-dich.md) | [fr/07](../requirements/fr/07-dashboard-transactions.md) | 17 (14) | 🟨 15 · 🔍 2 | ⬜ | M07-T01 (tiếp theo) |
+| 2 | [M07 Tổng quan & Giao dịch](modules/M07-tong-quan-giao-dich.md) | [fr/07](../requirements/fr/07-dashboard-transactions.md) | 17 (14) | 🟨 15 · 🔍 2 | 🟡 T01 chờ duyệt | — |
 | 3 | [M05 Năng lực AI](modules/M05-nang-luc-ai.md) | [fr/05](../requirements/fr/05-ai-capabilities.md) | 28 (25) | 🟨 18 · ⬜ 1 · 🔍 9 | ⬜ | — |
 | 4 | [M08 Kế hoạch](modules/M08-ke-hoach.md) | [fr/08](../requirements/fr/08-plan.md) | 5 (3) | 🟨 5 | ⬜ | — |
 | 5 | [M06 Mua sắm](modules/M06-mua-sam.md) | [fr/06](../requirements/fr/06-shopping.md) | 11 (11) | 🟨 3 · 🔍 8 | ⬜ | — |
@@ -36,7 +36,7 @@ Tổng: 125 FR (104 Must). Chạy `node tools/plan-status.mjs` để đếm lạ
 | Ai | Thẻ | Nhánh | Bắt đầu |
 |---|---|---|---|
 | Antigravity | M04-T01, T02, T03: đã báo xong (🔵), chờ duyệt | `feat/M04-T01-sandbox-workspace`, `feat/M04-T02-sandbox-limits-session`, `feat/M04-T03-sandbox-banner-menu` (T02 và T03 cùng tách từ T01, gộp phải để ý `app.ts`, `sandbox.ts`) | 30/11 |
-| Claude | M07-T01 (sau đó M05-T01) | sẽ tách từ `integration/m00` | 30/11 |
+| Claude | M07-T01: đã báo xong (🔵), chờ duyệt. Tiếp theo M05-T01 | `feat/M07-T01-tieu-duoc-hom-nay` | 30/11 |
 
 ### Chờ bạn quyết
 
@@ -45,6 +45,7 @@ Tổng: 125 FR (104 Must). Chạy `node tools/plan-status.mjs` để đếm lạ
 | Q1 | `/internal/tick` không gọi được hàm dọn dữ liệu hết hạn (quyền chỉ cấp cho role `retention`). Cấp quyền cho role `user`/`ops` hay chạy Cloud Run Job riêng? `startAgentRun` giờ chờ agent chạy xong (tới ~60 giây) mới trả 202 — chấp nhận hay đưa về chạy nền? | Dữ liệu hết hạn không được dọn trên Cloud Run | M00-T04 |
 | Q2 | Thẻ "Chi tiêu" ở Tổng quan là chi **gộp** hay chi **thuần** (gộp − hoàn tiền)? Code đang dùng thuần; test B03 đã sửa theo thuần. Có hai file thuật ngữ (`domain/glossary.md` hiện hành, `requirements/glossary.md` cũ) cần thống nhất | Số trên Tổng quan và Trợ lý (FR-DASH-03) | M07-T03 |
 | Q3 | Hạn nộp đồ án / hạn chấm MoMo là khi nào? | Thứ tự module, cắt bớt Should | — |
+| Q5 | "Tiền rảnh" trừ E = trung vị chi ăn uống, đi lại **mỗi ngày** trong 8 tuần (behavior.md §5.1). Ai không ghi chép hằng ngày (hơn nửa số ngày không có khoản chi thiết yếu) sẽ có E = 0, nên Tiền rảnh = Tiêu được. Giữ trung vị theo ngày, hay đổi sang trung bình mỗi ngày (tổng ÷ số ngày)? | Tiền rảnh trên Tổng quan và khả năng chi trả khi mua sắm (FR-DASH-01, M06) | M07-T01 |
 | Q4 | Search Suggestions (P0-10) đang dựng lại chip từ `renderedContent` thay vì hiện nguyên; điều khoản Google có thể yêu cầu hiện nguyên | Tuân thủ CON-V04 | M05-T04 |
 
 ---
