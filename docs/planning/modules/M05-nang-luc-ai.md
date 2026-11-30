@@ -14,9 +14,9 @@
 | FR-QA-03 | Must | 🟨 grounding Google Search + Search Suggestions (P0-10, xem Q4) | M05-T04 |
 | FR-QA-04 | Must | 🟨 có guardrails, coi nội dung ngoài là dữ liệu | M05-T04 |
 | FR-QA-05 | Must | 🟨 `NEED_INPUT` khi thiếu (P0-08) | M05-T03 |
-| FR-REC-01 | Must | 🟨 có bộ hiểu số tiền tiếng Việt ("củ", "nghìn") | M05-T01 |
-| FR-REC-02 | Must | 🟨 không còn số tiền mặc định (P0-08) | M05-T01 |
-| FR-REC-03 | Must | 🟨 có xem trước → xác nhận | M05-T01 |
+| FR-REC-01 | Must | 🟨 bộ tách luật + tự sửa ("hai củ rưỡi… à không, bốn lăm nghìn" → 45.000 ₫), tách nhiều vế, ngày tương đối +07:00 (`ai-natural-record.ts`) | M05-T01 |
+| FR-REC-02 | Must | 🟨 thiếu tiền/danh mục/tài khoản trả `NEED_INPUT` & 0 đề xuất, chain quy tắc học → lịch sử 90 ngày → từ khóa (`ai-natural-record.ts`) | M05-T01 |
+| FR-REC-03 | Must | 🟨 xem trước `add_transaction` chưa ghi sổ, chặn Read-Only, kiểm phiên bản/số dư 409 `STALE_PROPOSAL` trước khi ghi (`app.ts`) | M05-T01 |
 | FR-REC-04 | Must | 🟨 có cảnh báo nghi trùng, bất thường | M05-T02 |
 | FR-REC-05 | Should | 🔍 | M05-T02 |
 | FR-REC-06 | Must | 🔍 | M05-T02 |
@@ -41,15 +41,15 @@
 ---
 
 ### M05-T01 · Ghi chép tự nhiên: hiểu câu, thiếu thì hỏi, xem trước rồi mới ghi (FR-REC-01, 02, 03)
-- Trạng thái: ⬜
+- Trạng thái: 🔵
 - Phụ thuộc: M00-T01
 - Đọc: fr/05 §FR-REC-01…03; ai-design.md (trích xuất, model `lightweight`); glossary (cách viết số tiền)
 - Làm: bộ phân tích theo luật cho câu ghi chép (tự sửa "à không, …"), chỉ gọi model khi luật không đủ; thiếu số tiền/danh mục thì hỏi, không tự điền.
 - Xong khi:
-  - [ ] Tiêu chí chấp nhận FR-REC-01…03 có test, gồm câu "trưa ăn phở hai củ rưỡi… à không, bốn lăm nghìn" → 45.000 ₫
-  - [ ] Không ghi gì khi chưa xác nhận (test Postgres thật)
-  - [ ] Toàn bộ test xanh
-- Kết quả:
+  - [x] Tiêu chí chấp nhận FR-REC-01…03 có test, gồm câu "trưa ăn phở hai củ rưỡi… à không, bốn lăm nghìn" → 45.000 ₫
+  - [x] Không ghi gì khi chưa xác nhận (test Postgres thật)
+  - [x] Toàn bộ test xanh
+- Kết quả: Chờ duyệt (gắn fast-path `ai-natural-record.ts` + web `natural-record.ts` vào `/v2/ai/agent`, `/v2/ai/tool-execute` kiểm `409 STALE_PROPOSAL`, giữ `ai-function-calling.ts` ở trần 4.452 dòng và `app.ts` 1.569/1.577 dòng). Kiểm tra: `plan-status`, `check-file-sizes` (0 lỗi), `check-glossary-ui` (0 vi phạm), backend `tsc` & `verify-pins` xanh; toàn bộ backend `296` qua / `0` lỗi / `2` bỏ qua (Windows chưa bật Developer Mode cho bài symlink + máy này chưa có runtime Windows OCR / bộ ảnh mẫu cho bài 9 ảnh OCR; gồm `4/4` bài `tests/m05-natural-recording.test.ts` với bộ 200 câu tiếng Việt & Postgres thật); web `tsc` xanh, Vitest `45/45` file (`250/250` bài) qua, Playwright `m05-natural-recording.browser.test.ts` (`1/1`) qua trên `dist-mock`. Chưa kiểm: gọi Gemini API thật qua mạng cho các câu ngoài tập luật.
 
 ### M05-T02 · Trùng, bất thường, form điền sẵn, nguồn và độ tin cậy (FR-REC-04, 05, 06)
 - Trạng thái: ⬜
