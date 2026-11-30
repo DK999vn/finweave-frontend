@@ -3,6 +3,7 @@ import { ShieldCheck, Lock, AlertTriangle } from 'lucide-react';
 import { Badge } from '../../src/components/ui';
 import { label, time, StatusBadge } from '../labels';
 import type { OpsState } from '../contracts';
+import { AdminApprovalsPanel } from '../components/AdminApprovalsPanel';
 
 interface AuditPageProps {
   state: OpsState;
@@ -113,6 +114,8 @@ export function AuditPage({ state, isBackendMode }: AuditPageProps) {
           </div>
         </div>
       </section>
+
+      <AdminApprovalsPanel isBackendMode={isBackendMode} operatorEmail="ops-lead@finweave.vn" />
     </div>
   );
 }

@@ -21,10 +21,10 @@
 | FR-ADMIN-03 | Should | 🟨 `admin-governance.ts` + `AdminAiControlsPanel` công tắc nhanh AI/OCR/Giọng nói/Sandbox/Mua sắm (hiệu lực ≤ 60s), đặt quota & cooldown (`GET/PUT /v2/ops/ai-controls`) (code xong, chưa thử) | M09-T05 |
 | FR-ADMIN-04 | Should | 🟨 `GET/PUT /v2/ops/sources/:id/toggle` + `AdminSourcesPreservationNotice` tắt nguồn giá/OCR có xác nhận & giữ nguyên kết quả đã nhập cũ (code xong, chưa thử) | M09-T05 |
 | FR-ADMIN-05 | Should | 🟨 `GET /v2/ops/jobs` & `POST /v2/ops/jobs/:id/retry` idempotent theo `retryKey`, kiểm lease & lọc trạng thái/loại worker (code xong, chưa thử) | M09-T05 |
-| FR-ADMIN-06 | Must | 🔍 | M09-T06 |
-| FR-ADMIN-07 | Must | 🟨 có thao tác Admin qua xem trước → xác nhận | M09-T06 |
-| FR-ADMIN-08 | Must | 🔍 | M09-T06 |
-| FR-ADMIN-09 | Should | 🟨 có bảng và hàm `isEnabled()` (P2-10), chưa có giao diện | M09-T06 |
+| FR-ADMIN-06 | Must | 🟨 chỉ trả định danh/trạng thái, hỗ trợ read-audit khi có ủy quyền hỗ trợ (code xong, chưa thử) | M09-T06 |
+| FR-ADMIN-07 | Must | 🟨 xem trước → xác nhận + lý do bắt buộc + chuỗi băm HMAC-SHA256 (code xong, chưa thử) | M09-T06 |
+| FR-ADMIN-08 | Must | 🟨 quy trình hai người duyệt, chặn tự duyệt (403) (code xong, chưa thử) | M09-T06 |
+| FR-ADMIN-09 | Should | 🟨 bảng + `isEnabled()` + trang Cờ tính năng (`#/flags`) bật/tắt, %, hạn dùng (code xong, chưa thử) | M09-T06 |
 
 ---
 
@@ -74,10 +74,12 @@
 - Kết quả: Chờ duyệt (`feat/M09-privacy-admin`, `feat(M09-T05)`). Đã thêm `admin-governance.ts` (`GET/PUT /v2/ops/ai-controls`, `GET/PUT /v2/ops/sources/:id/toggle` bảo toàn dữ liệu cũ `preservedHistoricalResults: true`, `GET /v2/ops/jobs`, `POST /v2/ops/jobs/:id/retry` idempotent theo `retryKey`) và `AdminControlsPanels.tsx` gắn vào `AiEnginePage.tsx`, `SourcesPage.tsx`, `JobsPage.tsx`. Cách thử trên localhost: mở Cổng quản trị tab `AI Engine` → tắt/bật 5 công tắc nhanh & sửa quota/cooldown; sang tab `Nguồn & bộ đọc` và `Tác vụ` → kiểm cảnh báo giữ dữ liệu cũ & nút kiểm tra lease/retryKey. Chưa làm: test backend tắt AI ≤ 60s trả thông báo bảo trì & retry idempotent trên Postgres ở giai đoạn D.
 
 ### M09-T06 · Admin: tài khoản, kiểm toán, hai người duyệt, cờ tính năng (FR-ADMIN-06…09)
-- Trạng thái: ⬜
+- Trạng thái: 🔵
 - Phụ thuộc: M09-T04
 - Đọc: fr/09 §FR-ADMIN-06…09; kế hoạch cũ P4-10 (phiên Admin, hai người duyệt), P4-11, P6-15; ADR-0019 (cờ tính năng)
 - Xong khi:
   - [ ] Tiêu chí chấp nhận FR-ADMIN-06, 07, 08 có test; FR-ADMIN-09 (Should) có test hoặc ghi rõ để sau
   - [ ] Toàn bộ test xanh
 - Kết quả:
+  - Đã thêm `finweave-backend/src/runtime/admin-approvals.ts` (`GET /v2/ops/accounts/:internalId` chỉ trả định danh/trạng thái & ghi read-audit khi có support grant; `POST /v2/ops/audit/{preview,confirm}` & `GET /v2/ops/audit/verify-chain` nối chuỗi HMAC-SHA256; `GET/POST /v2/ops/approvals` & `POST .../approve` chặn tự duyệt 403; `GET/PUT/DELETE /v2/ops/feature-flags`), `finweave-web/admin/components/AdminApprovalsPanel.tsx`, `finweave-web/admin/pages/FeatureFlagsPage.tsx`, nối vào `app.ts`, `AuditPage.tsx` và `AdminApp.tsx`. Chưa chạy test (chờ Giai đoạn B).
+  - Thử trên localhost (cổng 4195): mở `/admin#/audit` để tạo yêu cầu hai người duyệt (thử bấm Phê duyệt khi tên trùng người tạo sẽ bị chặn, đổi sang quản trị viên khác để duyệt) và xem trước/niêm phong chuỗi HMAC; mở `/admin#/accounts` kiểm tra không lộ PII; mở `/admin#/flags` để bật/tắt cờ tính năng, chỉnh `%` và tạo/xóa cờ.
