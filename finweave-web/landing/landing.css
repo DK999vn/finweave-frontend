@@ -1,0 +1,40 @@
+/* Landing FinWeave: chỉ đủ dùng, dễ đọc, dễ bấm (FR-LAND-05). Hiệu ứng và màu thương hiệu làm ở M10 (FR-LAND-03).
+   Font hệ thống, không tải font ngoài. Tương phản chữ ≥ 4,5:1; vùng bấm ≥ 44×44 px; dùng được từ 360 px. */
+:root { color-scheme: light; --ink: #1f2937; --muted: #4b5563; --line: #e5e7eb; --brand: #b91c1c; --bg-soft: #f9fafb; }
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: #fff; }
+a { color: var(--brand); }
+img { max-width: 100%; height: auto; }
+.skip { position: absolute; left: -9999px; }
+.skip:focus { left: 8px; top: 8px; background: #fff; padding: 8px 12px; z-index: 10; }
+main, footer, .inapp, .notice { max-width: 1040px; margin: 0 auto; padding: 0 16px; }
+section, .hero { padding: 40px 0; border-bottom: 1px solid var(--line); }
+h1 { font-size: clamp(1.75rem, 6vw, 2.75rem); line-height: 1.2; margin: 0 0 12px; }
+h2 { font-size: clamp(1.35rem, 4.5vw, 1.9rem); line-height: 1.25; margin: 0 0 16px; }
+h3 { font-size: 1.1rem; margin: 0 0 6px; }
+.lead { font-size: 1.15rem; color: var(--muted); margin: 0 0 20px; }
+.small { font-size: .9rem; color: var(--muted); }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 1.2rem; margin-bottom: 24px; }
+.hero-grid { display: grid; gap: 24px; align-items: center; }
+@media (min-width: 760px) { .hero-grid { grid-template-columns: 1.2fr 1fr; } .grid3 { grid-template-columns: repeat(3, 1fr); } }
+.hero-figure { margin: 0; position: relative; text-align: center; }
+.phone { display: inline-flex; flex-direction: column; gap: 2px; margin-top: -24px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 16px; background: #fff; text-align: left; }
+.phone strong { font-size: 1.6rem; }
+.cta-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 16px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; padding: 10px 18px; border-radius: 12px; border: 1px solid var(--ink); background: #fff; color: var(--ink); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+.btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+.btn.ghost { border-color: transparent; text-decoration: underline; }
+.btn:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.grid3 { display: grid; gap: 16px; }
+.grid3 article { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-soft); }
+.features, .steps, .chips { padding-left: 20px; }
+.features li, .steps li { margin: 8px 0; }
+.chips { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.chips li { padding: 8px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg-soft); }
+details { border: 1px solid var(--line); border-radius: 12px; padding: 4px 16px; margin: 8px 0; }
+summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+footer { padding: 32px 16px 48px; font-size: .95rem; }
+.inapp { padding-top: 12px; padding-bottom: 12px; background: #fef3c7; border-bottom: 1px solid #f59e0b; max-width: none; }
+.notice { margin-top: 12px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-soft); }
+[hidden] { display: none !important; }

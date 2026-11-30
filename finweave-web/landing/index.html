@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FinWeave · Trợ lý tài chính hiểu túi tiền của bạn</title>
+  <meta name="description" content="Ghi chép bằng một câu nói, biết hôm nay tiêu được bao nhiêu, hỏi trước khi mua. Miễn phí, dùng ngay trên trình duyệt." />
+  <meta property="og:title" content="FinWeave · Trợ lý tài chính hiểu túi tiền của bạn" />
+  <meta property="og:description" content="Ghi chép bằng một câu nói, biết hôm nay tiêu được bao nhiêu, hỏi trước khi mua." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://finweave.pages.dev/" />
+  <meta property="og:image" content="https://finweave.pages.dev/landing/mascot-wave.webp" />
+  <meta name="theme-color" content="#ffffff" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <!-- FR-LAND-06: bắt beforeinstallprompt sớm nhất có thể, trước khi module chính tải. Script thường, cùng origin (CSP script-src 'self'). -->
+  <script src="/landing/early.js"></script>
+  <link rel="stylesheet" href="./landing.css" />
+  <script type="module" src="./main.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#noi-dung">Đến nội dung chính</a>
+
+  <!-- FR-LAND-01 mục 4: trình duyệt trong app Zalo, Messenger, Facebook, TikTok (hiện bằng main.ts). -->
+  <div class="inapp" id="inapp-bar" hidden role="region" aria-label="Mở bằng trình duyệt">
+    <p><strong>Mở bằng Chrome hoặc Safari để cài app và dùng giọng nói.</strong></p>
+    <ol>
+      <li>Bấm nút <b>⋯</b> ở góc màn hình.</li>
+      <li>Chọn <b>Mở bằng trình duyệt</b>, hoặc sao chép link rồi dán vào Chrome hay Safari.</li>
+    </ol>
+    <button type="button" id="copy-link" class="btn">Sao chép link</button>
+    <span id="copy-status" role="status" class="small"></span>
+  </div>
+
+  <p class="notice" id="signed-out" hidden role="status">Bạn đã đăng xuất an toàn.</p>
+
+  <main id="noi-dung">
+    <!-- 1. Đầu trang -->
+    <header class="hero" aria-labelledby="hero-title">
+      <div class="brand">
+        <svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#b91c1c"/><path d="M9 22V10h12v3h-8v2h7v3h-7v4z" fill="#fff"/></svg>
+        <span>FinWeave</span>
+      </div>
+      <div class="hero-grid">
+        <div>
+          <h1 id="hero-title">Trợ lý tài chính hiểu túi tiền của bạn</h1>
+          <p class="lead">Ghi chép bằng một câu nói, biết hôm nay tiêu được bao nhiêu, hỏi trước khi mua.</p>
+          <div class="cta-row">
+            <a class="btn primary" href="/sandbox" data-cta="try">Dùng thử với dữ liệu mẫu</a>
+            <a class="btn" href="/auth/register" data-cta="signup">Đăng ký</a>
+            <a class="btn ghost" href="/auth/login" data-cta="login">Đăng nhập</a>
+          </div>
+        </div>
+        <figure class="hero-figure">
+          <img src="/landing/mascot-wave.webp" width="320" height="320" alt="Linh vật Thần tài của FinWeave vẫy tay chào" fetchpriority="high" />
+          <figcaption class="phone" aria-label="Ví dụ màn hình điện thoại">
+            <span class="small">Tiêu được hôm nay</span>
+            <strong>2.814.116 ₫</strong>
+            <span class="small">Còn 30 ngày tới kỳ nhận tiền</span>
+          </figcaption>
+        </figure>
+      </div>
+    </header>
+
+    <!-- 2. Vấn đề và giải pháp -->
+    <section aria-labelledby="pain-title">
+      <h2 id="pain-title">Ba nỗi lo quen thuộc, ba cách gỡ</h2>
+      <div class="grid3">
+        <article><h3>Cuối tháng không biết tiền đi đâu</h3><p>FinWeave gom mọi khoản vào một sổ và cho bạn xem theo danh mục, theo ngày, bấm vào là thấy từng giao dịch.</p></article>
+        <article><h3>Ghi chép mệt nên bỏ giữa chừng</h3><p>Chỉ cần nói một câu như "trưa ăn phở bốn lăm nghìn" hoặc chụp hóa đơn, Trợ lý điền sẵn cho bạn.</p></article>
+        <article><h3>Mua xong mới thấy hụt tiền</h3><p>Hỏi trước khi mua: Trợ lý cho biết mua bây giờ có ổn không và gợi ý ba phương án.</p></article>
+      </div>
+    </section>
+
+    <!-- 3. Lợi ích và tính năng -->
+    <section aria-labelledby="feat-title">
+      <h2 id="feat-title">Sáu việc FinWeave làm cho bạn</h2>
+      <ul class="features">
+        <li><strong>Ghi chép bằng chat, giọng nói, ảnh.</strong> Một câu là đủ.</li>
+        <li><strong>Hỏi số liệu.</strong> Con số tính thẳng từ sổ của bạn, bấm để xem cách tính.</li>
+        <li><strong>Báo trước khi sắp hụt tiền.</strong> Ví dụ: ngày mai trừ tiền điện thoại mà ví không đủ.</li>
+        <li><strong>Giải thích và gợi ý tài chính</strong> bằng lời dễ hiểu.</li>
+        <li><strong>Trợ lý làm thay</strong> những việc lặp lại, nhưng chỉ làm khi bạn bấm xác nhận.</li>
+        <li><strong>Hỏi trước khi mua</strong> để biết món đồ có vừa túi tiền không.</li>
+      </ul>
+    </section>
+
+    <!-- 4. Cách hoạt động. Số khớp dữ liệu mẫu (đã chạy thử 30/11): 2.859.116 ₫ → 2.814.116 ₫ sau khi ghi 45.000 ₫. -->
+    <section aria-labelledby="how-title">
+      <h2 id="how-title">Dùng thế nào?</h2>
+      <ol class="steps">
+        <li><strong>Nói hoặc chụp hóa đơn.</strong> "Trưa ăn phở bốn lăm nghìn".</li>
+        <li><strong>Xem trước, bấm xác nhận.</strong> Trợ lý không ghi gì khi bạn chưa đồng ý.</li>
+        <li><strong>Thấy "Tiêu được hôm nay" thay đổi</strong>: 2.859.116 ₫ → 2.814.116 ₫.</li>
+      </ol>
+      <a class="btn primary" href="/sandbox" data-cta="try-how">Dùng thử với dữ liệu mẫu</a>
+    </section>
+
+    <!-- 5. An toàn -->
+    <section aria-labelledby="safe-title">
+      <h2 id="safe-title">An toàn với tiền của bạn</h2>
+      <ul class="features">
+        <li>Mọi con số được tính thẳng từ sổ của bạn, Trợ lý không tự bịa số.</li>
+        <li>Trợ lý không ghi gì khi bạn chưa bấm xác nhận, và hoàn tác được.</li>
+        <li>Thông tin định danh được che trước khi gửi cho AI.</li>
+        <li>Đội vận hành không xem được dữ liệu của bạn nếu bạn không cho phép, và bạn xóa được hết bất cứ lúc nào.</li>
+      </ul>
+    </section>
+
+    <!-- 6. Câu hỏi thường gặp: dùng details để chạy cả khi tắt JavaScript. -->
+    <section aria-labelledby="faq-title">
+      <h2 id="faq-title">Câu hỏi thường gặp</h2>
+      <details><summary>Có mất phí không?</summary><p>Không. FinWeave là dự án dự thi, dùng miễn phí.</p></details>
+      <details><summary>FinWeave có kết nối hay trừ tiền từ ngân hàng, ví của tôi không?</summary><p>Không. Bạn tự ghi, FinWeave giúp ghi nhanh hơn. FinWeave không đặt hàng, không thanh toán thay bạn.</p></details>
+      <details><summary>Dữ liệu để ở đâu, ai xem được?</summary><p>Dữ liệu nằm trong sổ của riêng bạn. Đội vận hành không xem được nếu bạn không cho phép.</p></details>
+      <details><summary>Muốn xóa hết thì làm sao?</summary><p>Vào trang Quyền riêng tư trong app, chọn xóa dữ liệu và tài khoản.</p></details>
+      <details><summary>Dùng trên iPhone thế nào?</summary><p>Mở bằng Safari, bấm Chia sẻ, chọn "Thêm vào Màn hình chính".</p></details>
+    </section>
+
+    <!-- 7. Kết -->
+    <section aria-labelledby="end-title" class="end">
+      <h2 id="end-title">Thử hỏi Trợ lý</h2>
+      <ul class="chips">
+        <li>"Tháng này mình tiêu ăn uống bao nhiêu?"</li>
+        <li>"Mua tai nghe 2,9 triệu bây giờ có ổn không?"</li>
+        <li>"Sáng cà phê 30k, trưa cơm 45k"</li>
+      </ul>
+      <div class="cta-row">
+        <a class="btn primary" href="/auth/register" data-cta="signup-end">Đăng ký</a>
+        <button type="button" class="btn" id="install-btn" hidden data-cta="install">Cài FinWeave</button>
+        <button type="button" class="btn" id="install-ios" hidden data-cta="install-ios" aria-expanded="false" aria-controls="ios-steps">Cài lên màn hình chính</button>
+        <span id="install-note" class="small" hidden>Dùng ngay trên trình duyệt.</span>
+      </div>
+      <ol id="ios-steps" class="steps" hidden>
+        <li>Bấm nút <b>Chia sẻ</b> (hình vuông có mũi tên lên).</li>
+        <li>Chọn <b>Thêm vào Màn hình chính</b>.</li>
+        <li>Bấm <b>Thêm</b>.</li>
+      </ol>
+    </section>
+  </main>
+
+  <!-- 8. Chân trang -->
+  <footer>
+    <p><strong>finweave.pages.dev</strong> là địa chỉ chính thức duy nhất của FinWeave.</p>
+    <p><a href="/privacy-center">Chính sách quyền riêng tư</a> · <a href="/auth/login">Điều khoản sử dụng</a> · <a href="mailto:security@finweave.pages.dev">Liên hệ bảo mật</a></p>
+    <p><strong>Dự án dự thi, không phải sản phẩm chính thức của MoMo.</strong></p>
+  </footer>
+</body>
+</html>

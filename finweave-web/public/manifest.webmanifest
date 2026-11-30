@@ -1,0 +1,14 @@
+{
+  "name": "FinWeave",
+  "short_name": "FinWeave",
+  "description": "Trợ lý tài chính hiểu túi tiền của bạn",
+  "lang": "vi",
+  "start_url": "/dashboard",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    { "src": "/brand/finweave-icon.png", "sizes": "1254x1254", "type": "image/png", "purpose": "any" }
+  ]
+}
