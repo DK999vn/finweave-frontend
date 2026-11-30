@@ -88,6 +88,7 @@ import { tryHandleChatAnalytics } from './ai-analytics.ts';
 import { tryHandleWebSafetyFastpath } from './ai-web-safety.ts';
 import { registerAiProactiveRoutes, runProactiveTick, tryHandleProactiveRadarFastpath } from './ai-proactive.ts';
 import { executeGatedToolRequest, registerAiAgentGatewayRoutes } from './ai-agent-gateway.ts';
+import { registerAiMultiStepPlanRoutes, tryHandleMultiStepPlanFastpath } from './ai-multi-step-plan.ts';
 import { facts as loadWorkspaceFacts } from './business.ts';
 import {
   executeConfirmedToolCall,
@@ -479,6 +480,8 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       if (analytics) return analytics;
       const proactive = tryHandleProactiveRadarFastpath({ workspaceId: w.id, question, factsPayload: factRow.payload, clockIso: new Date(actor.now).toISOString() });
       if (proactive) return proactive;
+      const multiPlan = tryHandleMultiStepPlanFastpath({ workspaceId: w.id, question, factsPayload: factRow.payload });
+      if (multiPlan) return multiPlan;
       return runAiAgentOrchestrator({
         tx,
         workspaceId: w.id,
@@ -656,6 +659,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
   });
   registerAiProactiveRoutes(app, { config, pool, identity, authorizeWorkspace, loadWorkspaceFacts, ownedWorkspaceIds });
   registerAiAgentGatewayRoutes(app, { config, pool, identity, authorizeWorkspace, ownedWorkspaceIds });
+  registerAiMultiStepPlanRoutes(app, { config, pool, runtimeStateDir, identity, authorizeWorkspace, loadWorkspaceFacts, ownedWorkspaceIds });
   app.post('/v2/ai/transcribe', { bodyLimit: 6 * 1024 * 1024 }, async (http) => {
     if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
     await unitOfWork(pool, async (tx) => {

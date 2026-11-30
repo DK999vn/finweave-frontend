@@ -31,7 +31,7 @@
 | FR-AGT-03 | Must | 🟨 `idempotencyKey` chống ghi trùng khi bấm Xác nhận 2 lần + kiểm `expectedWorkspaceVersion` 409 cho mọi tool ghi (code xong, chưa thử) | M05-T07 |
 | FR-AGT-04 | Must | 🟨 `AiActionHistoryCard.tsx` + `GET /v2/ai/actions`, `POST /v2/ai/actions/:id/undo` hoàn tác 24h & cảnh báo rõ `undoable: false` (code xong, chưa thử) | M05-T07 |
 | FR-AGT-05 | Should | 🟨 Deep-link tới màn hình liên quan (`/plan/sheet`, `/transactions`, `/plan/goals`) sau khi chạy hoặc từ lịch sử Trợ lý (code xong, chưa thử) | M05-T07 |
-| FR-AGT-06 | Must | 🟨 có agent dựng Plan & Aim, mục tiêu | M05-T08 |
+| FR-AGT-06 | Must | 🟨 `ai-multi-step-plan.ts` + `AiMultiStepPlanCard.tsx` hỏi ràng buộc tối đa 2 lượt → bản nháp liên kết không ghi đè → sửa hội thoại → lưu 1 lần hoặc hủy giữ nguyên kế hoạch cũ (code xong, chưa thử) | M05-T08 |
 | FR-ADV-01 | Must | 🔍 | M05-T09 |
 | FR-ADV-02 | Must | 🟨 có phép tính trả góp, lãi | M05-T09 |
 | FR-ADV-03 | Must | 🔍 | M05-T09 |
@@ -110,14 +110,14 @@
 - Kết quả: Chờ duyệt (`feat/M05-ai-capabilities`, `feat(M05-T07)`). Đã thêm `ai-agent-gateway.ts` (`TOOL_OPERATION_CATALOG`, `executeGatedToolRequest`, `GET /v2/ai/tool-catalog`, `GET /v2/ai/actions`, `POST /v2/ai/actions/:id/undo`), `AiActionHistoryCard.tsx`, khóa idempotency & step-up trong `ai-stage-a-bridge.ts`, `ai-agent.ts`, `Assistant.tsx`, giữ nguyên `v2-t1-r5/**` & `pins.ts`. Cách thử trên localhost: mở `/ai`, nhập `"Thêm giao dịch chi 55k trà sữa hôm nay"` → bấm `Xác nhận` (kể cả bấm đúp cũng chỉ ghi 1 lần) → mở mục thu gọn `Lịch sử việc Trợ lý đã làm` → thấy bản ghi mới kèm nút `Hoàn tác` (trong 24h) và nút `Mở màn hình` (`/transactions`). Chưa làm: phát hành hợp đồng `v2-t1-r6` / bỏ `/v2/ai/tool-execute` cũ & viết test tự động giai đoạn D (gửi lặp 10 lần, step-up đảo 20 giao dịch).
 
 ### M05-T08 · Dựng kế hoạch nhiều bước (FR-AGT-06)
-- Trạng thái: ⬜
+- Trạng thái: 🔵
 - Phụ thuộc: M05-T07, M08-T04
 - Đọc: fr/05 §FR-AGT-06; fr/08 §FR-PLAN-04, 05; ai-design.md (agent hỏi ràng buộc còn thiếu)
 - Xong khi:
   - [ ] Tiêu chí chấp nhận FR-AGT-06 có test (agent hỏi đủ ràng buộc trước khi tạo bản nháp; không ghi gì khi chưa xác nhận)
   - [ ] Viết lại Playwright OP03-goal, OP03-plan, OP04 (đang `fixme` từ M00-T02: hộp thoại bản nháp đã đổi trường)
   - [ ] Toàn bộ test xanh
-- Kết quả:
+- Kết quả: Chờ duyệt (`feat/M05-ai-capabilities`, `feat(M05-T08)`). Đã thêm `ai-multi-step-plan.ts` (backend + web), `AiMultiStepPlanCard.tsx`, các route `POST /v2/ai/plan-draft/{revise,commit,cancel}` và nối `AiMultiStepPlanCard` vào `Assistant.tsx` (tối đa 2 lượt hỏi ràng buộc, bản nháp liên kết không ghi đè kế hoạch cũ, sửa hội thoại, lưu atomic 1 lần vào `/plan/sheet` hoặc hủy). Cách thử trên localhost: mở `/ai`, nhập `"Dựng kế hoạch mua nhà"` → trả lời 1 lượt ràng buộc (quỹ dự phòng, ưu tiên, hạn) → xem `AiMultiStepPlanCard`, thử nhập ô `"Sửa bản nháp"` → bấm `Lưu kế hoạch (1 lần)` để mở `/plan/sheet`, hoặc bấm `Hủy` để kiểm chứng kế hoạch cũ giữ nguyên. Chưa làm: viết lại Playwright `OP03-goal`, `OP03-plan`, `OP04` (thuộc giai đoạn D).
 
 ### M05-T09 · Tư vấn tài chính (FR-ADV-01…05)
 - Trạng thái: ⬜

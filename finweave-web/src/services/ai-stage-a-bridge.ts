@@ -3,6 +3,7 @@ import type { AiAgentResponse } from './ai-agent';
 import { tryBuildMockAnalyticsResponse, type AnalyticsChartPayload } from '../domain/ai-analytics';
 import { tryBuildMockWebSafetyResponse } from '../domain/ai-web-safety';
 import { tryBuildMockProactiveResponse, type ActionSuggestionChip } from '../domain/ai-proactive';
+import { tryBuildMockMultiStepPlanResponse, type MultiStepPlanDraft } from '../domain/ai-multi-step-plan';
 
 export interface AssistantActionHistoryEntry {
   id: string;
@@ -133,6 +134,7 @@ export async function postBackendToolExecuteIdempotent(params: {
 export interface StageAExtensionFields {
   analyticsChart?: AnalyticsChartPayload;
   actionSuggestions?: ActionSuggestionChip[];
+  multiStepPlan?: MultiStepPlanDraft;
 }
 
 export function runStageAMockExtensions(
@@ -146,5 +148,7 @@ export function runStageAMockExtensions(
   if (analytics) return analytics;
   const proactive = tryBuildMockProactiveResponse(question, store, clockIso);
   if (proactive) return proactive;
+  const multiPlan = tryBuildMockMultiStepPlanResponse(question, store);
+  if (multiPlan) return multiPlan;
   return null;
 }
