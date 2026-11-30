@@ -40,6 +40,8 @@ Tổng: 125 FR (104 Must). Chạy `node tools/plan-status.mjs` để đếm lạ
 | Antigravity | M05-T03: đang làm (🟡) | `feat/M05-T03-ledger-qa-evidence`, worktree `~/.gemini/antigravity/scratch/fw-m05-wt` | 30/11 |
 | Claude | M07-T01: đã báo xong (🔵), chờ duyệt. Đã bỏ M05-T01 vì Antigravity làm rồi | `feat/M07-T01-tieu-duoc-hom-nay` (`5c072c6`) | 30/11 |
 
+**Nhánh gộp `integration/m01` (`61cf3a2`, 30/11):** `integration/m00` + M04-T01, T02, T03 + M05-T01 + M07-T01, đã gỡ 3 chỗ xung đột và sửa 2 bài test M04-T03 cho khớp T02, M07-T01. Backend 304 bài: qua hết, 1 bỏ qua (6 bài Postgres quá thời gian khi máy tải nặng, chạy lại 14/14 xanh). Web: tsc, Vitest 275/275, 4 bản build xanh. Playwright: 89 qua, 10 `fixme`. Chờ bạn duyệt; các thẻ mới tách từ đây.
+
 **Gộp thử các nhánh đã báo xong (30/11, trong bộ nhớ, không sửa nhánh nào):**
 - M04-T01, M04-T02, M05-T01 và M07-T01 gộp sạch với nhau.
 - M04-T02 và M04-T03 xung đột ở `finweave-web/src/mocks/handlers.ts` và file kế hoạch M04, vì hai nhánh cùng tách từ T01.
