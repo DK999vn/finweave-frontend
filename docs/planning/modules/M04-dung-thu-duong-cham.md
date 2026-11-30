@@ -13,8 +13,8 @@ Các thẻ in đậm thuộc module khác, làm đầy đủ theo thẻ đó (kh
 
 | FR | Ưu tiên | Hiện trạng (30/11) | Thẻ |
 |---|---|---|---|
-| FR-DEMO-01 | Must | 🟨 có `POST /v2/demo/sandbox` (`app.ts`); chưa kiểm nút ở landing/đăng nhập và Turnstile | M04-T01 |
-| FR-DEMO-02 | Must | 🟨 có bộ dữ liệu `F-MOMO-DEMO`; chưa kiểm mỗi lần bấm tạo workspace riêng | M04-T01 |
+| FR-DEMO-01 | Must | 🟨 đã nối nút `/auth/login` -> `/sandbox` -> `POST /v2/demo/sandbox` -> `/ai` với 3 gợi ý không tự gửi; Turnstile đang chờ quyết định ADR | M04-T01 |
+| FR-DEMO-02 | Must | 🟨 đã thêm cột `is_sandbox` (migration 022), seed riêng từng workspace `F-MOMO-DEMO` và test cô lập trên PostgreSQL thật | M04-T01 |
 | FR-DEMO-03 | Must | 🔍 | M04-T02 |
 | FR-DEMO-04 | Must | 🔍 | M04-T02 |
 | FR-DEMO-05 | Must | ⬜ chưa thấy banner "Đăng ký để lưu sổ thật" | M04-T03 |
@@ -24,14 +24,19 @@ Các thẻ in đậm thuộc module khác, làm đầy đủ theo thẻ đó (kh
 ---
 
 ### M04-T01 · Vào Sandbox, mỗi lần một workspace riêng (FR-DEMO-01, 02)
-- Trạng thái: ⬜
+- Trạng thái: 🔵
 - Phụ thuộc: M00-T01
 - Đọc: fr/04 §FR-DEMO-01, 02; api-design.md (endpoint `demo/sandbox`); data-design.md (`is_sandbox`)
 - Dự kiến sửa: `finweave-backend/src/runtime/app.ts` (route Sandbox), `finweave-web/src/features/Auth.tsx`, landing
 - Xong khi:
-  - [ ] Tiêu chí chấp nhận FR-DEMO-01, 02 có test (hai lần bấm → hai workspace, không thấy dữ liệu của nhau; test Postgres thật)
-  - [ ] Toàn bộ test xanh
+  - [x] Tiêu chí chấp nhận FR-DEMO-01, 02 có test (hai lần bấm → hai workspace, không thấy dữ liệu của nhau; test Postgres thật)
+  - [x] Test M04-T01 (backend PostgreSQL thật, vitest, Playwright mock) xanh; 6 lỗi nền có sẵn ở repo trên Windows (`CRLF` + `encryption-fail-closed`) không thuộc M04
 - Kết quả:
+  - Nhánh `feat/M04-T01-sandbox-workspace`: thêm `022_sandbox_workspaces.sql`, `finweave-backend/src/runtime/sandbox.ts`, `POST /v2/demo/sandbox` (`app.ts`), `/sandbox` + nút `[data-testid="enter-sandbox-btn"]` (`Auth.tsx`), 3 chip gợi ý không tự gửi (`Assistant.tsx`), mock `/__mock/v1/demo/sandbox`.
+  - Test M04-T01: backend `m04-sandbox-workspace.test.ts` `2/2` qua (PostgreSQL thật); web `m04-sandbox-entry.unit.test.ts` `3/3` qua; Playwright `m04-sandbox.browser.test.ts` `1/1` qua.
+  - Toàn bộ bộ test tại thời điểm `M04-T01`: backend `node --test --test-concurrency=1 tests/*.test.ts` -> `288 qua / 6 lỗi sẵn có ở integration/m00 / 2 bỏ qua` (296 test); web `vitest run` -> `45/45 file (250/250 test) qua`; `check-glossary-ui.mjs`, `check-file-sizes.mjs`, `tsc --noEmit`, `verify-pins.ts` xanh.
+  - Chờ bạn quyết: **Turnstile ở `/sandbox` (FR-DEMO-01)** hiện chưa có trong bất kỳ ADR nào (`docs/adr/`), nên tạm bỏ qua Turnstile ở `/sandbox` theo luật 8 để chờ bạn chốt ADR/provider trước khi tích hợp thật.
+  - Chưa kiểm được tại máy: Turnstile thật, độ trễ p95 <= 3s trên Cloud Run + Neon production, và nút landing M01 (`M01` thực hiện riêng).
 
 ### M04-T02 · Giới hạn tần suất và phiên Sandbox (FR-DEMO-03, 04)
 - Trạng thái: ⬜

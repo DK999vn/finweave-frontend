@@ -47,7 +47,13 @@ type MockIdentity = {
   deviceId: string | null;
   role: 'owner';
   synthetic: boolean;
+  isSandbox?: boolean;
 };
+
+export function isSandboxIdentity(identity: MockIdentity | null | undefined): boolean {
+  if (!identity) return false;
+  return Boolean(identity.isSandbox) || identity.email.endsWith('@sandbox.finweave.demo');
+}
 
 function restoreSyntheticSession(): MockIdentity | null {
   if (!mock) return null;
@@ -270,7 +276,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const nav = useNavigate();
 
   useEffect(() => {
-    if (!restoring && !user && !location.pathname.startsWith('/auth/')) {
+    if (!restoring && !user && !location.pathname.startsWith('/auth/') && location.pathname !== '/sandbox') {
       nav(sessionDestination || '/auth/login', {
         replace: true,
         state: { returnTo: location.pathname + location.search },
@@ -279,8 +285,93 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, [user, location.pathname, sessionDestination, restoring]);
 
   if (restoring) return <main role="status">Đang kiểm tra phiên máy chủ…</main>;
+  if (location.pathname === '/sandbox') return <DemoEntryRoute />;
   if (location.pathname.startsWith('/auth/')) return <AuthScreen />;
   return user ? children : <AuthScreen />;
+}
+
+async function requestDemoSession(consents?: string[]): Promise<any> {
+  if (mock) {
+    const res = await fetch('/__mock/v1/demo/sandbox', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-FinWeave-Synthetic': 'true' },
+      body: JSON.stringify({ scenario: 'F-MOMO-DEMO', ...(consents ? { consents } : {}) }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.profile) {
+      throw new Error(json?.message || 'Không thể khởi tạo dữ liệu mẫu.');
+    }
+    return json;
+  }
+  const base = ((typeof import.meta !== 'undefined' ? (import.meta as any).env?.VITE_API_URL : '') || '').replace(/\/$/, '');
+  const res = await fetch(`${base}/v2/demo/sandbox`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', 'X-FW-Client': 'web' },
+    body: JSON.stringify({ scenario: 'F-MOMO-DEMO', ...(consents ? { consents } : {}) }),
+  });
+  const json = await res.json().catch(() => null);
+  if (!res.ok || !json?.profile) {
+    throw new Error(json?.message || 'Dữ liệu mẫu chưa được bật trên máy chủ (FW_ENABLE_DEMO_SANDBOX=1).');
+  }
+  return json;
+}
+
+function DemoEntryRoute() {
+  const { setUser } = useAuth();
+  const nav = useNavigate();
+  const started = useRef(false);
+  const [error, setError] = useState('');
+
+  const launchDemo = async () => {
+    setError('');
+    try {
+      const json = await requestDemoSession();
+      if (!mock && json.workspaceId) selectWorkspace(String(json.workspaceId));
+      setUser({
+        ...json.profile,
+        sessionId: json.session?.sessionId,
+        expiresAt: Date.parse(json.session?.expiresAt || new Date(Date.now() + 14400_000).toISOString()),
+        deviceId: json.session?.deviceId ?? null,
+        role: 'owner' as const,
+        synthetic: Boolean(json.synthetic),
+        isSandbox: true,
+      });
+      nav('/ai', { replace: true });
+    } catch (ex: any) {
+      setError(ex?.message || 'Không thể mở không gian dữ liệu mẫu lúc này.');
+    }
+  };
+
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    void launchDemo();
+  }, []);
+
+  return (
+    <main className="auth-shell" data-testid="sandbox-entry-page">
+      <div className="auth-card">
+        <div className="auth-header">
+          <BrandLogo />
+          <h1>Dùng thử với dữ liệu mẫu</h1>
+          <p className="meta">Đang khởi tạo không gian dùng thử 3 tháng dữ liệu mẫu và mở Trợ lý…</p>
+        </div>
+        {error ? (
+          <div className="notice error" role="alert">
+            <p>{error}</p>
+            <Button type="button" variant="primary" onClick={() => void launchDemo()}>
+              Thử lại
+            </Button>
+          </div>
+        ) : (
+          <p role="status" className="notice info">
+            Đang chuẩn bị sổ cái mẫu và Trợ lý AI…
+          </p>
+        )}
+      </div>
+    </main>
+  );
 }
 
 const headings: Record<string, string> = mock && isAutomated
@@ -754,63 +845,15 @@ function AuthScreen() {
                           {isAutomated ? 'Điền thông tin mẫu' : 'Điền nhanh tài khoản khởi đầu'}
                         </button>
                       )}
-                      {!isAutomated && (
-                        <button
-                          type="button"
-                          className="btn primary"
-                          style={{ padding: '6px 12px', fontSize: 13 }}
-                          onClick={async () => {
-                            if (submitLock.current || busy) return;
-                            submitLock.current = true;
-                            setBusy(true);
-                            setError('');
-                            try {
-                              if (mock) {
-                                const sign = await identityServices.signIn({ email: DEMO_EMAIL, password: DEMO_PASSWORD }, identityOptions());
-                                const ver = await identityServices.verifyIdentityChallenge({ challengeId: sign.challengeId, code: '123456' }, identityOptions());
-                                setUser({
-                                  ...ver.profile,
-                                  sessionId: ver.session.sessionId,
-                                  expiresAt: Date.parse(ver.session.expiresAt),
-                                  deviceId: ver.session.deviceId,
-                                  role: 'owner' as const,
-                                  synthetic: ver.synthetic,
-                                });
-                                nav('/ai?demo=momo', { replace: true });
-                              } else {
-                                const base = ((typeof import.meta !== 'undefined' ? (import.meta as any).env?.VITE_API_URL : '') || '').replace(/\/$/, '');
-                                const res = await fetch(`${base}/v2/demo/sandbox`, {
-                                  method: 'POST',
-                                  credentials: 'include',
-                                  headers: { 'Content-Type': 'application/json', 'X-FW-Client': 'web' },
-                                  body: '{}',
-                                });
-                                const json = await res.json().catch(() => null);
-                                if (!res.ok || !json?.profile) {
-                                  throw new Error(json?.message || 'Dữ liệu mẫu Giám khảo chưa được bật trên máy chủ (FW_ENABLE_DEMO_SANDBOX=1).');
-                                }
-                                if (json.workspaceId) selectWorkspace(String(json.workspaceId));
-                                setUser({
-                                  ...json.profile,
-                                  sessionId: json.session?.sessionId,
-                                  expiresAt: Date.parse(json.session?.expiresAt || new Date(Date.now() + 1800_000).toISOString()),
-                                  deviceId: json.session?.deviceId ?? null,
-                                  role: 'owner' as const,
-                                  synthetic: Boolean(json.synthetic),
-                                });
-                                nav('/ai', { replace: true });
-                              }
-                            } catch (ex: any) {
-                              setError(ex?.message || 'Không thể mở Dữ liệu mẫu MoMo lúc này.');
-                            } finally {
-                              setBusy(false);
-                              submitLock.current = false;
-                            }
-                          }}
-                        >
-                          Dùng thử với dữ liệu mẫu (1 chạm)
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        data-testid="enter-sandbox-btn"
+                        className="btn primary"
+                        style={{ padding: '6px 12px', fontSize: 13 }}
+                        onClick={() => nav('/sandbox')}
+                      >
+                        Dùng thử với dữ liệu mẫu
+                      </button>
                     </div>
                   )}
                 </div>
