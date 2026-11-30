@@ -50,7 +50,7 @@ Hiện trạng FR: 🟨 có một phần hoặc đã code, chưa thử · ⬜ ch
 | 1 | [M04 Dùng thử & đường chấm](modules/M04-dung-thu-duong-cham.md) | [fr/04](../requirements/fr/04-demo.md) | 7 (7) | xem file module | 🔵 T01–T04 · ⬜ T05, T06 · D: T07 | Claude (T04–T06) |
 | 2 | [M07 Tổng quan & Giao dịch](modules/M07-tong-quan-giao-dich.md) | [fr/07](../requirements/fr/07-dashboard-transactions.md) | 17 (14) | xem file module | 🔵 T01, T02, T04–T09 · ⛔ T03 (Q2) | Claude |
 | 3 | [M05 Năng lực AI](modules/M05-nang-luc-ai.md) | [fr/05](../requirements/fr/05-ai-capabilities.md) | 28 (25) | xem file module | 🔵 T01, T03 · ⬜ còn lại | Antigravity |
-| 4 | [M08 Kế hoạch](modules/M08-ke-hoach.md) | [fr/08](../requirements/fr/08-plan.md) | 5 (3) | xem file module | ⬜ | Claude |
+| 4 | [M08 Kế hoạch](modules/M08-ke-hoach.md) | [fr/08](../requirements/fr/08-plan.md) | 5 (3) | xem file module | 🔵 T01–T05 | Claude |
 | 5 | [M06 Mua sắm](modules/M06-mua-sam.md) | [fr/06](../requirements/fr/06-shopping.md) | 11 (11) | xem file module | ⬜ | Antigravity |
 | 6 | [M03 Trợ lý, giọng nói, quản trị AI](modules/M03-tro-ly.md) | [fr/03](../requirements/fr/03-assistant.md) | 17 (16) | xem file module | ⬜ | Antigravity |
 | 7 | [M02 Đăng ký & đăng nhập](modules/M02-dang-nhap.md) | [fr/02](../requirements/fr/02-auth.md) | 15 (13) | xem file module | ⬜ | Claude |
@@ -65,7 +65,7 @@ Tổng: 125 FR (104 Must). `node tools/plan-status.mjs` đếm lại từ các f
 | Ai | Thẻ | Nhánh | Bắt đầu |
 |---|---|---|---|
 | Antigravity | — (rảnh; việc tiếp: M05-T05) | — | — |
-| Claude | M04-T04 và M07 (trừ T03) xong (🔵); tiếp theo M08 | `feat/M04-duong-cham` (`c243292`), `feat/M07-tong-quan-giao-dich` (`375f44f`, tách từ nhánh M04) | 30/11 |
+| Claude | M04-T04, M07 (trừ T03), M08 xong (🔵); tiếp theo M04-T05, T06 khi có M05-T05, M06-T03 của Antigravity, trong lúc chờ làm M02 | `feat/M04-duong-cham` (`c243292`) → `feat/M07-tong-quan-giao-dich` (`375f44f`) → `feat/M08-ke-hoach` (`9bd95d5`), mỗi nhánh tách từ nhánh trước | 30/11 |
 
 ### Nhánh gộp mới nhất
 
