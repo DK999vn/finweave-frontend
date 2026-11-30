@@ -1,0 +1,39 @@
+# Build context mặc định (P0-01, G-D-01; deploy-infrastructure §6.1 luật 2).
+# Dùng cho Dockerfile.web, và cho Dockerfile.backend khi builder không phải BuildKit.
+# Backend có file riêng, chặt hơn: Dockerfile.backend.dockerignore.
+#
+# Kiểu allowlist: mặc định loại hết (.local, .env, _archive, tools, skills, sites, docs…),
+# chỉ mở hai thư mục ứng dụng và đúng các file docs/ mà backend đọc khi chạy.
+*
+!finweave-backend/
+!finweave-web/
+!docs/contracts/v2-t1-r5/openapi.json
+!docs/data/target-t1-async/target-model.json
+!docs/agent/native-bridge-003.json
+!docs/agent/tool-registry.json
+!docs/agent/decision-schemas.json
+!docs/agent/prompt-template.md
+
+# Không bao giờ vào image, kể cả khi nằm trong thư mục đã mở ở trên.
+**/.env
+**/.env.*
+# Hai file cấu hình công khai (chỉ biến VITE_* không bí mật, đã commit) mà `vite build` đọc.
+!finweave-web/.env.production
+!finweave-web/admin/.env.production
+**/.local
+**/node_modules
+**/.git
+**/*.pem
+**/*.key
+**/*secret*
+**/*credential*
+**/.wrangler
+**/__pycache__
+**/*.log
+**/*.tsbuildinfo
+finweave-web/android
+finweave-web/android-shell
+finweave-web/dist
+finweave-web/dist-*
+finweave-web/playwright-report
+finweave-web/test-results

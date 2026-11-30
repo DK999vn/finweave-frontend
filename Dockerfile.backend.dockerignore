@@ -1,0 +1,30 @@
+# Build context cho Dockerfile.backend (P0-01, G-D-01; deploy-infrastructure §6.1 luật 2).
+# BuildKit (Docker 23+, Docker Desktop, docker compose v2) tự dùng file này thay cho .dockerignore
+# khi build bằng `-f Dockerfile.backend`. Builder cũ (DOCKER_BUILDKIT=0) dùng .dockerignore ở gốc.
+#
+# Kiểu allowlist: mặc định loại hết, chỉ mở đúng phần backend cần.
+# Thêm file runtime mới đọc trong docs/ thì mở thêm ở đây; test
+# finweave-backend/tests/docker-context.test.ts sẽ đỏ nếu quên.
+*
+!finweave-backend/
+!docs/contracts/v2-t1-r5/openapi.json
+!docs/data/target-t1-async/target-model.json
+!docs/agent/native-bridge-003.json
+!docs/agent/tool-registry.json
+!docs/agent/decision-schemas.json
+!docs/agent/prompt-template.md
+
+# Không bao giờ vào image, kể cả khi nằm trong thư mục đã mở ở trên.
+**/.env
+**/.env.*
+**/.local
+**/node_modules
+**/.git
+**/*.pem
+**/*.key
+**/*secret*
+**/*credential*
+**/.wrangler
+**/__pycache__
+**/*.log
+**/*.tsbuildinfo
