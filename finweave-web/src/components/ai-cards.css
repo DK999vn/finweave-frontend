@@ -217,6 +217,37 @@
   background: rgba(2, 132, 199, 0.14);
 }
 
+.ai-search-suggestions {
+  display: grid;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(2, 132, 199, 0.28);
+}
+
+.ai-suggestion-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  background: rgba(248, 250, 252, 0.92);
+  color: inherit;
+  font-size: 0.82rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.ai-suggestion-chip:hover {
+  border-color: rgba(2, 132, 199, 0.5);
+  background: rgba(2, 132, 199, 0.1);
+}
+
+:root[data-theme='dark'] .ai-suggestion-chip {
+  background: rgba(15, 23, 42, 0.72);
+  border-color: rgba(148, 163, 184, 0.3);
+}
+
 :root[data-theme='dark'] .ai-journey-bar,
 :root[data-theme='dark'] .ai-sql-card,
 :root[data-theme='dark'] .ai-roadmap-card,

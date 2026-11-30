@@ -113,6 +113,66 @@ export interface AiCitation {
   snippet?: string;
 }
 
+export interface GroundingSearchSuggestions {
+  renderedContent?: string;
+  queries: string[];
+  retrievedAt: string;
+}
+
+export function extractGroundingSearchSuggestions(
+  candidate: any,
+  retrievedAt: string,
+  fallbackQuery?: string,
+): GroundingSearchSuggestions | undefined {
+  const gm = candidate?.groundingMetadata;
+  if (!gm || typeof gm !== 'object') return undefined;
+
+  const renderedRaw = typeof gm?.searchEntryPoint?.renderedContent === 'string' ? gm.searchEntryPoint.renderedContent.trim() : '';
+  const rawQueries: unknown[] = Array.isArray(gm?.webSearchQueries) ? gm.webSearchQueries : [];
+  const seen = new Set<string>();
+  const queries: string[] = [];
+  for (const q of rawQueries) {
+    const clean = typeof q === 'string' ? q.trim().slice(0, 160) : '';
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      queries.push(clean);
+      if (queries.length >= 8) break;
+    }
+  }
+
+  const hasWebChunks = Array.isArray(gm?.groundingChunks)
+    && gm.groundingChunks.some((c: any) => /^https?:\/\//i.test(String(c?.web?.uri ?? '')));
+
+  if (!renderedRaw && !queries.length) {
+    if (!hasWebChunks) return undefined;
+    const fb = typeof fallbackQuery === 'string' ? fallbackQuery.trim().slice(0, 160) : '';
+    if (fb) queries.push(fb);
+    else return undefined;
+  }
+
+  return {
+    ...(renderedRaw ? { renderedContent: renderedRaw } : {}),
+    queries,
+    retrievedAt,
+  };
+}
+
+function mergeSearchSuggestions(
+  current?: GroundingSearchSuggestions,
+  incoming?: GroundingSearchSuggestions,
+): GroundingSearchSuggestions | undefined {
+  if (!incoming) return current;
+  if (!current) return incoming;
+  const queries = [...new Set([...current.queries, ...incoming.queries])].slice(0, 8);
+  return {
+    ...(incoming.renderedContent ?? current.renderedContent
+      ? { renderedContent: incoming.renderedContent ?? current.renderedContent }
+      : {}),
+    queries,
+    retrievedAt: incoming.retrievedAt || current.retrievedAt,
+  };
+}
+
 export interface ReasoningStep {
   stepNo: number;
   toolName?: string;
@@ -237,6 +297,7 @@ export interface AiAgentResponse {
   workbookPreview?: PlanAimWorkbook;
   evaluatedPreview?: EvaluatedWorkbook;
   citations?: AiCitation[];
+  groundingSearchSuggestions?: GroundingSearchSuggestions;
   reasoningSteps?: ReasoningStep[];
   thinkingMeta?: ThinkingMeta;
   toolsUsed?: string[];
@@ -763,11 +824,11 @@ export function needsWebSearch(question: string): boolean {
  * Real product search via Gemini + Google Search grounding. Returns null when no key, on timeout,
  * or when the answer cannot be parsed into at least two priced products.
  */
-export async function searchShoppingProductsGrounded(
+export async function searchShoppingProductsGroundedWithSuggestions(
   query: string,
   budgetCapVnd: number | null,
   opts: { fetcher?: typeof fetch; timeoutMs?: number } = {},
-): Promise<GroundedProductSeed[] | null> {
+): Promise<{ products: GroundedProductSeed[]; searchSuggestions?: GroundingSearchSuggestions } | null> {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) return null;
   const model = getPrimaryModel('chat');
@@ -813,10 +874,21 @@ export async function searchShoppingProductsGrounded(
         cons: Array.isArray(p?.cons) ? p.cons.map(String) : [],
       }))
       .filter((p: GroundedProductSeed) => p.title && p.priceVnd >= 1000 && p.sourceUrl);
-    return items.length >= 2 ? items.slice(0, 3) : null;
+    if (items.length < 2) return null;
+    const searchSuggestions = extractGroundingSearchSuggestions(candidate, new Date().toISOString(), query);
+    return { products: items.slice(0, 3), ...(searchSuggestions ? { searchSuggestions } : {}) };
   } catch {
     return null;
   }
+}
+
+export async function searchShoppingProductsGrounded(
+  query: string,
+  budgetCapVnd: number | null,
+  opts: { fetcher?: typeof fetch; timeoutMs?: number } = {},
+): Promise<GroundedProductSeed[] | null> {
+  const res = await searchShoppingProductsGroundedWithSuggestions(query, budgetCapVnd, opts);
+  return res?.products ?? null;
 }
 
 /** Grounded products when Gemini is available, otherwise the curated catalogue / honest price-range fallback. */
@@ -825,12 +897,19 @@ export async function resolveShoppingOptions(
   budgetCapVnd: number | null,
   perks: readonly PaymentPerkRule[],
   allowGemini = true,
-): Promise<{ products: ShoppingProductOption[]; grounded: boolean }> {
+  opts: { fetcher?: typeof fetch; timeoutMs?: number } = {},
+): Promise<{ products: ShoppingProductOption[]; grounded: boolean; searchSuggestions?: GroundingSearchSuggestions }> {
   if (allowGemini) {
-    const grounded = await searchShoppingProductsGrounded(query, budgetCapVnd);
+    const grounded = await searchShoppingProductsGroundedWithSuggestions(query, budgetCapVnd, opts);
     if (grounded) {
-      const products = groundedProductsToOptions(query, grounded, perks);
-      if (products.length >= 2) return { products, grounded: true };
+      const products = groundedProductsToOptions(query, grounded.products, perks);
+      if (products.length >= 2) {
+        return {
+          products,
+          grounded: true,
+          ...(grounded.searchSuggestions ? { searchSuggestions: grounded.searchSuggestions } : {}),
+        };
+      }
     }
   }
   return { products: buildCuratedShoppingCatalog(query, budgetCapVnd, perks), grounded: false };
@@ -848,12 +927,12 @@ export function splitSpendingAndShopping(question: string): { spending: string; 
   return { spending: spending.trim(), shopping };
 }
 
-async function callGeminiWithWebSearch(params: {
+export async function callGeminiWithWebSearch(params: {
   sanitizedQuestion: string;
   clockIso: string;
   personalContextSummary: string;
   fetcher?: typeof fetch;
-}): Promise<{ model: string; text: string; citations: AiCitation[] } | null> {
+}): Promise<{ model: string; text: string; citations: AiCitation[]; searchSuggestions?: GroundingSearchSuggestions } | null> {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) return null;
   const model = getPrimaryModel('chat');
@@ -907,10 +986,20 @@ async function callGeminiWithWebSearch(params: {
       const title = String(c?.web?.title ?? uri).trim();
       if (/^https?:\/\//i.test(uri) && !seenUrls.has(uri)) {
         seenUrls.add(uri);
-        citations.push({ title: title || uri, url: uri });
+        citations.push({ title: title || uri, url: uri, sourceType: 'web' });
       }
     }
-    return { model: `${model} + Google Search`, text, citations: citations.slice(0, 8) };
+    const searchSuggestions = extractGroundingSearchSuggestions(
+      candidate,
+      params.clockIso || new Date().toISOString(),
+      params.sanitizedQuestion,
+    );
+    return {
+      model: `${model} + Google Search`,
+      text,
+      citations: citations.slice(0, 8),
+      ...(searchSuggestions ? { searchSuggestions } : {}),
+    };
   } catch {
     return null;
   }
@@ -1570,6 +1659,7 @@ export async function runGeminiReActLoop(params: {
   let ragEvidence: RagEvidencePayload | undefined;
   let forecastRadar: FinancialForecastRadar | undefined;
   let paymentIntent: PaymentIntentCardPayload | undefined;
+  let groundingSearchSuggestions: GroundingSearchSuggestions | undefined;
 
   const contents: any[] = params.history.map((h) => ({
     role: h.role === 'assistant' ? 'model' : 'user',
@@ -1698,6 +1788,7 @@ export async function runGeminiReActLoop(params: {
         ...(forecastRadar ? { forecastRadar } : {}),
         ...(paymentIntent ? { paymentIntent } : {}),
         ...(citations.length ? { citations } : {}),
+        ...(groundingSearchSuggestions ? { groundingSearchSuggestions } : {}),
         ...(liveMarketQuotes.length ? { liveMarketQuotes } : {}),
         reasoningSteps,
         thinkingMeta: {
@@ -1769,8 +1860,13 @@ export async function runGeminiReActLoop(params: {
           for (const c of web.citations) {
             if (!citations.some((x) => x.url === c.url)) citations.push(c);
           }
+          groundingSearchSuggestions = mergeSearchSuggestions(groundingSearchSuggestions, web.searchSuggestions);
           summary = `Thu thập ${web.citations.length} nguồn trích dẫn tài chính.`;
-          outputPayload = { summary: web.text, citations: web.citations };
+          outputPayload = {
+            summary: web.text,
+            citations: web.citations,
+            ...(web.searchSuggestions ? { searchSuggestions: web.searchSuggestions } : {}),
+          };
         } else {
           summary = 'Không lấy được kết quả Search trực tiếp.';
           outputPayload = { available: false };
@@ -1842,7 +1938,9 @@ export async function runGeminiReActLoop(params: {
         const subQ = String(args.query ?? params.question);
         const cap = Number(args.budgetCapVnd) > 0 ? Number(args.budgetCapVnd) : extractBudgetCapVnd(subQ);
         const perks = await loadWorkspacePaymentPerks(params.tx ?? null, params.workspaceId);
-        const products = (await resolveShoppingOptions(subQ, cap, perks)).products;
+        const resolvedShop = await resolveShoppingOptions(subQ, cap, perks);
+        const products = resolvedShop.products;
+        groundingSearchSuggestions = mergeSearchSuggestions(groundingSearchSuggestions, resolvedShop.searchSuggestions);
         const picked = products[0];
         const simulation = simulatePurchaseDecision(params.factsPayload, picked, { clockIso: params.clockIso, perks });
         shoppingDecision = {
@@ -2228,6 +2326,7 @@ async function runOfflineMultiToolComposition(params: {
 
   let webSummary = '';
   const citations: AiCitation[] = [];
+  let groundingSearchSuggestions: GroundingSearchSuggestions | undefined;
   if (
     params.allowGemini !== false &&
     process.env.GEMINI_API_KEY?.trim() &&
@@ -2243,6 +2342,7 @@ async function runOfflineMultiToolComposition(params: {
     if (web) {
       webSummary = web.text;
       citations.push(...web.citations);
+      groundingSearchSuggestions = mergeSearchSuggestions(groundingSearchSuggestions, web.searchSuggestions);
     }
   }
 
@@ -2332,6 +2432,7 @@ async function runOfflineMultiToolComposition(params: {
     sqlResult,
     liveMarketQuotes: market.summaries,
     citations,
+    ...(groundingSearchSuggestions ? { groundingSearchSuggestions } : {}),
     reasoningSteps,
     toolsUsed,
     toolCalls: [],
@@ -2582,7 +2683,12 @@ export async function runAiAgentOrchestrator(params: {
       baseGuardrailStep,
       products: resolved.products,
     });
-    if (resolved.grounded) shoppingRes.model = `${shoppingRes.model} + Google Search`;
+    if (resolved.grounded) {
+      shoppingRes.model = `${shoppingRes.model} + Google Search`;
+      if (resolved.searchSuggestions) {
+        shoppingRes.groundingSearchSuggestions = resolved.searchSuggestions;
+      }
+    }
     if (!compound) return shoppingRes;
     // Compound question: answer the spending clause from the ledger first, then the shopping clause.
     const spendRes = tx
@@ -2625,6 +2731,7 @@ export async function runAiAgentOrchestrator(params: {
       snippet: k.contentText.slice(0, 240),
     }));
 
+    let groundingSearchSuggestions: GroundingSearchSuggestions | undefined;
     if (params.allowGemini !== false && process.env.GEMINI_API_KEY?.trim() && params.webSearchFetcher) {
       const web = await callGeminiWithWebSearch({
         sanitizedQuestion: pii.sanitized,
@@ -2637,6 +2744,7 @@ export async function runAiAgentOrchestrator(params: {
           citations.push({ ...c, sourceType: 'web' });
         }
       }
+      groundingSearchSuggestions = mergeSearchSuggestions(groundingSearchSuggestions, web?.searchSuggestions);
     }
 
     let computedCalculator: RagEvidencePayload['computedCalculator'];
@@ -2701,6 +2809,7 @@ export async function runAiAgentOrchestrator(params: {
       piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
       outputVerified: checkedOut.verified,
       citations,
+      ...(groundingSearchSuggestions ? { groundingSearchSuggestions } : {}),
       ragEvidence,
       reasoningSteps: [
         baseGuardrailStep,
@@ -3335,6 +3444,7 @@ export async function runAiAgentOrchestrator(params: {
       outputVerified: checkedOut.verified,
       sqlResult: baselineSql,
       citations: webRes?.citations ?? [],
+      ...(webRes?.searchSuggestions ? { groundingSearchSuggestions: webRes.searchSuggestions } : {}),
       reasoningSteps: [
         baseGuardrailStep,
         {

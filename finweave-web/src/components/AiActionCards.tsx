@@ -32,6 +32,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { fmtVnd } from '../domain/plan-aim-engine';
+import { parseSearchSuggestionLinks } from '../domain/grounding-suggestions';
 import { simulatePurchaseDecision, tierDisplayLabel, type ShoppingProductOption } from '../domain/shopping-decision';
 import type { PaymentIntentCardPayload } from '../domain/agent-wallet';
 import type { Store } from '../domain/model';
@@ -612,9 +613,60 @@ export function AiToolCallCard({
   );
 }
 
+export function GroundingSearchSuggestionsSection({ response }: { response: AiAgentResponse }) {
+  const suggestions = response.groundingSearchSuggestions;
+  const links = parseSearchSuggestionLinks(suggestions);
+  if (!links.length) return null;
+
+  const retrievedLabel = (() => {
+    const raw = suggestions?.retrievedAt;
+    if (!raw) return '';
+    const ts = Date.parse(raw);
+    if (!Number.isFinite(ts)) return '';
+    return new Date(ts).toLocaleString('vi-VN', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  })();
+
+  return (
+    <div
+      className="ai-search-suggestions"
+      data-testid="grounding-search-suggestions"
+      aria-label="Google Search Suggestions"
+    >
+      <div className="row between" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <span className="meta muted">Gợi ý tìm kiếm từ Google (Search Suggestions):</span>
+        {retrievedLabel ? <span className="meta muted">Tra cứu lúc {retrievedLabel}</span> : null}
+      </div>
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+        {links.map((item) => (
+          <a
+            key={item.url}
+            href={item.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="ai-suggestion-chip"
+            data-testid="grounding-suggestion-chip"
+          >
+            <Globe size={12} />
+            <span>{item.label}</span>
+            <ExternalLink size={11} />
+          </a>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function AiWebCitationsCard({ response }: { response: AiAgentResponse }) {
   const citations = response.citations ?? [];
-  if (!citations.length && response.mode !== 'web_search') return null;
+  const suggestionLinks = parseSearchSuggestionLinks(response.groundingSearchSuggestions);
+  if (!citations.length && !suggestionLinks.length && response.mode !== 'web_search') return null;
 
   return (
     <div className="ai-sql-card ai-citations-card">
@@ -660,6 +712,7 @@ export function AiWebCitationsCard({ response }: { response: AiAgentResponse }) 
           Chưa có kết nối Web Search trực tiếp lúc này; các chỉ số cá nhân vẫn được đọc chuẩn xác từ sổ cái.
         </p>
       )}
+      <GroundingSearchSuggestionsSection response={response} />
     </div>
   );
 }
@@ -928,6 +981,8 @@ export function AiShoppingDecisionCard({
           </Button>
         )}
       </div>
+
+      <GroundingSearchSuggestionsSection response={response} />
 
       <p className="meta muted" style={{ margin: 0 }}>
         {sim.disclaimer}
