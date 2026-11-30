@@ -18,7 +18,6 @@ export type ConsentPurpose =
   | 'ocr_receipts'
   | 'semantic_memory_rag'
   | 'price_watch_alerts'
-  | 'voice_recording'
   | 'source_sms'
   | 'source_email'
   | 'source_ocr'

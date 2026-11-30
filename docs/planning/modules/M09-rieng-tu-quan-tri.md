@@ -10,12 +10,12 @@
 |---|---|---|---|
 | FR-PRIV-01 | Must | 🟨 Thêm route `/me/privacy`, chuyển hướng `/privacy-center` & `/ai/settings` trong `App.tsx`, neo đủ 9 mục trên `PrivacySections.tsx` (code xong, chưa thử) | M09-T01 |
 | FR-PRIV-02 | Must | 🟨 Ô đồng ý tách rời từng mục đích theo NĐ 356/2025 (`ND356_PURPOSE_SPECS` mặc định chưa tích, lợi ích + rủi ro, lưu phiên bản chính sách) (code xong, chưa thử) | M09-T01 |
-| FR-PRIV-03 | Should | 🔍 | M09-T03 |
+| FR-PRIV-03 | Should | 🟨 `PrivacyLineageSupportPanel.tsx` thống kê nguồn & độ tin cậy giao dịch, sửa/xóa quy tắc cửa hàng & dẫn tới `/data` (code xong, chưa thử) | M09-T03 |
 | FR-PRIV-04 | — | 🟨 trùng FR-AI-GOV-03 (SRS giữ mã để truy vết) | M03-T04 |
 | FR-PRIV-05 | Must | 🟨 `PersonalDataPort.export` (`personal-data-port.ts`) + `PrivacyExportDeletePanel.tsx`: JSON/CSV yêu cầu xác thực lại (chặn khóa 24h), cấp liên kết tải 24h dùng 1 lần (code xong, chưa thử) | M09-T02 |
 | FR-PRIV-06 | Must | 🟨 Migration `023_privacy_admin_workflows.sql` + `PersonalDataPort.erase` máy trạng thái đóng băng ngay/chờ 7 ngày hoặc xóa ngay kèm hủy khóa mã hóa (crypto-shredding) & hủy yêu cầu (code xong, chưa thử) | M09-T02 |
-| FR-PRIV-07 | Must | ⬜ | M09-T03 |
-| FR-PRIV-08 | Must | 🟨 có ẩn số tiền | M09-T03 |
+| FR-PRIV-07 | Must | 🟨 `GET/POST/DELETE /v2/privacy/support-access` quyền hỗ trợ 24h chỉ đọc, thu hồi mọi lúc kèm nhật ký người dùng xem được (code xong, chưa thử) | M09-T03 |
+| FR-PRIV-08 | Must | 🟨 Lưu tùy chọn `"Ẩn số tiền mặc định khi mở app"` (`fw.privacy.default_masked.v1` trong `context.tsx`) che mọi số liệu qua `MoneyValue`/`PrivateText` (code xong, chưa thử) | M09-T03 |
 | FR-ADMIN-01 | Must | ⬜ chưa có Cloudflare Access | M09-T04 |
 | FR-ADMIN-02 | Must | 🟨 có trang tổng quan Admin; SLO, dashboard ở nhánh P1-16 | M09-T04 |
 | FR-ADMIN-03 | Should | 🔍 | M09-T05 |
@@ -47,13 +47,13 @@
 - Kết quả: Chờ duyệt (`feat/M09-privacy-admin`, `feat(M09-T02)`). Đã tạo migration `023_privacy_admin_workflows.sql` (kèm `lock_timeout = '5s'`, RLS cho `fw_privacy.*`), `personal-data-port.ts` (`PersonalDataPort.export` link 24h dùng 1 lần + `PersonalDataPort.erase` đóng băng AI/job ngay, xóa sau 7 ngày hoặc xóa ngay kèm crypto-shredding & `POST /v2/privacy/delete/cancel`), `PrivacyExportDeletePanel.tsx` gắn vào `/me/privacy`. Cách thử trên localhost: mở `/me/privacy` → tích xác thực lại → bấm `Tạo link tải JSON` rồi bấm `Tải ngay (1 lần)`; ở mục Xóa tài khoản gõ `XOA TAI KHOAN` → bấm `Đóng băng & xóa sau 7 ngày` để thấy banner đóng băng kèm nút `Hủy yêu cầu xóa`. Chưa làm: test Postgres khôi phục backup kiểm crypto-shredding & CI kiểm đủ module trong `PersonalDataPort` ở giai đoạn D.
 
 ### M09-T03 · Nguồn gốc dữ liệu, quyền hỗ trợ có hạn, ẩn số tiền (FR-PRIV-03, 07, 08)
-- Trạng thái: ⬜
+- Trạng thái: 🔵
 - Phụ thuộc: M09-T01
 - Đọc: fr/09 §FR-PRIV-03, 07, 08
 - Xong khi:
   - [ ] Tiêu chí chấp nhận FR-PRIV-07, 08 có test; FR-PRIV-03 (Should) có test hoặc ghi rõ để sau
   - [ ] Toàn bộ test xanh
-- Kết quả:
+- Kết quả: Chờ duyệt (`feat/M09-privacy-admin`, `feat(M09-T03)`). Đã thêm `GET/POST/DELETE /v2/privacy/support-access` trong `personal-data-port.ts`, tạo `PrivacyLineageSupportPanel.tsx` (nguồn gốc & quy tắc cửa hàng, nút cấp/thu hồi quyền hỗ trợ 24h chỉ đọc + nhật ký xem, công tắc `"Ẩn số tiền mặc định mỗi lần mở app"`), và khởi tạo trạng thái `masked` từ `localStorage` trong `context.tsx`. Cách thử trên localhost: vào `/me/privacy` → thử xóa một quy tắc cửa hàng hoặc bấm `Cho phép hỗ trợ xem tài khoản (24h)` rồi `Thu hồi`; bật `"Ẩn số tiền mặc định mỗi lần mở app"` rồi reload trang → thấy số tiền tự ẩn sẵn. Chưa làm: test RLS Postgres khi chưa có support grant & quét DOM ở giai đoạn D.
 
 ### M09-T04 · Admin: đăng nhập qua Cloudflare Access, giám sát SLO (FR-ADMIN-01, 02)
 - Trạng thái: ⬜

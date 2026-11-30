@@ -16,6 +16,7 @@ import { MoneyValue, PrivateText, useApp } from '../app/context';
 import { Badge, Button } from '../components/ui';
 import { PrivacySections } from '../components/PrivacySections';
 import { PrivacyExportDeletePanel } from '../components/PrivacyExportDeletePanel';
+import { PrivacyLineageSupportPanel } from '../components/PrivacyLineageSupportPanel';
 import { loadLocalAgentWallet, saveLocalAgentWallet } from '../domain/agent-wallet';
 import {
   CONSENT_PURPOSE_OPTIONS,
@@ -98,7 +99,7 @@ function scanStoreWithRules(
 }
 
 export function PrivacyCenter() {
-  const { store, masked, perform, setToast } = useApp();
+  const { store, masked, setMasked, perform, setToast } = useApp();
   const qc = useContext(QueryClientContext);
   const isBackend = dataMode === 'backend';
 
@@ -740,6 +741,7 @@ export function PrivacyCenter() {
           )}
         </section>
         <PrivacyExportDeletePanel masked={masked} onNotice={setToast} />
+        <PrivacyLineageSupportPanel store={store} masked={masked} setMasked={setMasked} onNotice={setToast} />
       </div>
     </div>
   );

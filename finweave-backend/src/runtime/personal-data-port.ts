@@ -27,6 +27,19 @@ export interface ExportTokenRecord {
 const exportTokens = new Map<string, ExportTokenRecord>();
 const deletionStatesByWs = new Map<string, DeletionStateRecord>();
 const shreddedKeyWorkspaces = new Set<string>();
+const supportGrantsByWs = new Map<string, { active: boolean; readOnly: true; expiresAtIso: string | null; logs: { id: string; actorLabel: string; accessedAtIso: string; scope: string }[] }>();
+
+export function hasActiveSupportGrant(workspaceId: string, nowMs = Date.now()): boolean {
+  const g = supportGrantsByWs.get(workspaceId);
+  return Boolean(g?.active && g.expiresAtIso && nowMs <= Date.parse(g.expiresAtIso));
+}
+
+export function recordSupportReadEvent(workspaceId: string, actorLabel: string, scope: string, nowIso = new Date().toISOString()): void {
+  const g = supportGrantsByWs.get(workspaceId);
+  if (!g) return;
+  g.logs.unshift({ id: `sup-${Date.now()}`, actorLabel, accessedAtIso: nowIso, scope });
+  g.logs = g.logs.slice(0, 50);
+}
 
 export const PersonalDataPort = {
   async export(params: {
@@ -217,6 +230,41 @@ export function registerPersonalDataPortRoutes(
       const next: DeletionStateRecord = { ...cur, status: 'cancelled', freezeActive: false, scheduledEraseAtIso: null };
       deletionStatesByWs.set(wsId, next);
       return next;
+    });
+  });
+
+  app.get('/v2/privacy/support-access', async (http) => {
+    const q = (http.query ?? {}) as { workspaceId?: string };
+    return withWs(http, q.workspaceId, false, async (w, _aid, _tx, nowIso) => {
+      const wsId = String(w.id);
+      const cur = supportGrantsByWs.get(wsId) ?? { active: false, readOnly: true as const, expiresAtIso: null, logs: [] };
+      const active = Boolean(cur.active && cur.expiresAtIso && Date.parse(nowIso) <= Date.parse(cur.expiresAtIso));
+      return { workspaceId: wsId, active, readOnly: true, expiresAtIso: active ? cur.expiresAtIso : null, logs: cur.logs };
+    });
+  });
+
+  app.post('/v2/privacy/support-access', async (http) => {
+    const b = (http.body ?? {}) as { workspaceId?: string };
+    return withWs(http, b.workspaceId, true, async (w, _aid, _tx, nowIso) => {
+      const wsId = String(w.id);
+      const prevLogs = supportGrantsByWs.get(wsId)?.logs ?? [];
+      const expiresAtIso = new Date((Date.parse(nowIso) || Date.now()) + 86_400_000).toISOString();
+      const state = { active: true, readOnly: true as const, expiresAtIso, logs: prevLogs };
+      supportGrantsByWs.set(wsId, state);
+      return { workspaceId: wsId, ...state };
+    });
+  });
+
+  app.delete('/v2/privacy/support-access', async (http) => {
+    const q = (http.query ?? {}) as { workspaceId?: string };
+    return withWs(http, q.workspaceId, true, async (w) => {
+      const wsId = String(w.id);
+      const cur = supportGrantsByWs.get(wsId);
+      if (cur) {
+        cur.active = false;
+        cur.expiresAtIso = null;
+      }
+      return { workspaceId: wsId, active: false, readOnly: true, expiresAtIso: null, logs: cur?.logs ?? [] };
     });
   });
 
