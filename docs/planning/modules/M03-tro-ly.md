@@ -9,9 +9,9 @@
 | FR | Ưu tiên | Hiện trạng (30/11) | Thẻ |
 |---|---|---|---|
 | FR-AI-01 | Must | 🟨 `ai-chat-stream.ts` (SSE `/v2/ai/turns/stream`, `/cancel`, `GET /v2/ai/home` Tết 2026–2036 chống lặp 10 lần, `GET/PUT /v2/ai/settings` 409) + `AssistantHomeGreeting`, `AssistantHistoryDrawer`, nén/xóa EXIF tối đa 5 ảnh (`ai-chat-media.ts`), giữ draft, hàng đợi mất mạng, cỡ chữ Lớn (code xong, chưa thử) | M03-T01 |
-| FR-VOICE-01 | Must | 🟨 có nút nhập giọng nói | M03-T02 |
-| FR-VOICE-02 | Must | ⬜ chưa có VAD, lọc ồn, tự cắt câu | M03-T02 |
-| FR-VOICE-03 | Must | 🟨 chép lời qua Gemini (`ai-voice.ts`); chưa đo ba miền | M03-T02 |
+| FR-VOICE-01 | Must | 🟨 `VoiceControlPanel.tsx` + `VoiceInputButton.tsx`: bấm giữ (lần đầu chỉ xin quyền micro, trượt ra ngoài hủy, `touch-action: none`, >=56px), rảnh tay (cảnh báo lái xe), `aria-live`, `Giọng đọc do AI tạo`, hướng dẫn Zalo/Messenger (code xong, chưa thử) | M03-T02 |
+| FR-VOICE-02 | Must | 🟨 `voice-recorder.ts`: Web Audio API VAD + WAV PCM 16-bit mono 16 kHz (`encodeMonoWav16k`), cắt im 450 ms, lọc `<0,3s`, đếm ngược 18s/20s, tự tắt rảnh tay 60s, giữ đệm bộ nhớ tạm; model Silero `@ricky0123/vad-web` chờ ADR-0014 (code xong, chưa thử) | M03-T02 |
+| FR-VOICE-03 | Must | 🟨 Chuẩn hóa tiếng lóng 3 miền (`lít/xị/củ rưỡi/trăm mốt/băm lăm/cành`, giữ nguyên `"Hai lăm tuổi"`) trong `ai-voice.ts` + gửi ngay kèm nút `"Sửa"` (`POST /cancel`); Groq Whisper chờ ADR-0014 (code xong, chưa thử) | M03-T02 |
 | FR-VOICE-04 | Must | 🔍 | M03-T03 |
 | FR-VOICE-05 | Must | 🟨 có đọc to | M03-T03 |
 | FR-VOICE-06 | Must | 🔍 | M03-T03 |
@@ -39,14 +39,14 @@
 - Kết quả: Chờ duyệt (`feat/M03-assistant-voice-gov`, `feat(M03-T01)`). Đã thêm `ai-chat-stream.ts` (SSE `/v2/ai/turns/stream`, `/v2/ai/turns/:id/cancel`, `GET /v2/ai/home` gồm bảng Tết 2026–2036 & chống lặp 10 lần không gọi LLM, `GET/PUT /v2/ai/settings` kiểm version 409), `ai-chat-media.ts` (giữ nháp, hàng đợi offline, nén canvas `<=2048px`/xóa EXIF tối đa 5 ảnh kiểm đồng ý OCR), `AssistantHomeGreeting.tsx`, `AssistantHistoryDrawer.tsx`, và nối vào `Assistant.tsx` (`data-ai-generated`, tự giãn 6 dòng, IME `isComposing`, nút Dừng -> `Đã dừng`, cỡ chữ Lớn). Cách thử trên localhost: mở `/ai` → thấy lời chào 1 dòng + cỡ chữ Thường/Lớn, kéo/dán tối đa 5 ảnh (hoặc gõ nháp rồi reload vẫn giữ), bấm gửi rồi bấm nút Dừng để thấy nhãn `Đã dừng`. Chưa làm: Playwright N04 & B10 ở giai đoạn D.
 
 ### M03-T02 · Giọng nói: giao diện, thu âm, chép lời (FR-VOICE-01, 02, 03)
-- Trạng thái: ⬜
+- Trạng thái: 🔵
 - Phụ thuộc: M03-T01
 - Đọc: fr/03 §FR-VOICE-01…03; ai-design.md §9 (VAD, nhà cung cấp chép lời); kế hoạch cũ P7-01…P7-03
 - Lưu ý: dùng thêm nhà cung cấp chép lời (Groq…) phải có trong ADR-0014; không có thì dừng và hỏi. Bộ 150 đoạn ghi âm thật ba miền (P7-06) do chủ repo thu.
 - Xong khi:
   - [ ] Tiêu chí chấp nhận FR-VOICE-01…03 có test (file âm thanh mẫu; tỉ lệ đúng đo trên bộ ghi âm khi có)
   - [ ] Toàn bộ test xanh
-- Kết quả:
+- Kết quả: Chờ duyệt (`feat/M03-assistant-voice-gov`, `feat(M03-T02)`). Đã thêm `voice-recorder.ts` (Web Audio API VAD + `encodeMonoWav16k` WAV PCM 16-bit mono 16 kHz, cắt im 450 ms, lọc `<0,3s`, đếm ngược 18s/20s, tự tắt 60s), `VoiceControlPanel.tsx`, nâng cấp `VoiceInputButton.tsx` (bấm giữ kéo trượt hủy, lần đầu chỉ xin quyền micro, `touch-action: none`, ≥56 px, `aria-live="polite"`, `"Giọng đọc do AI tạo"`, nút `"Sửa"` hủy gửi lại) và chuẩn hóa số tiền tiếng lóng 3 miền trong `ai-voice.ts`. Chưa làm / Chờ bạn quyết: tích hợp Groq Whisper & `@ricky0123/vad-web` (Silero WASM) cần chốt `ADR-0014`; bộ 150 đoạn ghi âm thật 3 miền & test Chrome WAV ở giai đoạn D. Cách thử trên localhost: mở `/ai`, bật/chạm nút micro (lần đầu chỉ xin quyền, giữ lần 2 rồi kéo ngón tay ra ngoài để kiểm hủy; hoặc bật `Chế độ rảnh tay` xem cảnh báo lái xe và thanh sóng âm).
 
 ### M03-T03 · Hiểu ý dù sai dấu, vừa hiện vừa đọc, ngắt lời, quyền riêng tư giọng nói (FR-VOICE-04…07)
 - Trạng thái: ⬜

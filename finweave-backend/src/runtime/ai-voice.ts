@@ -126,6 +126,17 @@ export function normalizeVietnameseMoneySpeech(input: string): string {
     return fmtVndText(mainVal * 1_000);
   });
 
+  // 4. Regional 3-region money slang & spoken shorthands (ignoring age/non-money like "Hai lăm tuổi")
+  text = text.replace(/(\d+(?:[.,]\d+)?)\s*củ\s+rưỡi\b/giu, (_f, n) => fmtVndText((Number(String(n).replace(',', '.')) + 0.5) * 1_000_000));
+  text = text.replace(/(\d+(?:[.,]\d+)?)\s*(?:củ)\b/giu, (_f, n) => fmtVndText(Number(String(n).replace(',', '.')) * 1_000_000));
+  text = text.replace(/(\d+(?:[.,]\d+)?)\s*(?:lít|xị)\b/giu, (_f, n) => fmtVndText(Number(String(n).replace(',', '.')) * 100_000));
+  text = text.replace(/(\d+)\s*cành\b/giu, (_f, n) => fmtVndText(Number(n) * 1_000));
+  text = text.replace(/\btrăm\s+mốt\b(?!\s*(?:tuổi|năm|người))/giu, () => fmtVndText(110_000));
+  text = text.replace(/\btrăm\s+rưỡi\b(?!\s*(?:tuổi|năm|người))/giu, () => fmtVndText(150_000));
+  text = text.replace(/\b(?:băm\s+lăm|ba\s+lăm)\b(?!\s*(?:tuổi|năm|người))/giu, () => fmtVndText(35_000));
+  text = text.replace(/\bhai\s+lăm\b(?!\s*(?:tuổi|năm|người))/giu, () => fmtVndText(25_000));
+  text = text.replace(/\btám\s+chục\b(?!\s*(?:tuổi|năm|người))/giu, () => fmtVndText(80_000));
+
   return text.replace(/\s+/g, ' ').trim();
 }
 
