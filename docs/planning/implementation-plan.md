@@ -18,7 +18,7 @@ Hiện trạng FR: 🟨 có một phần · ⬜ chưa có · 🔍 chưa kiểm �
 | 0 | [M00 Điểm xuất phát](modules/M00-diem-xuat-phat.md) | — | — | — | 🔵 T01–T03 chờ duyệt · ⛔ T04 · 👤 T05, T06 | — |
 | 1 | [M04 Dùng thử & đường chấm](modules/M04-dung-thu-duong-cham.md) | [fr/04](../requirements/fr/04-demo.md) | 7 (7) | 🟨 3 · ⬜ 2 · 🔍 2 | 🟡 T01–T03 chờ duyệt (trên nhánh của Antigravity) | — |
 | 2 | [M07 Tổng quan & Giao dịch](modules/M07-tong-quan-giao-dich.md) | [fr/07](../requirements/fr/07-dashboard-transactions.md) | 17 (14) | 🟨 15 · 🔍 2 | 🟡 T01 chờ duyệt | — |
-| 3 | [M05 Năng lực AI](modules/M05-nang-luc-ai.md) | [fr/05](../requirements/fr/05-ai-capabilities.md) | 28 (25) | 🟨 18 · ⬜ 1 · 🔍 9 | ⬜ | — |
+| 3 | [M05 Năng lực AI](modules/M05-nang-luc-ai.md) | [fr/05](../requirements/fr/05-ai-capabilities.md) | 28 (25) | 🟨 18 · ⬜ 1 · 🔍 9 | 🟡 T01 chờ duyệt, T03 đang làm (Antigravity) | — |
 | 4 | [M08 Kế hoạch](modules/M08-ke-hoach.md) | [fr/08](../requirements/fr/08-plan.md) | 5 (3) | 🟨 5 | ⬜ | — |
 | 5 | [M06 Mua sắm](modules/M06-mua-sam.md) | [fr/06](../requirements/fr/06-shopping.md) | 11 (11) | 🟨 3 · 🔍 8 | ⬜ | — |
 | 6 | [M03 Trợ lý, giọng nói, quản trị AI](modules/M03-tro-ly.md) | [fr/03](../requirements/fr/03-assistant.md) | 17 (16) | 🟨 8 · ⬜ 3 · 🔍 6 | ⬜ | — |
@@ -36,7 +36,14 @@ Tổng: 125 FR (104 Must). Chạy `node tools/plan-status.mjs` để đếm lạ
 | Ai | Thẻ | Nhánh | Bắt đầu |
 |---|---|---|---|
 | Antigravity | M04-T01, T02, T03: đã báo xong (🔵), chờ duyệt | `feat/M04-T01-sandbox-workspace`, `feat/M04-T02-sandbox-limits-session`, `feat/M04-T03-sandbox-banner-menu` (T02 và T03 cùng tách từ T01, gộp phải để ý `app.ts`, `sandbox.ts`) | 30/11 |
-| Claude | M07-T01: đã báo xong (🔵), chờ duyệt. Tiếp theo M05-T01 | `feat/M07-T01-tieu-duoc-hom-nay` | 30/11 |
+| Antigravity | M05-T01: đã báo xong (🔵), chờ duyệt | `feat/M05-T01-natural-recording` (`4ae8244`) | 30/11 |
+| Antigravity | M05-T03: đang làm (🟡) | `feat/M05-T03-ledger-qa-evidence`, worktree `~/.gemini/antigravity/scratch/fw-m05-wt` | 30/11 |
+| Claude | M07-T01: đã báo xong (🔵), chờ duyệt. Đã bỏ M05-T01 vì Antigravity làm rồi | `feat/M07-T01-tieu-duoc-hom-nay` (`5c072c6`) | 30/11 |
+
+**Gộp thử các nhánh đã báo xong (30/11, trong bộ nhớ, không sửa nhánh nào):**
+- M04-T01, M04-T02, M05-T01 và M07-T01 gộp sạch với nhau.
+- M04-T02 và M04-T03 xung đột ở `finweave-web/src/mocks/handlers.ts` và file kế hoạch M04, vì hai nhánh cùng tách từ T01.
+- M07-T01 và M04-T03 xung đột ở `finweave-web/src/app/App.tsx`: M07-T01 đổi route, M04-T03 thêm banner và menu Demo.
 
 ### Chờ bạn quyết
 
