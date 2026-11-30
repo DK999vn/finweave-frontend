@@ -17,9 +17,9 @@
 | FR-REC-01 | Must | 🟨 bộ tách luật + tự sửa ("hai củ rưỡi… à không, bốn lăm nghìn" → 45.000 ₫), tách nhiều vế, ngày tương đối +07:00 (`ai-natural-record.ts`) | M05-T01 |
 | FR-REC-02 | Must | 🟨 thiếu tiền/danh mục/tài khoản trả `NEED_INPUT` & 0 đề xuất, chain quy tắc học → lịch sử 90 ngày → từ khóa (`ai-natural-record.ts`) | M05-T01 |
 | FR-REC-03 | Must | 🟨 xem trước `add_transaction` chưa ghi sổ, chặn Read-Only, kiểm phiên bản/số dư 409 `STALE_PROPOSAL` trước khi ghi (`app.ts`) | M05-T01 |
-| FR-REC-04 | Must | 🟨 có cảnh báo nghi trùng, bất thường | M05-T02 |
-| FR-REC-05 | Should | 🔍 | M05-T02 |
-| FR-REC-06 | Must | 🔍 | M05-T02 |
+| FR-REC-04 | Must | 🟨 cảnh báo nghi trùng (±1 ngày, trigram ≥0,6) & số tiền bất thường (`>5×` trung vị / `>50%` thu) không chặn (`ai-record-checks.ts`) (code xong, chưa thử) | M05-T02 |
+| FR-REC-05 | Should | 🟨 nút "Mở form điền sẵn" trên xem trước & form nhập `QuickRecordFormModal` chạy cả khi không gọi AI (code xong, chưa thử) | M05-T02 |
+| FR-REC-06 | Must | 🟨 gắn `source` (`chat`/`ocr`/`manual`) và `fieldConfidence` theo từng trường vào bản ghi (`ai-record-checks.ts`) (code xong, chưa thử) | M05-T02 |
 | FR-ANA-01 | Must | 🟨 `ai-analytics.ts` tổng hợp kỳ/danh mục/`#Tag`/tài khoản/cửa hàng & so sánh kỳ trước, loại trừ chuyển khoản & đầu tư (code xong, chưa thử) | M05-T05 |
 | FR-ANA-02 | Must | 🟨 có dự báo; chạy ngầm cần tick mỗi giờ (P1-03, P1-14) | M05-T06 |
 | FR-ANA-03 | Must | 🟨 `ChatAnalyticsCard.tsx` vẽ biểu đồ kèm bảng số liệu thay thế & hỗ trợ Ẩn số tiền (code xong, chưa thử) | M05-T05 |
@@ -52,13 +52,13 @@
 - Kết quả: Chờ duyệt (gắn fast-path `ai-natural-record.ts` + web `natural-record.ts` vào `/v2/ai/agent`, `/v2/ai/tool-execute` kiểm `409 STALE_PROPOSAL`, giữ `ai-function-calling.ts` ở trần 4.452 dòng và `app.ts` 1.569/1.577 dòng). Kiểm tra: `plan-status`, `check-file-sizes` (0 lỗi), `check-glossary-ui` (0 vi phạm), backend `tsc` & `verify-pins` xanh; toàn bộ backend `296` qua / `0` lỗi / `2` bỏ qua (Windows chưa bật Developer Mode cho bài symlink + máy này chưa có runtime Windows OCR / bộ ảnh mẫu cho bài 9 ảnh OCR; gồm `4/4` bài `tests/m05-natural-recording.test.ts` với bộ 200 câu tiếng Việt & Postgres thật); web `tsc` xanh, Vitest `45/45` file (`250/250` bài) qua, Playwright `m05-natural-recording.browser.test.ts` (`1/1`) qua trên `dist-mock`. Chưa kiểm: gọi Gemini API thật qua mạng cho các câu ngoài tập luật.
 
 ### M05-T02 · Trùng, bất thường, form điền sẵn, nguồn và độ tin cậy (FR-REC-04, 05, 06)
-- Trạng thái: ⬜
+- Trạng thái: 🔵
 - Phụ thuộc: M05-T01
 - Đọc: fr/05 §FR-REC-04…06; data-design.md (nguồn, độ tin cậy)
 - Xong khi:
   - [ ] Tiêu chí chấp nhận FR-REC-04, 06 có test; FR-REC-05 (Should) có test hoặc ghi rõ để sau
   - [ ] Toàn bộ test xanh
-- Kết quả:
+- Kết quả: Chờ duyệt (`feat/M05-ai-capabilities`, `feat(M05-T02)`). Đã thêm `ai-record-checks.ts` (backend), `record-checks.ts` & `QuickRecordFormModal.tsx` (web), gắn vào `ai-natural-record.ts`, `natural-record.ts`, `Assistant.tsx`. Cách thử trên localhost: vào `/ai`, gõ một khoản trùng ±1 ngày cùng số tiền hoặc vượt 5× trung vị / 50% thu nhập (VD: "trưa ăn phở 20 triệu") → thẻ xem trước hiện cảnh báo không chặn kèm nút "Mở form điền sẵn" và ghi nhãn nguồn `chat`. Chưa làm: test 20 cặp trùng ở giai đoạn D.
 
 ### M05-T03 · Hỏi đáp bằng số liệu của người dùng (FR-QA-01, 02, 05)
 - Trạng thái: 🔵

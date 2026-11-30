@@ -1,6 +1,7 @@
 import type { Store } from './model';
 import { periodPreset, snapshot } from './selectors';
 import type { AiAgentResponse, ToolCallProposal } from '../services/ai-agent';
+import { detectStoreDuplicateAndAnomaly } from './record-checks';
 
 const fold = (s: string): string =>
   s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
@@ -143,6 +144,7 @@ export function tryBuildMockNaturalRecordResponse(question: string, store: Store
   const date = /\bhom qua\b/.test(f)
     ? new Date(Date.parse(clockIso) - 86_400_000).toISOString().slice(0, 10)
     : clockIso.slice(0, 10);
+  const checks = detectStoreDuplicateAndAnomaly(store, { accountId: acc?.id ?? 'bank', amountVnd: amount, date, category, description: effectiveText.slice(0, 200), kind });
 
   const proposal: ToolCallProposal = {
     id: `nat-mock-${Date.now()}`,
@@ -164,6 +166,8 @@ export function tryBuildMockNaturalRecordResponse(question: string, store: Store
       { label: 'Danh mục', value: category, tone: 'info' },
       { label: 'Tài khoản', value: acc?.name ?? 'Tài khoản chính', tone: 'info' },
       { label: 'Tiền hiện có', value: `${fmtVnd(curCash)} → ${fmtVnd(nextCash)}`, tone: 'info' },
+      ...(checks.duplicateWarning ? [{ label: 'Cảnh báo trùng', value: checks.duplicateWarning, tone: 'warning' as const }] : []),
+      ...(checks.anomalyWarning ? [{ label: 'Số tiền bất thường', value: checks.anomalyWarning, tone: 'warning' as const }] : []),
     ],
   };
 
