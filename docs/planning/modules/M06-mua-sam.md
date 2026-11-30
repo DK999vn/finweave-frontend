@@ -8,8 +8,8 @@
 
 | FR | Ưu tiên | Hiện trạng (30/11) | Thẻ |
 |---|---|---|---|
-| FR-SHOP-01 | Must | 🔍 | M06-T01 |
-| FR-SHOP-02 | Must | 🔍 | M06-T01 |
+| FR-SHOP-01 | Must | 🟨 hỏi làm rõ ≤3 câu kèm lựa chọn nhanh & "Bỏ qua, gợi ý luôn" (`shopping-advisor.ts`) (code xong, chưa thử) | M06-T01 |
+| FR-SHOP-02 | Must | 🟨 nạp Tiền rảnh/Tiêu được từ `computeSafeToSpend` khi đã đồng ý `personalized_advice`, chưa đồng ý vẫn gợi ý kèm giải thích (code xong, chưa thử) | M06-T01 |
 | FR-SHOP-03 | Must | 🟨 có thẻ sản phẩm từ catalog dựng sẵn (chưa đủ 10, chưa kiểm nguồn) | M06-T02 |
 | FR-SHOP-04 | Must | 🔍 | M06-T02 |
 | FR-SHOP-05 | Must | 🔍 | M06-T02 |
@@ -23,13 +23,13 @@
 ---
 
 ### M06-T01 · Hỏi làm rõ nhu cầu, đưa bối cảnh tài chính vào (FR-SHOP-01, 02)
-- Trạng thái: ⬜
+- Trạng thái: 🔵
 - Phụ thuộc: M05-T03
 - Đọc: fr/06 §FR-SHOP-01, 02
 - Xong khi:
   - [ ] Tiêu chí chấp nhận FR-SHOP-01, 02 có test
   - [ ] Toàn bộ test xanh
-- Kết quả:
+- Kết quả: Chờ duyệt (`feat/M06-shopping`, `feat(M06-T01)`). Đã thêm `shopping-advisor.ts` (backend + web), `ShoppingAdvisorCard.tsx`, `shopping-advisor-bridge.ts`, nối vào `app.ts`, `ai-agent.ts`, `Assistant.tsx` (dùng `computeSafeToSpend` từ `packages/domain/src/safe-to-spend.ts` và kiểm đồng ý `personalized_advice`). Cách thử trên localhost: vào `/ai`, nhập "Mua tai nghe" → hiện tối đa 3 câu làm rõ kèm chip chọn nhanh và nút "Bỏ qua, gợi ý luôn" (lúc chưa đồng ý cá nhân hóa sẽ ghi rõ lý do chưa chấm điểm chi trả). Chưa làm: test tự động giai đoạn D.
 
 ### M06-T02 · 10 thẻ sản phẩm, bảng so sánh, link mua (FR-SHOP-03, 04, 05)
 - Trạng thái: ⬜

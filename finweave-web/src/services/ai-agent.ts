@@ -1,4 +1,5 @@
 import { tryBuildMockNaturalRecordResponse } from '../domain/natural-record';
+import { runShoppingAdvisorMock, type ShoppingBridgeFields } from './shopping-advisor-bridge';
 import { readCsrfCookie as readCsrf } from './csrf';
 import type { Command, Store } from '../domain/model';
 import { findSimilarPostedEvent } from '../domain/commands';
@@ -169,7 +170,7 @@ export interface AiStepEditRequest {
   priorSteps?: ReasoningStep[];
 }
 
-export interface AiAgentResponse {
+export interface AiAgentResponse extends Partial<ShoppingBridgeFields> {
   mode:
     | 'guardrail_blocked'
     | 'text_to_sql'
@@ -898,6 +899,8 @@ export async function askAiAgent(params: {
     }
     return naturalMock;
   }
+  const shopMock = !params.editStep && !parseStepEditIntent(question) ? runShoppingAdvisorMock(question, store, clockIso) : null;
+  if (shopMock) return shopMock;
 
   const q = fold(question);
   const today = clockIso.slice(0, 10);
