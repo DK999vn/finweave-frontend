@@ -6,12 +6,12 @@ import { loadConfig,listenAddress } from './config.ts';
 import { buildApp } from './app.ts';
 import { token } from './crypto.ts';
 import { Worker } from './worker.ts';
-import { expireAuthArtifacts } from './retention.ts';
 import { AsyncPipeline } from './async-pipeline.ts';
 import { ForecastWorker } from './forecast-worker.ts';
 import { AgentWorker } from './agent-worker.ts';
 import { configuredProvider } from './agent-provider.ts';
 import { readiness } from './readiness.ts';
+import type { InlineWorkerRunners } from './internal-tick.ts';
 // Last-resort crash boundary: Node's default error inspection can print pg clients,
 // connection URLs or dependency messages. Supervisor sees only an opaque code.
 process.on('uncaughtException',()=>{console.error('{"safeCode":"PROCESS_CRASH"}');process.exit(1);});
@@ -117,6 +117,17 @@ function shipToGrafanaLoki(payload:Record<string,unknown>){
     }).catch(()=>{});
   }
 }
+let inlineWorkers: InlineWorkerRunners | undefined;
+if(config.profile==='user'){
+  const inlineAgent=new AgentWorker(pool,undefined,await configuredProvider(process.env.FW_MODEL_MANIFEST));
+  const inlineForecast=new ForecastWorker(pool);
+  const inlineIngestion=new AsyncPipeline(pool,'ingestion');
+  inlineWorkers={
+    runAgent:()=>inlineAgent.runOnce(),
+    runForecast:()=>inlineForecast.runOnce(),
+    runIngestion:()=>inlineIngestion.runOnce(),
+  };
+}
 const app=await buildApp(config,pool,{async send(mail){
   if(config.mode==='synthetic-local'){
     const payload = {...mail, createdAt: new Date().toISOString()};
@@ -128,49 +139,10 @@ const app=await buildApp(config,pool,{async send(mail){
     provider:mailProvider as 'resend'|'gmail',apiKey:resendKey,from:resendFrom,origin:mailOrigin,
     gmail:{user:process.env.GMAIL_USER,appPassword:process.env.GMAIL_APP_PASSWORD},
   });
-}},event=>{console.log(JSON.stringify(event));shipToGrafanaLoki({...event,ts:new Date().toISOString()});});
-const authProfile=config.profile as 'user'|'ops';
-await expireAuthArtifacts(pool,authProfile);
-const expiry=setInterval(()=>{void expireAuthArtifacts(pool,authProfile).catch(()=>{});},60000);expiry.unref();
+}},event=>{console.log(JSON.stringify(event));shipToGrafanaLoki({...event,ts:new Date().toISOString()});},{inlineWorkers});
 let closing=false;
-let inlineAgentTimer: ReturnType<typeof setInterval> | undefined;
-let inlineWorkerTimer: ReturnType<typeof setInterval> | undefined;
-if(config.profile==='user'&&(config.mode==='production'||process.env.FW_INLINE_WORKERS==='1')){
-  const inlineAgent=new AgentWorker(pool,undefined,await configuredProvider(process.env.FW_MODEL_MANIFEST));
-  const inlineForecast=new ForecastWorker(pool);
-  const inlineIngestion=new AsyncPipeline(pool,'ingestion');
-  const inlineMarket=config.mode==='production'?null:new AsyncPipeline(pool,'market');
-  let agentBusy=false;
-  inlineAgentTimer=setInterval(()=>{
-    if(agentBusy||closing)return;
-    agentBusy=true;
-    void (async()=>{
-      try{
-        while(!closing&&await inlineAgent.runOnce().catch(()=>false)){}
-      }finally{
-        agentBusy=false;
-      }
-    })();
-  },250);
-  inlineAgentTimer.unref();
-  let workerBusy=false;
-  inlineWorkerTimer=setInterval(()=>{
-    if(workerBusy||closing)return;
-    workerBusy=true;
-    void (async()=>{
-      try{
-        await inlineForecast.runOnce().catch(()=>{});
-        await inlineIngestion.runOnce().catch(()=>{});
-        if(inlineMarket)await inlineMarket.runOnce().catch(()=>{});
-      }finally{
-        workerBusy=false;
-      }
-    })();
-  },2500);
-  inlineWorkerTimer.unref();
-}
 const {host:bindHost,port:bindPort}=listenAddress(config);
 await app.listen({host:bindHost,port:bindPort});
 console.log(`${config.profile} API (${config.mode}) at http://${bindHost}:${bindPort} (origin ${config.origin})`);
-async function close(){if(closing)return;closing=true;clearInterval(expiry);if(inlineAgentTimer)clearInterval(inlineAgentTimer);if(inlineWorkerTimer)clearInterval(inlineWorkerTimer);await app.close();await pool.end();}
+async function close(){if(closing)return;closing=true;await app.close();await pool.end();}
 process.once('SIGINT',()=>void close());process.once('SIGTERM',()=>void close());
