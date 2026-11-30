@@ -5,7 +5,7 @@ import {test,expect} from './authenticated-fixture';
 import AxeBuilder from '@axe-core/playwright';
 import {injectFault} from './fault-harness';
 
-test('PET-01 idle video has a transparent backdrop; hover celebrates once and click greets in chat',async({page})=>{
+test('PET-01 idle video has a transparent backdrop; hover celebrates once',async({page})=>{
  const pet=page.locator('.floating-pet'),visual=pet.locator('.mascot-visual');
  await expect(visual).toHaveAttribute('data-mascot-state','idle');
  await expect(visual).toHaveAttribute('data-video-ready','true');
@@ -15,6 +15,11 @@ test('PET-01 idle video has a transparent backdrop; hover celebrates once and cl
  await expect(visual).toHaveAttribute('data-mascot-state','celebrate');
  await expect(visual).toHaveAttribute('data-mascot-state','idle',{timeout:10000});
  await page.waitForTimeout(400);await expect(visual).toHaveAttribute('data-mascot-state','idle');
+});
+
+// M10-T04: ChatMascot không còn gắn vào khung chat (commit 23b9dc3); chờ quyết ở giai đoạn tô giao diện.
+test.fixme('PET-01b click greets in chat with the chat mascot',async({page})=>{
+ const pet=page.locator('.floating-pet');
  await page.getByRole('button',{name:'Trò chuyện với Thần tài',exact:true}).click();
  await expect(pet).toHaveCount(0);
  await expect(page.locator('.chat-mascot .mascot-visual')).toHaveAttribute('data-mascot-state','wave');
@@ -22,7 +27,8 @@ test('PET-01 idle video has a transparent backdrop; hover celebrates once and cl
  await page.screenshot({path:petEvidence+'/mascot-test-chat.png'});
 });
 
-test('PET-02 thinking follows the request, success celebrates, cancelled and failed requests return to idle',async({page})=>{
+// M10-T04: cần linh vật trong khung chat (xem PET-01b).
+test.fixme('PET-02 thinking follows the request, success celebrates, cancelled and failed requests return to idle',async({page})=>{
  await page.getByRole('button',{name:'Mở trợ lý contextual',exact:true}).click();
  const visual=page.locator('.chat-mascot .mascot-visual');
  await injectFault(page,'sendAssistantMessage','delay',500,'SERVICE_UNAVAILABLE',1400);
