@@ -93,6 +93,7 @@ import {
   type AiToolName,
 } from './ai-function-calling.ts';
 import { checkProposalFreshness, tryHandleNaturalRecording } from './ai-natural-record.ts';
+import { tryHandleLedgerQa } from './ai-qa-engine.ts';
 import {
   buildWorkbookFromLedger,
   evaluateWorkbookFormulas,
@@ -463,6 +464,8 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       const factRow = await loadWorkspaceFacts(tx, w);
       const natural = await tryHandleNaturalRecording({ tx, workspaceId: w.id, workspaceVersion: w.version, clockIso: new Date(actor.now).toISOString(), question, factsPayload: factRow.payload, isReadOnly: await isReadOnlyAiPermission(tx, w.id) });
       if (natural) return natural;
+      const qa = await tryHandleLedgerQa({ tx, workspaceId: w.id, clockIso: new Date(actor.now).toISOString(), question, factsPayload: factRow.payload, hasEditStep: Boolean(body?.editStep) });
+      if (qa) return qa;
       return runAiAgentOrchestrator({
         tx,
         workspaceId: w.id,
