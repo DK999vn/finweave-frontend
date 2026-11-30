@@ -42,15 +42,19 @@ export function nextIncome(store: Store, today: string, payday: number | null): 
   return { date: null, source: 'rolling' };
 }
 
-/** Số dư từng tài khoản chưa lưu trữ tới hết hôm nay, trừ phần đã để dành cho mục tiêu (như `accountAvailable`, nhưng không chặn ở 0). */
-export function spendableBalances(store: Store, today: string): bigint[] {
+/** Số dư dùng được của từng tài khoản chưa lưu trữ tới hết hôm nay, trừ phần đã để dành cho mục tiêu (như `accountAvailable`, nhưng không chặn ở 0). */
+export function accountAvailableBalances(store: Store, today: string): Map<string, bigint> {
   const allocations = store.goals.filter(g => g.status !== 'archived').flatMap(g => g.allocations);
-  return store.accounts.filter(a => !a.archived).map(a => {
+  return new Map(store.accounts.filter(a => !a.archived).map(a => {
     let balance = a.date <= today ? D(a.opening) : D(0);
     for (const e of store.events) if (e.date >= a.date && e.date <= today) balance = balance.plus(movement(e, a.id));
     const allocated = allocations.filter(x => x.account === a.id).reduce((t, x) => t.plus(x.amount), D(0));
-    return toBig(balance.minus(allocated).toFixed(0));
-  });
+    return [a.id, toBig(balance.minus(allocated).toFixed(0))] as const;
+  }));
+}
+
+export function spendableBalances(store: Store, today: string): bigint[] {
+  return [...accountAvailableBalances(store, today).values()];
 }
 
 /** O: phần còn phải trả của từng lần chi trong Kế hoạch (đã trừ chi thực đã khớp); hàm thuần lọc theo kỳ H. */

@@ -1,3 +1,4 @@
+import { ChargeWarnings } from './ChargeWarnings';
 import {MonthlyBudgetPage,planTabs} from './MonthlyBudget';
 import {monthlyBudget,goalMonthlyNeed} from '../domain/monthly-budget';
 import {AgentEntry,PlanningDraftPage} from './AgentPlanning';
@@ -53,7 +54,7 @@ export function Plan(){
  const archived=section==='goals'?store.goals.filter(g=>g.status==='archived'):store.plans.filter(i=>i.archived&&(section==='investments'?i.kind==='investment':section==='items'?i.kind!=='investment':true));
  return <div className="stack plan-workspace">
   <div className="page-heading"><div><div className="eyebrow">LÊN KẾ HOẠCH CHO ĐIỀU BẠN MUỐN</div><h1>{title}</h1></div><Button variant="primary" onClick={()=>section==='goals'?openAction('goal'):createPlan(section==='investments'?'investment':'expense')}><Plus size={18}/>{section==='goals'?'Đặt mục tiêu mới':section==='investments'?'Thêm kế hoạch đầu tư':'Thêm kế hoạch'}</Button></div>
-  <Subtabs items={tabs}/>
+  <Subtabs items={tabs}/><ChargeWarnings/>
   <details className="card stack" aria-label="Kiểm tra tiền hiện có"><summary>Kiểm tra tiền hiện có và các khoản đã hẹn</summary>
    <h2>Hôm nay có thể dành bao nhiêu?</h2>
    <div className="grid three">
