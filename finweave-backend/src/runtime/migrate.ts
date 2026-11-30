@@ -23,6 +23,7 @@ export const RUNTIME_MIGRATION_FILES = [
   '017_momo_ai_core.sql',
   '018_security_hardening.sql',
   '019_consent_version_nd356.sql',
+  '020_feature_flags.sql',
 ] as const;
 
 export async function migrateRuntime(pool: Pool, options?: UnitOfWorkOptions) {
