@@ -1,12 +1,41 @@
 // M04-T01 (FR-DEMO-01, FR-DEMO-02): Khoi tao workspace dung thu rieng biet (is_sandbox=true)
 // voi du lieu mau 3 thang F-MOMO-DEMO, F-BASE (chi tai khoan), hoac F-EMPTY (trong hoan toan).
 import type { Config } from './config.ts';
+import type { ConsentPurpose } from './data-governance.ts';
 import { posting } from '../engine/posting.ts';
 import { eventRevision, group, history, opening } from './finance-store.ts';
 import { safeSubquery, type Tx } from './uow.ts';
 
 export const SANDBOX_SCENARIOS = ['F-MOMO-DEMO', 'F-BASE', 'F-EMPTY'] as const;
 export type SandboxScenario = (typeof SANDBOX_SCENARIOS)[number];
+
+export const SANDBOX_IP_RATE_LIMIT = 30;
+export const SANDBOX_IP_RATE_WINDOW_S = 300;
+export const SANDBOX_GLOBAL_RATE_LIMIT = 300;
+export const SANDBOX_GLOBAL_RATE_WINDOW_S = 3600;
+export const SANDBOX_IDLE_TTL_MS = 4 * 3600_000;
+export const SANDBOX_ABSOLUTE_TTL_MS = 24 * 3600_000;
+
+export const DEFAULT_SANDBOX_CONSENTS: readonly ConsentPurpose[] = [
+  'transaction_analysis',
+  'ocr_receipts',
+];
+
+const ALLOWED_SANDBOX_CONSENTS = new Set<ConsentPurpose>([
+  'transaction_analysis',
+  'ocr_receipts',
+  'semantic_memory_rag',
+  'price_watch_alerts',
+  'voice_recording',
+]);
+
+export function normalizeSandboxConsents(raw: unknown): ConsentPurpose[] {
+  if (!Array.isArray(raw)) return [...DEFAULT_SANDBOX_CONSENTS];
+  const filtered = raw.filter(
+    (item): item is ConsentPurpose => typeof item === 'string' && ALLOWED_SANDBOX_CONSENTS.has(item as ConsentPurpose),
+  );
+  return [...new Set(filtered)];
+}
 
 export function isSandboxEnabled(config: Pick<Config, 'mode' | 'local'>, env: NodeJS.ProcessEnv = process.env): boolean {
   const flag = env.FW_ENABLE_DEMO_SANDBOX?.trim().toLowerCase();
@@ -52,9 +81,9 @@ export async function seedSandboxWorkspace(
     'sandbox_ai_settings_default',
     async () => {
       await tx.query(
-        `INSERT INTO fw_ai.workspace_ai_settings(workspace_id, ai_permission_tier)
+        `INSERT INTO fw_commerce.user_finance_profile(workspace_id, ai_permission_tier)
          VALUES ($1, 'co_pilot')
-         ON CONFLICT (workspace_id) DO UPDATE SET ai_permission_tier = EXCLUDED.ai_permission_tier`,
+         ON CONFLICT (workspace_id) DO UPDATE SET ai_permission_tier = EXCLUDED.ai_permission_tier, updated_at = clock_timestamp()`,
         [workspaceId],
       );
     },

@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { Button } from '../components/ui';
 import { BrandLogo } from '../components/BrandLogo';
+import { DemoEntryRoute } from '../components/DemoEntryRoute';
 import { identityServices, identityOptions, setApiSession, getApiSession, dataMode } from '../services/api';
 import { nativeCollector, nativeShellAvailable } from '../native/collector';
 import { clearPresentationDrafts } from '../services/presentation';
@@ -271,7 +272,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 export const useAuth = () => useContext(AuthContext);
 
 export function AuthGate({ children }: { children: ReactNode }) {
-  const { user, sessionDestination, restoring } = useAuth();
+  const { user, setUser, sessionDestination, restoring } = useAuth();
   const location = useLocation();
   const nav = useNavigate();
 
@@ -285,93 +286,19 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, [user, location.pathname, sessionDestination, restoring]);
 
   if (restoring) return <main role="status">Đang kiểm tra phiên máy chủ…</main>;
-  if (location.pathname === '/sandbox') return <DemoEntryRoute />;
+  if (location.pathname === '/sandbox') {
+    return (
+      <DemoEntryRoute
+        onSessionReady={(identity, workspaceId) => {
+          if (!mock && workspaceId) selectWorkspace(workspaceId);
+          setUser(identity);
+          nav('/ai', { replace: true });
+        }}
+      />
+    );
+  }
   if (location.pathname.startsWith('/auth/')) return <AuthScreen />;
   return user ? children : <AuthScreen />;
-}
-
-async function requestDemoSession(consents?: string[]): Promise<any> {
-  if (mock) {
-    const res = await fetch('/__mock/v1/demo/sandbox', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-FinWeave-Synthetic': 'true' },
-      body: JSON.stringify({ scenario: 'F-MOMO-DEMO', ...(consents ? { consents } : {}) }),
-    });
-    const json = await res.json().catch(() => null);
-    if (!res.ok || !json?.profile) {
-      throw new Error(json?.message || 'Không thể khởi tạo dữ liệu mẫu.');
-    }
-    return json;
-  }
-  const base = ((typeof import.meta !== 'undefined' ? (import.meta as any).env?.VITE_API_URL : '') || '').replace(/\/$/, '');
-  const res = await fetch(`${base}/v2/demo/sandbox`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json', 'X-FW-Client': 'web' },
-    body: JSON.stringify({ scenario: 'F-MOMO-DEMO', ...(consents ? { consents } : {}) }),
-  });
-  const json = await res.json().catch(() => null);
-  if (!res.ok || !json?.profile) {
-    throw new Error(json?.message || 'Dữ liệu mẫu chưa được bật trên máy chủ (FW_ENABLE_DEMO_SANDBOX=1).');
-  }
-  return json;
-}
-
-function DemoEntryRoute() {
-  const { setUser } = useAuth();
-  const nav = useNavigate();
-  const started = useRef(false);
-  const [error, setError] = useState('');
-
-  const launchDemo = async () => {
-    setError('');
-    try {
-      const json = await requestDemoSession();
-      if (!mock && json.workspaceId) selectWorkspace(String(json.workspaceId));
-      setUser({
-        ...json.profile,
-        sessionId: json.session?.sessionId,
-        expiresAt: Date.parse(json.session?.expiresAt || new Date(Date.now() + 14400_000).toISOString()),
-        deviceId: json.session?.deviceId ?? null,
-        role: 'owner' as const,
-        synthetic: Boolean(json.synthetic),
-        isSandbox: true,
-      });
-      nav('/ai', { replace: true });
-    } catch (ex: any) {
-      setError(ex?.message || 'Không thể mở không gian dữ liệu mẫu lúc này.');
-    }
-  };
-
-  useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    void launchDemo();
-  }, []);
-
-  return (
-    <main className="auth-shell" data-testid="sandbox-entry-page">
-      <div className="auth-card">
-        <div className="auth-header">
-          <BrandLogo />
-          <h1>Dùng thử với dữ liệu mẫu</h1>
-          <p className="meta">Đang khởi tạo không gian dùng thử 3 tháng dữ liệu mẫu và mở Trợ lý…</p>
-        </div>
-        {error ? (
-          <div className="notice error" role="alert">
-            <p>{error}</p>
-            <Button type="button" variant="primary" onClick={() => void launchDemo()}>
-              Thử lại
-            </Button>
-          </div>
-        ) : (
-          <p role="status" className="notice info">
-            Đang chuẩn bị sổ cái mẫu và Trợ lý AI…
-          </p>
-        )}
-      </div>
-    </main>
-  );
 }
 
 const headings: Record<string, string> = mock && isAutomated
