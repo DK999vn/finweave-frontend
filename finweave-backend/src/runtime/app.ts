@@ -60,6 +60,7 @@ import { opsRevision } from './ops-contract.ts';
 import { safeEvent, type SafeEvent } from './telemetry.ts';
 import { screenshotOperations } from './screenshot-contract.ts';
 import { screenshotOperation, type ScreenshotRecognizer } from './screenshots.ts';
+import { isSandboxEnabled, normalizeSandboxScenario, seedSandboxWorkspace } from './sandbox.ts';
 export interface MailSink { send(mail: NonNullable<Delivery['mail']>): Promise<void>; }
 export const userOperations = ['registerIdentity', 'signIn', 'verifyIdentityChallenge', 'verifyNativeIdentityChallenge', 'requestPasswordReset', 'resetIdentityPassword', 'getSession', 'listSessions', 'signOut', 'revokeSession', 'renewSession', 'renewNativeSession', 'requestOwnerReauthentication', 'verifyOwnerReauthentication', 'rotateOwnerRecoveryCodes', 'redeemOwnerRecoveryCode', 'listWorkspaces', 'createWorkspace', 'getWorkspace', 'listAccounts', 'getAccount', 'createAccount', 'archiveAccount', 'getCommandOutcome', 'requestDeviceEnrollment', 'registerDevice', 'listDevices', 'revokeDevice', 'requestCollectorCredentialChallenge', 'issueCollectorCredential', 'renewCollectorCredential'];
 // Thao tác chỉ dành cho app Android (đăng nhập native, thiết bị collector); tắt ở production (P0-11, G-17).
@@ -1278,17 +1279,14 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
   app.post('/v2/demo/sandbox', async (http, res) => {
     if (config.profile !== 'user') fail('FORBIDDEN', 403);
     if (http.headers.origin !== undefined && http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
-    const sandboxAllowed = process.env.FW_ENABLE_DEMO_SANDBOX === '1' || config.mode === 'synthetic-local';
-    if (!sandboxAllowed) fail('FORBIDDEN', 403);
+    if (!isSandboxEnabled(config)) fail('FORBIDDEN', 403);
+    const body = (http.body && typeof http.body === 'object' ? http.body : {}) as { scenario?: unknown };
+    const scenario = normalizeSandboxScenario(body.scenario);
     const result = await unitOfWork(pool, async (tx) => {
       const recovery = await identity.control(tx);
       const limited = await identity.rate(tx, 'demo-sandbox:' + ipBucket(http), 10, 300);
       if (limited) throw limited;
       const now = await tx.now();
-      const today = new Date(now + 7 * 3600000).toISOString().slice(0, 10);
-      const daysAgo = (d: number) => new Date(now + 7 * 3600000 - d * 86_400_000).toISOString().slice(0, 10);
-      // Every click gets its own throw-away identity and workspace, freshly seeded relative to today,
-      // so judges never share state (forget/wallet changes) and data never goes stale.
       const globalLimited = await identity.rate(tx, 'demo-sandbox:global', 300, 3600);
       if (globalLimited) throw globalLimited;
       const suffix = randomUUID().replace(/-/g, '').slice(0, 16);
@@ -1296,138 +1294,34 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       const demoEmail = `judge-${suffix}@sandbox.finweave.demo`;
       await tx.query(
         `INSERT INTO fw_auth.identities(id, email, name, password, state, epoch) VALUES ($1,$2,$3,$4,'active',0)`,
-        [subjectId, demoEmail, 'Giám khảo MoMo Sandbox', await hashPassword(token() + 'Aa1!')],
+        [subjectId, demoEmail, 'Giám khảo MoMo', await hashPassword(token() + 'Aa1!')],
       );
       const ident = await tx.one(`SELECT * FROM fw_auth.identities WHERE id=$1 FOR UPDATE`, [subjectId]);
       await tx.context(subjectId, null);
-      const ws: { id: string } | null = null;
       const wsId = 'ws-sbx-' + suffix;
-      let seeded = false;
-      if (!ws) {
-        const trackingStart = daysAgo(120);
-        await tx.query(
-          `INSERT INTO fw_finance.workspaces(id, subject_id, tracking_start) VALUES ($1,$2,$3)`,
-          [wsId, subjectId, trackingStart],
-        );
-        await tx.context(subjectId, wsId);
-        await tx.query(
-          `INSERT INTO fw_async.schedules(workspace_id, next_due_at) VALUES ($1, clock_timestamp() + interval '18 hours') ON CONFLICT DO NOTHING`,
-          [wsId],
-        );
-        const actorLike = { identity: ident, session: { id: 'sandbox-seed' }, now, recovery, bearer: null };
-        const accBank = 'acc-momo-tcb';
-        const accWallet = 'acc-momo-wallet';
-        await tx.query(`INSERT INTO fw_finance.accounts(workspace_id, id, payload) VALUES ($1,$2,$3::jsonb)`, [
-          wsId,
-          accBank,
-          JSON.stringify({ name: 'Techcombank Chính', kind: 'bank', opening: { value: '35000000', currency: 'VND' }, openingDate: trackingStart, archived: false }),
-        ]);
-        await opening(tx, actorLike, wsId, accBank, { opening: { value: '35000000', currency: 'VND' }, openingDate: trackingStart });
-        await tx.query(`INSERT INTO fw_finance.accounts(workspace_id, id, payload) VALUES ($1,$2,$3::jsonb)`, [
-          wsId,
-          accWallet,
-          JSON.stringify({ name: 'Ví MoMo Sandbox', kind: 'wallet', opening: { value: '8500000', currency: 'VND' }, openingDate: trackingStart, archived: false }),
-        ]);
-        await opening(tx, actorLike, wsId, accWallet, { opening: { value: '8500000', currency: 'VND' }, openingDate: trackingStart });
-
-        const seedEvents: Array<{ id: string; kind: 'income' | 'expense'; accountId: string; amount: string; date: string; category: string; desc: string }> = [
-          { id: 'mm-sal-1', kind: 'income', accountId: accBank, amount: '32000000', date: daysAgo(62), category: 'Thu nhập', desc: 'Lương tháng trước · Công ty TechCorp' },
-          { id: 'mm-sal-2', kind: 'income', accountId: accBank, amount: '32000000', date: daysAgo(32), category: 'Thu nhập', desc: 'Lương tháng · Công ty TechCorp' },
-          { id: 'mm-sal-3', kind: 'income', accountId: accBank, amount: '33500000', date: daysAgo(3), category: 'Thu nhập', desc: 'Lương tháng này · Công ty TechCorp' },
-          { id: 'mm-evn-1', kind: 'expense', accountId: accWallet, amount: '680000', date: daysAgo(58), category: 'Hóa đơn', desc: 'Thanh toán tiền điện EVN Hà Nội' },
-          { id: 'mm-evn-2', kind: 'expense', accountId: accWallet, amount: '710000', date: daysAgo(28), category: 'Hóa đơn', desc: 'Thanh toán tiền điện EVN Hà Nội' },
-          { id: 'mm-evn-3', kind: 'expense', accountId: accWallet, amount: '965000', date: daysAgo(1), category: 'Hóa đơn', desc: 'Thanh toán tiền điện EVN Hà Nội (Tăng đột biến)' },
-          { id: 'mm-cafe-1', kind: 'expense', accountId: accWallet, amount: '55000', date: daysAgo(4), category: 'Cà phê', desc: 'Highlands Coffee sáng làm việc' },
-          { id: 'mm-cafe-2', kind: 'expense', accountId: accWallet, amount: '65000', date: daysAgo(2), category: 'Cà phê', desc: 'Phúc Long Trà sữa & Cà phê meetup' },
-          { id: 'MM-FJM-01', kind: 'expense', accountId: accWallet, amount: '107000', date: daysAgo(6), category: 'Ăn uống', desc: 'Siêu thị FujiMart · Hóa đơn 6 món' },
-        ];
-        for (const ev of seedEvents) {
-          const payload = {
-            kind: ev.kind,
-            amount: { value: ev.amount, currency: 'VND' },
-            date: ev.date,
-            accountId: ev.accountId,
-            description: ev.desc,
-            category: ev.category,
-            posting: 'posted',
-            reconciliation: 'clear',
-            reference: null,
-          };
-          await eventRevision(tx, wsId, ev.id, 0, payload);
-          await group(tx, wsId, ev.id, 0, posting(payload));
-          await history(tx, actorLike, wsId, ev.id, 0, 'sandboxSeed');
-        }
-        const month = today.slice(0, 7);
-        await tx.query(
-          `INSERT INTO fw_business.budgets(workspace_id, id, payload) VALUES ($1,$2,$3::jsonb)`,
-          [
-            wsId,
-            `BUDGET_${month}`,
-            JSON.stringify({
-              month,
-              income: { value: '33500000', currency: 'VND' },
-              reserve: { value: '5000000', currency: 'VND' },
-              accountIds: [accBank, accWallet],
-              categories: [
-                { category: 'Ăn uống', amount: { value: '6000000', currency: 'VND' } },
-                { category: 'Hóa đơn', amount: { value: '3000000', currency: 'VND' } },
-                { category: 'Cà phê', amount: { value: '1200000', currency: 'VND' } },
-              ],
-            }),
-          ],
-        );
-        await tx.query(
-          `INSERT INTO fw_business.goals(workspace_id, id, payload) VALUES ($1,$2,$3::jsonb)`,
-          [
-            wsId,
-            'goal-momo-house',
-            JSON.stringify({
-              name: 'Mua nhà 2 tỷ',
-              target: { value: '2000000000', currency: 'VND' },
-              due: '2031-11-01',
-              status: 'active',
-              contributionSchedule: {
-                accountId: accBank,
-                amount: { value: '10000000', currency: 'VND' },
-                start: trackingStart,
-              },
-            }),
-          ],
-        );
-        await safeSubquery(
-          tx,
-          'sandbox_fjm_lines',
-          async () => {
-            const lines = [
-              ['Lavie+Kiềm Nước khoáng 5L', 'Ăn uống', 'needs', 22000],
-              ['Vietcoco Nước dừa 330ml', 'Ăn uống', 'needs', 14500],
-              ['FJM Trà thái', 'Ăn uống', 'wants', 18000],
-              ['COOL AIR Bạc hà', 'Ăn uống', 'wants', 12000],
-              ['FJM Trà bí đao hạt chia', 'Ăn uống', 'wants', 16000],
-              ['Bánh quy nhân socola', 'Ăn uống', 'wants', 24500],
-            ] as const;
-            for (let idx = 0; idx < lines.length; idx++) {
-              const [itemName, cat, tier, total] = lines[idx];
-              await tx.query(
-                `INSERT INTO fw_commerce.receipt_line_items(workspace_id, id, event_id, line_no, item_name, normalized_item, category, need_tier, quantity, unit_price_vnd, line_total_vnd)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,1,$9,$9) ON CONFLICT DO NOTHING`,
-                [wsId, `fjm-sb-${idx + 1}`, 'MM-FJM-01', idx + 1, itemName, itemName.toLowerCase(), cat, tier, total],
-              );
-            }
-          },
-          undefined,
-        );
-        await tx.query(`UPDATE fw_finance.workspaces SET version = version + 1 WHERE id = $1`, [wsId]);
-        // Run the deferred ledger seal checks now, while RLS still sees this workspace:
-        // identity.issue() below resets fw.workspace, which would hide the posting lines at COMMIT.
-        await tx.query('SET CONSTRAINTS ALL IMMEDIATE');
-        seeded = true;
-      }
+      await seedSandboxWorkspace(tx, {
+        subjectId,
+        workspaceId: wsId,
+        identity: ident,
+        now,
+        recovery,
+        scenario,
+      });
       const delivery = await identity.issue(tx, ident, recovery, null);
-      return { delivery, workspaceId: wsId, seeded };
+      const issuedSessionId = (delivery.data as { session?: { sessionId?: string } }).session?.sessionId;
+      if (issuedSessionId) {
+        await tx.query(`UPDATE fw_auth.sessions SET is_sandbox = true WHERE id = $1`, [issuedSessionId]);
+      }
+      return { delivery, workspaceId: wsId, seeded: true, scenario };
     });
     if (result.delivery.cookies) res.header('Set-Cookie', result.delivery.cookies);
-    return { ...result.delivery.data, workspaceId: result.workspaceId, seeded: result.seeded };
+    return {
+      ...result.delivery.data,
+      workspaceId: result.workspaceId,
+      seeded: result.seeded,
+      isSandbox: true,
+      scenario: result.scenario,
+    };
   });
   app.get('/v2/dev/latest-otp', async (_http, res) => {
     if (config.mode === 'production' || !config.local) return res.code(404).send({ available: false });
