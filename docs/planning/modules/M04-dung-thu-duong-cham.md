@@ -55,10 +55,12 @@ Các thẻ in đậm thuộc module khác, làm đầy đủ theo thẻ đó (kh
 - Xong khi:
   - [x] Mọi màn trong Sandbox có banner và nút Đăng ký (`data-testid`); dữ liệu Sandbox không chuyển sang tài khoản thật (test)
   - [x] "Làm lại dữ liệu mẫu" đưa số dư về đúng bản mẫu (test)
-  - [ ] Toàn bộ test xanh (đang gộp `integration/m00` để chạy lại toàn bộ backend)
+  - [x] Test sau gộp `integration/m00` (`7cc10df`): web `46/46` file (`252/252` test), Playwright `3/3`, backend `294 qua / 2 bỏ qua` (lỗi `neon-migrate` do tranh CPU khi chạy song song đã chạy lại và qua `3/3`)
 - Kết quả:
-  - Nhánh `feat/M04-T03-sandbox-banner-menu`: thêm `DemoBanner.tsx` gắn vào `App.tsx`, `endSession(..., '/auth/register')` xóa sạch cache/vault khi đăng ký thật (`Auth.tsx`), `POST /v2/demo/sandbox/reset` (`app.ts`) có kiểm phiên sandbox + CSRF, và mock `/__mock/v1/demo/sandbox/reset` (`handlers.ts`, `repository.ts`, `browser.ts`).
+  - Nhánh `feat/M04-T03-sandbox-banner-menu` (tách từ `M04-T01`, đã gộp `integration/m00` `7cc10df`): thêm `DemoBanner.tsx` gắn vào `App.tsx`, `endSession(..., '/auth/register')` xóa sạch cache/vault khi đăng ký thật (`Auth.tsx`), `POST /v2/demo/sandbox/reset` (`app.ts`) có kiểm phiên sandbox + CSRF, và mock `/__mock/v1/demo/sandbox/reset` (`handlers.ts`, `repository.ts`, `browser.ts`).
   - Test M04-T03: backend `m04-sandbox-banner-reset.test.ts` `1/1` qua (PostgreSQL thật); web `m04-sandbox-banner-menu.unit.test.ts` `2/2` qua; Playwright `m04-sandbox.browser.test.ts` `3/3` qua.
+  - Tổng sau gộp `integration/m00`: backend `294/297` qua (`1` lỗi `neon-migrate` lock timeout lúc tranh CPU với `vitest`, chạy lại `neon-migrate` + 2 file M04 đạt `6/6`, `2` bỏ qua); web `vitest --maxWorkers=1` đạt `46/46` file (`252/252` test); `tsc --noEmit`, `verify-pins.ts`, `check-glossary-ui.mjs`, `check-file-sizes.mjs`, `plan-status.mjs` xanh.
+  - Chưa kiểm được tại máy: E2E giao diện thật chạy thẳng vào backend (Playwright mới kiểm bản `dist-mock`), các bài Playwright khác thuộc M00 đã giữ nguyên theo chỉ dẫn.
 
 ### M04-T04 · Khoảnh khắc 1: nói một câu ghi chép → "Tiêu được hôm nay" giảm (FR-DEMO-07 bước 1)
 - Trạng thái: ⬜
