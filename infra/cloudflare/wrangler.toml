@@ -20,6 +20,12 @@ ALLOWED_ORIGIN = "https://finweave.pages.dev"
 # Cloudflare D1 Free Binding (Create via: npx wrangler d1 create finweave-d1)
 # Suitable for caching live gold/stock quotes, tag rule snapshots, or Cloudflare Pages edge data.
 # Do NOT move core RLS transactional ledger out of PostgreSQL without rewriting RLS policies.
+# P1-14: tick mỗi giờ gọi /internal/tick (DB ngủ được giữa các lần), kiểm uptime /health mỗi 5 phút.
+# Secret đặt bằng `wrangler secret put`: EDGE_SHARED_SECRET, EDGE_INVOKER_KEY, CRON_SECRET, RESEND_API_KEY, ALERT_EMAIL_TO.
+# Biến: UPSTREAM_BACKEND_URL, UPSTREAM_OPS_BACKEND_URL (URL *.run.app, không bí mật).
+[triggers]
+crons = ["*/5 * * * *", "0 * * * *"]
+
 [[d1_databases]]
 binding = "FINWEAVE_D1"
 database_name = "finweave-d1"

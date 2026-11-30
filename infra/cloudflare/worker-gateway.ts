@@ -9,8 +9,10 @@
  * 4. Reverse-proxy ACID financial ledger & auth traffic (`/v2/*`, `/health`) directly to `UPSTREAM_BACKEND_URL`
  *    (preserving HttpOnly session cookies, CSRF tokens, and PostgreSQL Row-Level Security).
  *    Every upstream call carries the edge-invoker ID token and X-FW-Edge-Auth (P1-10, edge-upstream.ts).
+ * 5. Cron (P1-14, cron.ts): hourly POST /internal/tick, 5-minute /health uptime checks with [P1] email alerts.
  */
 import { applyEdgeAuth, type EdgeAuthEnv } from './edge-upstream';
+import { handleScheduled } from './cron';
 
 interface D1Prepared {
   bind(...values: unknown[]): D1Prepared;
@@ -26,6 +28,12 @@ export interface Env extends EdgeAuthEnv {
   APP_ENV?: string;
   ALLOWED_ORIGIN?: string;
   UPSTREAM_BACKEND_URL?: string;
+  /** P1-14: backend ops cũng được gọi tick và kiểm uptime. */
+  UPSTREAM_OPS_BACKEND_URL?: string;
+  CRON_SECRET?: string;
+  RESEND_API_KEY?: string;
+  ALERT_EMAIL_TO?: string;
+  ALERT_EMAIL_FROM?: string;
   FINWEAVE_D1?: D1DatabaseLike;
 }
 
@@ -165,6 +173,10 @@ async function handleEdgeMarket(req: Request, env: Env): Promise<Response> {
 }
 
 export default {
+  async scheduled(event: { cron: string }, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<void> {
+    ctx.waitUntil(handleScheduled(event.cron, env));
+  },
+
   async fetch(request: Request, env: Env): Promise<Response> {
     if (request.method === 'OPTIONS') {
       return new Response(null, {
