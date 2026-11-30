@@ -53,7 +53,7 @@ Hiện trạng FR: 🟨 có một phần hoặc đã code, chưa thử · ⬜ ch
 | 4 | [M08 Kế hoạch](modules/M08-ke-hoach.md) | [fr/08](../requirements/fr/08-plan.md) | 5 (3) | xem file module | 🔵 T01–T05 | Claude |
 | 5 | [M06 Mua sắm](modules/M06-mua-sam.md) | [fr/06](../requirements/fr/06-shopping.md) | 11 (11) | xem file module | ⬜ | Antigravity |
 | 6 | [M03 Trợ lý, giọng nói, quản trị AI](modules/M03-tro-ly.md) | [fr/03](../requirements/fr/03-assistant.md) | 17 (16) | xem file module | ⬜ | Antigravity |
-| 7 | [M02 Đăng ký & đăng nhập](modules/M02-dang-nhap.md) | [fr/02](../requirements/fr/02-auth.md) | 15 (13) | xem file module | ⬜ | Claude |
+| 7 | [M02 Đăng ký & đăng nhập](modules/M02-dang-nhap.md) | [fr/02](../requirements/fr/02-auth.md) | 15 (13) | xem file module | 🔵 T01–T04 · ⛔ T05 (Q6), định dạng mã khôi phục (Q7) | Claude |
 | 8 | [M09 Quyền riêng tư & Quản trị](modules/M09-rieng-tu-quan-tri.md) | [fr/09](../requirements/fr/09-privacy-admin.md) | 17 (11) | xem file module | ⬜ | Antigravity |
 | 9 | [M01 Landing](modules/M01-landing.md) | [fr/01](../requirements/fr/01-landing.md) | 8 (4) | xem file module | ⬜ | Claude |
 | 10 | [M10 Tô giao diện](modules/M10-to-giao-dien.md) | ux-ui.md | — | — | ⬜ | Chủ repo |
@@ -65,7 +65,7 @@ Tổng: 125 FR (104 Must). `node tools/plan-status.mjs` đếm lại từ các f
 | Ai | Thẻ | Nhánh | Bắt đầu |
 |---|---|---|---|
 | Antigravity | — (rảnh; việc tiếp: M05-T05) | — | — |
-| Claude | M04-T04, M07 (trừ T03), M08 xong (🔵); tiếp theo M04-T05, T06 khi có M05-T05, M06-T03 của Antigravity, trong lúc chờ làm M02 | `feat/M04-duong-cham` (`c243292`) → `feat/M07-tong-quan-giao-dich` (`375f44f`) → `feat/M08-ke-hoach` (`9bd95d5`), mỗi nhánh tách từ nhánh trước | 30/11 |
+| Claude | M04-T04, M07 (trừ T03), M08, M02 (trừ T05) xong (🔵); tiếp theo M01, rồi M04-T05, T06 khi có M05-T05, M06-T03 của Antigravity | `feat/M04-duong-cham` (`c243292`) → `feat/M07-tong-quan-giao-dich` (`375f44f`) → `feat/M08-ke-hoach` (`9bd95d5`) → `feat/M02-dang-nhap` (`3192e11`), mỗi nhánh tách từ nhánh trước | 30/11 |
 
 ### Nhánh gộp mới nhất
 
@@ -84,6 +84,7 @@ Tổng: 125 FR (104 Must). `node tools/plan-status.mjs` đếm lại từ các f
 | Q2 | Thẻ "Chi tiêu" ở Tổng quan là chi **gộp** hay chi **thuần** (gộp − hoàn tiền)? Code đang dùng thuần. Có hai file thuật ngữ (`domain/glossary.md` hiện hành, `requirements/glossary.md` cũ) cần thống nhất | Số trên Tổng quan và Trợ lý (FR-DASH-03) | M07-T03 |
 | Q4 | Search Suggestions (P0-10) đang dựng lại chip từ `renderedContent` thay vì hiện nguyên; điều khoản Google có thể yêu cầu hiện nguyên | Tuân thủ CON-V04 | M05-T04 |
 | Q6 | Gắn Cloudflare Turnstile (chống bot) cho nút vào Sandbox (FR-DEMO-01) cho bản nộp, hay tạm chưa gắn? Gắn thì cần thêm ADR vì là nhà cung cấp mới | Chống lạm dụng Sandbox | M04-T01 |
+| Q7 | Mã khôi phục: SRS FR-AUTH-13 ghi 10 mã dạng `XXXX-XXXX-XXXX-XXXX` (80 bit, dễ chép tay), nhưng hợp đồng API đang ghim (`openapi.json`) quy định chuỗi 43 ký tự (`^[A-Za-z0-9_-]{43}$`, 256 bit). Code đang theo hợp đồng. Đổi hợp đồng sang dạng SRS, hay sửa SRS theo hợp đồng? | Người dùng phải chép tay mã dài 43 ký tự | M02-T04 |
 | ~~Q3~~ | ✅ Hạn nộp 23:59:59 ngày 03/12/2026, chung kết 11/12/2026 (`AGENTS.md` §1) | — | — |
 | ~~Q5~~ | ✅ **Đã quyết 30/11:** E (chi thiết yếu dự kiến) dùng **trung bình** mỗi ngày trong 8 tuần (tổng ÷ số ngày). Đã sửa code và behavior.md §5.1 | — | M07-T01 |
 
