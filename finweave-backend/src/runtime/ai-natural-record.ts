@@ -2,6 +2,7 @@ import type { Tx } from './uow.ts';
 import type { AiAgentResponse, NeedInputResult, ToolCallProposal } from './ai-function-calling.ts';
 import { loadLearnedMerchantAliases } from './hygiene-service.ts';
 import { safeSubquery } from './uow.ts';
+import { buildSourceProvenance, detectDuplicateAndAnomaly } from './ai-record-checks.ts';
 
 const fold = (s: string): string =>
   s
@@ -514,6 +515,8 @@ export function parseNaturalRecordUtterance(input: {
     const date = parseVietnameseRelativeDate(clause, input.clockIso);
     const nextCash = kind === 'income' ? runningCash + amount : runningCash - amount;
     const desc = clause.replace(/^(?:ghi|thêm|nhập)\s+/iu, '').trim().slice(0, 200) || category;
+    const checks = detectDuplicateAndAnomaly({ factsPayload: input.factsPayload, accountId: accRes.account.id, amountVnd: amount, date, category, description: desc, kind });
+    const provenance = buildSourceProvenance({ source: 'chat', selfCorrected: correction.selfCorrected });
 
     proposals.push({
       id: `nat-${Date.now()}-${idx}`,
@@ -528,7 +531,8 @@ export function parseNaturalRecordUtterance(input: {
         category,
         description: desc,
         date,
-        source: 'chat',
+        source: provenance.source,
+        fieldConfidence: provenance.fieldConfidence,
         expectedWorkspaceVersion: input.workspaceVersion,
         expectedCashVnd: String(runningCash),
         expiresAt: new Date(Date.now() + 24 * 3600_000).toISOString(),
@@ -538,6 +542,8 @@ export function parseNaturalRecordUtterance(input: {
         { label: 'Danh mục', value: category, tone: 'info' },
         { label: 'Tài khoản', value: accName, tone: 'info' },
         { label: 'Tiền hiện có', value: `${fmtVnd(runningCash)} → ${fmtVnd(nextCash)}`, tone: 'info' },
+        ...(checks.duplicateWarning ? [{ label: 'Cảnh báo trùng', value: checks.duplicateWarning, tone: 'warning' as const }] : []),
+        ...(checks.anomalyWarning ? [{ label: 'Số tiền bất thường', value: checks.anomalyWarning, tone: 'warning' as const }] : []),
       ],
     });
     runningCash = nextCash;

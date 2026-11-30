@@ -84,6 +84,12 @@ userOperations.push(...businessOperations, ...importOperations);
 userOperations.push(...assistantOperations);
 userOperations.push(...screenshotOperations);
 import { ownedWorkspaceIds } from './workspace.ts';
+import { tryHandleChatAnalytics } from './ai-analytics.ts';
+import { tryHandleWebSafetyFastpath } from './ai-web-safety.ts';
+import { registerAiProactiveRoutes, runProactiveTick, tryHandleProactiveRadarFastpath } from './ai-proactive.ts';
+import { executeGatedToolRequest, registerAiAgentGatewayRoutes } from './ai-agent-gateway.ts';
+import { registerAiMultiStepPlanRoutes, tryHandleMultiStepPlanFastpath } from './ai-multi-step-plan.ts';
+import { registerAiFinancialAdvisorRoutes, tryHandleFinancialAdvisorFastpath } from './ai-financial-advisor.ts';
 import { facts as loadWorkspaceFacts } from './business.ts';
 import {
   executeConfirmedToolCall,
@@ -219,7 +225,10 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     if (!auth.ok) {
       return res.code(auth.status).send({ ok: false, error: auth.code });
     }
-    return runInternalTick(pool, config.profile as 'user' | 'ops', ports.inlineWorkers);
+    return runInternalTick(pool, config.profile as 'user' | 'ops', {
+      ...ports.inlineWorkers,
+      runProactive: ports.inlineWorkers?.runProactive ?? (() => runProactiveTick(pool)),
+    });
   });
   app.get('/metrics', async (_req, res) => {
     let dbHealthy = 0;
@@ -461,11 +470,21 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
       await tx.context(actor.identity.id, w.id);
       if (!(await hasConsentPurpose(tx, w.id, 'transaction_analysis'))) fail('ACTION_NOT_ALLOWED', 403);
+      const safety = tryHandleWebSafetyFastpath({ workspaceId: w.id, question, clockIso: new Date(actor.now).toISOString(), sensitiveNames: [actor.identity.name, actor.identity.email] });
+      if (safety) return safety;
       const factRow = await loadWorkspaceFacts(tx, w);
       const natural = await tryHandleNaturalRecording({ tx, workspaceId: w.id, workspaceVersion: w.version, clockIso: new Date(actor.now).toISOString(), question, factsPayload: factRow.payload, isReadOnly: await isReadOnlyAiPermission(tx, w.id) });
       if (natural) return natural;
       const qa = await tryHandleLedgerQa({ tx, workspaceId: w.id, clockIso: new Date(actor.now).toISOString(), question, factsPayload: factRow.payload, hasEditStep: Boolean(body?.editStep) });
       if (qa) return qa;
+      const analytics = await tryHandleChatAnalytics({ tx, workspaceId: w.id, clockIso: new Date(actor.now).toISOString(), question, factsPayload: factRow.payload, hasEditStep: Boolean(body?.editStep) });
+      if (analytics) return analytics;
+      const proactive = tryHandleProactiveRadarFastpath({ workspaceId: w.id, question, factsPayload: factRow.payload, clockIso: new Date(actor.now).toISOString() });
+      if (proactive) return proactive;
+      const multiPlan = tryHandleMultiStepPlanFastpath({ workspaceId: w.id, question, factsPayload: factRow.payload });
+      if (multiPlan) return multiPlan;
+      const advisor = await tryHandleFinancialAdvisorFastpath({ tx, workspaceId: w.id, question, factsPayload: factRow.payload, clockIso: new Date(actor.now).toISOString() });
+      if (advisor) return advisor;
       return runAiAgentOrchestrator({
         tx,
         workspaceId: w.id,
@@ -492,7 +511,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
   });
   app.post('/v2/ai/tool-execute', async (http, res) => {
     if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
-    const body = (http.body ?? {}) as { workspaceId?: string; toolName?: string; args?: Record<string, unknown> };
+    const body = (http.body ?? {}) as { workspaceId?: string; toolName?: string; args?: Record<string, unknown>; idempotencyKey?: string; stepUpConfirmed?: boolean };
     const requestedWs = typeof body?.workspaceId === 'string' ? body.workspaceId.trim() : '';
     const toolName = String(body?.toolName ?? '') as AiToolName;
     const allowedTools: AiToolName[] = [
@@ -510,11 +529,18 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
       await tx.context(actor.identity.id, w.id);
       const reqArgs = (body?.args ?? {}) as Record<string, unknown>;
-      if (toolName === 'add_transaction' && reqArgs.expectedWorkspaceVersion !== undefined) {
-        const freshness = checkProposalFreshness((await loadWorkspaceFacts(tx, w)).payload, w.version, reqArgs);
-        if (freshness.stale) return res.code(409).send({ executed: false, code: 'STALE_PROPOSAL', message: freshness.message, diff: freshness });
-      }
-      return executeConfirmedToolCall({ tx, config, actor, workspace: w, runtimeStateDir, toolName, args: reqArgs });
+      return executeGatedToolRequest({
+        res, workspaceId: w.id, workspaceVersion: w.version, toolName, args: reqArgs,
+        idempotencyKey: body?.idempotencyKey, stepUpConfirmed: body?.stepUpConfirmed,
+        nowIso: new Date(actor.now).toISOString(),
+        runTool: async () => {
+          if (toolName === 'add_transaction' && reqArgs.expectedWorkspaceVersion !== undefined) {
+            const freshness = checkProposalFreshness((await loadWorkspaceFacts(tx, w)).payload, w.version, reqArgs);
+            if (freshness.stale) return res.code(409).send({ executed: false, code: 'STALE_PROPOSAL', message: freshness.message, diff: freshness }) as any;
+          }
+          return executeConfirmedToolCall({ tx, config, actor, workspace: w, runtimeStateDir, toolName, args: reqArgs });
+        },
+      });
     });
   });
   app.post('/v2/ai/hygiene-scan', async (http) => {
@@ -634,6 +660,10 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       return computeProactiveBriefing(factRow.payload, new Date(actor.now).toISOString(), profileOpts);
     });
   });
+  registerAiProactiveRoutes(app, { config, pool, identity, authorizeWorkspace, loadWorkspaceFacts, ownedWorkspaceIds });
+  registerAiAgentGatewayRoutes(app, { config, pool, identity, authorizeWorkspace, ownedWorkspaceIds });
+  registerAiMultiStepPlanRoutes(app, { config, pool, runtimeStateDir, identity, authorizeWorkspace, loadWorkspaceFacts, ownedWorkspaceIds });
+  registerAiFinancialAdvisorRoutes(app, { pool, config });
   app.post('/v2/ai/transcribe', { bodyLimit: 6 * 1024 * 1024 }, async (http) => {
     if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
     await unitOfWork(pool, async (tx) => {

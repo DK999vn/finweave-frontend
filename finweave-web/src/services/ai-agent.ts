@@ -1,4 +1,5 @@
 import { tryBuildMockNaturalRecordResponse } from '../domain/natural-record';
+import { postBackendToolExecuteIdempotent, runStageAMockExtensions, type StageAExtensionFields } from './ai-stage-a-bridge';
 import { readCsrfCookie as readCsrf } from './csrf';
 import type { Command, Store } from '../domain/model';
 import { findSimilarPostedEvent } from '../domain/commands';
@@ -169,7 +170,7 @@ export interface AiStepEditRequest {
   priorSteps?: ReasoningStep[];
 }
 
-export interface AiAgentResponse {
+export interface AiAgentResponse extends Partial<StageAExtensionFields> {
   mode:
     | 'guardrail_blocked'
     | 'text_to_sql'
@@ -898,6 +899,8 @@ export async function askAiAgent(params: {
     }
     return naturalMock;
   }
+  const stageAMock = !params.editStep && !parseStepEditIntent(question) ? runStageAMockExtensions(question, store, clockIso) : null;
+  if (stageAMock) return stageAMock;
 
   const q = fold(question);
   const today = clockIso.slice(0, 10);
@@ -1564,21 +1567,7 @@ export async function confirmAiToolCall(params: {
   const { mode, workspaceId, store, perform, proposal, editedArgs } = params;
 
   if (mode === 'backend') {
-    const res = await fetch(`${apiBase()}/v2/ai/tool-execute`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: backendHeaders(),
-      body: JSON.stringify({
-        workspaceId: workspaceId || activeWorkspace() || '',
-        toolName: proposal.name,
-        args: editedArgs,
-      }),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err?.message || `Thực thi hàm thất bại (HTTP ${res.status})`);
-    }
-    return res.json();
+    return postBackendToolExecuteIdempotent({ baseUrl: apiBase(), headers: backendHeaders(), workspaceId: workspaceId || activeWorkspace() || '', toolName: proposal.name, proposalId: proposal.id, workspaceVersion: store.version, editedArgs });
   }
 
   if (loadGovernanceState().aiPermissionTier === 'read_only') {

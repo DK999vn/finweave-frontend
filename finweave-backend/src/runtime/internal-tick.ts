@@ -9,6 +9,7 @@ export const DEFAULT_OPPORTUNISTIC_SWEEP_INTERVAL_MS = 15 * 60 * 1000;
 export interface InlineWorkerRunners {
   runAgent?: () => Promise<boolean>;
   runForecast?: () => Promise<boolean>;
+  runProactive?: () => Promise<boolean>;
   runIngestion?: () => Promise<boolean>;
   purgeRetention?: () => Promise<unknown>;
   tickBudgetMs?: number;
@@ -121,6 +122,10 @@ export async function runInternalTick(
           if (!ran) break;
           tasks.forecastProcessed++;
         }
+      }
+      if (runners.runProactive && Date.now() < deadline) {
+        const ran = await runners.runProactive().catch(() => false);
+        if (ran) tasks.forecastProcessed++;
       }
       if (runners.runAgent) {
         for (let i = 0; i < 5 && Date.now() < deadline; i++) {
