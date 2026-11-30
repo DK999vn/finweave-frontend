@@ -21,11 +21,11 @@
 | FR-REC-05 | Should | 🟨 nút "Mở form điền sẵn" trên xem trước & form nhập `QuickRecordFormModal` chạy cả khi không gọi AI (code xong, chưa thử) | M05-T02 |
 | FR-REC-06 | Must | 🟨 gắn `source` (`chat`/`ocr`/`manual`) và `fieldConfidence` theo từng trường vào bản ghi (`ai-record-checks.ts`) (code xong, chưa thử) | M05-T02 |
 | FR-ANA-01 | Must | 🟨 `ai-analytics.ts` tổng hợp kỳ/danh mục/`#Tag`/tài khoản/cửa hàng & so sánh kỳ trước, loại trừ chuyển khoản & đầu tư (code xong, chưa thử) | M05-T05 |
-| FR-ANA-02 | Must | 🟨 có dự báo; chạy ngầm cần tick mỗi giờ (P1-03, P1-14) | M05-T06 |
+| FR-ANA-02 | Must | 🟨 `ai-proactive.ts` Radar 7 mô hình nói bằng khoảng (không P10/P90, không dự báo vàng/cổ phiếu), bắt tăng phí ẩn (`>1,1×` trung vị), nút "Không đúng" & `runProactiveTick` trong `/internal/tick` (code xong, chưa thử) | M05-T06 |
 | FR-ANA-03 | Must | 🟨 `ChatAnalyticsCard.tsx` vẽ biểu đồ kèm bảng số liệu thay thế & hỗ trợ Ẩn số tiền (code xong, chưa thử) | M05-T05 |
-| FR-ANA-04 | Should | 🔍 | M05-T06 |
-| FR-ANA-05 | Must | 🟨 có bản tin tuần (đổi tên khỏi "Weekly Recap" ở P2-11) | M05-T06 |
-| FR-ANA-06 | Must | 🟨 có briefing chủ động (`GET /v2/ai/briefing`) | M05-T06 |
+| FR-ANA-04 | Should | 🟨 `actionSuggestions` tối đa 3 nút gợi ý hành động mỗi câu trả lời & trên `AssistantHomeBar.tsx` (code xong, chưa thử) | M05-T06 |
+| FR-ANA-05 | Must | 🟨 Bản tin tuần trong `3 điều cần biết`; dữ liệu `< 14` ngày trả `"Cần thêm dữ liệu để so sánh"` (`ai-proactive.ts`) (code xong, chưa thử) | M05-T06 |
+| FR-ANA-06 | Must | 🟨 Cảnh báo chủ động 8 loại, khử trùng 80%/100% theo kỳ, giờ yên lặng 22:00–07:00 +07, `security_alert` không tắt được, `GET /v2/ai/home` (code xong, chưa thử) | M05-T06 |
 | FR-AGT-01 | Must | ⬜ tool chưa là operation trong hợp đồng API (việc cũ P2-05, P5-03) | M05-T07 |
 | FR-AGT-02 | Must | 🟨 có đề xuất kèm "Xem tác động" | M05-T07 |
 | FR-AGT-03 | Must | 🔍 | M05-T07 |
@@ -88,14 +88,14 @@
 - Kết quả: Chờ duyệt (`feat/M05-ai-capabilities`, `feat(M05-T05)`). Đã thêm `ai-analytics.ts` (backend + web), `ChatAnalyticsCard.tsx`, `ai-stage-a-bridge.ts`, nối gọn vào `app.ts`, `ai-agent.ts`, `Assistant.tsx` (dùng chi tiêu thuần theo Q2; chỉ tính `expense` đã niêm phong, bỏ chuyển khoản nội bộ & đầu tư). Cách thử trên localhost: mở `/ai`, nhập "Phân bổ chi tiêu tháng này theo danh mục" hoặc "So sánh chi tiêu tháng này với tháng trước" → thấy thẻ biểu đồ cột/xu hướng kèm bảng số liệu thay thế (tự ẩn khi bật Ẩn số tiền). Chưa làm: test tự động giai đoạn D (số liệu bằng nhau hai đường Tổng quan ↔ Trợ lý, axe trình đọc màn hình).
 
 ### M05-T06 · Radar dự báo, cảnh báo chủ động, bản tin tuần, gợi ý (FR-ANA-02, 04, 05, 06)
-- Trạng thái: ⬜
+- Trạng thái: 🔵
 - Phụ thuộc: M05-T05, M00-T04 (tick)
 - Đọc: fr/05 §FR-ANA-02, 04, 05, 06; behavior.md (job, khử trùng cảnh báo); nfr-operations.md §3 (DB ngủ, tick mỗi giờ)
 - Xong khi:
   - [ ] Tiêu chí chấp nhận FR-ANA-02, 05, 06 có test, chạy qua `/internal/tick` (không vòng lặp hỏi DB)
   - [ ] FR-ANA-04 (Should) có test hoặc ghi rõ để sau
   - [ ] Toàn bộ test xanh
-- Kết quả:
+- Kết quả: Chờ duyệt (`feat/M05-ai-capabilities`, `feat(M05-T06)`). Đã thêm `ai-proactive.ts` (backend + web), `AssistantHomeBar.tsx`, nối `runProactiveTick` vào `internal-tick.ts` & `GET /v2/ai/home`, `POST /v2/ai/radar-feedback`, `PUT /v2/ai/alert-preferences` trong `app.ts`. Cách thử trên localhost: mở `/ai` → bấm mở dòng thu gọn `3 điều cần biết` để xem Bản tin tuần (nếu `< 14` ngày dữ liệu sẽ hiện `Cần thêm dữ liệu để so sánh`), tối đa 3 cảnh báo ưu tiên (nút tắt cảnh báo + nút `Không đúng` trên Radar); hoặc hỏi `"Dự báo giá vàng ngày mai"` (bị từ chối) / `"3 điều cần biết"`. Chưa làm: test tự động giai đoạn D (so oracle Python 100 bộ dữ liệu Radar, test Postgres khử trùng 80%/100% & `/internal/tick`).
 
 ### M05-T07 · Agent: tool là operation, đề xuất có xem trước, idempotency, lịch sử và hoàn tác (FR-AGT-01…05)
 - Trạng thái: ⬜ (thẻ lớn, có thể tách nhỏ khi bắt đầu)

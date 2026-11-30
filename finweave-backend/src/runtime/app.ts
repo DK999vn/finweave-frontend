@@ -86,6 +86,7 @@ userOperations.push(...screenshotOperations);
 import { ownedWorkspaceIds } from './workspace.ts';
 import { tryHandleChatAnalytics } from './ai-analytics.ts';
 import { tryHandleWebSafetyFastpath } from './ai-web-safety.ts';
+import { registerAiProactiveRoutes, runProactiveTick, tryHandleProactiveRadarFastpath } from './ai-proactive.ts';
 import { facts as loadWorkspaceFacts } from './business.ts';
 import {
   executeConfirmedToolCall,
@@ -221,7 +222,10 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     if (!auth.ok) {
       return res.code(auth.status).send({ ok: false, error: auth.code });
     }
-    return runInternalTick(pool, config.profile as 'user' | 'ops', ports.inlineWorkers);
+    return runInternalTick(pool, config.profile as 'user' | 'ops', {
+      ...ports.inlineWorkers,
+      runProactive: ports.inlineWorkers?.runProactive ?? (() => runProactiveTick(pool)),
+    });
   });
   app.get('/metrics', async (_req, res) => {
     let dbHealthy = 0;
@@ -472,6 +476,8 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       if (qa) return qa;
       const analytics = await tryHandleChatAnalytics({ tx, workspaceId: w.id, clockIso: new Date(actor.now).toISOString(), question, factsPayload: factRow.payload, hasEditStep: Boolean(body?.editStep) });
       if (analytics) return analytics;
+      const proactive = tryHandleProactiveRadarFastpath({ workspaceId: w.id, question, factsPayload: factRow.payload, clockIso: new Date(actor.now).toISOString() });
+      if (proactive) return proactive;
       return runAiAgentOrchestrator({
         tx,
         workspaceId: w.id,
@@ -640,6 +646,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       return computeProactiveBriefing(factRow.payload, new Date(actor.now).toISOString(), profileOpts);
     });
   });
+  registerAiProactiveRoutes(app, { config, pool, identity, authorizeWorkspace, loadWorkspaceFacts, ownedWorkspaceIds });
   app.post('/v2/ai/transcribe', { bodyLimit: 6 * 1024 * 1024 }, async (http) => {
     if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
     await unitOfWork(pool, async (tx) => {
