@@ -32,7 +32,7 @@ Thiết lập công cụ và quy trình PR: [`docs/guides/agent-setup.md`](docs/
 | Luồng nghiệp vụ | `docs/product/use-cases.md` (UC-xx) |
 | Phạm vi, quyết định sản phẩm | `docs/product/prd.md` (§1, §5, §7, §9) |
 | API | `docs/contracts/v2-t1-r5/openapi.json` |
-| Đang làm một việc trong kế hoạch triển khai | `docs/planning/implementation-plan.md` (mục của việc đó ghi sẵn file cần đọc) |
+| Đang làm một việc trong kế hoạch triển khai | `docs/planning/implementation-plan.md` (bảng theo dõi và luật cho agent), rồi thẻ việc trong `docs/planning/modules/Mxx-*.md` (dòng "Đọc" của thẻ ghi sẵn file cần đọc) |
 | Dữ liệu, migration | `docs/data/data-design.md` |
 | Máy trạng thái, thuật toán, job | `docs/domain/behavior.md` |
 | Module, ranh giới, cấu trúc code | `docs/architecture/code-structure.md` |
