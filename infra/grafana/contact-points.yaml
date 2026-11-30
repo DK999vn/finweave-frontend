@@ -1,0 +1,36 @@
+# P1-16: Grafana Unified Alerting contact points & routing (nfr-operations §7: email [P1] ngay, [P2] gom 15 phut).
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: finweave-team-email
+    receivers:
+      - uid: finweave-email-receiver
+        type: email
+        disableResolveMessage: false
+        settings:
+          addresses: ${ALERT_EMAIL_TO}
+          singleEmail: true
+
+policies:
+  - orgId: 1
+    receiver: finweave-team-email
+    group_by:
+      - grafana_folder
+      - severity
+    group_wait: 30s
+    group_interval: 15m
+    repeat_interval: 4h
+    routes:
+      - receiver: finweave-team-email
+        object_matchers:
+          - ['severity', '=', 'P1']
+        group_wait: 10s
+        group_interval: 1m
+        repeat_interval: 30m
+      - receiver: finweave-team-email
+        object_matchers:
+          - ['severity', '=', 'P2']
+        group_wait: 1m
+        group_interval: 15m
+        repeat_interval: 6h

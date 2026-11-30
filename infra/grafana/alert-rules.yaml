@@ -1,0 +1,184 @@
+# P1-16: Grafana Unified Alerting rules (nfr-operations §4, §7, §10.2).
+# Moi luat canh bao bat buoc co severity P1/P2 va runbook_url tro toi file that trong docs/operations/runbooks/.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: finweave-slo-and-quotas
+    folder: FinWeave Production
+    interval: 1m
+    rules:
+      - uid: fw-api-5xx-outage
+        title: "[P1] Cloud Run API 5xx error rate > 5% for 5m"
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severity: P1
+          service: finweave-backend
+        annotations:
+          summary: "[P1] Cloud Run fw-user/fw-ops 5xx error rate exceeded 5% for 5 minutes"
+          runbook_url: docs/operations/runbooks/api-5xx-outage.md
+        data:
+          - refId: A
+            datasourceUid: gcp-cloud-monitoring
+            relativeTimeRange: { from: 300, to: 0 }
+            model:
+              metricType: run.googleapis.com/request_count
+              filter: 'resource.type = "cloud_run_revision" AND metric.label.response_code_class = "5xx"'
+
+      - uid: fw-slo-burn-rate
+        title: "[P2] Availability SLO error budget fast burn (1h 14x / 6h 6x)"
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severity: P2
+          service: finweave-backend
+        annotations:
+          summary: "[P2] Availability SLO error budget burning too fast (1h >= 14x or 6h >= 6x)"
+          runbook_url: docs/operations/runbooks/slo-error-budget-burn.md
+        data:
+          - refId: A
+            datasourceUid: gcp-cloud-monitoring
+            relativeTimeRange: { from: 3600, to: 0 }
+            model:
+              metricType: run.googleapis.com/request_count
+              filter: 'resource.type = "cloud_run_revision"'
+
+      - uid: fw-ledger-invariant-violation
+        title: "[P1] Ledger balance or AI numeric invariant violated"
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severity: P1
+          service: ledger
+        annotations:
+          summary: "[P1] Non-zero unbalanced entry_group, seal failure, or AI numeric discrepancy"
+          runbook_url: docs/operations/runbooks/ledger-invariant-violation.md
+        data:
+          - refId: A
+            datasourceUid: gcp-cloud-monitoring
+            relativeTimeRange: { from: 300, to: 0 }
+            model:
+              metricType: logging.googleapis.com/user/fw_invariant_violations
+
+      - uid: fw-neon-cu-90
+        title: "[P1] Neon Free CU-hours reached 90% of monthly 100 CU-h quota"
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severity: P1
+          service: neon-db
+        annotations:
+          summary: "[P1] Neon CU-hours >= 90% (100 CU-h cap) - upgrade to Launch immediately"
+          runbook_url: docs/operations/runbooks/neon-quota-pressure.md
+        data:
+          - refId: A
+            datasourceUid: gcp-cloud-monitoring
+            relativeTimeRange: { from: 900, to: 0 }
+            model:
+              metricType: logging.googleapis.com/user/fw_neon_cu_hours_pct
+
+      - uid: fw-neon-cu-70
+        title: "[P2] Neon Free CU-hours reached 70% of monthly 100 CU-h quota"
+        condition: C
+        for: 10m
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severity: P2
+          service: neon-db
+        annotations:
+          summary: "[P2] Neon CU-hours >= 70% - verify DB sleep and plan upgrade if sustained"
+          runbook_url: docs/operations/runbooks/neon-quota-pressure.md
+        data:
+          - refId: A
+            datasourceUid: gcp-cloud-monitoring
+            relativeTimeRange: { from: 900, to: 0 }
+            model:
+              metricType: logging.googleapis.com/user/fw_neon_cu_hours_pct
+
+      - uid: fw-neon-egress-90
+        title: "[P1] Neon monthly egress reached 90% of 5 GB cap"
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severity: P1
+          service: neon-db
+        annotations:
+          summary: "[P1] Neon monthly egress >= 90% - backups blocked, upgrade or reduce dump cadence"
+          runbook_url: docs/operations/runbooks/neon-quota-pressure.md
+        data:
+          - refId: A
+            datasourceUid: gcp-cloud-monitoring
+            relativeTimeRange: { from: 900, to: 0 }
+            model:
+              metricType: logging.googleapis.com/user/fw_neon_egress_pct
+
+      - uid: fw-neon-egress-70
+        title: "[P2] Neon monthly egress reached 70% of 5 GB cap"
+        condition: C
+        for: 10m
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severity: P2
+          service: neon-db
+        annotations:
+          summary: "[P2] Neon monthly egress >= 70% - review backup cadence and API transfer"
+          runbook_url: docs/operations/runbooks/neon-quota-pressure.md
+        data:
+          - refId: A
+            datasourceUid: gcp-cloud-monitoring
+            relativeTimeRange: { from: 900, to: 0 }
+            model:
+              metricType: logging.googleapis.com/user/fw_neon_egress_pct
+
+      - uid: fw-backup-heartbeat-missing
+        title: "[P2] Backup heartbeat missing for > 26 hours"
+        condition: C
+        for: 15m
+        noDataState: Alerting
+        execErrState: Alerting
+        labels:
+          severity: P2
+          service: fw-backup
+        annotations:
+          summary: "[P2] Nightly fw-backup heartbeat absent for more than 26 hours"
+          runbook_url: docs/operations/runbooks/backup-heartbeat-missing.md
+        data:
+          - refId: A
+            datasourceUid: gcp-cloud-monitoring
+            relativeTimeRange: { from: 93600, to: 0 }
+            model:
+              metricType: run.googleapis.com/job/completed_execution_count
+              filter: 'resource.type = "cloud_run_job" AND resource.label.job_name = "fw-backup"'
+
+      - uid: fw-latency-slo-breach
+        title: "[P2] API write p95 latency > 800ms or read p95 > 500ms"
+        condition: C
+        for: 10m
+        noDataState: OK
+        execErrState: Alerting
+        labels:
+          severity: P2
+          service: finweave-backend
+        annotations:
+          summary: "[P2] Cloud Run p95 latency exceeded SLO target (read 500ms / write 800ms)"
+          runbook_url: docs/operations/runbooks/slo-error-budget-burn.md
+        data:
+          - refId: A
+            datasourceUid: gcp-cloud-monitoring
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              metricType: run.googleapis.com/request_latencies
+              filter: 'resource.type = "cloud_run_revision"'
