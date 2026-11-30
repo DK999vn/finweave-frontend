@@ -60,7 +60,18 @@ import { opsRevision } from './ops-contract.ts';
 import { safeEvent, type SafeEvent } from './telemetry.ts';
 import { screenshotOperations } from './screenshot-contract.ts';
 import { screenshotOperation, type ScreenshotRecognizer } from './screenshots.ts';
-import { isSandboxEnabled, normalizeSandboxScenario, seedSandboxWorkspace } from './sandbox.ts';
+import {
+  isSandboxEnabled,
+  normalizeSandboxConsents,
+  normalizeSandboxScenario,
+  SANDBOX_ABSOLUTE_TTL_MS,
+  SANDBOX_GLOBAL_RATE_LIMIT,
+  SANDBOX_GLOBAL_RATE_WINDOW_S,
+  SANDBOX_IDLE_TTL_MS,
+  SANDBOX_IP_RATE_LIMIT,
+  SANDBOX_IP_RATE_WINDOW_S,
+  seedSandboxWorkspace,
+} from './sandbox.ts';
 export interface MailSink { send(mail: NonNullable<Delivery['mail']>): Promise<void>; }
 export const userOperations = ['registerIdentity', 'signIn', 'verifyIdentityChallenge', 'verifyNativeIdentityChallenge', 'requestPasswordReset', 'resetIdentityPassword', 'getSession', 'listSessions', 'signOut', 'revokeSession', 'renewSession', 'renewNativeSession', 'requestOwnerReauthentication', 'verifyOwnerReauthentication', 'rotateOwnerRecoveryCodes', 'redeemOwnerRecoveryCode', 'listWorkspaces', 'createWorkspace', 'getWorkspace', 'listAccounts', 'getAccount', 'createAccount', 'archiveAccount', 'getCommandOutcome', 'requestDeviceEnrollment', 'registerDevice', 'listDevices', 'revokeDevice', 'requestCollectorCredentialChallenge', 'issueCollectorCredential', 'renewCollectorCredential'];
 // Thao tác chỉ dành cho app Android (đăng nhập native, thiết bị collector); tắt ở production (P0-11, G-17).
@@ -112,7 +123,7 @@ import {
   type StructuredLogEntry,
 } from './logger.ts';
 
-export async function buildApp(config: Config, pool: Pool, mail: MailSink, telemetry: (event: SafeEvent) => void = () => { }, ports: { recognizeScreenshot?: ScreenshotRecognizer; converse?: ConversationModel; inlineWorkers?: InlineWorkerRunners; cronSecret?: string; onLog?: (entry: StructuredLogEntry) => void } = {}) {
+export async function buildApp(config: Config, pool: Pool, mail: MailSink, telemetry: (event: SafeEvent) => void = () => { }, ports: { recognizeScreenshot?: ScreenshotRecognizer; converse?: ConversationModel; inlineWorkers?: InlineWorkerRunners; cronSecret?: string; onLog?: (entry: StructuredLogEntry) => void; sandboxLimits?: { ipLimit?: number; ipWindowS?: number; globalLimit?: number; globalWindowS?: number } } = {}) {
   if (!['user', 'ops'].includes(config.profile)) throw Error('WORKER_HAS_NO_PUBLIC_HTTP');
   const app = Fastify({ logger: false, bodyLimit: 256 * 1024, trustProxy: false, requestTimeout: 30000 });
   // P1-10 (G-D-05): ở production mọi request phải đi qua gateway (X-FW-Edge-Auth), trừ /health cho probe và uptime.
@@ -1280,14 +1291,19 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     if (config.profile !== 'user') fail('FORBIDDEN', 403);
     if (http.headers.origin !== undefined && http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
     if (!isSandboxEnabled(config)) fail('FORBIDDEN', 403);
-    const body = (http.body && typeof http.body === 'object' ? http.body : {}) as { scenario?: unknown };
+    const body = (http.body && typeof http.body === 'object' ? http.body : {}) as { scenario?: unknown; consents?: unknown };
     const scenario = normalizeSandboxScenario(body.scenario);
+    const consents = normalizeSandboxConsents(body.consents);
+    const ipLimit = ports.sandboxLimits?.ipLimit ?? SANDBOX_IP_RATE_LIMIT;
+    const ipWindowS = ports.sandboxLimits?.ipWindowS ?? SANDBOX_IP_RATE_WINDOW_S;
+    const globalLimit = ports.sandboxLimits?.globalLimit ?? SANDBOX_GLOBAL_RATE_LIMIT;
+    const globalWindowS = ports.sandboxLimits?.globalWindowS ?? SANDBOX_GLOBAL_RATE_WINDOW_S;
     const result = await unitOfWork(pool, async (tx) => {
       const recovery = await identity.control(tx);
-      const limited = await identity.rate(tx, 'demo-sandbox:' + ipBucket(http), 10, 300);
+      const limited = await identity.rate(tx, 'demo-sandbox:' + ipBucket(http), ipLimit, ipWindowS);
       if (limited) throw limited;
       const now = await tx.now();
-      const globalLimited = await identity.rate(tx, 'demo-sandbox:global', 300, 3600);
+      const globalLimited = await identity.rate(tx, 'demo-sandbox:global', globalLimit, globalWindowS);
       if (globalLimited) throw globalLimited;
       const suffix = randomUUID().replace(/-/g, '').slice(0, 16);
       const subjectId = 'sbx-' + suffix;
@@ -1307,12 +1323,13 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
         recovery,
         scenario,
       });
-      const delivery = await identity.issue(tx, ident, recovery, null);
-      const issuedSessionId = (delivery.data as { session?: { sessionId?: string } }).session?.sessionId;
-      if (issuedSessionId) {
-        await tx.query(`UPDATE fw_auth.sessions SET is_sandbox = true WHERE id = $1`, [issuedSessionId]);
-      }
-      return { delivery, workspaceId: wsId, seeded: true, scenario };
+      await updateDataConsents(tx, wsId, subjectId, consents);
+      const delivery = await identity.issue(tx, ident, recovery, null, {
+        idleMs: SANDBOX_IDLE_TTL_MS,
+        absoluteMs: SANDBOX_ABSOLUTE_TTL_MS,
+        isSandbox: true,
+      });
+      return { delivery, workspaceId: wsId, seeded: true, scenario, consents };
     });
     if (result.delivery.cookies) res.header('Set-Cookie', result.delivery.cookies);
     return {
@@ -1321,6 +1338,8 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       seeded: result.seeded,
       isSandbox: true,
       scenario: result.scenario,
+      consents: result.consents,
+      aiPermissionTier: 'co_pilot',
     };
   });
   app.get('/v2/dev/latest-otp', async (_http, res) => {
@@ -1353,6 +1372,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     if (['signOut', 'adminSignOut'].includes((request.body as any)?.operationId) && e.status === 401) {
       res.header('Set-Cookie', sessionCookies('', '', (request.body as any)?.operationId === 'adminSignOut', config.origin.startsWith('https://')));
     }
+    if (e.status === 429) res.header('Retry-After', String(body.retryAfterSeconds ?? 60));
     res.code(e.status).send(body);
   });
   app.setNotFoundHandler(() => { fail('NOT_FOUND', 404); });
@@ -1445,7 +1465,8 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
           else if (['createWorkspace', 'listWorkspaces', 'getWorkspace', 'listAccounts', 'getAccount', 'createAccount', 'archiveAccount', 'getCommandOutcome'].includes(op)) delivery = await workspaceOperation(tx, config, actor, req);
           else delivery = await sessionOperation(tx, identity, actor, req, http);
           if (!(delivery instanceof ApiError) && req.mutation && actor.session.kind === 'web' && !['renewSession', 'signOut'].includes(op)) {
-            await tx.query("UPDATE fw_auth.sessions SET idle_at=least(absolute_at,clock_timestamp()+interval '30 minutes'),expires_at=least(absolute_at,clock_timestamp()+interval '30 minutes') WHERE id=$1 AND NOT revoked", [actor.session.id]);
+            const idleInterval = actor.session.is_sandbox ? '4 hours' : '30 minutes';
+            await tx.query("UPDATE fw_auth.sessions SET idle_at=least(absolute_at,clock_timestamp()+$2::interval),expires_at=least(absolute_at,clock_timestamp()+$2::interval) WHERE id=$1 AND NOT revoked", [actor.session.id, idleInterval]);
           }
         }
         if (delivery instanceof ApiError) return delivery;

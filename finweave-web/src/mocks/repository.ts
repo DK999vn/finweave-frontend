@@ -103,14 +103,16 @@ export class MockRepository {
   }}catch(e){if(e instanceof MockFailure)throw e;const m=(e as Error).message;const code=name==='signIn'?'INVALID_CREDENTIALS':name==='verifyIdentityChallenge'?(m.includes('hết hạn')?'CHALLENGE_EXPIRED':'CHALLENGE_INVALID'):name==='resetIdentityPassword'?(m.includes('khớp')?'PASSWORD_MISMATCH':m.includes('12')?'PASSWORD_POLICY':'RESET_INVALID'):m.includes('khớp')?'PASSWORD_MISMATCH':m.includes('tồn tại')?'EMAIL_EXISTS':m.includes('email')?'EMAIL_INVALID':'PASSWORD_POLICY';this.fail(code,m,name==='signIn'?401:422);}
   const output=identityOperations[name].output.parse(result);this.identityKeys.set(key,{payload:signature,value:structuredClone(output)});return output;
  }
- createSandboxSession(rawScenario?:unknown){
+ createSandboxSession(rawScenario?:unknown,rawConsents?:unknown){
   const scenario=rawScenario==='F-BASE'||rawScenario==='F-EMPTY'?rawScenario:'F-MOMO-DEMO';
+  const allowed=new Set(['transaction_analysis','ocr_receipts','semantic_memory_rag','price_watch_alerts','voice_recording']);
+  const consents=Array.isArray(rawConsents)?[...new Set(rawConsents.filter((x):x is string=>typeof x==='string'&&allowed.has(x)))]:['transaction_analysis','ocr_receipts'];
   this.reset(scenario);
   const workspaceId='ws-sbx-'+uid('W').toLowerCase();
   const expiresAt=new Date(Date.now()+4*3600_000).toISOString();
   const session:DTO<'Session'>={sessionId:uid('SESSION'),subjectId:'SANDBOX-GUEST',deviceId:'DEVICE-DEMO',workspaceIds:[workspaceId,'W-DEMO'],role:'owner',expiresAt,synthetic:true};
   this.sessions.set(session.sessionId,session);
-  return{session,profile:{email:'demo@finweave.local',name:'Khách dùng thử'},workspaceId,seeded:true,isSandbox:true,scenario,synthetic:true};
+  return{session,profile:{email:'demo@finweave.local',name:'Khách dùng thử'},workspaceId,seeded:true,isSandbox:true,scenario,consents,aiPermissionTier:'co_pilot',synthetic:true};
  }
  private reset(scenario:string){this.operational.reset();const version=this.store.version+1;const next=fixture(scenario);this.store=canPersistBrowserVault()?sanitizeRealVaultStore(next):next;this.store.version=version;this.versions.clear();this.stamp(undefined,this.store);this.keys.clear();this.previews.clear();this.imports.clear();this.cursors.clear();this.jobs.clear();this.conversations.clear();this.messages.clear();this.pendingAI.clear();this.simulationMeta.clear();persistBrowserVault(this.store);}
  control(raw:any,sessionId:string|null){this.owner(sessionId);const input=z.discriminatedUnion('action',[z.strictObject({action:z.literal('reset'),scenario:z.enum(['F-BASE','F-MOMO-DEMO','F-COMPLETE','F-EMPTY','F-MISSING','F-STALE','F-TRANSFER','F-PENDING'])}),z.strictObject({action:z.literal('fault'),mode:z.enum(['none','offline','timeout','conflict','tool','quota'])}),z.strictObject({action:z.literal('advance'),date:z.literal('2026-11-30')}),z.strictObject({action:z.literal('sourceScenario'),sourceId:schemas.Id,outcome:z.enum(['fail','revoke'])})]).parse(raw);if(input.action==='reset')this.reset(input.scenario);else if(input.action==='fault')this.store={...this.store,fault:input.mode};else{const next=applyCommand(this.store,{kind:input.action==='advance'?'advance':'source',data:input.action==='advance'?{date:input.date}:{id:input.sourceId,action:input.outcome},key:uid('CTRL'),version:this.store.version});this.stamp(this.store,next);this.store=next;persistBrowserVault(next);}return {workspaceVersion:this.store.version,synthetic:true};}

@@ -82,10 +82,19 @@ export class Identity {
     const workspaceIds=await ownedWorkspaceIds(tx,a.identity.id);
     return {sessionId:a.session.id,subjectId:a.identity.id,deviceId:a.session.installation_id,workspaceIds,role:'owner',expiresAt:new Date(a.session.expires_at).toISOString(),synthetic:true};
   }
-  async issue(tx:Tx,identity:any,recovery:number,key:string|null):Promise<Delivery> {
-    const now=await tx.now(), access=token(), refresh=key?token():null, csrf=token(), id=token(), absolute=now+(key?30*86400000:12*3600000), expires=now+(key?900000:1800000);
-    const session={id,subject_id:identity.id,installation_id:key?token():null,expires_at:new Date(expires),absolute_at:new Date(absolute),kind:key?'native':'web'};
-    await tx.query('INSERT INTO fw_auth.sessions(id,subject_id,kind,secret_digest,csrf_digest,public_key,installation_id,epoch,recovery_epoch,expires_at,absolute_at,idle_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$10)',[id,identity.id,session.kind,this.d('session',access),this.d('csrf',csrf),key,session.installation_id,identity.epoch,recovery,new Date(expires),new Date(absolute)]);
+  async issue(
+    tx: Tx,
+    identity: any,
+    recovery: number,
+    key: string | null,
+    opts?: { idleMs?: number; absoluteMs?: number; isSandbox?: boolean },
+  ): Promise<Delivery> {
+    const now=await tx.now(), access=token(), refresh=key?token():null, csrf=token(), id=token();
+    const absolute=now+(opts?.absoluteMs??(key?30*86400000:12*3600000));
+    const expires=now+(opts?.idleMs??(key?900000:1800000));
+    const isSandbox=Boolean(opts?.isSandbox);
+    const session={id,subject_id:identity.id,installation_id:key?token():null,expires_at:new Date(expires),absolute_at:new Date(absolute),kind:key?'native':'web',is_sandbox:isSandbox};
+    await tx.query('INSERT INTO fw_auth.sessions(id,subject_id,kind,secret_digest,csrf_digest,public_key,installation_id,epoch,recovery_epoch,expires_at,absolute_at,idle_at,is_sandbox) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$10,$12)',[id,identity.id,session.kind,this.d('session',access),this.d('csrf',csrf),key,session.installation_id,identity.epoch,recovery,new Date(expires),new Date(absolute),isSandbox]);
     if(refresh) await tx.query('INSERT INTO fw_auth.refresh_tokens(digest,session_id) VALUES($1,$2)',[this.d('refresh',refresh),id]);
     await tx.context(identity.id,null);
     const synthetic = this.config.mode !== 'production';

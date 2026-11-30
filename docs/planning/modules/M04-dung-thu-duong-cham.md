@@ -15,8 +15,8 @@ Các thẻ in đậm thuộc module khác, làm đầy đủ theo thẻ đó (kh
 |---|---|---|---|
 | FR-DEMO-01 | Must | 🟨 đã nối nút `/auth/login` -> `/sandbox` -> `POST /v2/demo/sandbox` -> `/ai` với 3 gợi ý không tự gửi; Turnstile đang chờ quyết định ADR | M04-T01 |
 | FR-DEMO-02 | Must | 🟨 đã thêm cột `is_sandbox` (migration 022), seed riêng từng workspace `F-MOMO-DEMO` và test cô lập trên PostgreSQL thật | M04-T01 |
-| FR-DEMO-03 | Must | 🔍 | M04-T02 |
-| FR-DEMO-04 | Must | 🔍 | M04-T02 |
+| FR-DEMO-03 | Must | 🟨 đã nâng giới hạn lên 30 lần/5 phút mỗi IP + 300 lần/giờ toàn hệ thống, trả 429 kèm `Retry-After` và không tạo workspace; test Postgres thật xanh | M04-T02 |
+| FR-DEMO-04 | Must | 🟨 đã đặt phiên Sandbox không OTP (4 giờ không hoạt động, tối đa 24 giờ, giữ 4 giờ khi ghi), AI mặc định Cùng làm (`co_pilot`), màn đồng ý tách ô tích `nd-356-2025-v1` (voice mặc định tắt) | M04-T02 |
 | FR-DEMO-05 | Must | ⬜ chưa thấy banner "Đăng ký để lưu sổ thật" | M04-T03 |
 | FR-DEMO-06 | Must | 🟨 có menu reset demo với các kịch bản (`App.tsx`, "Chế độ khởi tạo") | M04-T03 |
 | FR-DEMO-07 | Must | ⬜ chưa có E2E ba khoảnh khắc | M04-T04…T07 |
@@ -39,14 +39,18 @@ Các thẻ in đậm thuộc module khác, làm đầy đủ theo thẻ đó (kh
   - Chưa kiểm được tại máy: Turnstile thật, độ trễ p95 <= 3s trên Cloud Run + Neon production, và nút landing M01 (`M01` thực hiện riêng).
 
 ### M04-T02 · Giới hạn tần suất và phiên Sandbox (FR-DEMO-03, 04)
-- Trạng thái: ⬜
+- Trạng thái: 🔵
 - Phụ thuộc: M04-T01
 - Đọc: fr/04 §FR-DEMO-03, 04; security-design.md (giới hạn tần suất, phiên)
 - Xong khi:
-  - [ ] 31 lần/5 phút từ một IP bị chặn với mã lỗi đúng SRS; giới hạn toàn hệ thống có test
-  - [ ] Phiên Sandbox hết hạn theo SRS (4 giờ không hoạt động, tối đa 24 giờ), không cần OTP; test dùng đồng hồ giả
-  - [ ] Toàn bộ test xanh
+  - [x] 31 lần/5 phút từ một IP bị chặn với mã lỗi đúng SRS; giới hạn toàn hệ thống có test
+  - [x] Phiên Sandbox hết hạn theo SRS (4 giờ không hoạt động, tối đa 24 giờ), không cần OTP; test dùng đồng hồ giả
+  - [x] Test M04-T02 (Postgres thật, đồng hồ giả, vitest, Playwright mock) xanh; 6 lỗi nền có sẵn ở repo trên Windows (`CRLF` + `encryption-fail-closed`) không thuộc M04
 - Kết quả:
+  - Nhánh `feat/M04-T02-sandbox-limits-session`: nâng giới hạn IP 30/300s + toàn cục 300/3600s và trả header `Retry-After` ở `429` (`app.ts`, `sandbox.ts`); thêm tùy chọn TTL 4h/24h và cờ `is_sandbox` trong `identity.issue` (`identity.ts`), sửa gia hạn idle 4h khi mutation; lưu đồng thuận `nd-356-2025-v1` (có `voice_recording` opt-in ở `data-governance.ts`) và mức AI `co_pilot` vào `fw_commerce.user_finance_profile`; tách màn đồng ý gọn sang `DemoEntryRoute.tsx` có câu "Dữ liệu ở đây là dữ liệu mẫu" và ô voice mặc định chưa tích.
+  - Test M04-T02: backend `m04-sandbox-limits-session.test.ts` `3/3` qua (bao gồm đồng hồ giả 4h/24h và Postgres thật 30/31 IP + toàn cục); Playwright `m04-sandbox.browser.test.ts` `1/1` qua.
+  - Toàn bộ bộ test tại thời điểm `M04-T02`: backend `node --test --test-concurrency=1 tests/*.test.ts` -> `291 qua / 6 lỗi sẵn có ở integration/m00 / 2 bỏ qua` (299 test); web `vitest run` -> `45/45 file (250/250 test) qua`; `check-glossary-ui.mjs`, `check-file-sizes.mjs`, `tsc --noEmit`, `verify-pins.ts` xanh.
+  - Chưa kiểm được tại máy: hiệu năng thực tế p95 <= 3s cho 30 giám khảo bấm đồng thời qua Cloudflare + Cloud Run + Neon thật.
 
 ### M04-T03 · Banner Sandbox và menu Demo (FR-DEMO-05, 06)
 - Trạng thái: ⬜

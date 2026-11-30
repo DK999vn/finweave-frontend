@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('FR-DEMO-01: clicking sandbox button on login opens Assistant with 3 non-auto-submitting suggestion chips', async ({ page }) => {
+test('FR-DEMO-01 & FR-DEMO-04: login enters /sandbox consent screen (sample notice + opt-in voice), then opens Assistant with 3 non-auto-submitting chips', async ({ page }) => {
   test.setTimeout(60000);
   const pageErrors: string[] = [];
   page.on('pageerror', (err) => pageErrors.push(err.message));
@@ -11,6 +11,17 @@ test('FR-DEMO-01: clicking sandbox button on login opens Assistant with 3 non-au
   await expect(enterBtn).toBeEnabled();
 
   await enterBtn.click();
+  await expect(page).toHaveURL(/\/sandbox/);
+
+  const consentForm = page.getByTestId('sandbox-consent-form');
+  await expect(consentForm).toBeVisible();
+  await expect(page.getByTestId('sandbox-entry-page')).toContainText('Dữ liệu ở đây là dữ liệu mẫu');
+
+  await expect(page.getByTestId('consent-transaction-analysis')).toBeChecked();
+  await expect(page.getByTestId('consent-ocr-receipts')).toBeChecked();
+  await expect(page.getByTestId('consent-voice-recording')).not.toBeChecked();
+
+  await page.getByTestId('sandbox-start-btn').click();
   await expect(page).toHaveURL(/\/ai/);
 
   const suggestions = page.getByTestId('sandbox-suggestions');

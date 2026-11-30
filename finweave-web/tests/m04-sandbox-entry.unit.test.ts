@@ -57,15 +57,18 @@ describe('M04-T01 sandbox entry and workspace isolation', () => {
     ).toBe(false);
   });
 
-  it('FR-DEMO-02 unit: MockRepository.createSandboxSession creates distinct sandbox workspaces and sessions', () => {
+  it('FR-DEMO-02 & FR-DEMO-04 unit: MockRepository.createSandboxSession isolates workspaces and defaults voice consent to off', () => {
     const repoA = new MockRepository();
     const first = repoA.createSandboxSession('F-MOMO-DEMO');
-    const second = repoA.createSandboxSession('F-BASE');
+    const second = repoA.createSandboxSession('F-BASE', ['transaction_analysis', 'voice_recording']);
 
     expect(first.isSandbox).toBe(true);
     expect(first.seeded).toBe(true);
     expect(first.scenario).toBe('F-MOMO-DEMO');
+    expect(first.aiPermissionTier).toBe('co_pilot');
+    expect(first.consents).toEqual(['transaction_analysis', 'ocr_receipts']);
     expect(second.scenario).toBe('F-BASE');
+    expect(second.consents).toEqual(['transaction_analysis', 'voice_recording']);
     expect(first.workspaceId).not.toBe(second.workspaceId);
     expect(first.session.sessionId).not.toBe(second.session.sessionId);
     expect(first.session.workspaceIds).toContain(first.workspaceId);
