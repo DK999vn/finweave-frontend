@@ -13,12 +13,16 @@ import { configuredProvider } from './agent-provider.ts';
 import { readiness } from './readiness.ts';
 import type { InlineWorkerRunners } from './internal-tick.ts';
 import { writeStdoutJson } from './logger.ts';
+import { prepareSecretFile } from './mounted-config.ts';
 // Last-resort crash boundary: Node's default error inspection can print pg clients,
 // connection URLs or dependency messages. Supervisor sees only an opaque code.
 process.on('uncaughtException',()=>{console.error('{"safeCode":"PROCESS_CRASH"}');process.exit(1);});
 process.on('unhandledRejection',()=>{console.error('{"safeCode":"PROCESS_FAILURE"}');process.exit(1);});
 // Lỗi cấu hình là mã ổn định (VD DATA_ENCRYPTION_KEY_REQUIRED): in đúng mã rồi dừng (78 = EX_CONFIG).
 // Lỗi khác có thể chứa đường dẫn hay giá trị, nên chỉ in mã chung.
+// P1-09: secret gắn dạng symlink hoặc trong thư mục chỉ đọc (Cloud Run) thì chép sang /tmp 0400 trước khi đọc cấu hình.
+const secretMount=await prepareSecretFile().catch((e:unknown)=>{const message=e instanceof Error?e.message:'';console.error(JSON.stringify({safeCode:/^[A-Z0-9_]{3,64}$/.test(message)?message:'SECRET_FILE_INVALID'}));process.exit(78);});
+if(secretMount.action==='copied')console.log(JSON.stringify({secretMount:'copied_to_tmp',reasons:secretMount.reasons}));
 const config=await loadConfig().catch((e:unknown)=>{const message=e instanceof Error?e.message:'';console.error(JSON.stringify({safeCode:/^[A-Z0-9_]{3,64}$/.test(message)?message:'CONFIG_INVALID'}));process.exit(78);}),pool=new Pool({connectionString:config.databaseUrl,max:config.profile==='user'?20:4,connectionTimeoutMillis:5000});
 pool.on('error',()=>console.error('{"safeCode":"DATABASE_CONNECTION_LOST"}'));
 try {await readiness(pool,config);}catch(e){await pool.end();throw e;}
@@ -43,7 +47,8 @@ if(!['user','ops'].includes(config.profile)) {
 }
 const state=(await pool.query('SELECT * FROM fw_control.state')).rows[0];
 if(state.locked||state.epoch!==config.recoveryEpoch){await pool.end();throw Error('STARTUP_RECOVERY_FENCE');}
-const mailDir=resolve(dirname(process.env.FW_SECRET_FILE!), 'mail');await mkdir(mailDir,{recursive:true});
+// Thư mục mail/ chỉ dùng ở synthetic-local (ghi OTP ra file); production không tạo thư mục cạnh secret.
+const mailDir=resolve(dirname(process.env.FW_SECRET_FILE!), 'mail');if(config.mode==='synthetic-local')await mkdir(mailDir,{recursive:true});
 const resendKey=process.env.RESEND_API_KEY?.trim();
 const resendFrom=process.env.RESEND_FROM_EMAIL?.trim();
 const mailProvider=process.env.MAIL_PROVIDER?.trim()||'resend';
