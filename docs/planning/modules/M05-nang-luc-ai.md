@@ -1,0 +1,129 @@
+# M05 · Năng lực AI: hỏi đáp, ghi chép, phân tích, agent, tư vấn
+
+> SRS: [fr/05-ai-capabilities.md](../../requirements/fr/05-ai-capabilities.md) (FR-QA, FR-REC, FR-ANA, FR-AGT, FR-ADV)
+> Đọc chung: `AGENTS.md`; [fr/05](../../requirements/fr/05-ai-capabilities.md); [agent/ai-design.md](../../agent/ai-design.md) (model, agent, bằng chứng); [requirements/constraints.md](../../requirements/constraints.md) (CON-V01…V06 điều khoản Gemini); [domain/glossary.md](../../domain/glossary.md).
+> Code đang có: `finweave-backend/src/runtime/ai-*.ts` (khoảng 8.700 dòng, `ai-function-calling.ts` 4.452 dòng), `agent-*.ts`, `assistant*.ts`, `conversation-model.ts`; model đọc từ `docs/agent/model-manifest.json` (P0-09).
+> Lưu ý: `ai-function-calling.ts` đang ở trần số dòng (P2-01). Code mới viết thành file riêng, không làm file này dài thêm.
+
+## Bảng FR
+
+| FR | Ưu tiên | Hiện trạng (30/11) | Thẻ |
+|---|---|---|---|
+| FR-QA-01 | Must | 🔍 | M05-T03 |
+| FR-QA-02 | Must | 🟨 trả lời bằng số liệu sổ cái, có mã nguồn số liệu | M05-T03 |
+| FR-QA-03 | Must | 🟨 grounding Google Search + Search Suggestions (P0-10, xem Q4) | M05-T04 |
+| FR-QA-04 | Must | 🟨 có guardrails, coi nội dung ngoài là dữ liệu | M05-T04 |
+| FR-QA-05 | Must | 🟨 `NEED_INPUT` khi thiếu (P0-08) | M05-T03 |
+| FR-REC-01 | Must | 🟨 có bộ hiểu số tiền tiếng Việt ("củ", "nghìn") | M05-T01 |
+| FR-REC-02 | Must | 🟨 không còn số tiền mặc định (P0-08) | M05-T01 |
+| FR-REC-03 | Must | 🟨 có xem trước → xác nhận | M05-T01 |
+| FR-REC-04 | Must | 🟨 có cảnh báo nghi trùng, bất thường | M05-T02 |
+| FR-REC-05 | Should | 🔍 | M05-T02 |
+| FR-REC-06 | Must | 🔍 | M05-T02 |
+| FR-ANA-01 | Must | 🟨 có tổng hợp theo kỳ, danh mục | M05-T05 |
+| FR-ANA-02 | Must | 🟨 có dự báo; chạy ngầm cần tick mỗi giờ (P1-03, P1-14) | M05-T06 |
+| FR-ANA-03 | Must | 🔍 | M05-T05 |
+| FR-ANA-04 | Should | 🔍 | M05-T06 |
+| FR-ANA-05 | Must | 🟨 có bản tin tuần (đổi tên khỏi "Weekly Recap" ở P2-11) | M05-T06 |
+| FR-ANA-06 | Must | 🟨 có briefing chủ động (`GET /v2/ai/briefing`) | M05-T06 |
+| FR-AGT-01 | Must | ⬜ tool chưa là operation trong hợp đồng API (việc cũ P2-05, P5-03) | M05-T07 |
+| FR-AGT-02 | Must | 🟨 có đề xuất kèm "Xem tác động" | M05-T07 |
+| FR-AGT-03 | Must | 🔍 | M05-T07 |
+| FR-AGT-04 | Must | 🟨 có nhật ký AI, hoàn tác hygiene | M05-T07 |
+| FR-AGT-05 | Should | 🟨 có liên kết tới màn liên quan | M05-T07 |
+| FR-AGT-06 | Must | 🟨 có agent dựng Plan & Aim, mục tiêu | M05-T08 |
+| FR-ADV-01 | Must | 🔍 | M05-T09 |
+| FR-ADV-02 | Must | 🟨 có phép tính trả góp, lãi | M05-T09 |
+| FR-ADV-03 | Must | 🔍 | M05-T09 |
+| FR-ADV-04 | Must | 🔍 | M05-T09 |
+| FR-ADV-05 | Must | 🟨 có câu miễn trừ trách nhiệm | M05-T09 |
+
+---
+
+### M05-T01 · Ghi chép tự nhiên: hiểu câu, thiếu thì hỏi, xem trước rồi mới ghi (FR-REC-01, 02, 03)
+- Trạng thái: ⬜
+- Phụ thuộc: M00-T01
+- Đọc: fr/05 §FR-REC-01…03; ai-design.md (trích xuất, model `lightweight`); glossary (cách viết số tiền)
+- Làm: bộ phân tích theo luật cho câu ghi chép (tự sửa "à không, …"), chỉ gọi model khi luật không đủ; thiếu số tiền/danh mục thì hỏi, không tự điền.
+- Xong khi:
+  - [ ] Tiêu chí chấp nhận FR-REC-01…03 có test, gồm câu "trưa ăn phở hai củ rưỡi… à không, bốn lăm nghìn" → 45.000 ₫
+  - [ ] Không ghi gì khi chưa xác nhận (test Postgres thật)
+  - [ ] Toàn bộ test xanh
+- Kết quả:
+
+### M05-T02 · Trùng, bất thường, form điền sẵn, nguồn và độ tin cậy (FR-REC-04, 05, 06)
+- Trạng thái: ⬜
+- Phụ thuộc: M05-T01
+- Đọc: fr/05 §FR-REC-04…06; data-design.md (nguồn, độ tin cậy)
+- Xong khi:
+  - [ ] Tiêu chí chấp nhận FR-REC-04, 06 có test; FR-REC-05 (Should) có test hoặc ghi rõ để sau
+  - [ ] Toàn bộ test xanh
+- Kết quả:
+
+### M05-T03 · Hỏi đáp bằng số liệu của người dùng (FR-QA-01, 02, 05)
+- Trạng thái: ⬜
+- Phụ thuộc: M00-T01
+- Đọc: fr/05 §FR-QA-01, 02, 05; ai-design.md (thẻ bằng chứng, kiểm số trước khi hiện — việc cũ P5-05, P5-07)
+- Xong khi:
+  - [ ] Tiêu chí chấp nhận FR-QA-01, 02, 05 có test; mọi con số trong câu trả lời khớp số tính bằng engine
+  - [ ] Toàn bộ test xanh
+- Kết quả:
+
+### M05-T04 · Thông tin trên mạng và từ chối đúng cách (FR-QA-03, 04)
+- Trạng thái: ⬜ (Q4 ảnh hưởng phần Search Suggestions)
+- Phụ thuộc: M05-T03
+- Đọc: fr/05 §FR-QA-03, 04; constraints.md CON-V04 (Search Suggestions, cấm theo dõi lượt nhấp)
+- Xong khi:
+  - [ ] Tiêu chí chấp nhận FR-QA-03, 04 có test; câu trả lời có grounding luôn kèm Search Suggestions theo quyết định Q4
+  - [ ] Toàn bộ test xanh
+- Kết quả:
+
+### M05-T05 · Tổng hợp, so sánh, biểu đồ trong chat (FR-ANA-01, 03)
+- Trạng thái: ⬜
+- Phụ thuộc: M05-T03, M07-T03
+- Đọc: fr/05 §FR-ANA-01, 03; fr/07 §FR-DASH-03 (định nghĩa chỉ số dùng chung)
+- Xong khi:
+  - [ ] Tiêu chí chấp nhận FR-ANA-01, 03 có test; chuyển khoản nội bộ không tính là chi, mua đầu tư không tính là chi sinh hoạt
+  - [ ] Toàn bộ test xanh
+- Kết quả:
+
+### M05-T06 · Radar dự báo, cảnh báo chủ động, bản tin tuần, gợi ý (FR-ANA-02, 04, 05, 06)
+- Trạng thái: ⬜
+- Phụ thuộc: M05-T05, M00-T04 (tick)
+- Đọc: fr/05 §FR-ANA-02, 04, 05, 06; behavior.md (job, khử trùng cảnh báo); nfr-operations.md §3 (DB ngủ, tick mỗi giờ)
+- Xong khi:
+  - [ ] Tiêu chí chấp nhận FR-ANA-02, 05, 06 có test, chạy qua `/internal/tick` (không vòng lặp hỏi DB)
+  - [ ] FR-ANA-04 (Should) có test hoặc ghi rõ để sau
+  - [ ] Toàn bộ test xanh
+- Kết quả:
+
+### M05-T07 · Agent: tool là operation, đề xuất có xem trước, idempotency, lịch sử và hoàn tác (FR-AGT-01…05)
+- Trạng thái: ⬜ (thẻ lớn, có thể tách nhỏ khi bắt đầu)
+- Phụ thuộc: M05-T03
+- Đọc: fr/05 §FR-AGT-01…05; api-design.md D-API-06, §12 + Ghi chú v1.2; ai-design.md §3.3 (AI gateway); kế hoạch cũ P2-05 (🔒 hợp đồng `v2-t1-r6` theo quy trình ghim, giữ r5 14 ngày), P5-01…P5-03
+- Không được đụng: `docs/contracts/v2-t1-r5/**` (tạo revision mới, không sửa bản ghim)
+- Xong khi:
+  - [ ] Tiêu chí chấp nhận FR-AGT-01…04 có test; bấm Xác nhận hai lần chỉ ghi một lần; workspace đổi phiên bản thì đề xuất cũ bị chặn
+  - [ ] FR-AGT-05 (Should) có test hoặc ghi rõ để sau
+  - [ ] `verify-pins` xanh với revision mới
+  - [ ] Toàn bộ test xanh
+- Kết quả:
+
+### M05-T08 · Dựng kế hoạch nhiều bước (FR-AGT-06)
+- Trạng thái: ⬜
+- Phụ thuộc: M05-T07, M08-T04
+- Đọc: fr/05 §FR-AGT-06; fr/08 §FR-PLAN-04, 05; ai-design.md (agent hỏi ràng buộc còn thiếu)
+- Xong khi:
+  - [ ] Tiêu chí chấp nhận FR-AGT-06 có test (agent hỏi đủ ràng buộc trước khi tạo bản nháp; không ghi gì khi chưa xác nhận)
+  - [ ] Toàn bộ test xanh
+- Kết quả:
+
+### M05-T09 · Tư vấn tài chính (FR-ADV-01…05)
+- Trạng thái: ⬜
+- Phụ thuộc: M05-T03
+- Đọc: fr/05 §FR-ADV-01…05; constraints.md (giới hạn tư vấn); kế hoạch cũ P6-10
+- Xong khi:
+  - [ ] Phép tính tài chính là hàm tất định có test giá trị chuẩn (PMT, lãi thực trả góp 0%)
+  - [ ] Tiêu chí chấp nhận FR-ADV-01…05 có test; luôn nhiều phương án, có nguồn kiến thức Việt Nam
+  - [ ] Toàn bộ test xanh
+- Kết quả:

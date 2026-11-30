@@ -1,0 +1,83 @@
+# M09 · Quyền riêng tư và Cổng quản trị
+
+> SRS: [fr/09-privacy-admin.md](../../requirements/fr/09-privacy-admin.md) (FR-PRIV, FR-ADMIN)
+> Đọc chung: `AGENTS.md`; [fr/09](../../requirements/fr/09-privacy-admin.md); [requirements/constraints.md](../../requirements/constraints.md) (NĐ 356/2025, CON-L02, CON-L06); [data-design.md](../../data/data-design.md) (thời hạn lưu, xóa); [security-design.md](../../security/security-design.md) (cổng Admin); [nfr-operations.md](../../operations/nfr-operations.md) (SLO).
+> Code đang có: `finweave-web/src/features/PrivacyCenter.tsx` (`/privacy-center`), `finweave-web/admin/*` (cổng Admin), `GET /v2/privacy/overview`, `/v2/privacy/export`, `POST /v2/privacy/forget`, `/v2/privacy/consents`, `/v2/privacy/ai-permission`; cờ tính năng `fw_ops.feature_flags` (P2-10, chưa có giao diện).
+
+## Bảng FR
+
+| FR | Ưu tiên | Hiện trạng (30/11) | Thẻ |
+|---|---|---|---|
+| FR-PRIV-01 | Must | 🟨 có trang Trung tâm quyền riêng tư (`/privacy-center`; SRS yêu cầu `/me/privacy`) | M09-T01 |
+| FR-PRIV-02 | Must | 🟨 có đồng ý theo mục đích, phiên bản NĐ 356 (P0-13) | M09-T01 |
+| FR-PRIV-03 | Should | 🔍 | M09-T03 |
+| FR-PRIV-04 | — | 🟨 trùng FR-AI-GOV-03 (SRS giữ mã để truy vết) | M03-T04 |
+| FR-PRIV-05 | Must | 🟨 có `GET /v2/privacy/export` | M09-T02 |
+| FR-PRIV-06 | Must | 🟨 có `POST /v2/privacy/forget`; chưa có máy trạng thái xóa tài khoản (kế hoạch cũ P3-09) | M09-T02 |
+| FR-PRIV-07 | Must | ⬜ | M09-T03 |
+| FR-PRIV-08 | Must | 🟨 có ẩn số tiền | M09-T03 |
+| FR-ADMIN-01 | Must | ⬜ chưa có Cloudflare Access | M09-T04 |
+| FR-ADMIN-02 | Must | 🟨 có trang tổng quan Admin; SLO, dashboard ở nhánh P1-16 | M09-T04 |
+| FR-ADMIN-03 | Should | 🔍 | M09-T05 |
+| FR-ADMIN-04 | Should | 🔍 | M09-T05 |
+| FR-ADMIN-05 | Should | 🔍 | M09-T05 |
+| FR-ADMIN-06 | Must | 🔍 | M09-T06 |
+| FR-ADMIN-07 | Must | 🟨 có thao tác Admin qua xem trước → xác nhận | M09-T06 |
+| FR-ADMIN-08 | Must | 🔍 | M09-T06 |
+| FR-ADMIN-09 | Should | 🟨 có bảng và hàm `isEnabled()` (P2-10), chưa có giao diện | M09-T06 |
+
+---
+
+### M09-T01 · Trang Quyền riêng tư và AI, đồng ý theo mục đích (FR-PRIV-01, 02)
+- Trạng thái: ⬜
+- Phụ thuộc: M03-T04
+- Đọc: fr/09 §FR-PRIV-01, 02; constraints.md CON-L02, CON-L06 (màn đồng ý mặc định chưa tích); kế hoạch cũ P6-14
+- Xong khi:
+  - [ ] Tiêu chí chấp nhận FR-PRIV-01, 02 có test
+  - [ ] Toàn bộ test xanh
+- Kết quả:
+
+### M09-T02 · Xuất dữ liệu, xóa dữ liệu và tài khoản (FR-PRIV-05, 06)
+- Trạng thái: ⬜
+- Phụ thuộc: M09-T01
+- Đọc: fr/09 §FR-PRIV-05, 06; data-design.md (xóa, thời hạn lưu); kế hoạch cũ P3-08 (`PersonalDataPort`), P3-09 (máy trạng thái xóa), P3-10
+- Xong khi:
+  - [ ] Tiêu chí chấp nhận FR-PRIV-05, 06 có test (Postgres thật: sau khi xóa không còn dữ liệu cá nhân, sổ cái vẫn cân)
+  - [ ] Toàn bộ test xanh
+- Kết quả:
+
+### M09-T03 · Nguồn gốc dữ liệu, quyền hỗ trợ có hạn, ẩn số tiền (FR-PRIV-03, 07, 08)
+- Trạng thái: ⬜
+- Phụ thuộc: M09-T01
+- Đọc: fr/09 §FR-PRIV-03, 07, 08
+- Xong khi:
+  - [ ] Tiêu chí chấp nhận FR-PRIV-07, 08 có test; FR-PRIV-03 (Should) có test hoặc ghi rõ để sau
+  - [ ] Toàn bộ test xanh
+- Kết quả:
+
+### M09-T04 · Admin: đăng nhập qua Cloudflare Access, giám sát SLO (FR-ADMIN-01, 02)
+- Trạng thái: ⬜
+- Phụ thuộc: M00-T01, M00-T05 (Cloudflare Access cấu hình trên tài khoản thật)
+- Đọc: fr/09 §FR-ADMIN-01, 02; security-design.md (cổng Admin); nfr-operations.md §4, §7; nhánh P1-16
+- Xong khi:
+  - [ ] Tiêu chí chấp nhận FR-ADMIN-01, 02 có test (kiểm header Cloudflare Access ở backend ops)
+  - [ ] Toàn bộ test xanh
+- Kết quả:
+
+### M09-T05 · Admin: AI, nguồn và bộ đọc, tác vụ nền (FR-ADMIN-03, 04, 05)
+- Trạng thái: ⬜
+- Phụ thuộc: M09-T04
+- Đọc: fr/09 §FR-ADMIN-03…05
+- Xong khi:
+  - [ ] Tiêu chí chấp nhận FR-ADMIN-03…05 (Should) có test hoặc ghi rõ để sau
+  - [ ] Toàn bộ test xanh
+- Kết quả:
+
+### M09-T06 · Admin: tài khoản, kiểm toán, hai người duyệt, cờ tính năng (FR-ADMIN-06…09)
+- Trạng thái: ⬜
+- Phụ thuộc: M09-T04
+- Đọc: fr/09 §FR-ADMIN-06…09; kế hoạch cũ P4-10 (phiên Admin, hai người duyệt), P4-11, P6-15; ADR-0019 (cờ tính năng)
+- Xong khi:
+  - [ ] Tiêu chí chấp nhận FR-ADMIN-06, 07, 08 có test; FR-ADMIN-09 (Should) có test hoặc ghi rõ để sau
+  - [ ] Toàn bộ test xanh
+- Kết quả:
