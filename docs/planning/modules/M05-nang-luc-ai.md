@@ -9,11 +9,11 @@
 
 | FR | Ưu tiên | Hiện trạng (30/11) | Thẻ |
 |---|---|---|---|
-| FR-QA-01 | Must | 🔍 | M05-T03 |
-| FR-QA-02 | Must | 🟨 trả lời bằng số liệu sổ cái, có mã nguồn số liệu | M05-T03 |
+| FR-QA-01 | Must | 🟨 bộ phân loại 5 nhóm + đa ý định & fast-path luật (`classifyQaIntent` trong `ai-qa-engine.ts`) | M05-T03 |
+| FR-QA-02 | Must | 🟨 tính `bigint` + ngày tương đối +07:00 ("từ Tết tới giờ"), SQL qua `fw_ai_sql` + `NOBYPASSRLS`, kết quả rỗng không in `0 ₫` | M05-T03 |
 | FR-QA-03 | Must | 🟨 grounding Google Search + Search Suggestions (P0-10, xem Q4) | M05-T04 |
 | FR-QA-04 | Must | 🟨 có guardrails, coi nội dung ngoài là dữ liệu | M05-T04 |
-| FR-QA-05 | Must | 🟨 `NEED_INPUT` khi thiếu (P0-08) | M05-T03 |
+| FR-QA-05 | Must | 🟨 0 `default` ở schema tool, 10 tình huống thiếu trả `NEED_INPUT`, cảnh báo thiếu dữ liệu khi độ phủ `< 80%` | M05-T03 |
 | FR-REC-01 | Must | 🟨 có bộ hiểu số tiền tiếng Việt ("củ", "nghìn") | M05-T01 |
 | FR-REC-02 | Must | 🟨 không còn số tiền mặc định (P0-08) | M05-T01 |
 | FR-REC-03 | Must | 🟨 có xem trước → xác nhận | M05-T01 |
@@ -61,13 +61,13 @@
 - Kết quả:
 
 ### M05-T03 · Hỏi đáp bằng số liệu của người dùng (FR-QA-01, 02, 05)
-- Trạng thái: ⬜
+- Trạng thái: 🔵
 - Phụ thuộc: M00-T01
 - Đọc: fr/05 §FR-QA-01, 02, 05; ai-design.md (thẻ bằng chứng, kiểm số trước khi hiện — việc cũ P5-05, P5-07)
 - Xong khi:
-  - [ ] Tiêu chí chấp nhận FR-QA-01, 02, 05 có test; mọi con số trong câu trả lời khớp số tính bằng engine
-  - [ ] Toàn bộ test xanh
-- Kết quả:
+  - [x] Tiêu chí chấp nhận FR-QA-01, 02, 05 có test; mọi con số trong câu trả lời khớp số tính bằng engine
+  - [x] Toàn bộ test xanh
+- Kết quả: Chờ duyệt (thêm `ai-qa-engine.ts` 516 dòng, gắn fast-path `tryHandleLedgerQa` vào `app.ts` 1.572/1.577 dòng). Kiểm tra: `plan-status`, `check-file-sizes` (0 lỗi), `check-glossary-ui` (0 vi phạm), backend `tsc` & `verify-pins` xanh; `tests/m05-ledger-qa.test.ts` đạt `5/5` (golden set 60 câu ≥95%, >50 truy vấn `bigint` + ngày +07:00 + `golden-vectors.json`, `verifyNarrativeNumbers` & thẻ bằng chứng 4 mức, 0 default + 10 `NEED_INPUT` + cảnh báo `<80%`, và Postgres thật 2 workspace với `NOBYPASSRLS`/`fw_ai_sql` khớp SQL `SUM` độc lập); toàn bộ backend lần đầu `290` qua / `2` bỏ qua (symlink Windows chưa bật Developer Mode + thiếu runtime Windows OCR/mẫu ảnh) / `7` lỗi quá hạn `initdb.exe` 60 giây trên Windows, chạy lại riêng 4 file bị timeout (`m0-data-hygiene`, `neon-migrate`, `otp-limits`, `password-hardening`) đạt `15/15` qua; web `tsc` xanh, Vitest `45/45` file (`248/248` bài, gồm `m05-ledger-qa.unit.test.ts`) qua, Playwright `m3-hybrid-rag.browser.test.ts` (`1/1`) qua trên `dist-mock`. Chưa kiểm: gọi Gemini API thật qua mạng cho phần Text-to-SQL ad-hoc / câu đa ý định có tra web.
 
 ### M05-T04 · Thông tin trên mạng và từ chối đúng cách (FR-QA-03, 04)
 - Trạng thái: ⬜ (Q4 ảnh hưởng phần Search Suggestions)

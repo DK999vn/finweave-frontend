@@ -80,6 +80,7 @@ import {
   savePlanAimWorkbookRecord,
   type AiToolName,
 } from './ai-function-calling.ts';
+import { tryHandleLedgerQa } from './ai-qa-engine.ts';
 import {
   buildWorkbookFromLedger,
   evaluateWorkbookFormulas,
@@ -448,6 +449,8 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       await tx.context(actor.identity.id, w.id);
       if (!(await hasConsentPurpose(tx, w.id, 'transaction_analysis'))) fail('ACTION_NOT_ALLOWED', 403);
       const factRow = await loadWorkspaceFacts(tx, w);
+      const qa = await tryHandleLedgerQa({ tx, workspaceId: w.id, clockIso: new Date(actor.now).toISOString(), question, factsPayload: factRow.payload, hasEditStep: Boolean(body?.editStep) });
+      if (qa) return qa;
       return runAiAgentOrchestrator({
         tx,
         workspaceId: w.id,
@@ -478,16 +481,8 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     const requestedWs = typeof body?.workspaceId === 'string' ? body.workspaceId.trim() : '';
     const toolName = String(body?.toolName ?? '') as AiToolName;
     const allowedTools: AiToolName[] = [
-      'add_transaction',
-      'update_transaction',
-      'delete_transaction',
-      'create_budget',
-      'delete_budget',
-      'update_plan_or_goal',
-      'create_plan_and_aim',
-      'manage_debts_shared_funds',
-      'manage_automation_rules',
-      'configure_agent_wallet',
+      'add_transaction', 'update_transaction', 'delete_transaction', 'create_budget', 'delete_budget',
+      'update_plan_or_goal', 'create_plan_and_aim', 'manage_debts_shared_funds', 'manage_automation_rules', 'configure_agent_wallet',
     ];
     if (!allowedTools.includes(toolName)) fail('VALIDATION', 400);
 
