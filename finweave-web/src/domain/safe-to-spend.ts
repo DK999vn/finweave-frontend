@@ -6,7 +6,7 @@ import { D, day, eligible, movement, occurrences, plannedRows } from './selector
 
 /** Danh mục "thiết yếu" dùng ước lượng E (glossary §3: ăn, đi lại). Sổ chưa có cờ `categories.essential`. */
 export const ESSENTIAL_CATEGORIES = ['ăn uống', 'đi lại', 'di chuyển'];
-/** Cửa sổ ước lượng E: trung vị chi thiết yếu mỗi ngày trong 8 tuần trước hôm nay. */
+/** Cửa sổ ước lượng E: trung bình chi thiết yếu mỗi ngày trong 8 tuần trước hôm nay. */
 export const ESSENTIAL_WINDOW_DAYS = 56;
 /** Dưới 3 tuần dữ liệu thì E có độ tin cậy thấp (behavior.md §5.1). */
 export const ESSENTIAL_MIN_DAYS = 21;
@@ -98,7 +98,11 @@ export function goalUnfunded(store: Store, today: string, periodEnd: string): bi
   return total;
 }
 
-/** E mỗi ngày: trung vị chi thiết yếu theo ngày trong tối đa 8 tuần trước hôm nay (không gồm hôm nay). */
+/**
+ * E mỗi ngày: trung bình chi thiết yếu mỗi ngày (tổng ÷ số ngày, làm tròn xuống) trong tối đa 8 tuần trước hôm nay,
+ * không gồm hôm nay. Chủ repo chọn trung bình thay cho trung vị (Q5, 30/11/2026): người không ghi chép hằng ngày
+ * có trung vị theo ngày bằng 0, làm Tiền rảnh bị nói quá.
+ */
 export function essentialPerDay(store: Store, today: string): { perDay: bigint; days: number } {
   const tracking = day(store.tracking) || today;
   const start = [addDays(today, -ESSENTIAL_WINDOW_DAYS), tracking].sort().at(-1)!;
@@ -109,11 +113,9 @@ export function essentialPerDay(store: Store, today: string): { perDay: bigint; 
     if (!ESSENTIAL_CATEGORIES.includes(e.category.trim().toLocaleLowerCase('vi'))) continue;
     totals.set(e.date, totals.get(e.date)! + toBig(e.amount) * (e.reversal ? -1n : 1n));
   }
-  const values = [...totals.values()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  if (!values.length) return { perDay: 0n, days: 0 };
-  const mid = Math.floor(values.length / 2);
-  const median = values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2n;
-  return { perDay: median > 0n ? median : 0n, days: values.length };
+  if (!totals.size) return { perDay: 0n, days: 0 };
+  const total = [...totals.values()].reduce((t, v) => t + v, 0n);
+  return { perDay: total > 0n ? total / BigInt(totals.size) : 0n, days: totals.size };
 }
 
 /** Ba con số chính cho Tổng quan. `payday`: ngày lương người dùng trả lời (1–31) hoặc null. */

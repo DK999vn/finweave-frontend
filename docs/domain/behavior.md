@@ -254,7 +254,7 @@ Tầng 3  Tiền rảnh        = Safe-to-Spend − E  ← dùng cho Affordabilit
 | Không chặn ở 0 | Hiện số âm kèm câu "Thiếu X đ tới ngày DD/MM" |
 | Tài khoản "chi tiêu được" | Mặc định gồm tiền mặt, ngân hàng thanh toán, ví điện tử. Tài khoản gắn nhãn tiết kiệm, quỹ dự phòng hoặc đầu tư bị loại. Hạn mức thẻ tín dụng không phải tiền của mình |
 | Quỹ dự phòng | Là một mục tiêu. Người chưa có quỹ bắt đầu với mốc **1 tháng chi thiết yếu**, rồi lên 3 tháng. Khoản góp mặc định = mức nhỏ hơn giữa **10% thu nhập** và số tiền đủ để đạt mốc trong 12 tháng; sửa được |
-| Ước lượng E | (1) Ngân sách các danh mục "thiết yếu" trừ phần đã chi; (2) nếu chưa có ngân sách: trung vị chi thiết yếu mỗi ngày trong 8 tuần × số ngày còn lại; (3) dữ liệu dưới 3 tuần: hỏi người dùng và ghi "độ tin cậy thấp" |
+| Ước lượng E | (1) Ngân sách các danh mục "thiết yếu" trừ phần đã chi; (2) nếu chưa có ngân sách: trung bình chi thiết yếu mỗi ngày trong 8 tuần (tổng ÷ số ngày) × số ngày còn lại. Đổi từ trung vị ngày 30/11/2026 (Q5): người không ghi chép hằng ngày có trung vị bằng 0; (3) dữ liệu dưới 3 tuần: hỏi người dùng và ghi "độ tin cậy thấp" |
 | Chỉ tính tiền đang có | Khoản người khác nợ mình không cộng cho tới khi nhận được. Thu nhập dự kiến không cộng |
 | Nhiều nguồn thu | Kỳ tính tới nguồn thu chắc chắn gần nhất |
 | Hóa đơn OCR chưa xác nhận | Không tính, có ghi chú |

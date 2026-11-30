@@ -60,11 +60,21 @@ describe('FR-DASH-01 đầu vào từ sổ', () => {
     expect(goalUnfunded(store({ goals: [goal({ contributionSchedule: schedule, status: 'archived' })] }), TODAY, '2026-12-10')).toBe(0n);
   });
 
-  it('FR-DASH-01 E: trung vị chi ăn uống, đi lại mỗi ngày trước hôm nay; dưới 3 tuần dữ liệu thì độ tin cậy thấp', () => {
+  it('FR-DASH-01 E: trung bình chi ăn uống, đi lại mỗi ngày trước hôm nay (Q5); dưới 3 tuần dữ liệu thì độ tin cậy thấp', () => {
     const days = Array.from({ length: 10 }, (_, i) => `2026-11-${String(16 + i).padStart(2, '0')}`);
     const s = store({ tracking: '2026-11-16', events: [...days.map(d => ev({ amount: '100000', date: d, category: 'Ăn uống' })), ev({ amount: '9000000', date: '2026-11-20', category: 'Mua sắm' }), ev({ amount: '500000', category: 'Ăn uống' })] });
-    expect(essentialPerDay(s, TODAY)).toEqual({ perDay: 100_000n, days: 14 });
+    // 14 ngày (16/11 → 29/11), tổng 1.000.000 ₫ → 71.428 ₫/ngày (làm tròn xuống); khoản hôm nay và Mua sắm không tính.
+    expect(essentialPerDay(s, TODAY)).toEqual({ perDay: 71_428n, days: 14 });
     expect(safeToSpendFor(s).essentialLowConfidence).toBe(true);
+  });
+
+  it('FR-DASH-01 E: ghi chép thưa (ít hơn nửa số ngày) vẫn ra E khác 0, nên Tiền rảnh không bằng Tiêu được (Q5)', () => {
+    const s = store({ events: ['2026-11-03', '2026-11-12', '2026-11-25'].map(d => ev({ amount: '140000', date: d, category: 'Đi lại' })) });
+    // Cửa sổ 56 ngày (05/10 → 29/11, sau ngày bắt đầu theo dõi 01/10): 3 ngày có chi, 53 ngày bằng 0. Trung vị sẽ là 0.
+    expect(essentialPerDay(s, TODAY)).toEqual({ perDay: 7_500n, days: 56 });
+    const view = safeToSpendFor(s);
+    expect(view.essentialRemaining).toBe(7_500n * 30n);
+    expect(view.tier3Free).toBeLessThan(view.safeToSpend);
   });
 });
 
