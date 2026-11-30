@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Mic, Square } from 'lucide-react';
 import { detectVoiceCapability, normalizeVietnameseMoneySpeech, transcribeAudioClip } from '../services/voice';
+import { grantVoicePrivacyConsent, hasVoicePrivacyConsent, stopTtsImmediately } from '../services/voice-tts';
 import {
   clearBufferedRetryAudio,
   requestMicPermissionOnly,
@@ -93,6 +94,21 @@ export function VoiceInputButton({
 
   const handlePointerDown = async () => {
     if (disabled || transcribing) return;
+    stopTtsImmediately();
+    // FR-VOICE-07: Never call getUserMedia before user grants explicit voice_recording consent
+    if (!hasVoicePrivacyConsent()) {
+      const agreed =
+        typeof window !== 'undefined' && typeof window.confirm === 'function'
+          ? window.confirm(
+              'Trước khi bật micro:\n• Đoạn thu âm tới Groq (Mỹ) để chép thành chữ, không lưu.\n• Câu trả lời tới Microsoft Azure để đọc to, không lưu.\n\nBạn đồng ý mục đích "Giọng nói" để tiếp tục?',
+            )
+          : false;
+      if (!agreed) {
+        onError?.('Chưa đồng ý mục đích Giọng nói nên chưa mở micro.');
+        return;
+      }
+      grantVoicePrivacyConsent();
+    }
     if (handsFree) {
       if (recording) {
         sessionRef.current?.stop(true);

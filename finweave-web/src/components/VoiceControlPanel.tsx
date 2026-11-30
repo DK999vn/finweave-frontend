@@ -1,6 +1,17 @@
-import { AlertTriangle, Radio, Volume2, Square } from 'lucide-react';
+import { AlertTriangle, Radio, Volume2, Square, ShieldCheck } from 'lucide-react';
 import { Badge, Button } from './ui';
 import { detectInAppBrowser } from '../services/voice-recorder';
+import {
+  clearHandsFreePendingConfirmations,
+  getReadAloudPreference,
+  grantVoicePrivacyConsent,
+  hasVoicePrivacyConsent,
+  listHandsFreePendingConfirmations,
+  setReadAloudPreference,
+  VOICE_PRIVACY_LINES,
+  type ReadAloudPreference,
+} from '../services/voice-tts';
+import { useState } from 'react';
 
 export type VoicePhase = 'idle' | 'listening' | 'transcribing' | 'thinking' | 'speaking';
 
@@ -29,6 +40,9 @@ export function VoiceControlPanel({
   onCancelAndEditLast: (text: string) => void;
   onReplayLast?: () => void;
 }) {
+  const [readPref, setReadPref] = useState<ReadAloudPreference | null>(() => getReadAloudPreference());
+  const [voiceConsented, setVoiceConsented] = useState(() => hasVoicePrivacyConsent());
+  const [pendingQueue, setPendingQueue] = useState(() => listHandsFreePendingConfirmations());
   const inApp = detectInAppBrowser();
   const phaseLabel =
     phase === 'listening'
@@ -95,6 +109,61 @@ export function VoiceControlPanel({
         </p>
       )}
       {errorNotice && <p className="notice error small" role="alert" style={{ margin: 0 }}>{errorNotice}</p>}
+      {!voiceConsented && (
+        <div className="notice info stack" style={{ padding: '6px 8px', gap: 4, margin: 0 }}>
+          <span className="row small" style={{ gap: 6 }}>
+            <ShieldCheck size={14} /> <strong>Quyền riêng tư giọng nói</strong>
+          </span>
+          {VOICE_PRIVACY_LINES.map((line) => (
+            <span key={line} className="meta muted small">{line}</span>
+          ))}
+          <div className="row">
+            <Button
+              type="button"
+              onClick={() => {
+                grantVoicePrivacyConsent();
+                setVoiceConsented(true);
+              }}
+            >
+              Đồng ý mục đích giọng nói
+            </Button>
+          </div>
+        </div>
+      )}
+      {readPref === null && (
+        <div className="row between small" style={{ gap: 6, flexWrap: 'wrap' }}>
+          <span>Đọc to câu trả lời?</span>
+          <div className="row" style={{ gap: 4 }}>
+            {(['always', 'when_spoken', 'never'] as const).map((m) => (
+              <Button
+                key={m}
+                type="button"
+                onClick={() => {
+                  setReadAloudPreference(m);
+                  setReadPref(m);
+                }}
+              >
+                {m === 'always' ? 'Luôn đọc' : m === 'when_spoken' ? 'Chỉ khi tôi nói' : 'Không đọc'}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+      {pendingQueue.length > 0 && (
+        <div className="row between notice small" style={{ margin: 0, padding: '6px 8px' }}>
+          <span>Bạn có {pendingQueue.length} khoản chờ xác nhận (giọng nói không tự ghi).</span>
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => {
+              clearHandsFreePendingConfirmations();
+              setPendingQueue([]);
+            }}
+          >
+            Đã duyệt
+          </Button>
+        </div>
+      )}
       {lastSpokenSentText && (
         <div className="row between small" style={{ gap: 6 }}>
           <span className="meta muted">Đã gửi ngay câu nói: &ldquo;{lastSpokenSentText}&rdquo;</span>

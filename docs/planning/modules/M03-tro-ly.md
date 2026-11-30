@@ -12,10 +12,10 @@
 | FR-VOICE-01 | Must | 🟨 `VoiceControlPanel.tsx` + `VoiceInputButton.tsx`: bấm giữ (lần đầu chỉ xin quyền micro, trượt ra ngoài hủy, `touch-action: none`, >=56px), rảnh tay (cảnh báo lái xe), `aria-live`, `Giọng đọc do AI tạo`, hướng dẫn Zalo/Messenger (code xong, chưa thử) | M03-T02 |
 | FR-VOICE-02 | Must | 🟨 `voice-recorder.ts`: Web Audio API VAD + WAV PCM 16-bit mono 16 kHz (`encodeMonoWav16k`), cắt im 450 ms, lọc `<0,3s`, đếm ngược 18s/20s, tự tắt rảnh tay 60s, giữ đệm bộ nhớ tạm; model Silero `@ricky0123/vad-web` chờ ADR-0014 (code xong, chưa thử) | M03-T02 |
 | FR-VOICE-03 | Must | 🟨 Chuẩn hóa tiếng lóng 3 miền (`lít/xị/củ rưỡi/trăm mốt/băm lăm/cành`, giữ nguyên `"Hai lăm tuổi"`) trong `ai-voice.ts` + gửi ngay kèm nút `"Sửa"` (`POST /cancel`); Groq Whisper chờ ADR-0014 (code xong, chưa thử) | M03-T02 |
-| FR-VOICE-04 | Must | 🔍 | M03-T03 |
-| FR-VOICE-05 | Must | 🟨 có đọc to | M03-T03 |
-| FR-VOICE-06 | Must | 🔍 | M03-T03 |
-| FR-VOICE-07 | Must | 🔍 | M03-T03 |
+| FR-VOICE-04 | Must | 🟨 `buildVoiceAccentHint` xử lý sai dấu vùng miền (`ai-voice-tts.ts`) + hàng `"Chờ xác nhận"` ở rảnh tay không bao giờ tự ghi khi nghe chữ "xác nhận" (code xong, chưa thử) | M03-T03 |
+| FR-VOICE-05 | Must | 🟨 `voice-tts.ts` + `POST /v2/ai/tts`: tách câu giữ `45.000`/`TP.HCM`, tối đa 3 câu/2 request TTS, đọc số tiếng Việt, che khi bật Ẩn số tiền (`"con số mình để trên màn hình"`), fallback `speechSynthesis` khi `TTS_QUOTA_EXCEEDED` (code xong, chưa thử) | M03-T03 |
+| FR-VOICE-06 | Must | 🟨 `stopTtsImmediately()` ngắt `AudioContext` + xóa hàng đợi + hủy fetch `/v2/ai/tts` & lượt đang chạy trong `<= 100ms` (code xong, chưa thử) | M03-T03 |
+| FR-VOICE-07 | Must | 🟨 Màn giải thích 3 dòng (`VOICE_PRIVACY_LINES`) & cổng đồng ý `voice_recording` chặn `getUserMedia` trước khi đồng ý (code xong, chưa thử) | M03-T03 |
 | FR-AI-GOV-01 | Must | ⬜ chưa có bảng "dữ liệu của tôi đi đâu" | M03-T04 |
 | FR-AI-GOV-02 | Must | 🟨 có che PII trước khi gửi model (`sanitizePiiForLlm`) | M03-T04 |
 | FR-AI-GOV-03 | Must | 🟨 có ba mức quyền `read_only` / `co_pilot` / `auto_envelope` | M03-T04 |
@@ -49,13 +49,13 @@
 - Kết quả: Chờ duyệt (`feat/M03-assistant-voice-gov`, `feat(M03-T02)`). Đã thêm `voice-recorder.ts` (Web Audio API VAD + `encodeMonoWav16k` WAV PCM 16-bit mono 16 kHz, cắt im 450 ms, lọc `<0,3s`, đếm ngược 18s/20s, tự tắt 60s), `VoiceControlPanel.tsx`, nâng cấp `VoiceInputButton.tsx` (bấm giữ kéo trượt hủy, lần đầu chỉ xin quyền micro, `touch-action: none`, ≥56 px, `aria-live="polite"`, `"Giọng đọc do AI tạo"`, nút `"Sửa"` hủy gửi lại) và chuẩn hóa số tiền tiếng lóng 3 miền trong `ai-voice.ts`. Chưa làm / Chờ bạn quyết: tích hợp Groq Whisper & `@ricky0123/vad-web` (Silero WASM) cần chốt `ADR-0014`; bộ 150 đoạn ghi âm thật 3 miền & test Chrome WAV ở giai đoạn D. Cách thử trên localhost: mở `/ai`, bật/chạm nút micro (lần đầu chỉ xin quyền, giữ lần 2 rồi kéo ngón tay ra ngoài để kiểm hủy; hoặc bật `Chế độ rảnh tay` xem cảnh báo lái xe và thanh sóng âm).
 
 ### M03-T03 · Hiểu ý dù sai dấu, vừa hiện vừa đọc, ngắt lời, quyền riêng tư giọng nói (FR-VOICE-04…07)
-- Trạng thái: ⬜
+- Trạng thái: 🔵
 - Phụ thuộc: M03-T02, M05-T01
 - Đọc: fr/03 §FR-VOICE-04…07; ai-design.md §9; kế hoạch cũ P7-04, P7-05
 - Xong khi:
   - [ ] Tiêu chí chấp nhận FR-VOICE-04…07 có test
   - [ ] Toàn bộ test xanh
-- Kết quả:
+- Kết quả: Chờ duyệt (`feat/M03-assistant-voice-gov`, `feat(M03-T03)`). Đã thêm `ai-voice-tts.ts` (`POST /v2/ai/tts` Azure Speech F0 kèm fallback `TTS_QUOTA_EXCEEDED`, `buildVoiceAccentHint`, `/v2/ai/voice-confirmations`) và `voice-tts.ts` (tách câu giữ `45.000`/`TP.HCM`, tối đa 3 câu thành 2 request TTS, đọc số tiếng Việt, che `"con số mình để trên màn hình"` khi Ẩn số tiền, ngắt `stopTtsImmediately` `<=100ms`, giải thích 3 dòng & chặn `getUserMedia` khi chưa đồng ý `voice_recording`, hàng chờ rảnh tay `"Bạn có N khoản chờ xác nhận"`). Cách thử trên localhost: vào `/ai` → xem thẻ `Quyền riêng tư giọng nói` (3 dòng) trước khi bấm micro; chọn chế độ đọc to, bật micro nói một câu → bấm `Dừng nói` để ngắt ngay, hoặc bật Ẩn số tiền rồi nghe đọc lại. Chưa làm: golden set 50 câu sai dấu & đo p50/p95 TTS Azure thật ở giai đoạn D.
 
 ### M03-T04 · Bên xử lý dữ liệu, che dữ liệu, ba mức quyền, đồng ý theo mục đích (FR-AI-GOV-01…04, FR-PRIV-04)
 - Trạng thái: ⬜
