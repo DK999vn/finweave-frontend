@@ -10,6 +10,8 @@ import {
 } from './data-hygiene.ts';
 import { safeSubquery, type Tx } from './uow.ts';
 
+export const DEFAULT_CONSENT_VERSION = 'nd-356-2025-v1';
+
 export type AiPermissionTier = 'read_only' | 'co_pilot' | 'auto_envelope';
 export type ConsentPurpose =
   | 'transaction_analysis'
@@ -39,6 +41,7 @@ export interface DataGovernanceOverview {
     rowLevelSecurity: boolean;
     piiRedactionGate: boolean;
     decree13Compliance: boolean;
+    consentVersion: string;
     encryptionKeyConfigured: boolean;
     encryption: {
       algorithm: 'AES-256-GCM';
@@ -254,6 +257,7 @@ export async function getGovernanceOverview(
   const mapped = mapFactsEventsToHygiene(factsPayload);
   let learnedAliases: MerchantAliasRule[] = [];
   let consents: ConsentPurpose[] = [...(MEM_CONSENTS.get(workspaceId)?.purposes ?? DEFAULT_CONSENTS)];
+  let consentVersion = DEFAULT_CONSENT_VERSION;
   let consentUpdatedAt: string | null = MEM_CONSENTS.get(workspaceId)?.updatedAt ?? null;
   let auditTrail: AuditTrailEntry[] = [...(MEM_AUDIT.get(workspaceId) ?? [])];
   let aiPermissionTier: AiPermissionTier = MEM_PERMISSIONS.get(workspaceId)?.tier ?? 'co_pilot';
@@ -296,11 +300,12 @@ export async function getGovernanceOverview(
       'gov_consents',
       async () => {
         const cRow = await tx.one(
-          `SELECT purposes, granted_at, revoked_at FROM fw_ai.user_data_consents
+          `SELECT consent_version, purposes, granted_at, revoked_at FROM fw_ai.user_data_consents
            WHERE workspace_id = $1 ORDER BY granted_at DESC LIMIT 1`,
           [workspaceId],
         );
         if (cRow) {
+          consentVersion = String(cRow.consent_version || DEFAULT_CONSENT_VERSION);
           consents = cRow.revoked_at ? [] : Array.isArray(cRow.purposes) ? cRow.purposes : [];
           consentUpdatedAt = cRow.revoked_at ? String(cRow.revoked_at) : String(cRow.granted_at);
         }
@@ -397,6 +402,7 @@ export async function getGovernanceOverview(
       rowLevelSecurity: true,
       piiRedactionGate: true,
       decree13Compliance: true,
+      consentVersion,
       encryptionKeyConfigured,
       encryption: {
         algorithm: 'AES-256-GCM',
@@ -440,10 +446,10 @@ export async function updateDataConsents(
     ]);
     await tx.query(
       `INSERT INTO fw_ai.user_data_consents(workspace_id, id, actor_id, consent_version, purposes)
-       VALUES ($1,$2,$3,'decree-13-v1',$4::jsonb)`,
-      [workspaceId, token(), actorId, JSON.stringify(clean)],
+       VALUES ($1,$2,$3,$4,$5::jsonb)`,
+      [workspaceId, token(), actorId, DEFAULT_CONSENT_VERSION, JSON.stringify(clean)],
     );
-    const consentSummary = `Cập nhật đồng thuận Nghị định 13 (${clean.length} phạm vi)`;
+    const consentSummary = `Cập nhật đồng thuận NĐ 356/2025 (${clean.length} phạm vi)`;
     await tx.query(
       `INSERT INTO fw_ai.ai_audit_trail(workspace_id, id, actor_id, action_type, summary)
        VALUES ($1,$2,$3,'consent_update',$4)`,
@@ -451,7 +457,7 @@ export async function updateDataConsents(
     );
   } else {
     MEM_CONSENTS.set(workspaceId, { purposes: clean, updatedAt: nowIso });
-    pushMemAudit(workspaceId, actorId, 'consent_update', `Cập nhật đồng thuận Nghị định 13 (${clean.length} phạm vi)`);
+    pushMemAudit(workspaceId, actorId, 'consent_update', `Cập nhật đồng thuận NĐ 356/2025 (${clean.length} phạm vi)`);
   }
   return { consents: clean, updatedAt: nowIso };
 }
