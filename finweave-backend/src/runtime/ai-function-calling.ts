@@ -316,11 +316,11 @@ export const GEMINI_FUNCTION_DECLARATIONS = [
       properties: {
         kind: { type: 'STRING', description: "'income' hoặc 'expense'" },
         amountVnd: { type: 'NUMBER', description: 'Số tiền VND nguyên dương' },
-        category: { type: 'STRING', description: 'Danh mục chi/thu (VD: Ăn uống, Đi lại, Mua sắm, Hóa đơn, Thu nhập)' },
+        category: { type: 'STRING', description: 'Danh mục chi/thu (VD: Ăn uống, Đi lại, Mua sắm, Hóa đơn, Thu nhập); bỏ trống nếu người dùng chưa nêu, không tự bịa' },
         description: { type: 'STRING', description: 'Mô tả ngắn gọn khoản giao dịch' },
-        date: { type: 'STRING', description: 'Ngày YYYY-MM-DD' },
+        date: { type: 'STRING', description: 'Ngày YYYY-MM-DD; bỏ trống nếu người dùng chưa nêu, không tự bịa' },
       },
-      required: ['kind', 'amountVnd', 'category', 'date', 'description'],
+      required: ['kind', 'amountVnd', 'description'],
     },
   },
   {
@@ -358,10 +358,10 @@ export const GEMINI_FUNCTION_DECLARATIONS = [
       type: 'OBJECT',
       properties: {
         month: { type: 'STRING', description: 'Tháng YYYY-MM' },
-        category: { type: 'STRING', description: 'Tên danh mục cần đặt ngân sách' },
+        category: { type: 'STRING', description: 'Tên danh mục cần đặt ngân sách; bỏ trống nếu người dùng chưa nêu, không tự bịa' },
         amountVnd: { type: 'NUMBER', description: 'Hạn mức VND cho danh mục hoặc tổng tháng' },
       },
-      required: ['month', 'category', 'amountVnd'],
+      required: ['month', 'amountVnd'],
     },
   },
   {
@@ -563,9 +563,9 @@ export const REACT_TOOL_DECLARATIONS = [
       properties: {
         merchantCanonical: { type: 'STRING', description: 'Tên đơn vị nhận thanh toán chuẩn hóa (VD: EVN Điện lực, VNPT Internet)' },
         amountVnd: { type: 'NUMBER', description: 'Số tiền thanh toán VND' },
-        category: { type: 'STRING' },
+        category: { type: 'STRING', description: 'Danh mục thanh toán; bỏ trống nếu người dùng chưa nêu, không tự bịa' },
       },
-      required: ['merchantCanonical', 'amountVnd', 'category'],
+      required: ['merchantCanonical', 'amountVnd'],
     },
   },
   {
