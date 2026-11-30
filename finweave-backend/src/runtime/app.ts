@@ -102,8 +102,15 @@ import {
   type InlineWorkerRunners,
 } from './internal-tick.ts';
 import { expireAuthArtifacts } from './retention.ts';
+import {
+  buildHttpLogEntry,
+  classifyOperationClass,
+  hashWorkspaceId,
+  type OperationClass,
+  type StructuredLogEntry,
+} from './logger.ts';
 
-export async function buildApp(config: Config, pool: Pool, mail: MailSink, telemetry: (event: SafeEvent) => void = () => { }, ports: { recognizeScreenshot?: ScreenshotRecognizer; converse?: ConversationModel; inlineWorkers?: InlineWorkerRunners; cronSecret?: string } = {}) {
+export async function buildApp(config: Config, pool: Pool, mail: MailSink, telemetry: (event: SafeEvent) => void = () => { }, ports: { recognizeScreenshot?: ScreenshotRecognizer; converse?: ConversationModel; inlineWorkers?: InlineWorkerRunners; cronSecret?: string; onLog?: (entry: StructuredLogEntry) => void } = {}) {
   if (!['user', 'ops'].includes(config.profile)) throw Error('WORKER_HAS_NO_PUBLIC_HTTP');
   const app = Fastify({ logger: false, bodyLimit: 256 * 1024, trustProxy: false, requestTimeout: 30000 });
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body: string, done) => {
@@ -116,11 +123,33 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     }
   });
   const httpRequestsTotal: Record<string, number> = {};
-  app.addHook('onResponse', async (_req, res) => {
+  app.addHook('onResponse', async (req, res) => {
     const ev = safeEvent(config.profile, res.statusCode, res.elapsedTime);
     const key = `${ev.profile}|${ev.statusClass}|${ev.latencyBucket}`;
     httpRequestsTotal[key] = (httpRequestsTotal[key] ?? 0) + 1;
     telemetry(ev);
+    if (ports.onLog) {
+      const meta = (req as any).fwLogMeta as
+        | { requestId?: unknown; operationId?: unknown; opClass?: OperationClass; workspaceId?: string | null }
+        | undefined;
+      const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : undefined;
+      const operationId = meta?.operationId ?? body?.operationId ?? req.routeOptions?.url ?? 'http';
+      const opClass =
+        meta?.opClass ??
+        classifyOperationClass(String(operationId), Boolean(body?.mutation), req.url);
+      const workspaceId = meta?.workspaceId ?? (typeof body?.workspaceId === 'string' ? body.workspaceId : null);
+      ports.onLog(
+        buildHttpLogEntry({
+          requestId: meta?.requestId ?? body?.requestId,
+          operationId,
+          opClass,
+          profile: config.profile as 'user' | 'ops',
+          status: res.statusCode,
+          durationMs: res.elapsedTime,
+          workspaceHash: hashWorkspaceId(config.pepper, workspaceId),
+        }),
+      );
+    }
   });
   let businessPool: Pool | undefined;
   if (config.profile === 'ops') {
@@ -1441,6 +1470,12 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       if (http.headers['x-fw-contract-revision'] !== revision) fail('CONTRACT_VERSION_UNSUPPORTED', 400);
       if (!String(http.headers['content-type']).startsWith('application/json')) fail('UNSUPPORTED_MEDIA_TYPE', 415);
       const req = parse(op, http.body);
+      (http as any).fwLogMeta = {
+        requestId: req.requestId,
+        operationId: op,
+        opClass: req.mutation ? ('write' as const) : ('read' as const),
+        workspaceId: req.workspaceId,
+      };
       const browser = !!http.headers.cookie || http.headers['x-fw-client'] === 'web' || config.profile === 'ops' || ['verifyIdentityChallenge', 'requestPasswordReset', 'resetIdentityPassword', 'redeemOwnerRecoveryCode'].includes(op);
       if (op === 'verifyNativeIdentityChallenge' && http.headers['x-fw-client'] !== 'android') fail('BAD_REQUEST');
       if (['registerIdentity', 'signIn', 'verifyIdentityChallenge', 'verifyNativeIdentityChallenge'].includes(op) && http.headers.authorization) fail('UNAUTHENTICATED', 401);
