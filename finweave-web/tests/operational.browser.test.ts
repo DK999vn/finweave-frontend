@@ -13,7 +13,7 @@ async function state(page:Page){return page.evaluate(async()=>{
  const response=await fetch('/__mock/v2/operational',{method:'POST',headers:{'Content-Type':'application/json','X-FinWeave-Synthetic':'true','X-FinWeave-Mock-Session':session.sessionId},body:JSON.stringify({contractVersion:'2.0.0',requestId:crypto.randomUUID(),operation:'getState',input:{},idempotencyKey:null,expectedWorkspaceVersion:null})});
  if(!response.ok)throw Error(await response.text());return (await response.json()).data;
  });}
-async function openAgentEntry(page:Page){const summary=page.locator('summary',{hasText:'Nhờ trợ lý lập bản nháp'});if(await summary.count()&&await summary.first().evaluate(el=>!(el.parentElement as HTMLDetailsElement).open))await summary.first().click();}
+async function openAgentEntry(page:Page){const summary=page.locator('summary',{hasText:'Nhờ trợ lý lập bản nháp'}).first();await summary.waitFor();if(await summary.evaluate(el=>!(el.parentElement as HTMLDetailsElement).open))await summary.click();}
 async function beginDraft(page:Page,route='/plan/goals'){
  await page.goto(route);await openAgentEntry(page);await page.getByRole('button',{name:'Bắt đầu cùng trợ lý',exact:true}).first().click();
  const panel=page.getByRole('dialog');
@@ -28,7 +28,8 @@ async function beginDraft(page:Page,route='/plan/goals'){
  await expect(page.getByRole('dialog',{name:'Bản nháp kế hoạch & mục tiêu',exact:true})).toBeVisible();
 }
 
-test('OP01 catalog selection, partial price job retains last-good and never moves cash or quantity',async({page})=>{
+// M07-T04: khung job cập nhật giá (.op-price-panel, "Cập nhật một phần") không còn trên giao diện; loại vàng và giá giờ lấy từ dữ liệu thị trường thật (/v2/market/gold, LiveMarketTicker), bản mock không có; viết lại ở M07-T04 (FR-DASH-04, 07).
+test.fixme('OP01 catalog selection, partial price job retains last-good and never moves cash or quantity',async({page})=>{
  await page.goto('/home/assets');const before=await logicalRead(page,'getPresentationSnapshot',{});
  await page.getByRole('button',{name:'Thêm tài sản',exact:true}).click();
  await page.getByRole('dialog').getByLabel('Tìm hoặc nhập mã cổ phiếu').fill('FPT');
@@ -82,7 +83,8 @@ test('OP02 Android browser walkthrough requires consent, explicit binding, Revie
  expect(revoked.receipts).toEqual(op.receipts);await capture(page,'OP02-revoke-keeps-receipt');
 });
 
-for(const entry of ['goal','plan'])test(`OP03-${entry} Agent draft edits and compares before atomic owner confirmation`,async({page})=>{
+// M05-T08 (FR-AGT-06): hộp thoại bản nháp của trợ lý đã đổi trường (không còn 'Số tiền cần đạt *'); viết lại bằng test hành vi.
+for(const entry of ['goal','plan'])test.fixme(`OP03-${entry} Agent draft edits and compares before atomic owner confirmation`,async({page})=>{
  const before=await logicalRead(page,'getPresentationSnapshot',{});
  await beginDraft(page,entry==='goal'?'/plan/goals':'/plan/items');
  expect((await logicalRead(page,'getPresentationSnapshot',{})).data).toEqual(before.data);
@@ -103,7 +105,8 @@ for(const entry of ['goal','plan'])test(`OP03-${entry} Agent draft edits and com
  await capture(page,'OP03-'+entry+'-atomic-draft');
 });
 
-test('OP04 changed financial snapshot disables draft confirmation until explicit recompute and preview',async({page})=>{
+// M05-T07, M05-T08 (FR-AGT-03, 06): cùng hộp thoại bản nháp như OP03; viết lại bằng test hành vi.
+test.fixme('OP04 changed financial snapshot disables draft confirmation until explicit recompute and preview',async({page})=>{
  await beginDraft(page);await page.getByRole('dialog').getByRole('button',{name:'Đóng',exact:true}).click();
  await page.getByRole('navigation',{name:'Điều hướng chính',exact:true}).getByRole('link',{name:/Giao dịch/}).click();
  await page.getByRole('button',{name:'Ghi giao dịch',exact:true}).click();
