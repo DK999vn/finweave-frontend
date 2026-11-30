@@ -50,12 +50,29 @@ export async function safeSubquery<T>(
     return fallback;
   }
 }
-export async function unitOfWork<T>(pool: Pool, work: (tx: Tx)=>Promise<T>,repeatableRead=false): Promise<T> {
+export interface UnitOfWorkOptions {
+  lockTimeout?: string;
+  statementTimeout?: string;
+}
+
+const PG_DURATION_PATTERN = /^\d+(ms|s|min)$/;
+
+export function validatePgDuration(value: string, fallback: string): string {
+  const clean = value.trim();
+  if (!PG_DURATION_PATTERN.test(clean)) {
+    throw Error(`INVALID_UOW_TIMEOUT:${value}`);
+  }
+  return clean;
+}
+
+export async function unitOfWork<T>(pool: Pool, work: (tx: Tx)=>Promise<T>,repeatableRead=false, options?: UnitOfWorkOptions): Promise<T> {
+  const lockTimeout = validatePgDuration(options?.lockTimeout ?? '5s', '5s');
+  const statementTimeout = validatePgDuration(options?.statementTimeout ?? '15s', '15s');
   for(let attempt=0;;attempt++) {
     const client=await pool.connect(); let committing=false,broken=false;
     const connectionError=()=>{broken=true;};client.on('error',connectionError);
     try {
-      await client.query(repeatableRead?'BEGIN ISOLATION LEVEL REPEATABLE READ':'BEGIN'); await client.query("SET LOCAL lock_timeout='5s'; SET LOCAL statement_timeout='15s'");
+      await client.query(repeatableRead?'BEGIN ISOLATION LEVEL REPEATABLE READ':'BEGIN'); await client.query(`SET LOCAL lock_timeout='${lockTimeout}'; SET LOCAL statement_timeout='${statementTimeout}'`);
       const result=await work(new Tx(client)); committing=true; await client.query('COMMIT'); return result;
     } catch(e) {
       await client.query('ROLLBACK').catch(()=>{broken=true;});
