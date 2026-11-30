@@ -48,6 +48,7 @@ test('FR-DEMO-05: sandbox banner and register button appear on all main routes a
 
   await page.goto('/auth/login');
   await page.getByTestId('enter-sandbox-btn').click();
+  await page.getByTestId('sandbox-start-btn').click(); // màn đồng ý của M04-T02
   await expect(page).toHaveURL(/\/ai/);
 
   for (const route of ['/ai', '/home', '/transactions', '/plan', '/data', '/privacy-center']) {
@@ -72,11 +73,12 @@ test('FR-DEMO-06: demo menu switches datasets and reset restores clean sample ba
 
   await page.goto('/auth/login');
   await page.getByTestId('enter-sandbox-btn').click();
+  await page.getByTestId('sandbox-start-btn').click(); // màn đồng ý của M04-T02
   await expect(page).toHaveURL(/\/ai/);
 
   await page.getByRole('navigation', { name: 'Điều hướng chính' }).getByRole('link', { name: /Home/ }).click();
-  await expect(page).toHaveURL(/\/home/);
-  const heroMoney = page.locator('.hero-money');
+  await expect(page).toHaveURL(/\/dashboard/);
+  const heroMoney = page.locator('.money-hero .hero-money');
   await expect(heroMoney).toBeVisible();
   const cashBefore = await heroMoney.textContent();
 
