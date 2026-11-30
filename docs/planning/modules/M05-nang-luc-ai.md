@@ -115,6 +115,7 @@
 - Đọc: fr/05 §FR-AGT-06; fr/08 §FR-PLAN-04, 05; ai-design.md (agent hỏi ràng buộc còn thiếu)
 - Xong khi:
   - [ ] Tiêu chí chấp nhận FR-AGT-06 có test (agent hỏi đủ ràng buộc trước khi tạo bản nháp; không ghi gì khi chưa xác nhận)
+  - [ ] Viết lại Playwright OP03-goal, OP03-plan, OP04 (đang `fixme` từ M00-T02: hộp thoại bản nháp đã đổi trường)
   - [ ] Toàn bộ test xanh
 - Kết quả:
 
