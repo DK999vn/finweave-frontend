@@ -1,0 +1,92 @@
+# P1-08: Cloud Run Knative service manifest cho fw-user (deploy-infrastructure.md §3.4, §8).
+# Pipeline CD (P1-11) thay digest @sha256:... bang digest image build tu Dockerfile.backend.
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: fw-user
+  labels:
+    app: finweave
+    env: prod
+    component: fw-user
+    cloud.googleapis.com/location: asia-southeast1
+  annotations:
+    run.googleapis.com/ingress: all
+    run.googleapis.com/custom-audiences: '["fw-user"]'
+spec:
+  template:
+    metadata:
+      labels:
+        app: finweave
+        env: prod
+        component: fw-user
+      annotations:
+        autoscaling.knative.dev/minScale: '0'
+        autoscaling.knative.dev/maxScale: '3'
+        run.googleapis.com/cpu-throttling: 'true'
+        run.googleapis.com/startup-cpu-boost: 'true'
+    spec:
+      serviceAccountName: fw-user-rt@finweave-run.iam.gserviceaccount.com
+      containerConcurrency: 40
+      timeoutSeconds: 300
+      volumes:
+        - name: fw-config
+          secret:
+            secretName: fw-user-config
+            items:
+              - key: '1'
+                path: config.json
+      containers:
+        - name: fw-user
+          image: asia-southeast1-docker.pkg.dev/finweave-run/finweave/backend@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          ports:
+            - name: http1
+              containerPort: 8080
+          resources:
+            limits:
+              cpu: '1'
+              memory: 1Gi
+          env:
+            - name: FW_PROFILE
+              value: user
+            - name: FW_MODE
+              value: production
+            - name: FW_SECRET_FILE
+              value: /secrets/fw/config.json
+            - name: FW_CORS_ORIGIN
+              value: https://finweave.pages.dev
+            - name: FW_ENABLE_DEMO_SANDBOX
+              value: 'true'
+            - name: FW_EDGE_SHARED_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: fw-edge-secret
+                  key: '1'
+            - name: FW_DATA_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: fw-data-encryption-key
+                  key: '1'
+            - name: CRON_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: fw-cron-secret
+                  key: '1'
+          volumeMounts:
+            - name: fw-config
+              mountPath: /secrets/fw
+              readOnly: true
+          startupProbe:
+            initialDelaySeconds: 2
+            timeoutSeconds: 3
+            periodSeconds: 5
+            failureThreshold: 12
+            httpGet:
+              path: /health
+              port: 8080
+          livenessProbe:
+            timeoutSeconds: 3
+            periodSeconds: 30
+            failureThreshold: 3
+            httpGet:
+              path: /health
+              port: 8080
