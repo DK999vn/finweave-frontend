@@ -296,6 +296,7 @@ test('M6.2 Production CORS override and Cloudflare Worker Gateway preflight head
     FW_SECRET_FILE: process.env.FW_SECRET_FILE,
     FW_CORS_ORIGIN: process.env.FW_CORS_ORIGIN,
     FW_DATA_ENCRYPTION_KEY: process.env.FW_DATA_ENCRYPTION_KEY,
+    FW_EDGE_SHARED_SECRET: process.env.FW_EDGE_SHARED_SECRET,
   };
   try {
     await writeFile(
@@ -315,6 +316,8 @@ test('M6.2 Production CORS override and Cloudflare Worker Gateway preflight head
     process.env.FW_SECRET_FILE = secretPath;
     process.env.FW_CORS_ORIGIN = 'https://finweave.pages.dev';
     process.env.FW_DATA_ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    // P1-10: production bắt buộc có secret của gateway.
+    process.env.FW_EDGE_SHARED_SECRET = 'm6-edge-shared-secret-0123456789abcdef';
 
     const cfg = await loadConfig();
     assert.equal(cfg.origin, 'https://finweave.pages.dev');
@@ -331,6 +334,8 @@ test('M6.2 Production CORS override and Cloudflare Worker Gateway preflight head
     process.env.FW_CORS_ORIGIN = prevEnv.FW_CORS_ORIGIN;
     if (prevEnv.FW_DATA_ENCRYPTION_KEY === undefined) delete process.env.FW_DATA_ENCRYPTION_KEY;
     else process.env.FW_DATA_ENCRYPTION_KEY = prevEnv.FW_DATA_ENCRYPTION_KEY;
+    if (prevEnv.FW_EDGE_SHARED_SECRET === undefined) delete process.env.FW_EDGE_SHARED_SECRET;
+    else process.env.FW_EDGE_SHARED_SECRET = prevEnv.FW_EDGE_SHARED_SECRET;
     await rm(dir, { recursive: true, force: true });
   }
 });

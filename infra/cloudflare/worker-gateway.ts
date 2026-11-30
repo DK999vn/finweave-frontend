@@ -8,7 +8,9 @@
  * 3. Persist lightweight user Counterparty Tag Rules in Cloudflare D1 (Free 5GB / 5M reads).
  * 4. Reverse-proxy ACID financial ledger & auth traffic (`/v2/*`, `/health`) directly to `UPSTREAM_BACKEND_URL`
  *    (preserving HttpOnly session cookies, CSRF tokens, and PostgreSQL Row-Level Security).
+ *    Every upstream call carries the edge-invoker ID token and X-FW-Edge-Auth (P1-10, edge-upstream.ts).
  */
+import { applyEdgeAuth, type EdgeAuthEnv } from './edge-upstream';
 
 interface D1Prepared {
   bind(...values: unknown[]): D1Prepared;
@@ -20,12 +22,10 @@ interface D1DatabaseLike {
   prepare(query: string): D1Prepared;
 }
 
-export interface Env {
+export interface Env extends EdgeAuthEnv {
   APP_ENV?: string;
   ALLOWED_ORIGIN?: string;
   UPSTREAM_BACKEND_URL?: string;
-  /** Shared with the backend's FW_EDGE_SHARED_SECRET so it can trust X-FW-Client-IP. */
-  EDGE_SHARED_SECRET?: string;
   FINWEAVE_D1?: D1DatabaseLike;
 }
 
@@ -122,7 +122,10 @@ async function handleEdgeMarket(req: Request, env: Env): Promise<Response> {
 
   if (env.UPSTREAM_BACKEND_URL) {
     try {
+      const upstreamHeaders = new Headers();
+      await applyEdgeAuth(upstreamHeaders, env, env.UPSTREAM_BACKEND_URL, req.headers.get('CF-Connecting-IP'));
       const upstream = await fetch(`${env.UPSTREAM_BACKEND_URL.replace(/\/$/, '')}/v2/market/live`, {
+        headers: upstreamHeaders,
         signal: AbortSignal.timeout(MARKET_UPSTREAM_TIMEOUT_MS),
       });
       if (upstream.ok) {
@@ -192,13 +195,14 @@ export default {
 
     const targetUrl = new URL(url.pathname + url.search, env.UPSTREAM_BACKEND_URL);
     const proxyHeaders = new Headers(request.headers);
-    // Never let a client spoof the trusted edge headers; set them only from Cloudflare's own view.
-    proxyHeaders.delete('X-FW-Client-IP');
-    proxyHeaders.delete('X-FW-Edge-Auth');
-    const visitorIp = request.headers.get('CF-Connecting-IP');
-    if (env.EDGE_SHARED_SECRET && visitorIp) {
-      proxyHeaders.set('X-FW-Client-IP', visitorIp);
-      proxyHeaders.set('X-FW-Edge-Auth', env.EDGE_SHARED_SECRET);
+    // Never let a client spoof the trusted edge headers; set them only from Cloudflare's own view (P1-10).
+    try {
+      await applyEdgeAuth(proxyHeaders, env, env.UPSTREAM_BACKEND_URL, request.headers.get('CF-Connecting-IP'));
+    } catch {
+      return new Response(JSON.stringify({ healthy: false, code: 'EDGE_ID_TOKEN_UNAVAILABLE' }), {
+        status: 502,
+        headers: { 'Content-Type': 'application/json; charset=utf-8', ...SECURITY_HEADERS, ...corsHeaders(request, env) },
+      });
     }
     const proxyReq = new Request(targetUrl.toString(), {
       method: request.method,

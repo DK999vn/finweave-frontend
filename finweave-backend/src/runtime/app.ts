@@ -6,6 +6,7 @@ import { Pool } from 'pg';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { ipBucket } from './client-ip.ts';
+import { headerValue, isEdgeAuthExempt, matchesEdgeSecret } from './edge-auth.ts';
 import { tmpdir } from 'node:os';
 import { hybridRetrieveMemory, indexWorkspaceMemory, searchKnowledgeBase, syncKnowledgeBaseToDb } from './ai-rag.ts';
 import {
@@ -113,6 +114,14 @@ import {
 export async function buildApp(config: Config, pool: Pool, mail: MailSink, telemetry: (event: SafeEvent) => void = () => { }, ports: { recognizeScreenshot?: ScreenshotRecognizer; converse?: ConversationModel; inlineWorkers?: InlineWorkerRunners; cronSecret?: string; onLog?: (entry: StructuredLogEntry) => void } = {}) {
   if (!['user', 'ops'].includes(config.profile)) throw Error('WORKER_HAS_NO_PUBLIC_HTTP');
   const app = Fastify({ logger: false, bodyLimit: 256 * 1024, trustProxy: false, requestTimeout: 30000 });
+  // P1-10 (G-D-05): ở production mọi request phải đi qua gateway (X-FW-Edge-Auth), trừ /health cho probe và uptime.
+  const requiredEdgeSecrets = config.edgeSecrets ?? [];
+  if (requiredEdgeSecrets.length) app.addHook('onRequest', async (req, res) => {
+    if (isEdgeAuthExempt(req.url)) return;
+    if (!matchesEdgeSecret(headerValue(req.headers, 'x-fw-edge-auth'), requiredEdgeSecrets)) {
+      return res.code(401).header('Cache-Control', 'no-store').send({ error: 'EDGE_AUTH_REQUIRED' });
+    }
+  });
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body: string, done) => {
     (req as any).rawBody = body;
     try {
