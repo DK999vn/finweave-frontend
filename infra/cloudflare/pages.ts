@@ -1,4 +1,5 @@
 import gateway, { type Env } from './worker-gateway';
+import { applyEdgeAuth } from './edge-upstream';
 import { collectCspReport, recordCspObservation, type StagingCspContext, type StagingCspDatabase } from './staging-csp';
 
 type PagesEnv = Env & {
@@ -46,9 +47,11 @@ export default {
         return new Response(null, { status, headers: { 'Cache-Control': 'no-store' } });
       }
       if (!env.UPSTREAM_BACKEND_URL) return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
+      const upstreamHeaders = new Headers({ 'Content-Type': contentType });
+      await applyEdgeAuth(upstreamHeaders, env, env.UPSTREAM_BACKEND_URL, request.headers.get('CF-Connecting-IP'));
       const result = await fetch(new URL(reportPath, env.UPSTREAM_BACKEND_URL), {
         method: 'POST',
-        headers: { 'Content-Type': contentType },
+        headers: upstreamHeaders,
         body: request.body,
         redirect: 'manual',
       });

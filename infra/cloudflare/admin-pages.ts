@@ -6,16 +6,17 @@
  * 2. Block mock/local endpoints (`/mockServiceWorker.js`, `/__local/*`) and non-ops `/v2/*` user APIs.
  * 3. Reverse-proxy `/v2/admin/*`, `/health`, and `/metrics` to `UPSTREAM_OPS_BACKEND_URL` (`FW_PROFILE=ops`)
  *    preserving real `Origin`, `Cookie`, `Set-Cookie`, `X-FW-CSRF`, and `X-FW-Contract-Revision`.
+ *    Every upstream call carries the edge-invoker ID token and X-FW-Edge-Auth (P1-10, edge-upstream.ts).
  * 4. Serve static Vite assets and SPA fallback (`/index.html`) for client routes (`/admin/*`).
  */
 
-export interface AdminPagesEnv {
+import { applyEdgeAuth, type EdgeAuthEnv } from './edge-upstream';
+
+export interface AdminPagesEnv extends EdgeAuthEnv {
   APP_ENV?: string;
   ALLOWED_ORIGIN?: string;
   UPSTREAM_OPS_BACKEND_URL?: string;
   UPSTREAM_BACKEND_URL?: string;
-  /** Shared with the Ops backend's FW_EDGE_SHARED_SECRET so it can trust X-FW-Client-IP. */
-  EDGE_SHARED_SECRET?: string;
   ASSETS: { fetch(request: Request): Promise<Response> };
 }
 
@@ -113,12 +114,13 @@ export default {
 
       const targetUrl = new URL(url.pathname + url.search, upstream);
       const proxyHeaders = new Headers(request.headers);
-      proxyHeaders.delete('X-FW-Client-IP');
-      proxyHeaders.delete('X-FW-Edge-Auth');
-      const visitorIp = request.headers.get('CF-Connecting-IP');
-      if (env.EDGE_SHARED_SECRET && visitorIp) {
-        proxyHeaders.set('X-FW-Client-IP', visitorIp);
-        proxyHeaders.set('X-FW-Edge-Auth', env.EDGE_SHARED_SECRET);
+      try {
+        await applyEdgeAuth(proxyHeaders, env, upstream, request.headers.get('CF-Connecting-IP'));
+      } catch {
+        return new Response(JSON.stringify({ healthy: false, code: 'EDGE_ID_TOKEN_UNAVAILABLE' }), {
+          status: 502,
+          headers: { 'Content-Type': 'application/json; charset=utf-8', ...ADMIN_SECURITY_HEADERS, 'Cache-Control': 'private, no-store', ...cors },
+        });
       }
       const proxyReq = new Request(targetUrl.toString(), {
         method: request.method,
