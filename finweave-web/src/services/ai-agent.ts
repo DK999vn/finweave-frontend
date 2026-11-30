@@ -1,3 +1,4 @@
+import { readCsrfCookie as readCsrf } from './csrf';
 import type { Command, Store } from '../domain/model';
 import { findSimilarPostedEvent } from '../domain/commands';
 import {
@@ -211,12 +212,7 @@ const fold = (s: string) =>
     .toLowerCase();
 
 function readCsrfCookie(): string {
-  if (typeof document === 'undefined') return '';
-  for (const name of ['fw_test_csrf', 'fw_csrf']) {
-    const found = document.cookie.split('; ').find((entry) => entry.startsWith(`${name}=`));
-    if (found) return decodeURIComponent(found.slice(name.length + 1));
-  }
-  return '';
+  return readCsrf() ?? '';
 }
 
 function backendHeaders(): Record<string, string> {

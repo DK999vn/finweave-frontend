@@ -4,7 +4,7 @@ import type { Tx } from './uow.ts';
 import type { Config } from './config.ts';
 import type { Envelope } from './contracts.ts';
 import { digest,token,open,checkPassword,equal,totp } from './crypto.ts';
-import { cookieMap,sessionCookies } from './identity.ts';
+import { cookieMap,cookieNames,secureOrigin,sessionCookies } from './identity.ts';
 import { authReplay } from './replay.ts';
 import { ApiError,fail } from './errors.ts';
 export async function opsOperation(tx:Tx,config:Config,req:Envelope,http:FastifyRequest,dummy:string) {
@@ -29,8 +29,8 @@ export async function opsOperation(tx:Tx,config:Config,req:Envelope,http:Fastify
       return {data:{subjectId:i.id,role:'admin',expiresAt:expires},cookies:sessionCookies(secret,csrf,true,config.origin.startsWith('https://')),authority:{kind:'ops',id:sessionId}};
     });
   }
-  const cookies=cookieMap(http.headers.cookie); if(http.headers.authorization||cookies.fw_test_session||!cookies.fw_test_admin_session)fail('UNAUTHENTICATED',401);
-  const first=await tx.one('SELECT * FROM fw_ops.sessions WHERE secret_digest=$1',[d('admin-session',cookies.fw_test_admin_session)]);
+  const cookies=cookieMap(http.headers.cookie), names=cookieNames(secureOrigin(config.origin)); if(http.headers.authorization||cookies[names.session]||!cookies[names.adminSession])fail('UNAUTHENTICATED',401);
+  const first=await tx.one('SELECT * FROM fw_ops.sessions WHERE secret_digest=$1',[d('admin-session',cookies[names.adminSession]!)]);
   if(!first)fail('UNAUTHENTICATED',401);
   const i=await tx.one('SELECT * FROM fw_ops.identities WHERE id=$1 FOR UPDATE',[first.subject_id]),s=await tx.one('SELECT * FROM fw_ops.sessions WHERE id=$1 FOR UPDATE',[first.id]);
   if(!i!.active||s!.revoked||s!.epoch!==i!.epoch||s!.recovery_epoch!==control!.epoch||new Date(s!.expires_at).getTime()<=now||new Date(s!.idle_at).getTime()<=now||(config.mode==='production'&&(i!.email.endsWith('.test')||i!.email.endsWith('.local'))))fail('UNAUTHENTICATED',401);

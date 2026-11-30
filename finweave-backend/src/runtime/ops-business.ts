@@ -3,7 +3,7 @@ import type { Tx } from './uow.ts';
 import type { Config } from './config.ts';
 import type { Envelope } from './contracts.ts';
 import { digest, jcs, token, sha, seal, open } from './crypto.ts';
-import { cookieMap } from './identity.ts';
+import { cookieMap,cookieNames,secureOrigin } from './identity.ts';
 import { semantic } from './replay.ts';
 import { ApiError, fail } from './errors.ts';
 
@@ -28,10 +28,10 @@ function eligible(state:any,action:any,now:number) {
 }
 
 export async function opsBusinessOperation(tx:Tx,config:Config,req:Envelope,http:FastifyRequest) {
- const cookies=cookieMap(http.headers.cookie);
- if(http.headers.authorization||cookies.fw_test_session||!cookies.fw_test_admin_session)fail('UNAUTHENTICATED',401);
+ const cookies=cookieMap(http.headers.cookie),names=cookieNames(secureOrigin(config.origin));
+ if(http.headers.authorization||cookies[names.session]||!cookies[names.adminSession])fail('UNAUTHENTICATED',401);
  const csrf=typeof http.headers['x-fw-csrf']==='string'?digest(config.pepper,'admin-csrf',http.headers['x-fw-csrf']):null;
- const actor=(await tx.one('SELECT fw_ops.authorize($1,$2,$3) AS actor',[digest(config.pepper,'admin-session',cookies.fw_test_admin_session),csrf,!!req.mutation]))!.actor;
+ const actor=(await tx.one('SELECT fw_ops.authorize($1,$2,$3) AS actor',[digest(config.pepper,'admin-session',cookies[names.adminSession]!),csrf,!!req.mutation]))!.actor;
  if(actor.error)fail(actor.error,actor.error==='RECOVERY_FENCE'?503:actor.error==='FORBIDDEN'?403:401);
  // One serialized Ops revision; private metadata is read under REPEATABLE READ.
  await tx.query('SELECT version FROM fw_ops.state FOR UPDATE');

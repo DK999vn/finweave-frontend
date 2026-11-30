@@ -35,9 +35,9 @@ export class Identity {
     if(result.rowCount!==1) fail('FORBIDDEN',403);
   }
   async actor(tx:Tx, req:Envelope, http:FastifyRequest, allowRefresh=false): Promise<Actor> {
-    const recovery=await this.control(tx), cookies=cookieMap(http.headers.cookie), raw=http.headers.authorization;
-    const cookie=cookies.fw_test_session, bearer=typeof raw==='string'&&/^Bearer [A-Za-z0-9_-]{43}$/.test(raw)?raw.slice(7):null;
-    if(raw && (!bearer || cookie) || !cookie&&!bearer || cookies.fw_test_admin_session) fail('UNAUTHENTICATED',401);
+    const recovery=await this.control(tx), cookies=cookieMap(http.headers.cookie), raw=http.headers.authorization, names=cookieNames(secureOrigin(this.config.origin));
+    const cookie=cookies[names.session], bearer=typeof raw==='string'&&/^Bearer [A-Za-z0-9_-]{43}$/.test(raw)?raw.slice(7):null;
+    if(raw && (!bearer || cookie) || !cookie&&!bearer || cookies[names.adminSession]) fail('UNAUTHENTICATED',401);
     if(bearer&&http.headers.origin!==undefined)fail('FORBIDDEN',403);
     const secret=bearer??cookie!, hash=this.d(allowRefresh?'refresh':'session',secret);
     let found=allowRefresh?await tx.one('SELECT s.* FROM fw_auth.sessions s JOIN fw_auth.refresh_tokens t ON t.session_id=s.id WHERE t.digest=$1',[hash]):await tx.one('SELECT * FROM fw_auth.sessions WHERE secret_digest=$1',[hash]);
@@ -194,4 +194,9 @@ export class Identity {
   }
 }
 export function cookieMap(header?:string) { const result:Record<string,string>={}; for(const pair of (header??'').split(';')) { const [key,...rest]=pair.trim().split('='); if(key&&key in result) fail('UNAUTHENTICATED',401); if(key) result[key]=rest.join('='); } return result; }
-export function sessionCookies(access:string,csrf:string,admin:boolean,secure:boolean) { const name=admin?'fw_test_admin':'fw_test'; const suffix=secure?'; Secure':''; const sameSite=secure?'; SameSite=None':'; SameSite=Lax'; const maxAge=access===''?'; Max-Age=0':''; return [`${name}_session=${access}; HttpOnly${sameSite}; Path=/${suffix}${maxAge}`,`${name}_csrf=${csrf}${sameSite}; Path=/${suffix}${maxAge}`]; }
+// P0-04 (G-01, FR-AUTH-08): origin https dùng tiền tố __Host- (trình duyệt buộc Secure, Path=/, không Domain,
+// nên subdomain khác không ghi đè được) và SameSite=Lax vì web gọi API cùng origin qua Pages Functions.
+// Local http giữ tên không tiền tố: trình duyệt từ chối cookie __Host- trên http.
+export const secureOrigin=(origin:string)=>origin.startsWith('https://');
+export function cookieNames(secure:boolean) { const p=secure?'__Host-fw':'fw_test'; return {session:`${p}_session`,csrf:`${p}_csrf`,adminSession:`${p}_admin_session`,adminCsrf:`${p}_admin_csrf`}; }
+export function sessionCookies(access:string,csrf:string,admin:boolean,secure:boolean) { const n=cookieNames(secure); const session=admin?n.adminSession:n.session, csrfName=admin?n.adminCsrf:n.csrf; const suffix=secure?'; Secure':''; const maxAge=access===''?'; Max-Age=0':''; return [`${session}=${access}; HttpOnly; SameSite=Lax; Path=/${suffix}${maxAge}`,`${csrfName}=${csrf}; SameSite=Lax; Path=/${suffix}${maxAge}`]; }

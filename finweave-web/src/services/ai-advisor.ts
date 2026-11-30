@@ -1,3 +1,4 @@
+import { readCsrfCookie } from './csrf';
 import type { Period, Store } from '../domain/model';
 import { D, day, eligible, goalSummary, money, snapshot, sum } from '../domain/selectors';
 import { extractCounterparty, extractTagFromDescription } from '../domain/tag-rules';
@@ -702,11 +703,11 @@ export async function askHybridAiAdvisor(
     const apiBase = (typeof import.meta !== 'undefined' ? (import.meta as any).env?.VITE_API_URL : '') || '';
     const dataMode = (typeof import.meta !== 'undefined' ? (import.meta as any).env?.VITE_DATA_MODE : '') || 'synthetic_mock';
     const proxyUrl = dataMode === 'backend' ? `${apiBase}/v2/ai/chat` : '/__local/ai-chat';
-    const csrf = typeof document === 'undefined' ? undefined : document.cookie.split('; ').find((part) => part.startsWith('fw_test_csrf='))?.slice('fw_test_csrf='.length);
+    const csrf = readCsrfCookie();
     const res = await fetch(proxyUrl, {
       method: 'POST',
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json', ...(dataMode === 'backend' && csrf ? { 'X-FW-CSRF': decodeURIComponent(csrf) } : {}) },
+      headers: { 'Content-Type': 'application/json', ...(dataMode === 'backend' && csrf ? { 'X-FW-CSRF': csrf } : {}) },
       body: JSON.stringify({ question: safeQuestion, groundedContext }),
       signal: AbortSignal.timeout(25000),
     });

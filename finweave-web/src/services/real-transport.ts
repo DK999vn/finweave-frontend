@@ -1,3 +1,4 @@
+import {readCsrfCookie} from './csrf';
 import {assertResponseRevision} from './response-revision';
 import type { ValidateFunction } from 'ajv';
 import { revision, operations, errorCodes, loadValidators, validateError } from 'virtual:finweave-wire-validators';
@@ -43,10 +44,9 @@ export async function realCall(operation:string,input:unknown,options:RealOption
   let response:Response;
   if(native){const broker=(window as any).Capacitor?.Plugins?.FinWeaveOwner;if(!broker)throw new ApiError('Native owner broker chưa kết nối.','NATIVE_UNAVAILABLE');if(c.signal.aborted)throw new DOMException('Aborted','AbortError');const aborted=new Promise((_resolve,reject)=>c.signal.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError')),{once:true}));const caps:any=await Promise.race([nativeCapabilities??=broker.getCapabilities(),aborted]);if(caps.apiRevision!==API_REVISION||caps.bridgeRevision!=='FW-NATIVE-BRIDGE-003')throw new ApiError('Native owner broker không khớp API005/native003.','UPDATE_REQUIRED');if(!caps.configured)throw new ApiError('Native endpoint chưa được cấu hình.','ENDPOINT_NOT_CONFIGURED');if(c.signal.aborted||captured!==epoch)throw new DOMException('Aborted','AbortError');const canonical=(v:any):string=>v&&typeof v==='object'?(Array.isArray(v)?'['+v.map(canonical).join(',')+']':'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+canonical(v[k])).join(',')+'}'):JSON.stringify(v);const result:any=await Promise.race([broker.invoke({canonicalRequest:canonical(request)}),aborted]);response=new Response(JSON.stringify(result.body),{status:result.status,headers:result.headers});}
   else{
-   const csrfName=profile==='ops'?'fw_test_admin_csrf':'fw_test_csrf';
-   const csrf=document.cookie.split('; ').find(x=>x.startsWith(csrfName+'='))?.slice(csrfName.length+1);
+   const csrf=readCsrfCookie(profile==='ops'?'ops':'user');
    const base=profile==='ops'?import.meta.env.VITE_OPS_API_URL:import.meta.env.VITE_API_URL;
-   response=await fetch((base??'')+route,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-FW-Contract-Revision':API_REVISION,'X-FW-Client':'web',...(request.mutation&&csrf?{'X-FW-CSRF':decodeURIComponent(csrf)}:{})},body:JSON.stringify(request),signal:c.signal});
+   response=await fetch((base??'')+route,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-FW-Contract-Revision':API_REVISION,'X-FW-Client':'web',...(request.mutation&&csrf?{'X-FW-CSRF':csrf}:{})},body:JSON.stringify(request),signal:c.signal});
   }
   if(captured!==epoch||c.signal.aborted)throw new ApiError('Phản hồi thuộc phiên cũ đã bị loại.','CANCELLED');
   assertResponseRevision(response,API_REVISION,!!request.mutation);

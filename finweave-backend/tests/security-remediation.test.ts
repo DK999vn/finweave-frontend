@@ -123,10 +123,11 @@ function createMemoryPool(users: Map<string, { identity: any; session: any }>) {
 }
 
 test('sessionCookies explicitly enforces Secure, SameSite and Max-Age semantics', () => {
+  // P0-04 (G-01): https dùng tiền tố __Host- và SameSite=Lax; local http giữ tên cũ.
   const httpsUser = sessionCookies('acc1', 'csrf1', false, true);
   assert.deepEqual(httpsUser, [
-    'fw_test_session=acc1; HttpOnly; SameSite=None; Path=/; Secure',
-    'fw_test_csrf=csrf1; SameSite=None; Path=/; Secure',
+    '__Host-fw_session=acc1; HttpOnly; SameSite=Lax; Path=/; Secure',
+    '__Host-fw_csrf=csrf1; SameSite=Lax; Path=/; Secure',
   ]);
   const httpLocal = sessionCookies('acc2', 'csrf2', false, false);
   assert.deepEqual(httpLocal, [
@@ -135,8 +136,8 @@ test('sessionCookies explicitly enforces Secure, SameSite and Max-Age semantics'
   ]);
   const adminClear = sessionCookies('', '', true, true);
   assert.deepEqual(adminClear, [
-    'fw_test_admin_session=; HttpOnly; SameSite=None; Path=/; Secure; Max-Age=0',
-    'fw_test_admin_csrf=; SameSite=None; Path=/; Secure; Max-Age=0',
+    '__Host-fw_admin_session=; HttpOnly; SameSite=Lax; Path=/; Secure; Max-Age=0',
+    '__Host-fw_admin_csrf=; SameSite=Lax; Path=/; Secure; Max-Age=0',
   ]);
 });
 
@@ -224,10 +225,12 @@ test('tag-rules, ai-chat and stale signOut cookie clearing enforce session, orig
   const fileB = resolve(stateDir, `tag-rules-${idB}.json`);
 
   try {
+    // P0-04 (G-01): production chỉ nhận cookie __Host-; cookie tên cũ không đăng nhập được.
+    assert.equal((await app.inject({ method: 'GET', url: '/v2/tag-rules', headers: { origin: cfg.origin, cookie: `fw_test_session=${accA}` } })).statusCode, 401);
     // 1. /v2/tag-rules unauthenticated -> 401; foreign Origin -> 403
     assert.equal((await app.inject({ method: 'GET', url: '/v2/tag-rules' })).statusCode, 401);
     assert.equal(
-      (await app.inject({ method: 'GET', url: '/v2/tag-rules', headers: { origin: 'https://evil.pages.dev', cookie: `fw_test_session=${accA}` } })).statusCode,
+      (await app.inject({ method: 'GET', url: '/v2/tag-rules', headers: { origin: 'https://evil.pages.dev', cookie: `__Host-fw_session=${accA}` } })).statusCode,
       403,
     );
 
@@ -236,7 +239,7 @@ test('tag-rules, ai-chat and stale signOut cookie clearing enforce session, orig
       (await app.inject({
         method: 'PUT',
         url: '/v2/tag-rules',
-        headers: { origin: cfg.origin, cookie: `fw_test_session=${accA}` },
+        headers: { origin: cfg.origin, cookie: `__Host-fw_session=${accA}` },
         payload: { rules: [{ pattern: 'coffee' }] },
       })).statusCode,
       403,
@@ -244,7 +247,7 @@ test('tag-rules, ai-chat and stale signOut cookie clearing enforce session, orig
     const putA = await app.inject({
       method: 'PUT',
       url: '/v2/tag-rules',
-      headers: { origin: cfg.origin, cookie: `fw_test_session=${accA}`, 'x-fw-csrf': csrfA },
+      headers: { origin: cfg.origin, cookie: `__Host-fw_session=${accA}`, 'x-fw-csrf': csrfA },
       payload: { rules: [{ pattern: 'coffee-a' }] },
     });
     assert.equal(putA.statusCode, 200);
@@ -253,7 +256,7 @@ test('tag-rules, ai-chat and stale signOut cookie clearing enforce session, orig
     const getA = await app.inject({
       method: 'GET',
       url: '/v2/tag-rules',
-      headers: { cookie: `fw_test_session=${accA}` },
+      headers: { cookie: `__Host-fw_session=${accA}` },
     });
     assert.equal(getA.statusCode, 200);
     assert.deepEqual(getA.json(), { rules: [{ pattern: 'coffee-a' }] });
@@ -261,7 +264,7 @@ test('tag-rules, ai-chat and stale signOut cookie clearing enforce session, orig
     const getB = await app.inject({
       method: 'GET',
       url: '/v2/tag-rules',
-      headers: { cookie: `fw_test_session=${accB}` },
+      headers: { cookie: `__Host-fw_session=${accB}` },
     });
     assert.equal(getB.statusCode, 200);
     assert.deepEqual(getB.json(), { rules: null });
@@ -275,7 +278,7 @@ test('tag-rules, ai-chat and stale signOut cookie clearing enforce session, orig
       (await app.inject({
         method: 'POST',
         url: '/v2/ai/chat',
-        headers: { origin: 'https://evil.pages.dev', cookie: `fw_test_session=${accA}`, 'x-fw-csrf': csrfA },
+        headers: { origin: 'https://evil.pages.dev', cookie: `__Host-fw_session=${accA}`, 'x-fw-csrf': csrfA },
         payload: { question: 'hi' },
       })).statusCode,
       403,
@@ -284,7 +287,7 @@ test('tag-rules, ai-chat and stale signOut cookie clearing enforce session, orig
       (await app.inject({
         method: 'POST',
         url: '/v2/ai/chat',
-        headers: { origin: cfg.origin, cookie: `fw_test_session=${accA}` },
+        headers: { origin: cfg.origin, cookie: `__Host-fw_session=${accA}` },
         payload: { question: 'hi' },
       })).statusCode,
       403,
@@ -297,7 +300,7 @@ test('tag-rules, ai-chat and stale signOut cookie clearing enforce session, orig
         const res = await app.inject({
           method: 'POST',
           url: '/v2/ai/chat',
-          headers: { origin: cfg.origin, cookie: `fw_test_session=${accA}`, 'x-fw-csrf': csrfA },
+          headers: { origin: cfg.origin, cookie: `__Host-fw_session=${accA}`, 'x-fw-csrf': csrfA },
           payload: { question: 'hi' },
         });
         assert.equal(res.statusCode, 200);
@@ -305,7 +308,7 @@ test('tag-rules, ai-chat and stale signOut cookie clearing enforce session, orig
       const rateLimited = await app.inject({
         method: 'POST',
         url: '/v2/ai/chat',
-        headers: { origin: cfg.origin, cookie: `fw_test_session=${accA}`, 'x-fw-csrf': csrfA },
+        headers: { origin: cfg.origin, cookie: `__Host-fw_session=${accA}`, 'x-fw-csrf': csrfA },
         payload: { question: 'hi' },
       });
       assert.equal(rateLimited.statusCode, 429);
@@ -323,7 +326,7 @@ test('tag-rules, ai-chat and stale signOut cookie clearing enforce session, orig
         'x-fw-contract-revision': revision,
         'x-fw-client': 'web',
         origin: cfg.origin,
-        cookie: 'fw_test_session=expired_or_revoked_tok',
+        cookie: '__Host-fw_session=expired_or_revoked_tok',
         'x-fw-csrf': 'stale_csrf',
       },
       payload: {
@@ -337,7 +340,7 @@ test('tag-rules, ai-chat and stale signOut cookie clearing enforce session, orig
     });
     assert.equal(staleSignOut.statusCode, 401);
     const cleared = staleSignOut.headers['set-cookie'] as string[];
-    assert(Array.isArray(cleared) && cleared.some((c) => c.startsWith('fw_test_session=;') && c.includes('Max-Age=0') && c.includes('Secure')));
+    assert(Array.isArray(cleared) && cleared.some((c) => c.startsWith('__Host-fw_session=;') && c.includes('Max-Age=0') && c.includes('Secure')));
   } finally {
     await app.close();
     await rm(fileA, { force: true }).catch(() => {});
@@ -601,13 +604,13 @@ test('WebAuthn Passkey blocks AiTM phishing origin/rpIdHash relay and cloned sig
     const badRegOpts = (await app.inject({
       method: 'POST',
       url: '/v2/webauthn/register/options',
-      headers: { origin: cfg.origin, cookie: `fw_test_session=${accA}`, 'x-fw-csrf': csrfA },
+      headers: { origin: cfg.origin, cookie: `__Host-fw_session=${accA}`, 'x-fw-csrf': csrfA },
     })).json();
     assert.equal(badRegOpts.authenticatorSelection.userVerification, 'required');
     const spoofedKeyRes = await app.inject({
       method: 'POST',
       url: '/v2/webauthn/register/verify',
-      headers: { origin: cfg.origin, cookie: `fw_test_session=${accA}`, 'x-fw-csrf': csrfA },
+      headers: { origin: cfg.origin, cookie: `__Host-fw_session=${accA}`, 'x-fw-csrf': csrfA },
       payload: {
         challengeId: badRegOpts.challengeId,
         credentialId,
@@ -622,13 +625,13 @@ test('WebAuthn Passkey blocks AiTM phishing origin/rpIdHash relay and cloned sig
     const noUvRegOpts = (await app.inject({
       method: 'POST',
       url: '/v2/webauthn/register/options',
-      headers: { origin: cfg.origin, cookie: `fw_test_session=${accA}`, 'x-fw-csrf': csrfA },
+      headers: { origin: cfg.origin, cookie: `__Host-fw_session=${accA}`, 'x-fw-csrf': csrfA },
     })).json();
     const noUvAuthData = buildAttestedAuthData(rpId, 0, credentialId, publicKeySpki, 0x41);
     const noUvRegRes = await app.inject({
       method: 'POST',
       url: '/v2/webauthn/register/verify',
-      headers: { origin: cfg.origin, cookie: `fw_test_session=${accA}`, 'x-fw-csrf': csrfA },
+      headers: { origin: cfg.origin, cookie: `__Host-fw_session=${accA}`, 'x-fw-csrf': csrfA },
       payload: {
         challengeId: noUvRegOpts.challengeId,
         credentialId,
@@ -642,7 +645,7 @@ test('WebAuthn Passkey blocks AiTM phishing origin/rpIdHash relay and cloned sig
     const regOptsRes = await app.inject({
       method: 'POST',
       url: '/v2/webauthn/register/options',
-      headers: { origin: cfg.origin, cookie: `fw_test_session=${accA}`, 'x-fw-csrf': csrfA },
+      headers: { origin: cfg.origin, cookie: `__Host-fw_session=${accA}`, 'x-fw-csrf': csrfA },
     });
     assert.equal(regOptsRes.statusCode, 200);
     const regOpts = regOptsRes.json();
@@ -650,7 +653,7 @@ test('WebAuthn Passkey blocks AiTM phishing origin/rpIdHash relay and cloned sig
     const regVerifyRes = await app.inject({
       method: 'POST',
       url: '/v2/webauthn/register/verify',
-      headers: { origin: cfg.origin, cookie: `fw_test_session=${accA}`, 'x-fw-csrf': csrfA },
+      headers: { origin: cfg.origin, cookie: `__Host-fw_session=${accA}`, 'x-fw-csrf': csrfA },
       payload: {
         challengeId: regOpts.challengeId,
         credentialId,
@@ -756,8 +759,8 @@ test('WebAuthn Passkey blocks AiTM phishing origin/rpIdHash relay and cloned sig
     });
     assert.equal(okVerify.statusCode, 200);
     const setCookies = okVerify.headers['set-cookie'];
-    assert(Array.isArray(setCookies) && setCookies.some((c) => c.includes('fw_test_session=') && c.includes('HttpOnly') && c.includes('Secure')));
-    const newSessionPair = setCookies.find((c) => c.startsWith('fw_test_session='))!.split(';')[0]!;
+    assert(Array.isArray(setCookies) && setCookies.some((c) => c.includes('__Host-fw_session=') && c.includes('HttpOnly') && c.includes('Secure')));
+    const newSessionPair = setCookies.find((c) => c.startsWith('__Host-fw_session='))!.split(';')[0]!;
     const tagCheck = await app.inject({ method: 'GET', url: '/v2/tag-rules', headers: { origin: cfg.origin, cookie: newSessionPair } });
     assert.equal(tagCheck.statusCode, 200);
 

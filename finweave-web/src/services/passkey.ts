@@ -1,3 +1,4 @@
+import { readCsrfCookie as readCsrf } from './csrf';
 import { ApiError } from './api-error';
 import { API_REVISION, realCall, requestOptions, selectWorkspace } from './real-transport';
 
@@ -18,9 +19,7 @@ function fromBase64Url(value: string): ArrayBuffer {
 }
 
 function readCsrfCookie(): string | undefined {
-  if (typeof document === 'undefined') return undefined;
-  const raw = document.cookie.split('; ').find((x) => x.startsWith('fw_test_csrf='))?.slice('fw_test_csrf='.length);
-  return raw ? decodeURIComponent(raw) : undefined;
+  return readCsrf();
 }
 
 async function postWebAuthn<T = any>(path: string, body: unknown, includeCsrf = false): Promise<T> {

@@ -1,3 +1,4 @@
+import { readCsrfCookie as readCsrf } from './csrf';
 import type { AgentWalletConfig } from '../domain/agent-wallet';
 import type { AiPermissionTier, ConsentPurpose } from '../domain/data-governance';
 import type { HygieneScanResult, MerchantAliasRule } from '../domain/data-hygiene';
@@ -6,9 +7,7 @@ import { API_REVISION, activeWorkspace } from './real-transport';
 const apiBase = () => String((import.meta as any).env?.VITE_API_URL ?? '');
 
 function readCsrfCookie(): string | undefined {
-  if (typeof document === 'undefined') return undefined;
-  const part = document.cookie.split('; ').find((x) => x.startsWith('fw_csrf=') || x.startsWith('fw_test_csrf='));
-  return part ? decodeURIComponent(part.slice(part.indexOf('=') + 1)) : undefined;
+  return readCsrf();
 }
 
 function headers(withCsrf = false): Record<string, string> {

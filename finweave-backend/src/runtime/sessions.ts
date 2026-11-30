@@ -2,7 +2,7 @@ import type { FastifyRequest } from 'fastify';
 import type { Tx } from './uow.ts';
 import type { Envelope } from './contracts.ts';
 import type { Actor } from './identity.ts';
-import { Identity,cookieMap,sessionCookies } from './identity.ts';
+import { Identity,cookieMap,cookieNames,secureOrigin,sessionCookies } from './identity.ts';
 import { token } from './crypto.ts';
 import { ApiError,fail } from './errors.ts';
 import { authReplay } from './replay.ts';
@@ -27,7 +27,7 @@ export async function sessionOperation(tx:Tx,id:Identity,a:Actor,req:Envelope,ht
     }
     case 'renewSession': {
       if(a.bearer)fail('UNAUTHENTICATED',401);
-      const secret=cookieMap(http.headers.cookie).fw_test_session!,hash=id.d('session',secret);
+      const secret=cookieMap(http.headers.cookie)[cookieNames(secureOrigin(id.config.origin)).session]!,hash=id.d('session',secret);
       return authReplay(tx,id.config,'browser:'+hash+':'+a.identity.epoch,req,async()=>{
         const access=token(),csrf=token();
         await tx.query("INSERT INTO fw_auth.browser_rotations(digest,session_id,csrf_digest,key,expires_at) VALUES($1,$2,$3,$4,clock_timestamp()+interval '5 minutes')",[hash,a.session.id,a.session.csrf_digest,req.mutation!.idempotencyKey]);

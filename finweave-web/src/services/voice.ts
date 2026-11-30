@@ -1,3 +1,4 @@
+import { readCsrfCookie } from './csrf';
 import { dataMode } from './api';
 
 export type VoiceCapability = 'speech_recognition' | 'media_recorder' | 'none';
@@ -155,13 +156,7 @@ export async function transcribeAudioClip(
   apiBase = '',
 ): Promise<{ available: boolean; transcript: string; reason?: string }> {
   const audioBase64 = await blobToBase64(blob);
-  const csrf =
-    typeof document === 'undefined'
-      ? undefined
-      : document.cookie
-          .split('; ')
-          .find((part) => part.startsWith('fw_csrf=') || part.startsWith('fw_test_csrf='))
-          ?.split('=')[1];
+  const csrf = readCsrfCookie();
   const base = apiBase || ((import.meta as any).env?.VITE_API_URL ?? '');
   const endpoint = dataMode === 'backend' ? `${base}/v2/ai/transcribe` : '/v2/ai/transcribe';
   const res = await fetch(endpoint, {
@@ -169,7 +164,7 @@ export async function transcribeAudioClip(
     credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
-      ...(csrf ? { 'X-FW-CSRF': decodeURIComponent(csrf) } : {}),
+      ...(csrf ? { 'X-FW-CSRF': csrf } : {}),
     },
     body: JSON.stringify({
       audioBase64,
