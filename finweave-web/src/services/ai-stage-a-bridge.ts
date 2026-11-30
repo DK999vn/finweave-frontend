@@ -4,6 +4,132 @@ import { tryBuildMockAnalyticsResponse, type AnalyticsChartPayload } from '../do
 import { tryBuildMockWebSafetyResponse } from '../domain/ai-web-safety';
 import { tryBuildMockProactiveResponse, type ActionSuggestionChip } from '../domain/ai-proactive';
 
+export interface AssistantActionHistoryEntry {
+  id: string;
+  toolName: string;
+  operationId: string;
+  title: string;
+  status: 'applied' | 'undone';
+  idempotencyKey: string;
+  createdAtIso: string;
+  undoDeadlineIso: string;
+  undoable: boolean;
+  nonUndoableNotice?: string;
+  sourceEventId?: string;
+  deepLink: string | null;
+}
+
+const TOOL_POLICY: Record<string, { operationId: string; undoable: boolean; stepUp: boolean; deepLink: string; nonUndoableNotice?: string }> = {
+  add_transaction: { operationId: 'assistant_add_transaction', undoable: true, stepUp: false, deepLink: '/transactions' },
+  update_transaction: { operationId: 'assistant_update_transaction', undoable: true, stepUp: false, deepLink: '/transactions' },
+  delete_transaction: { operationId: 'assistant_reverse_transaction', undoable: true, stepUp: true, deepLink: '/transactions' },
+  create_budget: { operationId: 'assistant_upsert_budget', undoable: true, stepUp: false, deepLink: '/plan' },
+  delete_budget: { operationId: 'assistant_delete_budget', undoable: true, stepUp: true, deepLink: '/plan' },
+  update_plan_or_goal: { operationId: 'assistant_update_plan_goal', undoable: true, stepUp: false, deepLink: '/plan/goals' },
+  create_plan_and_aim: { operationId: 'assistant_save_plan_aim', undoable: true, stepUp: false, deepLink: '/plan/sheet' },
+  manage_debts_shared_funds: { operationId: 'assistant_manage_shared_funds', undoable: true, stepUp: true, deepLink: '/transactions' },
+  manage_automation_rules: { operationId: 'assistant_manage_automation', undoable: false, stepUp: true, deepLink: '/me/privacy', nonUndoableNotice: 'Thao tác tự động hóa có hiệu ứng ngoài luồng nên không hoàn tác tự động sau khi chạy.' },
+  configure_agent_wallet: { operationId: 'assistant_configure_wallet', undoable: false, stepUp: true, deepLink: '/me/privacy', nonUndoableNotice: 'Cấu hình hạn mức ủy quyền Ví AI áp dụng tức thì và không hoàn tác tự động.' },
+};
+
+const ACTION_HISTORY_KEY = 'fw.ai.action_history.v1';
+const IDEMP_KEYS_MAP = new Map<string, string>();
+const EXECUTED_IDEMP_MAP = new Map<string, Record<string, unknown>>();
+
+export function getToolOperationPolicy(toolName: string) {
+  return TOOL_POLICY[toolName] ?? { operationId: `assistant_${toolName}`, undoable: true, stepUp: false, deepLink: '/ai' };
+}
+
+export function getOrCreateToolIdempotencyKey(proposalId: string): string {
+  const existing = IDEMP_KEYS_MAP.get(proposalId);
+  if (existing) return existing;
+  const fresh = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `idem-${Date.now()}`;
+  IDEMP_KEYS_MAP.set(proposalId, fresh);
+  return fresh;
+}
+
+export function getExecutedIdempotencyResult(key: string): Record<string, unknown> | undefined {
+  return EXECUTED_IDEMP_MAP.get(key);
+}
+
+export function saveExecutedIdempotencyResult(key: string, res: Record<string, unknown>): void {
+  EXECUTED_IDEMP_MAP.set(key, res);
+}
+
+export function loadLocalActionHistory(): AssistantActionHistoryEntry[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(ACTION_HISTORY_KEY) ?? '[]') as AssistantActionHistoryEntry[];
+    return Array.isArray(raw) ? raw : [];
+  } catch {
+    return [];
+  }
+}
+
+export function appendLocalActionHistory(toolName: string, title: string, idempotencyKey: string, sourceEventId?: string): AssistantActionHistoryEntry {
+  const policy = getToolOperationPolicy(toolName);
+  const now = Date.now();
+  const entry: AssistantActionHistoryEntry = {
+    id: `act-${now}-${Math.random().toString(36).slice(2, 6)}`,
+    toolName,
+    operationId: policy.operationId,
+    title,
+    status: 'applied',
+    idempotencyKey,
+    createdAtIso: new Date(now).toISOString(),
+    undoDeadlineIso: new Date(now + 86_400_000).toISOString(),
+    undoable: policy.undoable,
+    ...(policy.nonUndoableNotice ? { nonUndoableNotice: policy.nonUndoableNotice } : {}),
+    ...(sourceEventId ? { sourceEventId } : {}),
+    deepLink: policy.deepLink,
+  };
+  try {
+    const prev = loadLocalActionHistory().filter((x) => x.idempotencyKey !== idempotencyKey);
+    localStorage.setItem(ACTION_HISTORY_KEY, JSON.stringify([entry, ...prev].slice(0, 50)));
+  } catch {}
+  return entry;
+}
+
+export function markLocalActionHistoryUndone(actionId: string): AssistantActionHistoryEntry[] {
+  const next = loadLocalActionHistory().map((item) => (item.id === actionId ? { ...item, status: 'undone' as const } : item));
+  try {
+    localStorage.setItem(ACTION_HISTORY_KEY, JSON.stringify(next));
+  } catch {}
+  return next;
+}
+
+export async function postBackendToolExecuteIdempotent(params: {
+  baseUrl: string;
+  headers: Record<string, string>;
+  workspaceId: string;
+  toolName: string;
+  proposalId: string;
+  workspaceVersion: number;
+  editedArgs: Record<string, unknown>;
+}) {
+  const idempotencyKey = String(params.editedArgs.idempotencyKey || getOrCreateToolIdempotencyKey(params.proposalId));
+  const cached = getExecutedIdempotencyResult(idempotencyKey);
+  if (cached) return { ...cached, idempotentReplay: true };
+  const res = await fetch(`${params.baseUrl}/v2/ai/tool-execute`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: params.headers,
+    body: JSON.stringify({
+      workspaceId: params.workspaceId,
+      toolName: params.toolName,
+      idempotencyKey,
+      stepUpConfirmed: Boolean(params.editedArgs.stepUpConfirmed),
+      args: { ...params.editedArgs, expectedWorkspaceVersion: params.editedArgs.expectedWorkspaceVersion ?? params.workspaceVersion },
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err?.message || `Thực thi hàm thất bại (HTTP ${res.status})`);
+  }
+  const json = await res.json();
+  saveExecutedIdempotencyResult(idempotencyKey, json);
+  return json;
+}
+
 export interface StageAExtensionFields {
   analyticsChart?: AnalyticsChartPayload;
   actionSuggestions?: ActionSuggestionChip[];

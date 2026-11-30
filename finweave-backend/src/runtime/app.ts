@@ -87,6 +87,7 @@ import { ownedWorkspaceIds } from './workspace.ts';
 import { tryHandleChatAnalytics } from './ai-analytics.ts';
 import { tryHandleWebSafetyFastpath } from './ai-web-safety.ts';
 import { registerAiProactiveRoutes, runProactiveTick, tryHandleProactiveRadarFastpath } from './ai-proactive.ts';
+import { executeGatedToolRequest, registerAiAgentGatewayRoutes } from './ai-agent-gateway.ts';
 import { facts as loadWorkspaceFacts } from './business.ts';
 import {
   executeConfirmedToolCall,
@@ -504,7 +505,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
   });
   app.post('/v2/ai/tool-execute', async (http, res) => {
     if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
-    const body = (http.body ?? {}) as { workspaceId?: string; toolName?: string; args?: Record<string, unknown> };
+    const body = (http.body ?? {}) as { workspaceId?: string; toolName?: string; args?: Record<string, unknown>; idempotencyKey?: string; stepUpConfirmed?: boolean };
     const requestedWs = typeof body?.workspaceId === 'string' ? body.workspaceId.trim() : '';
     const toolName = String(body?.toolName ?? '') as AiToolName;
     const allowedTools: AiToolName[] = [
@@ -522,11 +523,18 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
       await tx.context(actor.identity.id, w.id);
       const reqArgs = (body?.args ?? {}) as Record<string, unknown>;
-      if (toolName === 'add_transaction' && reqArgs.expectedWorkspaceVersion !== undefined) {
-        const freshness = checkProposalFreshness((await loadWorkspaceFacts(tx, w)).payload, w.version, reqArgs);
-        if (freshness.stale) return res.code(409).send({ executed: false, code: 'STALE_PROPOSAL', message: freshness.message, diff: freshness });
-      }
-      return executeConfirmedToolCall({ tx, config, actor, workspace: w, runtimeStateDir, toolName, args: reqArgs });
+      return executeGatedToolRequest({
+        res, workspaceId: w.id, workspaceVersion: w.version, toolName, args: reqArgs,
+        idempotencyKey: body?.idempotencyKey, stepUpConfirmed: body?.stepUpConfirmed,
+        nowIso: new Date(actor.now).toISOString(),
+        runTool: async () => {
+          if (toolName === 'add_transaction' && reqArgs.expectedWorkspaceVersion !== undefined) {
+            const freshness = checkProposalFreshness((await loadWorkspaceFacts(tx, w)).payload, w.version, reqArgs);
+            if (freshness.stale) return res.code(409).send({ executed: false, code: 'STALE_PROPOSAL', message: freshness.message, diff: freshness }) as any;
+          }
+          return executeConfirmedToolCall({ tx, config, actor, workspace: w, runtimeStateDir, toolName, args: reqArgs });
+        },
+      });
     });
   });
   app.post('/v2/ai/hygiene-scan', async (http) => {
@@ -647,6 +655,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     });
   });
   registerAiProactiveRoutes(app, { config, pool, identity, authorizeWorkspace, loadWorkspaceFacts, ownedWorkspaceIds });
+  registerAiAgentGatewayRoutes(app, { config, pool, identity, authorizeWorkspace, ownedWorkspaceIds });
   app.post('/v2/ai/transcribe', { bodyLimit: 6 * 1024 * 1024 }, async (http) => {
     if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
     await unitOfWork(pool, async (tx) => {

@@ -26,11 +26,11 @@
 | FR-ANA-04 | Should | 🟨 `actionSuggestions` tối đa 3 nút gợi ý hành động mỗi câu trả lời & trên `AssistantHomeBar.tsx` (code xong, chưa thử) | M05-T06 |
 | FR-ANA-05 | Must | 🟨 Bản tin tuần trong `3 điều cần biết`; dữ liệu `< 14` ngày trả `"Cần thêm dữ liệu để so sánh"` (`ai-proactive.ts`) (code xong, chưa thử) | M05-T06 |
 | FR-ANA-06 | Must | 🟨 Cảnh báo chủ động 8 loại, khử trùng 80%/100% theo kỳ, giờ yên lặng 22:00–07:00 +07, `security_alert` không tắt được, `GET /v2/ai/home` (code xong, chưa thử) | M05-T06 |
-| FR-AGT-01 | Must | ⬜ tool chưa là operation trong hợp đồng API (việc cũ P2-05, P5-03) | M05-T07 |
-| FR-AGT-02 | Must | 🟨 có đề xuất kèm "Xem tác động" | M05-T07 |
-| FR-AGT-03 | Must | 🔍 | M05-T07 |
-| FR-AGT-04 | Must | 🟨 có nhật ký AI, hoàn tác hygiene | M05-T07 |
-| FR-AGT-05 | Should | 🟨 có liên kết tới màn liên quan | M05-T07 |
+| FR-AGT-01 | Must | 🟨 `ai-agent-gateway.ts` bảng policy 10 tool operation (`xFwRisk`, `xFwUndoable`, `xFwStepUp`, `deepLink`) & `GET /v2/ai/tool-catalog`; ghim `v2-t1-r6` hoãn sang bước tích hợp hợp đồng (code xong, chưa thử) | M05-T07 |
+| FR-AGT-02 | Must | 🟨 Mọi thao tác ghi qua Đề xuất kèm Xem tác động & gate step-up (`requiresStepUpAuth`) cho bulk/xóa/tự động (code xong, chưa thử) | M05-T07 |
+| FR-AGT-03 | Must | 🟨 `idempotencyKey` chống ghi trùng khi bấm Xác nhận 2 lần + kiểm `expectedWorkspaceVersion` 409 cho mọi tool ghi (code xong, chưa thử) | M05-T07 |
+| FR-AGT-04 | Must | 🟨 `AiActionHistoryCard.tsx` + `GET /v2/ai/actions`, `POST /v2/ai/actions/:id/undo` hoàn tác 24h & cảnh báo rõ `undoable: false` (code xong, chưa thử) | M05-T07 |
+| FR-AGT-05 | Should | 🟨 Deep-link tới màn hình liên quan (`/plan/sheet`, `/transactions`, `/plan/goals`) sau khi chạy hoặc từ lịch sử Trợ lý (code xong, chưa thử) | M05-T07 |
 | FR-AGT-06 | Must | 🟨 có agent dựng Plan & Aim, mục tiêu | M05-T08 |
 | FR-ADV-01 | Must | 🔍 | M05-T09 |
 | FR-ADV-02 | Must | 🟨 có phép tính trả góp, lãi | M05-T09 |
@@ -98,7 +98,7 @@
 - Kết quả: Chờ duyệt (`feat/M05-ai-capabilities`, `feat(M05-T06)`). Đã thêm `ai-proactive.ts` (backend + web), `AssistantHomeBar.tsx`, nối `runProactiveTick` vào `internal-tick.ts` & `GET /v2/ai/home`, `POST /v2/ai/radar-feedback`, `PUT /v2/ai/alert-preferences` trong `app.ts`. Cách thử trên localhost: mở `/ai` → bấm mở dòng thu gọn `3 điều cần biết` để xem Bản tin tuần (nếu `< 14` ngày dữ liệu sẽ hiện `Cần thêm dữ liệu để so sánh`), tối đa 3 cảnh báo ưu tiên (nút tắt cảnh báo + nút `Không đúng` trên Radar); hoặc hỏi `"Dự báo giá vàng ngày mai"` (bị từ chối) / `"3 điều cần biết"`. Chưa làm: test tự động giai đoạn D (so oracle Python 100 bộ dữ liệu Radar, test Postgres khử trùng 80%/100% & `/internal/tick`).
 
 ### M05-T07 · Agent: tool là operation, đề xuất có xem trước, idempotency, lịch sử và hoàn tác (FR-AGT-01…05)
-- Trạng thái: ⬜ (thẻ lớn, có thể tách nhỏ khi bắt đầu)
+- Trạng thái: 🔵 (giữ `v2-t1-r5` nguyên vẹn trong giai đoạn A; `v2-t1-r6` làm khi khóa hợp đồng)
 - Phụ thuộc: M05-T03
 - Đọc: fr/05 §FR-AGT-01…05; api-design.md D-API-06, §12 + Ghi chú v1.2; ai-design.md §3.3 (AI gateway); kế hoạch cũ P2-05 (🔒 hợp đồng `v2-t1-r6` theo quy trình ghim, giữ r5 14 ngày), P5-01…P5-03
 - Không được đụng: `docs/contracts/v2-t1-r5/**` (tạo revision mới, không sửa bản ghim)
@@ -107,7 +107,7 @@
   - [ ] FR-AGT-05 (Should) có test hoặc ghi rõ để sau
   - [ ] `verify-pins` xanh với revision mới
   - [ ] Toàn bộ test xanh
-- Kết quả:
+- Kết quả: Chờ duyệt (`feat/M05-ai-capabilities`, `feat(M05-T07)`). Đã thêm `ai-agent-gateway.ts` (`TOOL_OPERATION_CATALOG`, `executeGatedToolRequest`, `GET /v2/ai/tool-catalog`, `GET /v2/ai/actions`, `POST /v2/ai/actions/:id/undo`), `AiActionHistoryCard.tsx`, khóa idempotency & step-up trong `ai-stage-a-bridge.ts`, `ai-agent.ts`, `Assistant.tsx`, giữ nguyên `v2-t1-r5/**` & `pins.ts`. Cách thử trên localhost: mở `/ai`, nhập `"Thêm giao dịch chi 55k trà sữa hôm nay"` → bấm `Xác nhận` (kể cả bấm đúp cũng chỉ ghi 1 lần) → mở mục thu gọn `Lịch sử việc Trợ lý đã làm` → thấy bản ghi mới kèm nút `Hoàn tác` (trong 24h) và nút `Mở màn hình` (`/transactions`). Chưa làm: phát hành hợp đồng `v2-t1-r6` / bỏ `/v2/ai/tool-execute` cũ & viết test tự động giai đoạn D (gửi lặp 10 lần, step-up đảo 20 giao dịch).
 
 ### M05-T08 · Dựng kế hoạch nhiều bước (FR-AGT-06)
 - Trạng thái: ⬜
