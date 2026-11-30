@@ -10,7 +10,13 @@ export class EmailDeliveryError extends ApiError {
   }
 }
 
+const securityFooter=(origin:string)=>`\n\nKhông phải bạn? Bấm "Không phải tôi" để đặt lại mật khẩu và đăng xuất mọi thiết bị: ${origin}/auth/forgot\nBạn cũng có thể tự mở FinWeave → Tôi → Thiết bị đăng nhập. FinWeave chỉ dùng tên miền chính thức finweave.pages.dev và không bao giờ hỏi mật khẩu hay mã qua điện thoại.`;
+
 export function emailContent(mail:NonNullable<Delivery['mail']>,origin:string){
+  // FR-AUTH-04: email đã có tài khoản thì thư nói rõ, kèm link đăng nhập và đặt lại mật khẩu.
+  if(mail.notice==='account_exists')return {subject:'Bạn đã có tài khoản FinWeave',text:`Có người (có thể là bạn) vừa dùng email này để đăng ký FinWeave. Email này đã có tài khoản.\n\nĐăng nhập: ${origin}/auth/login\nQuên mật khẩu: ${origin}/auth/forgot`+securityFooter(origin)};
+  // FR-AUTH-12: đặt lại mật khẩu.
+  if(mail.notice==='password_reset')return {subject:'Mật khẩu FinWeave vừa được đặt lại',text:'Mật khẩu tài khoản FinWeave của bạn vừa được đặt lại và mọi phiên đăng nhập cũ đã bị đăng xuất. Trong 24 giờ tới, thêm passkey và tạo lại mã khôi phục sẽ tạm khóa để bảo vệ bạn.'+securityFooter(origin)};
   return {
     subject:mail.code?'Mã xác thực FinWeave':'Đặt lại mật khẩu FinWeave',
     text:mail.code
@@ -38,7 +44,7 @@ export async function sendEmail(mail: NonNullable<Delivery['mail']>, options: {
       headers: {
         Authorization: `Bearer ${options.apiKey}`,
         'Content-Type': 'application/json',
-        'Idempotency-Key': `finweave-${mail.challengeId ?? mail.resetToken}`,
+        'Idempotency-Key': `finweave-${mail.notice ? mail.notice + '-' : ''}${mail.challengeId ?? mail.resetToken ?? mail.noticeId}`,
       },
       body: JSON.stringify({ from: options.from, to: [mail.email], ...emailContent(mail,options.origin) }),
       signal: AbortSignal.timeout(8000),

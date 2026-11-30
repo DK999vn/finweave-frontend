@@ -132,7 +132,8 @@ export class Identity {
         const normalized=await validateNewPassword(i.password,{email,runPwnedCheck:Boolean(this.checkPwned)||(!this.config.local&&this.config.mode==='production'),pwnedChecker:this.checkPwned,logger:this.logger});
         const phc=await hashPassword(normalized,{pepper:this.config.pepper,version:CURRENT_PASSWORD_PEPPER_VERSION});
         if(identity) {
-          if(identity.state!=='pending'||!await checkPassword(identity.password,normalized,{pepper:this.config.pepper}))return new ApiError('INVALID_CREDENTIALS',401);
+          // FR-AUTH-04: không lộ email đã có tài khoản. Trả thử thách mồi cùng dạng (verify từ chối như mã sai) và gửi chủ email thư "Bạn đã có tài khoản".
+          if(identity.state!=='pending'||!await checkPassword(identity.password,normalized,{pepper:this.config.pepper})){const decoy=await this.challenge(tx,identity,'register_exists'+(android?'_native':'_web'),i.installationPublicKey);if(decoy instanceof ApiError)return decoy;return {...decoy,mail:{email:identity.email,challengeId:decoy.mail?.challengeId,notice:'account_exists'}};}
         }
         else { identity={id:token(),email,name:i.name,password:phc,epoch:0,state:'pending'}; await tx.query("INSERT INTO fw_auth.identities(id,email,name,password,password_pepper_version,state) VALUES($1,$2,$3,$4,$5,'pending')",[identity.id,email,i.name,phc,CURRENT_PASSWORD_PEPPER_VERSION]); }
       } else {
@@ -217,8 +218,14 @@ export class Identity {
     await tx.query('UPDATE fw_auth.recovery_codes SET consumed=true WHERE subject_id=$1',[i!.id]);
     await blockOwnedWorkspaces(tx,i!.id,!prod);
     await tx.query("INSERT INTO fw_control.denies(id,subject_id,epoch,kind,anchored) VALUES($1,$2,$3,'reset',$4)",[token(),i!.id,epoch,prod]);
-    return {data:{message:prod?'Password reset committed; all prior sessions revoked.':'Password reset committed; identity remains blocked until deny checkpoint is anchored.',synthetic:!prod}};
+    await tx.query("INSERT INTO fw_auth.replays(scope,operation,key,digest,body,expires_at) VALUES($1,'security_lock','v1',$2,NULL,clock_timestamp()+interval '24 hours') ON CONFLICT(scope,operation,key) DO UPDATE SET digest=excluded.digest,expires_at=excluded.expires_at",['security-lock:'+i!.id,this.d('security-lock',i!.id+':'+epoch)]);
+    return {data:{message:prod?'Password reset committed; all prior sessions revoked.':'Password reset committed; identity remains blocked until deny checkpoint is anchored.',synthetic:!prod},mail:{email:i!.email,noticeId:token(),notice:'password_reset'}};
     });
+  }
+  /** FR-AUTH-10: trong 24 giờ sau khi đặt lại mật khẩu, chặn thao tác nhạy cảm (thêm passkey, tạo lại mã khôi phục…). */
+  async assertNoRecentReset(tx:Tx,subjectId:string) {
+    const lock=await tx.one("SELECT expires_at FROM fw_auth.replays WHERE scope=$1 AND operation='security_lock' AND key='v1' AND expires_at>clock_timestamp()",['security-lock:'+subjectId]);
+    if(lock) fail('ACTION_NOT_ALLOWED',403); // mã có sẵn trong hợp đồng API (đang ghim)
   }
   fresh(a:Actor) { if(!a.session.reauth_at||new Date(a.session.reauth_at).getTime()<a.now-300000)fail('REAUTH_REQUIRED',401); }
   async reauth(tx:Tx,req:Envelope,a:Actor):Promise<Delivery|ApiError> {
