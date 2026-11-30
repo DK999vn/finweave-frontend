@@ -34,6 +34,7 @@
 - Đọc: fr/03 §FR-AI-01; api-design.md (SSE, `turns/{id}/cancel`); kế hoạch cũ P5-04, P6-08, P6-09
 - Xong khi:
   - [ ] Tiêu chí chấp nhận FR-AI-01 có test (chữ, ảnh, giọng nói cùng một khung; hủy câu đang trả lời không có câu trả lời muộn — Playwright N04)
+  - [ ] Viết lại Playwright B10 (đang `fixme` từ M00-T02: chat theo ngữ cảnh, lịch sử, che dữ liệu, lỗi quota)
   - [ ] Toàn bộ test xanh
 - Kết quả:
 

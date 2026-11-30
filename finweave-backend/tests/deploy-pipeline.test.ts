@@ -97,7 +97,7 @@ test('workflow deploy-production.yml: đúng thứ tự §7.1, một lần deplo
   assert.match(wf, /vars\.ENABLE_CLOUD_RUN_DEPLOY == 'true'/);
   assert.match(wf, /workflows: \[Verify FinWeave\]/);
   assert.match(wf, /github\.event\.workflow_run\.head_repository\.full_name == github\.repository/, 'chặn workflow_run từ fork');
-  const needs = (job: string) => new RegExp(`\\n  ${job}:[\\s\\S]*?needs: ([^\\n]+)`).exec(wf)?.[1];
+  const needs = (job: string) => new RegExp(`\\n  ${job}:[\\s\\S]*?needs: ([^\\r\\n]+)`).exec(wf)?.[1];
   assert.equal(needs('image'), 'gate');
   assert.equal(needs('migrate'), '[gate, image]');
   assert.equal(needs('candidate'), '[gate, image, migrate]');

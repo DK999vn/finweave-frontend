@@ -32,7 +32,8 @@ async function secretFile(profile: 'user' | 'ops' | 'agent', local = false): Pro
   return { path, cleanup: () => rm(dir, { recursive: true, force: true }) };
 }
 
-const clean = { FW_CORS_ORIGIN: undefined, FW_BIND_HOST: undefined, FW_MODEL_MANIFEST: undefined };
+// FW_EDGE_SHARED_SECRET: production bắt buộc từ P1-10; đặt sẵn để test chỉ kiểm khóa dữ liệu (P0-03).
+const clean = { FW_CORS_ORIGIN: undefined, FW_BIND_HOST: undefined, FW_MODEL_MANIFEST: undefined, FW_EDGE_SHARED_SECRET: 'e'.repeat(40) };
 
 test('production user thiếu hoặc khóa yếu → loadConfig dừng với mã rõ', async () => {
   const s = await secretFile('user');
