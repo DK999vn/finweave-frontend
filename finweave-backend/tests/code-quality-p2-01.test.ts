@@ -83,3 +83,21 @@ test('P2-01: check-file-sizes.mjs passes on current repo and fails on new >800-l
     await rm(scratch, { recursive: true, force: true });
   }
 });
+
+test('P2-01: CI thật sự chạy Biome (chỉ báo) và dependency-cruiser (có TypeScript)', async () => {
+  const workflow = await readFile(resolve(repoRoot, '.github/workflows/verify.yml'), 'utf8');
+  const biome = JSON.parse(await readFile(resolve(repoRoot, 'biome.json'), 'utf8'));
+
+  const biomeStep = /- name: [^\n]*Biome[^\n]*\r?\n\s+continue-on-error: true\r?\n\s+run: npx --yes @biomejs\/biome@(\d+\.\d+\.\d+) ci /.exec(workflow);
+  assert.ok(biomeStep, 'verify.yml phải có bước Biome với continue-on-error: true (chưa chặn tới P2-08)');
+  assert.equal(
+    biome.$schema,
+    `https://biomejs.dev/schemas/${biomeStep[1]}/schema.json`,
+    'phiên bản Biome trong CI phải khớp $schema của biome.json',
+  );
+
+  assert.match(workflow, /depcruise --config \.dependency-cruiser\.cjs/);
+  assert.match(workflow, /-p dependency-cruiser@\d+\.\d+\.\d+ -p typescript@\d+\.\d+\.\d+ depcruise/,
+    'dependency-cruiser cần typescript cài cùng chỗ, nếu không nó bỏ qua mọi file .ts');
+  assert.match(workflow, /missing-typescript-transpiler/, 'thiếu chốt chặn khi dependency-cruiser cruise 0 module');
+});
