@@ -1,0 +1,81 @@
+name: Migration Lint & Upgrade Verification
+
+on:
+  pull_request:
+    paths:
+      - 'finweave-backend/database/**'
+      - 'finweave-backend/src/runtime/migrate*.ts'
+      - 'finweave-backend/src/runtime/migration-lint.ts'
+      - 'finweave-backend/scripts/lint-migrations.ts'
+      - 'finweave-backend/tests/migration-lint-upgrade.test.ts'
+      - 'finweave-backend/tests/runtime-migration-ids.test.ts'
+      - '.github/workflows/migration-check.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'finweave-backend/database/**'
+      - 'finweave-backend/src/runtime/migrate*.ts'
+      - 'finweave-backend/src/runtime/migration-lint.ts'
+      - '.github/workflows/migration-check.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  migration-lint-and-upgrade:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+        env:
+          POSTGRES_USER: fw_ci
+          POSTGRES_PASSWORD: fw_ci_password
+          POSTGRES_DB: finweave_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fw_ci -d finweave_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 11.25.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.22.1'
+          cache: pnpm
+          cache-dependency-path: finweave-backend/pnpm-lock.yaml
+
+      - name: Install backend dependencies
+        working-directory: finweave-backend
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Lint SQL migrations
+        working-directory: finweave-backend
+        run: node scripts/lint-migrations.ts
+
+      - name: Run migration IDs, lint, and PostgreSQL 18 upgrade tests
+        working-directory: finweave-backend
+        env:
+          FINWEAVE_PG_INTEGRATION: '1'
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGUSER: fw_ci
+          PGPASSWORD: fw_ci_password
+          PGDATABASE: finweave_ci
+        run: >
+          node --test --test-concurrency=1
+          tests/runtime-migration-ids.test.ts
+          tests/migration-lint-upgrade.test.ts
+          tests/workflow-pinning.test.ts
