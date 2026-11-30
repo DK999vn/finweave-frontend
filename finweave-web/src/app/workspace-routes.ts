@@ -6,7 +6,7 @@ const plan = () => import('../features/Plan').then(m => ({ default: m.Plan }));
 const data = () => import('../features/Data').then(m => ({ default: m.Data }));
 const assistant = () => import('../features/Assistant').then(m => ({ default: m.Assistant }));
 const evidence = () => import('../features/AssistantEvidence').then(m => ({ default: m.AssistantEvidence }));
-const design = () => import('../design/DesignPage').then(m => ({ default: m.DesignPage }));
+const design = __FW_INCLUDE_DESIGN__ ? () => import('../design/DesignPage').then(m => ({ default: m.DesignPage })) : null;
 const privacyCenter = () => import('../features/PrivacyCenter').then(m => ({ default: m.PrivacyCenter }));
 
 export const Home = lazy(home);
@@ -15,12 +15,12 @@ export const Plan = lazy(plan);
 export const Data = lazy(data);
 export const Assistant = lazy(assistant);
 export const AssistantEvidence = lazy(evidence);
-export const DesignPage = lazy(design);
+export const DesignPage = design ? lazy(design) : null;
 export const PrivacyCenter = lazy(privacyCenter);
 
 const bySection = new Map<string, () => Promise<unknown>>([
   ['', home], ['home', home], ['transactions', transactions], ['plan', plan],
-  ['data', data], ['ai', assistant], ['design', design], ['privacy-center', privacyCenter],
+  ['data', data], ['ai', assistant], ...(design ? [['design', design] as const] : []), ['privacy-center', privacyCenter],
 ]);
 
 export function preloadWorkspaceRoute(pathname: string) {

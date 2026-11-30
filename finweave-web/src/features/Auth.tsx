@@ -490,7 +490,7 @@ function AuthScreen() {
           '/ai',
           '/ai/history',
           '/privacy-center',
-          '/design',
+          ...(__FW_INCLUDE_DESIGN__ ? ['/design'] : []),
         ];
         nav(target && allowed.includes(target.split('?')[0]) ? target : isAutomated ? '/home' : '/ai', { replace: true });
       } else if (screen === 'forgot') {
@@ -558,7 +558,7 @@ function AuthScreen() {
         '/ai',
         '/ai/history',
         '/privacy-center',
-        '/design',
+        ...(__FW_INCLUDE_DESIGN__ ? ['/design'] : []),
       ];
       nav(target && allowed.includes(target.split('?')[0]) ? target : isAutomated ? '/home' : '/ai', { replace: true });
     } catch (ex: any) {
