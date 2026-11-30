@@ -4,7 +4,7 @@ import { computeSafeToSpend, floorDiv, type SafeToSpendInput } from '../../packa
 
 type Plain = {
   today: string; nextIncomeDate: string | null; balances: number[]; debt: number;
-  obligations: { amount: number; due: string }[]; S: number; G: number; E: number;
+  obligations: { amount: number; due: string }[]; S: number; G: number; E: number; spent: number;
 };
 
 // Oracle: cách tính độc lập, đọc thẳng công thức F4 bằng Number và đếm từng ngày của kỳ H.
@@ -21,7 +21,8 @@ function oracle(p: Plain) {
   const tier1 = B - O;
   const sts = tier1 - p.S - p.G;
   return {
-    daysLeft: days.length, tier1, sts, today: Math.floor(sts / days.length), free: sts - p.E * days.length,
+    // Chia đều từ đầu ngày, khoản chi hôm nay trừ thẳng (glossary §3, làm rõ ở M04-T04).
+    daysLeft: days.length, tier1, sts, today: Math.floor((sts + p.spent) / days.length) - p.spent, free: sts - p.E * days.length,
     tone: tier1 < 0 ? 'red' : sts < 0 ? 'yellow' : 'green',
   };
 }
@@ -29,7 +30,7 @@ function oracle(p: Plain) {
 const toInput = (p: Plain): SafeToSpendInput => ({
   today: p.today, nextIncomeDate: p.nextIncomeDate, spendableBalances: p.balances.map(BigInt), creditCardDebt: BigInt(p.debt),
   obligations: p.obligations.map(o => ({ amount: BigInt(o.amount), due: o.due })), sinkingUnfunded: BigInt(p.S), goalUnfunded: BigInt(p.G),
-  essentialPerDay: BigInt(p.E),
+  essentialPerDay: BigInt(p.E), spentToday: BigInt(p.spent),
 });
 
 // PRNG có hạt giống cố định để bộ dữ liệu tổng hợp lặp lại được.
@@ -53,7 +54,7 @@ function dataset(seed: number): Plain {
     balances: Array.from({ length: int(1, 5) }, () => int(-2_000_000, 50_000_000)),
     debt: r() < 0.5 ? 0 : int(0, 10_000_000),
     obligations: Array.from({ length: int(0, 6) }, () => ({ amount: int(0, 8_000_000), due: shift(today, int(-5, 40)) })),
-    S: int(0, 5_000_000), G: int(0, 5_000_000), E: int(0, 300_000),
+    S: int(0, 5_000_000), G: int(0, 5_000_000), E: int(0, 300_000), spent: r() < 0.4 ? 0 : int(0, 800_000),
   };
 }
 
@@ -136,12 +137,13 @@ describe('FR-DASH-01 tính chất phải giữ (behavior.md §5.1)', () => {
     }
   });
 
-  it('FR-DASH-01 ghi thêm một khoản chi thì Tiêu được giảm đúng số đó', () => {
+  it('FR-DASH-01 ghi thêm một khoản chi hôm nay thì Tiêu được và Tiêu được hôm nay giảm đúng số đó', () => {
     for (const seed of seeds) {
       const p = dataset(seed), before = computeSafeToSpend(toInput(p));
-      const after = computeSafeToSpend(toInput({ ...p, balances: [p.balances[0] - 45_000, ...p.balances.slice(1)] }));
+      const after = computeSafeToSpend(toInput({ ...p, balances: [p.balances[0] - 45_000, ...p.balances.slice(1)], spent: p.spent + 45_000 }));
       expect(after.safeToSpend).toBe(before.safeToSpend - 45_000n);
       expect(after.tier3Free).toBe(before.tier3Free - 45_000n);
+      expect(after.safeToSpendToday).toBe(before.safeToSpendToday - 45_000n);
     }
   });
 });

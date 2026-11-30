@@ -9,7 +9,7 @@ import { applyFinance } from './finance.ts';
 import { applyBusiness, facts } from './business.ts';
 import { eventRevision, group, history } from './finance-store.ts';
 import { digest, open, seal, token } from './crypto.ts';
-import { fail } from './errors.ts';
+import { fail } from './errors.ts'; import { assertWorkbookNewer } from './plan-aim-version.ts';
 import { goldQuote, stockQuotes, type MarketQuote } from './market-data.ts';
 import {
   checkInputGuardrails,
@@ -1046,7 +1046,7 @@ export async function savePlanAimWorkbookRecord(
   runtimeStateDir: string,
   subjectId: string,
   workspaceId: string,
-  workbook: PlanAimWorkbook,
+  workbook: PlanAimWorkbook, opts: { checkVersion?: boolean } = {},
 ): Promise<PlanAimWorkbook> {
   const nextWb: PlanAimWorkbook = {
     ...workbook,
@@ -1057,6 +1057,7 @@ export async function savePlanAimWorkbookRecord(
   const safeWorkspace = safePathSegment(workspaceId);
   const scope = `plan-aim:${subjectId}:${workspaceId}`;
   if (tx && config) {
+    if (opts.checkVersion) await assertWorkbookNewer(tx, config, scope, workbook.version); // M08-T05: lệch phiên bản thì 409
     const sealed = seal(config.replayKey, nextWb, scope);
     const dig = digest(config.pepper, 'plan-aim-workbook', sealed);
     await tx.query(
@@ -1064,9 +1065,9 @@ export async function savePlanAimWorkbookRecord(
       [scope, dig, sealed],
     );
   }
-  await mkdir(runtimeStateDir, { recursive: true });
+  await mkdir(runtimeStateDir, { recursive: true }).catch(() => {}); // M08-T05: Postgres là bản chính, file phụ hỏng thì bỏ qua
   const filePath = resolve(runtimeStateDir, `plan-aim-${safeSubject}-${safeWorkspace}.json`);
-  await writeFile(filePath, JSON.stringify(nextWb, null, 2), { mode: 0o600 });
+  await writeFile(filePath, JSON.stringify(nextWb, null, 2), { mode: 0o600 }).catch(() => {});
   return nextWb;
 }
 

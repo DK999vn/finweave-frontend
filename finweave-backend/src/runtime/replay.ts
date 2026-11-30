@@ -3,7 +3,7 @@ import type { Config } from './config.ts';
 import type { Envelope } from './contracts.ts';
 import { digest, jcs, seal, open, token } from './crypto.ts';
 import { ApiError, fail } from './errors.ts';
-export interface Delivery { data: any; version?: number|null; cookies?: string[]; authority?:{kind:'owner'|'ops'|'device';id:string}; mail?: {email:string;challengeId?:string;code?:string;resetToken?:string}; }
+export interface Delivery { data: any; version?: number|null; cookies?: string[]; authority?:{kind:'owner'|'ops'|'device';id:string}; mail?: {email:string;challengeId?:string;code?:string;resetToken?:string;notice?:'account_exists'|'password_reset';noticeId?:string}; }
 export function semantic(config: Config, req: Envelope) { return digest(config.pepper,'semantic',jcs({operationId:req.operationId,workspaceId:req.workspaceId,input:req.input,mutation:req.mutation})); }
 export async function authReplay(tx: Tx, config: Config, scope: string, req: Envelope, work: ()=>Promise<Delivery|ApiError>): Promise<Delivery|ApiError> {
   const table=config.profile==='ops'?'fw_ops.replays':'fw_auth.replays', key=req.mutation!.idempotencyKey, hash=semantic(config,req), aad=jcs({scope,op:req.operationId,key});

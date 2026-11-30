@@ -19,6 +19,25 @@ const STATIC_SECURITY_HEADERS: Record<string, string> = {
   'Content-Security-Policy-Report-Only': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
 };
 
+/** Cookie phiên của app (`__Host-fw_session` trên HTTPS, `fw_test_session` ở máy dev). Chỉ xem có hay không, không đọc giá trị. */
+export function hasSessionCookie(request: Request): boolean {
+  const cookie = request.headers.get('Cookie') ?? '';
+  return cookie.split(';').some(part => /^(__Host-fw_session|fw_test_session)=./.test(part.trim()));
+}
+
+const LANDING_EVENTS = new Set(['view', 'cta']);
+const LANDING_CTAS = new Set(['try', 'signup', 'login', 'try-how', 'signup-end', 'install', 'install-ios']);
+async function landingEvent(request: Request): Promise<{ e: string; cta?: string } | null> {
+  const text = await request.text().catch(() => '');
+  if (text.length > 200) return null;
+  try {
+    const body = JSON.parse(text) as { e?: unknown; cta?: unknown };
+    if (typeof body.e !== 'string' || !LANDING_EVENTS.has(body.e)) return null;
+    if (body.e === 'cta') return typeof body.cta === 'string' && LANDING_CTAS.has(body.cta) ? { e: 'cta', cta: body.cta } : null;
+    return { e: body.e };
+  } catch { return null; }
+}
+
 export default {
   async fetch(request: Request, env: PagesEnv, ctx?: StagingCspContext): Promise<Response> {
     const { origin, pathname: path } = new URL(request.url);
@@ -66,6 +85,21 @@ export default {
     }
     if (path.startsWith('/v2/') || path === '/health') {
       return gateway.fetch(request, env);
+    }
+    // FR-LAND-07: đếm lượt xem, lượt bấm của landing. Không cookie, không định danh, không gửi bên thứ ba; chỉ ghi log ẩn danh.
+    if (path === '/e') {
+      if (request.method !== 'POST') return new Response(null, { status: 405, headers: { 'Cache-Control': 'no-store' } });
+      const event = await landingEvent(request);
+      if (event) console.log(JSON.stringify({ landingEvent: event.e, cta: event.cta ?? null }));
+      return new Response(null, { status: event ? 204 : 400, headers: { 'Cache-Control': 'no-store' } });
+    }
+    // FR-LAND-01, 04: "/" là landing tách riêng. Có cookie phiên thì 302 sang /dashboard ngay ở edge, landing không nháy lên;
+    // app vẫn kiểm phiên thật như mọi trang khác.
+    if (path === '/' && (request.method === 'GET' || request.method === 'HEAD')) {
+      if (hasSessionCookie(request)) {
+        return new Response(null, { status: 302, headers: { ...STATIC_SECURITY_HEADERS, Location: '/dashboard', 'Cache-Control': 'private, no-store' } });
+      }
+      request = new Request(new URL('/landing/', request.url), request);
     }
     const response = await env.ASSETS.fetch(request);
     const headers = new Headers(response.headers);

@@ -29,6 +29,12 @@ export interface SafeToSpendInput {
   goalUnfunded: bigint;
   /** Tiền thiết yếu dự kiến mỗi ngày (ăn uống, đi lại); E = số này × số ngày còn lại của H. */
   essentialPerDay: bigint;
+  /**
+   * Đã chi hôm nay (chi tiêu trừ hoàn tiền, ghi ngày hôm nay), đã nằm trong số dư ở trên.
+   * "Tiêu được hôm nay" trừ thẳng khoản này thay vì chia cho số ngày (glossary §3: "tự giảm theo những gì đã chi hôm nay";
+   * FR-REC-03: ghi 45.000 ₫ thì 230.000 → 185.000 ₫). Bỏ trống = 0.
+   */
+  spentToday?: bigint;
 }
 
 /** Đỏ: Tầng 1 < 0 (sẽ thiếu tiền trả hóa đơn). Vàng: Tầng 1 ≥ 0 nhưng Tầng 2 < 0. Xanh: Tầng 2 ≥ 0. */
@@ -54,7 +60,12 @@ export interface SafeToSpendResult {
   tier1AfterBills: bigint;
   /** Tầng 2, "Tiêu được" = B − O − S − G. */
   safeToSpend: bigint;
-  /** "Tiêu được hôm nay" = Tiêu được ÷ số ngày còn lại, làm tròn xuống (không bao giờ nói quá). */
+  /** Đã chi hôm nay (xem `SafeToSpendInput.spentToday`). */
+  spentToday: bigint;
+  /**
+   * "Tiêu được hôm nay" = (Tiêu được tính từ đầu ngày) ÷ số ngày còn lại − đã chi hôm nay,
+   * với Tiêu được đầu ngày = Tiêu được + đã chi hôm nay. Chia làm tròn xuống (không bao giờ nói quá).
+   */
   safeToSpendToday: bigint;
   /** Tầng 3, "Tiền rảnh" = Tiêu được − E. */
   tier3Free: bigint;
@@ -113,6 +124,7 @@ export function computeSafeToSpend(input: SafeToSpendInput): SafeToSpendResult {
   const tier1AfterBills = spendable - obligationsDue;
   const safeToSpend = tier1AfterBills - input.sinkingUnfunded - input.goalUnfunded;
   const tone: SafeToSpendTone = tier1AfterBills < 0n ? 'red' : safeToSpend < 0n ? 'yellow' : 'green';
+  const spentToday = input.spentToday ?? 0n;
   return {
     today,
     periodEnd,
@@ -125,7 +137,8 @@ export function computeSafeToSpend(input: SafeToSpendInput): SafeToSpendResult {
     essentialRemaining,
     tier1AfterBills,
     safeToSpend,
-    safeToSpendToday: floorDiv(safeToSpend, BigInt(daysLeft)),
+    spentToday,
+    safeToSpendToday: floorDiv(safeToSpend + spentToday, BigInt(daysLeft)) - spentToday,
     tier3Free: safeToSpend - essentialRemaining,
     tone,
     shortfall: tone === 'red' ? -tier1AfterBills : tone === 'yellow' ? -safeToSpend : 0n,

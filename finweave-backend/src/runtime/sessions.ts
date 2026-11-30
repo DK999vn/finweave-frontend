@@ -36,7 +36,7 @@ export async function sessionOperation(tx:Tx,id:Identity,a:Actor,req:Envelope,ht
       });
     }
     case 'rotateOwnerRecoveryCodes': {
-      id.fresh(a);
+      id.fresh(a); await id.assertNoRecentReset(tx,a.identity.id);
       return authReplay(tx,id.config,'recovery:'+a.session.id+':'+a.identity.epoch,req,async()=>{
         const codes=Array.from({length:10},()=>token());
         await tx.query('DELETE FROM fw_auth.recovery_codes WHERE subject_id=$1',[a.identity.id]);

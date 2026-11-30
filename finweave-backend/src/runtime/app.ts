@@ -345,9 +345,9 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       );
       return { actor: a, rules: nextRules };
     });
-    await mkdir(runtimeStateDir, { recursive: true });
+    await mkdir(runtimeStateDir, { recursive: true }).catch(() => {}); // M07-T09: Postgres (fw_auth.replays) là bản chính; file chỉ là bản sao phụ
     const tagRulesFile = resolve(runtimeStateDir, `tag-rules-${actor.identity.id}.json`);
-    await writeFile(tagRulesFile, JSON.stringify(rules, null, 2), { mode: 0o600 });
+    await writeFile(tagRulesFile, JSON.stringify(rules, null, 2), { mode: 0o600 }).catch(() => {});
     return { saved: true, count: rules.length };
   });
   const geminiModels = getModelChain('chat');
@@ -1127,7 +1127,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       if (!wsId) fail('NOT_FOUND', 404);
       const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
       await tx.context(actor.identity.id, w.id);
-      const saved = await savePlanAimWorkbookRecord(tx, config, runtimeStateDir, actor.identity.id, w.id, wb);
+      const saved = await savePlanAimWorkbookRecord(tx, config, runtimeStateDir, actor.identity.id, w.id, wb, { checkVersion: true });
       return { saved: true, workbook: saved, evaluated: evaluateWorkbookFormulas(saved) };
     });
   });
@@ -1163,7 +1163,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       const record = verifyWebAuthnRegistration(body, pending.challenge, config.origin, actor.identity.epoch);
       const existing = await loadPasskeys(tx, runtimeStateDir, config.replayKey, config.profile, actor.identity.id, actor.identity.epoch);
       const updated = [...existing.filter(r => r.credentialId !== record.credentialId), record];
-      await savePasskeys(tx, runtimeStateDir, config.replayKey, config.pepper, config.profile, actor.identity.id, actor.identity.epoch, updated);
+      await identity.assertNoRecentReset(tx, actor.identity.id); await savePasskeys(tx, runtimeStateDir, config.replayKey, config.pepper, config.profile, actor.identity.id, actor.identity.epoch, updated); // FR-AUTH-10
       return { registered: true, credentialId: record.credentialId, count: updated.length };
     });
   });

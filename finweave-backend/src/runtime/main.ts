@@ -69,7 +69,7 @@ const app=await buildApp(config,pool,{async send(mail){
   if(config.mode==='synthetic-local'){
     const payload = {...mail, createdAt: new Date().toISOString()};
     await writeFile(resolve(mailDir,token()+'.json'),JSON.stringify(payload),{flag:'wx'});
-    await writeFile(resolve(mailDir,'latest-otp.json'),JSON.stringify(payload));
+    if(!mail.notice)await writeFile(resolve(mailDir,'latest-otp.json'),JSON.stringify(payload)); // thư cảnh báo không ghi đè mã OTP mà test đọc
     return;
   }
   await sendEmail(mail,{

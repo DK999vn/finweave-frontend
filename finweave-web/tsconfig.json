@@ -18,5 +18,5 @@
     "noUnusedParameters": false,
     "types": ["vite/client", "vitest/globals", "node"]
   },
-  "include": ["src", "admin", "vite.admin.config.ts", "tests", "vite.config.ts", "playwright.config.ts"]
+  "include": ["src", "admin", "landing", "vite.admin.config.ts", "tests", "vite.config.ts", "playwright.config.ts"]
 }

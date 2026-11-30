@@ -143,7 +143,7 @@ export class MockRepository {
   switch(name){
    case 'getSession':return owner;
    case 'getWorkspace':return {id:'W-DEMO',version:s.version,businessClock:s.clock,trackingStart:s.tracking,currency:'VND',timezone:'Asia/Ho_Chi_Minh',synthetic:true};
-   case 'getPresentationSnapshot':return {currency:'VND',timezone:'Asia/Ho_Chi_Minh',snapshotVersion:s.version,data:structuredClone(s)};
+   case 'getPresentationSnapshot':{/* M08-T03: event.quantity chỉ dùng nội bộ (đảo khoản đầu tư), hợp đồng snapshot không có trường này */const data=structuredClone(s);data.events=data.events.map(({quantity:_q,...e})=>e);return {currency:'VND',timezone:'Asia/Ho_Chi_Minh',snapshotVersion:s.version,data};}
    case 'getImportTemplate':return {csv:CSV_SAMPLE};
    case 'listAccounts':return list(s.accounts.filter(x=>i.includeArchived||!x.archived).map(x=>p.account(x)));
    case 'getAccount':return p.account(this.record(s.accounts,i.id));

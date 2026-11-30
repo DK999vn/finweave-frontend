@@ -37,7 +37,7 @@ Kỳ **H** = từ hôm nay tới ngày nhận thu nhập kế tiếp (không bi�
 |---|---|---|---|
 | **Còn sau hóa đơn** | `B − O` | `tier1AfterBills` *(sẽ dùng; tài liệu cũ: "Tầng 1", "Tiền chắc chắn")* | B: số dư tài khoản chi tiêu được trừ dư nợ thẻ tín dụng; O: khoản phải trả trong H |
 | **Tiêu được** (đến ngày nhận tiền) | `B − O − S − G` | `safeToSpend` | S: phần chưa để dành cho khoản chi không theo tháng; G: phần chưa góp cho mục tiêu, gồm quỹ dự phòng |
-| **Tiêu được hôm nay** | `safeToSpend ÷ số ngày còn lại của H` | `safeToSpendToday` *(sẽ dùng)* | Con số lớn trên Tổng quan. Tự tăng hoặc giảm theo những gì đã chi hôm nay |
+| **Tiêu được hôm nay** | `(safeToSpend + đã chi hôm nay) ÷ số ngày còn lại của H − đã chi hôm nay` | `safeToSpendToday` | Con số lớn trên Tổng quan. Phần chia đều tính từ đầu ngày, nên khoản chi hôm nay trừ thẳng vào số này (ghi 45.000 ₫ thì giảm đúng 45.000 ₫). "Đã chi hôm nay" = chi tiêu trừ hoàn tiền ghi ngày hôm nay |
 | **Tiền rảnh** | `safeToSpend − E` | `tier3Free` *(sẽ dùng)* | E: tiền thiết yếu dự kiến (ăn, đi lại) cho số ngày còn lại. Dùng cho Affordability |
 
 - **Không chặn ở 0.** Số âm hiện màu đỏ kèm lời giải thích.

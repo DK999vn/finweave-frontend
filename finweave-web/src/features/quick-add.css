@@ -1,0 +1,8 @@
+/* FR-TXN-01: nút (+) Ghi nhanh trên thanh điều hướng dưới (điện thoại). Chỉ bố cục; màu dùng token có sẵn, tô ở M10. */
+.bottom-nav.has-quick-add { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.quick-add { position: relative; display: flex; align-items: center; justify-content: center; }
+.quick-add-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 100%; height: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 11px; cursor: pointer; }
+.quick-add-btn:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.quick-add-menu { position: absolute; bottom: 68px; left: 50%; transform: translateX(-50%); z-index: 30; display: flex; flex-direction: column; min-width: 180px; padding: 6px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 12px; }
+.quick-add-menu button { min-height: 44px; padding: 8px 12px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.quick-add-menu button:focus-visible { outline: 2px solid currentColor; }

@@ -41,6 +41,7 @@ import type { AiAgentResponse, ReasoningStep, ToolCallProposal } from '../servic
 import { dataMode } from '../services/api';
 import { verifyStepUpPasskey } from '../services/passkey';
 import { Badge, Button } from './ui';
+import { SafeToSpendImpact } from '../features/SafeToSpendImpact';
 import './ai-cards.css';
 
 echarts.use([LineChart, GridComponent, TooltipComponent, LegendComponent, SVGRenderer]);
@@ -512,6 +513,8 @@ export function AiToolCallCard({
           ))}
         </div>
       )}
+
+      {proposal.name === 'add_transaction' && <SafeToSpendImpact args={args} executed={executed} masked={masked} />}
 
       {Array.isArray(args.lineItems) && args.lineItems.length > 0 && (
         <div className="table-wrap" aria-label="Chi tiết các món trên hóa đơn OCR">

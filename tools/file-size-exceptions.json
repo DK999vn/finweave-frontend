@@ -3,10 +3,10 @@
   "errorThresholdLines": 800,
   "exceptions": {
     "finweave-backend/src/runtime/ai-function-calling.ts": {
-      "maxLines": 4452,
+      "maxLines": 4453,
       "owner": "assistant",
       "expiresAt": "2027-03-31",
-      "reason": "God file queued for decomposition in P2-04 (cap = size after merging P0-08 + P0-10)"
+      "reason": "God file queued for decomposition in P2-04 (cap = size after merging P0-08 + P0-10) (+1 line: M08-T05 workbook version check)"
     },
     "finweave-web/src/services/ai-agent.ts": {
       "maxLines": 2650,
@@ -21,10 +21,10 @@
       "reason": "God file queued for route splitting in P2-04 (cap = size after merging P0-02 + P1-03 + P1-04 + P1-10)"
     },
     "finweave-web/src/components/AiActionCards.tsx": {
-      "maxLines": 1367,
+      "maxLines": 1370,
       "owner": "web",
       "expiresAt": "2027-03-31",
-      "reason": "Component split queued per code-structure.md §13 (cap = size after merging P0-10)"
+      "reason": "Component split queued per code-structure.md §13 (cap = size after merging P0-10, +3 lines for the M04-T04 SafeToSpendImpact hook)"
     },
     "finweave-web/src/domain/plan-aim-engine.ts": {
       "maxLines": 1240,

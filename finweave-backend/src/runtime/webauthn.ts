@@ -164,9 +164,9 @@ export async function savePasskeys(
     "INSERT INTO fw_auth.replays(scope,operation,key,digest,body,expires_at) VALUES($1,'webauthn_passkeys',$2,$3,$4,'9999-12-31T23:59:59.000Z') ON CONFLICT(scope,operation,key) DO UPDATE SET digest=excluded.digest,body=excluded.body,expires_at=excluded.expires_at",
     ['passkeys:' + subjectId, String(currentEpoch), dig, sealed],
   );
-  await mkdir(stateDir, { recursive: true });
+  await mkdir(stateDir, { recursive: true }).catch(() => {}); // M02: Postgres (fw_auth.replays) là bản chính; file phụ hỏng thì bỏ qua
   const filePath = resolve(stateDir, `passkeys-${profile}-${subjectId}.json`);
-  await writeFile(filePath, JSON.stringify({ v: 1, sealed }, null, 2) + '\n', { mode: 0o600 });
+  await writeFile(filePath, JSON.stringify({ v: 1, sealed }, null, 2) + '\n', { mode: 0o600 }).catch(() => {});
 }
 
 export function decodeCborItem(buf: Buffer, offset = 0): { value: any; next: number } {

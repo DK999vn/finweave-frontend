@@ -47,8 +47,10 @@ test('FR-DASH-01 bấm vào số mở "Cách tính"; các dòng cộng trừ kh�
   expect(await v('after-bills-value')).toBe(T1);
   expect(await v('free-money-value')).toBe(free);
   const days = BigInt(Number(await page.getByTestId('safe-to-spend').getAttribute('data-days-left')));
-  const floor = STS >= 0n || STS % days === 0n ? STS / days : STS / days - 1n;
-  expect(await v('safe-today-value')).toBe(floor);
+  const spent = await v('explain-spent-today');
+  const start = STS + spent; // chia đều từ đầu ngày, khoản chi hôm nay trừ thẳng
+  const floor = start >= 0n || start % days === 0n ? start / days : start / days - 1n;
+  expect(await v('safe-today-value')).toBe(floor - spent);
 });
 
 test('FR-DASH-01 chưa biết ngày nhận tiền: 30 ngày cuốn chiếu, hỏi ngày lương một lần', async ({ page }) => {
@@ -72,6 +74,7 @@ test('FR-DASH-01 ghi một khoản 45.000 ₫: Tiêu được giảm đúng 45.0
   await openExplain(page);
   const safeBefore = await amount(page, 'explain-safe');
   const todayBefore = await page.getByTestId('safe-today-value').innerText();
+  const todayBeforeAmount = await amount(page, 'safe-today-value');
   await page.getByRole('button', { name: 'Ghi giao dịch', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await page.locator('#field-kind').selectOption('expense');
@@ -87,4 +90,5 @@ test('FR-DASH-01 ghi một khoản 45.000 ₫: Tiêu được giảm đúng 45.0
   expect(elapsed, `cập nhật sau ${elapsed} ms`).toBeLessThanOrEqual(1000);
   await openExplain(page);
   expect(await amount(page, 'explain-safe')).toBe(safeBefore - 45_000n);
+  expect(await amount(page, 'safe-today-value')).toBe(todayBeforeAmount - 45_000n);
 });

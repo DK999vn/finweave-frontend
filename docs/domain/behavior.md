@@ -242,7 +242,8 @@ E = tiền thiết yếu dự kiến cho số ngày còn lại (ăn uống, đi 
 
 Tầng 1  Tiền chắc chắn   = B − O
 Tầng 2  Safe-to-Spend    = B − O − S − G      ← con số chính
-        Mỗi ngày         = Safe-to-Spend ÷ số ngày còn lại của H
+        Mỗi ngày         = (Safe-to-Spend + đã chi hôm nay) ÷ số ngày còn lại của H − đã chi hôm nay
+                           (chia đều từ đầu ngày; khoản chi hôm nay trừ thẳng, làm rõ ngày 30/11 ở M04-T04)
 Tầng 3  Tiền rảnh        = Safe-to-Spend − E  ← dùng cho Affordability (§5.6)
 ```
 

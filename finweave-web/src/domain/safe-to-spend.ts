@@ -42,15 +42,19 @@ export function nextIncome(store: Store, today: string, payday: number | null): 
   return { date: null, source: 'rolling' };
 }
 
-/** Số dư từng tài khoản chưa lưu trữ tới hết hôm nay, trừ phần đã để dành cho mục tiêu (như `accountAvailable`, nhưng không chặn ở 0). */
-export function spendableBalances(store: Store, today: string): bigint[] {
+/** Số dư dùng được của từng tài khoản chưa lưu trữ tới hết hôm nay, trừ phần đã để dành cho mục tiêu (như `accountAvailable`, nhưng không chặn ở 0). */
+export function accountAvailableBalances(store: Store, today: string): Map<string, bigint> {
   const allocations = store.goals.filter(g => g.status !== 'archived').flatMap(g => g.allocations);
-  return store.accounts.filter(a => !a.archived).map(a => {
+  return new Map(store.accounts.filter(a => !a.archived).map(a => {
     let balance = a.date <= today ? D(a.opening) : D(0);
     for (const e of store.events) if (e.date >= a.date && e.date <= today) balance = balance.plus(movement(e, a.id));
     const allocated = allocations.filter(x => x.account === a.id).reduce((t, x) => t.plus(x.amount), D(0));
-    return toBig(balance.minus(allocated).toFixed(0));
-  });
+    return [a.id, toBig(balance.minus(allocated).toFixed(0))] as const;
+  }));
+}
+
+export function spendableBalances(store: Store, today: string): bigint[] {
+  return [...accountAvailableBalances(store, today).values()];
 }
 
 /** O: phần còn phải trả của từng lần chi trong Kế hoạch (đã trừ chi thực đã khớp); hàm thuần lọc theo kỳ H. */
@@ -118,6 +122,19 @@ export function essentialPerDay(store: Store, today: string): { perDay: bigint; 
   return { perDay: total > 0n ? total / BigInt(totals.size) : 0n, days: totals.size };
 }
 
+/** Đã chi hôm nay: chi tiêu trừ hoàn tiền ghi ngày hôm nay, trên tài khoản chưa lưu trữ (đã nằm trong số dư B). */
+export function spentToday(store: Store, today: string): bigint {
+  const active = new Set(store.accounts.filter(a => !a.archived).map(a => a.id));
+  let total = 0n;
+  for (const e of store.events) {
+    if (e.date !== today || !eligible(e) || !active.has(e.account)) continue;
+    const sign = e.reversal ? -1n : 1n;
+    if (e.kind === 'expense') total += toBig(e.amount) * sign;
+    else if (e.kind === 'refund') total -= toBig(e.amount) * sign;
+  }
+  return total;
+}
+
 /** Ba con số chính cho Tổng quan. `payday`: ngày lương người dùng trả lời (1–31) hoặc null. */
 export function safeToSpendFor(store: Store, payday: number | null = null): SafeToSpendView {
   const today = day(store.clock);
@@ -133,6 +150,29 @@ export function safeToSpendFor(store: Store, payday: number | null = null): Safe
     sinkingUnfunded: 0n, // Sổ chưa có khoản chi không theo tháng (sinking fund).
     goalUnfunded: goalUnfunded(store, today, periodEnd),
     essentialPerDay: essential.perDay,
+    spentToday: spentToday(store, today),
   });
   return { ...result, incomeSource: income.source, essentialLowConfidence: essential.days < ESSENTIAL_MIN_DAYS };
+}
+
+/** Giao dịch chưa ghi mà Trợ lý đề xuất (Tool Card `add_transaction`). */
+export interface ProposedTransaction { kind: string; amountVnd: number | string; accountId?: string; date?: string; category?: string }
+
+/**
+ * FR-REC-03 mục 3, FR-DEMO-07 bước 1: "Tiêu được hôm nay" trước và sau nếu ghi giao dịch đề xuất.
+ * Tính bằng đúng hàm của Tổng quan trên bản sao của sổ, không ghi gì. Trả null nếu không áp được (thiếu số tiền, loại khác).
+ */
+export function safeToSpendImpact(store: Store, proposal: ProposedTransaction, payday: number | null = null): { before: SafeToSpendView; after: SafeToSpendView } | null {
+  const amount = Math.round(Number(proposal.amountVnd));
+  if (!['expense', 'income', 'refund'].includes(proposal.kind) || !Number.isFinite(amount) || amount <= 0) return null;
+  const today = day(store.clock);
+  const account = store.accounts.find(a => a.id === proposal.accountId && !a.archived) ?? store.accounts.find(a => !a.archived);
+  if (!account) return null;
+  const date = proposal.date && /^\d{4}-\d{2}-\d{2}$/.test(proposal.date) && proposal.date <= today ? proposal.date : today;
+  const hypothetical = {
+    id: 'safe-to-spend-preview', kind: proposal.kind as Store['events'][number]['kind'], amount: String(amount), date, account: account.id,
+    category: proposal.category ?? 'Khác', description: 'Xem trước', posting: 'posted' as const, reconciliation: 'clear' as const,
+    source: 'preview', version: 1, history: [],
+  };
+  return { before: safeToSpendFor(store, payday), after: safeToSpendFor({ ...store, events: [...store.events, hypothetical] }, payday) };
 }
