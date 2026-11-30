@@ -295,6 +295,7 @@ test('M6.2 Production CORS override and Cloudflare Worker Gateway preflight head
     FW_MODE: process.env.FW_MODE,
     FW_SECRET_FILE: process.env.FW_SECRET_FILE,
     FW_CORS_ORIGIN: process.env.FW_CORS_ORIGIN,
+    FW_DATA_ENCRYPTION_KEY: process.env.FW_DATA_ENCRYPTION_KEY,
   };
   try {
     await writeFile(
@@ -313,6 +314,7 @@ test('M6.2 Production CORS override and Cloudflare Worker Gateway preflight head
     process.env.FW_MODE = 'production';
     process.env.FW_SECRET_FILE = secretPath;
     process.env.FW_CORS_ORIGIN = 'https://finweave.pages.dev';
+    process.env.FW_DATA_ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
     const cfg = await loadConfig();
     assert.equal(cfg.origin, 'https://finweave.pages.dev');
@@ -327,6 +329,8 @@ test('M6.2 Production CORS override and Cloudflare Worker Gateway preflight head
     process.env.FW_MODE = prevEnv.FW_MODE;
     process.env.FW_SECRET_FILE = prevEnv.FW_SECRET_FILE;
     process.env.FW_CORS_ORIGIN = prevEnv.FW_CORS_ORIGIN;
+    if (prevEnv.FW_DATA_ENCRYPTION_KEY === undefined) delete process.env.FW_DATA_ENCRYPTION_KEY;
+    else process.env.FW_DATA_ENCRYPTION_KEY = prevEnv.FW_DATA_ENCRYPTION_KEY;
     await rm(dir, { recursive: true, force: true });
   }
 });
