@@ -3,7 +3,8 @@
  *
  * Responsibilities:
  * 1. Enforce HTTP security headers & CORS policy for FinWeave Pages origin.
- * 2. Serve 30-second D1-cached Live Market Quotes (XAU/SJC/9999 + VN30) when upstream is sleeping or rate-limited.
+ * 2. Serve 30-second D1-cached Live Market Quotes from the backend; when the backend is down, serve the last real
+ *    quote marked `stale`, never synthetic prices (P0-07).
  * 3. Persist lightweight user Counterparty Tag Rules in Cloudflare D1 (Free 5GB / 5M reads).
  * 4. Reverse-proxy ACID financial ledger & auth traffic (`/v2/*`, `/health`) directly to `UPSTREAM_BACKEND_URL`
  *    (preserving HttpOnly session cookies, CSRF tokens, and PostgreSQL Row-Level Security).
@@ -70,135 +71,94 @@ async function ensureD1Schema(db: D1DatabaseLike): Promise<void> {
     .run();
 }
 
-function buildFallbackMarketSnapshot(now: number) {
-  const wave = Math.sin(now / 12000);
-  const usdVnd = 25420;
-  const xauUsd = 2668.5 + wave * 3.8;
-  const worldPerChi = Math.round((xauUsd * usdVnd) / 8.29426);
-  const nhan9999 = Math.round((worldPerChi * 1.045) / 10000) * 10000;
-  const sjcChi = Math.round((worldPerChi * 1.062) / 10000) * 10000;
-  const stocks = [
-    { symbol: 'FPT', name: 'FPT Corp', base: 136400, changePct: 1.42, sector: 'Công nghệ' },
-    { symbol: 'VCB', name: 'Vietcombank', base: 92800, changePct: 0.65, sector: 'Ngân hàng' },
-    { symbol: 'HPG', name: 'Hòa Phát', base: 27150, changePct: -0.55, sector: 'Thép' },
-    { symbol: 'TCB', name: 'Techcombank', base: 23900, changePct: 1.05, sector: 'Ngân hàng' },
-    { symbol: 'MBB', name: 'MB Bank', base: 25100, changePct: 0.8, sector: 'Ngân hàng' },
-    { symbol: 'SSI', name: 'Chứng khoán SSI', base: 26300, changePct: 1.92, sector: 'Chứng khoán' },
-    { symbol: 'VNM', name: 'Vinamilk', base: 66200, changePct: -0.3, sector: 'Tiêu dùng' },
-    { symbol: 'MWG', name: 'Thế Giới Di Động', base: 61800, changePct: 1.15, sector: 'Bán lẻ' },
-  ].map((s, idx) => ({
-    symbol: s.symbol,
-    name: s.name,
-    sector: s.sector,
-    price: Math.round((s.base + Math.sin(now / 15000 + idx) * (s.base * 0.002)) / 50) * 50,
-    changePct: Number((s.changePct + Math.sin(now / 20000 + idx) * 0.12).toFixed(2)),
-    unit: 'share',
-    currency: 'VND',
-  }));
-  return {
-    asOf: new Date(now).toISOString(),
-    mode: 'edge-fallback',
-    source: 'Synthetic fallback — not a live market quote',
-    fxUsdVnd: usdVnd,
-    gold: {
-      xauUsd: Number(xauUsd.toFixed(2)),
-      worldPerChiVnd: worldPerChi,
-      nhan9999PerChiVnd: nhan9999,
-      sjcPerChiVnd: sjcChi,
-      sjcPerLuongVnd: sjcChi * 10,
-      changePct24h: Number((0.48 + wave * 0.14).toFixed(2)),
-    },
-    stocks,
-  };
+const MARKET_CACHE_KEY = 'market:live';
+const MARKET_FRESH_MS = 30_000;
+const MARKET_UPSTREAM_TIMEOUT_MS = 5_000;
+
+async function readCachedMarket(env: Env): Promise<{ value: string; updatedAt: number } | null> {
+  if (!env.FINWEAVE_D1) return null;
+  try {
+    await ensureD1Schema(env.FINWEAVE_D1);
+    const row = await env.FINWEAVE_D1.prepare('SELECT value, updated_at FROM edge_kv WHERE key = ?1')
+      .bind(MARKET_CACHE_KEY)
+      .first<{ value: string; updated_at: number }>();
+    return row ? { value: row.value, updatedAt: Number(row.updated_at) } : null;
+  } catch {
+    return null;
+  }
 }
 
+async function writeCachedMarket(env: Env, value: string, now: number): Promise<void> {
+  if (!env.FINWEAVE_D1) return;
+  try {
+    await ensureD1Schema(env.FINWEAVE_D1);
+    await env.FINWEAVE_D1.prepare(
+      'INSERT INTO edge_kv (key, value, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at',
+    )
+      .bind(MARKET_CACHE_KEY, value, now)
+      .run();
+  } catch {
+    // Ghi cache lỗi không làm hỏng phản hồi.
+  }
+}
+
+/**
+ * P0-07 (G-03, FR-DASH-07, security-design §9.7): edge không bao giờ tự tạo giá.
+ * Thứ tự: bản cache còn mới (≤ 30 giây) → backend (nguồn thật, timeout 5 giây) → bản giá thật gần nhất đã cache,
+ * kèm `stale: true` và thời điểm → không có gì thì 503 MARKET_UNAVAILABLE để giao diện hiện "chưa có giá".
+ */
 async function handleEdgeMarket(req: Request, env: Env): Promise<Response> {
   const now = Date.now();
-  const headers = {
+  const headers: Record<string, string> = {
     'Content-Type': 'application/json; charset=utf-8',
     ...SECURITY_HEADERS,
     ...corsHeaders(req, env),
   };
 
-  if (env.FINWEAVE_D1) {
-    try {
-      await ensureD1Schema(env.FINWEAVE_D1);
-      const cached = await env.FINWEAVE_D1.prepare(
-        'SELECT value, updated_at FROM edge_kv WHERE key = ?1',
-      )
-        .bind('market:live')
-        .first<{ value: string; updated_at: number }>();
-      if (cached && now - cached.updated_at < 30_000) {
-        return new Response(cached.value, { status: 200, headers });
-      }
-    } catch {
-      // Continue to live fetch or upstream proxy
-    }
+  const cached = await readCachedMarket(env);
+  if (cached && now - cached.updatedAt < MARKET_FRESH_MS) {
+    return new Response(cached.value, { status: 200, headers });
   }
 
-  let payload: unknown = null;
   if (env.UPSTREAM_BACKEND_URL) {
     try {
-      const upstream = await fetch(`${env.UPSTREAM_BACKEND_URL.replace(/\/$/, '')}/v2/market/live`);
-      if (upstream.ok) payload = await upstream.json();
-    } catch {
-      // Fallback below
-    }
-  }
-
-  if (!payload) {
-    let xauUsd = 2668.5;
-    let usdVnd = 25420;
-    let mode = 'edge-live';
-    try {
-      const r = await fetch(
-        'https://api.coingecko.com/api/v3/simple/price?ids=pax-gold,tether&vs_currencies=usd,vnd',
-      );
-      if (r.ok) {
-        const d: any = await r.json();
-        if (d?.['pax-gold']?.usd) xauUsd = Number(d['pax-gold'].usd);
-        if (d?.tether?.vnd) usdVnd = Number(d.tether.vnd);
-      } else {
-        mode = 'edge-fallback';
+      const upstream = await fetch(`${env.UPSTREAM_BACKEND_URL.replace(/\/$/, '')}/v2/market/live`, {
+        signal: AbortSignal.timeout(MARKET_UPSTREAM_TIMEOUT_MS),
+      });
+      if (upstream.ok) {
+        const payload: unknown = await upstream.json();
+        if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+          const serialized = JSON.stringify(payload);
+          await writeCachedMarket(env, serialized, now);
+          return new Response(serialized, { status: 200, headers });
+        }
       }
     } catch {
-      mode = 'edge-fallback';
+      // Nguồn lỗi: dùng giá thật gần nhất bên dưới.
     }
-    const base = buildFallbackMarketSnapshot(now);
-    const worldPerChi = Math.round((xauUsd * usdVnd) / 8.29426);
-    const nhan9999 = Math.round((worldPerChi * 1.045) / 10000) * 10000;
-    const sjcChi = Math.round((worldPerChi * 1.062) / 10000) * 10000;
-    payload = {
-      ...base,
-      mode,
-      source:mode==='edge-fallback'?'Synthetic fallback — not a live market quote':'CoinGecko reference for gold/FX; stock values are synthetic',
-      fxUsdVnd: Math.round(usdVnd),
-      gold: {
-        ...base.gold,
-        xauUsd: Number(xauUsd.toFixed(2)),
-        worldPerChiVnd: worldPerChi,
-        nhan9999PerChiVnd: nhan9999,
-        sjcPerChiVnd: sjcChi,
-        sjcPerLuongVnd: sjcChi * 10,
-      },
-    };
   }
 
-  const serialized = JSON.stringify(payload);
-  if (env.FINWEAVE_D1) {
+  if (cached) {
+    let body = cached.value;
     try {
-      await ensureD1Schema(env.FINWEAVE_D1);
-      await env.FINWEAVE_D1.prepare(
-        'INSERT INTO edge_kv (key, value, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at',
-      )
-        .bind('market:live', serialized, now)
-        .run();
+      const last = JSON.parse(cached.value);
+      if (last && typeof last === 'object' && !Array.isArray(last)) {
+        body = JSON.stringify({ ...last, stale: true, cachedAt: new Date(cached.updatedAt).toISOString() });
+      }
     } catch {
-      // Non-fatal cache write error
+      // Giữ nguyên bản cache nếu không đọc được.
     }
+    return new Response(body, { status: 200, headers: { ...headers, 'X-FW-Market-Stale': '1' } });
   }
 
-  return new Response(serialized, { status: 200, headers });
+  return new Response(
+    JSON.stringify({
+      code: 'MARKET_UNAVAILABLE',
+      message: 'Chưa có giá: nguồn giá đang lỗi và chưa có bảng giá thật nào để hiện.',
+      retryable: true,
+    }),
+    { status: 503, headers: { ...headers, 'Retry-After': '30' } },
+  );
 }
 
 export default {
