@@ -4,6 +4,7 @@ import { tryBuildMockAnalyticsResponse, type AnalyticsChartPayload } from '../do
 import { tryBuildMockWebSafetyResponse } from '../domain/ai-web-safety';
 import { tryBuildMockProactiveResponse, type ActionSuggestionChip } from '../domain/ai-proactive';
 import { tryBuildMockMultiStepPlanResponse, type MultiStepPlanDraft } from '../domain/ai-multi-step-plan';
+import { tryBuildMockFinancialAdvisorResponse } from '../domain/ai-financial-advisor';
 
 export interface AssistantActionHistoryEntry {
   id: string;
@@ -150,5 +151,7 @@ export function runStageAMockExtensions(
   if (proactive) return proactive;
   const multiPlan = tryBuildMockMultiStepPlanResponse(question, store);
   if (multiPlan) return multiPlan;
+  const advisor = tryBuildMockFinancialAdvisorResponse(question, store, clockIso);
+  if (advisor) return advisor;
   return null;
 }

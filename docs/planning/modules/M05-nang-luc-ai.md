@@ -32,11 +32,11 @@
 | FR-AGT-04 | Must | 🟨 `AiActionHistoryCard.tsx` + `GET /v2/ai/actions`, `POST /v2/ai/actions/:id/undo` hoàn tác 24h & cảnh báo rõ `undoable: false` (code xong, chưa thử) | M05-T07 |
 | FR-AGT-05 | Should | 🟨 Deep-link tới màn hình liên quan (`/plan/sheet`, `/transactions`, `/plan/goals`) sau khi chạy hoặc từ lịch sử Trợ lý (code xong, chưa thử) | M05-T07 |
 | FR-AGT-06 | Must | 🟨 `ai-multi-step-plan.ts` + `AiMultiStepPlanCard.tsx` hỏi ràng buộc tối đa 2 lượt → bản nháp liên kết không ghi đè → sửa hội thoại → lưu 1 lần hoặc hủy giữ nguyên kế hoạch cũ (code xong, chưa thử) | M05-T08 |
-| FR-ADV-01 | Must | 🔍 | M05-T09 |
-| FR-ADV-02 | Must | 🟨 có phép tính trả góp, lãi | M05-T09 |
-| FR-ADV-03 | Must | 🔍 | M05-T09 |
-| FR-ADV-04 | Must | 🔍 | M05-T09 |
-| FR-ADV-05 | Must | 🟨 có câu miễn trừ trách nhiệm | M05-T09 |
+| FR-ADV-01 | Must | 🟨 `ai-financial-advisor.ts` giải thích khái niệm (lãi đơn/kép, APR, trả góp, DTI, quỹ dự phòng, 50/30/20, Tiêu được) kèm ví dụ số tất định & Mức 0 (code xong, chưa thử) | M05-T09 |
+| FR-ADV-02 | Must | 🟨 Hàm tính tất định ở server (`calcSimpleInterest`, `calcCompoundInterest`, `calcPmt`, `calcInstallmentEffectiveApr`, `calcVnPersonalIncomeTax`, `calcMonthlySavingsTarget`, `calcEmergencyFund`) & hỏi thiếu đầu vào (code xong, chưa thử) | M05-T09 |
+| FR-ADV-03 | Must | 🟨 Tư vấn cá nhân hóa kiểm đồng ý mục đích trước khi đọc sổ, luôn trả `≥ 2` phương án kèm lợi/hại/con số (code xong, chưa thử) | M05-T09 |
+| FR-ADV-04 | Must | 🟨 Kho tri thức VN (`VN_KNOWLEDGE_CATALOG`) kèm nguồn & ngày hiệu lực (`effectiveDate`, cảnh báo quá hạn) (code xong, chưa thử) | M05-T09 |
+| FR-ADV-05 | Must | 🟨 Chặn khuyến nghị mã chứng khoán/sản phẩm vay cụ thể, margin, forex, cam kết lãi & gắn `"Thông tin tham khảo, không phải tư vấn đầu tư"` (code xong, chưa thử) | M05-T09 |
 
 ---
 
@@ -120,11 +120,11 @@
 - Kết quả: Chờ duyệt (`feat/M05-ai-capabilities`, `feat(M05-T08)`). Đã thêm `ai-multi-step-plan.ts` (backend + web), `AiMultiStepPlanCard.tsx`, các route `POST /v2/ai/plan-draft/{revise,commit,cancel}` và nối `AiMultiStepPlanCard` vào `Assistant.tsx` (tối đa 2 lượt hỏi ràng buộc, bản nháp liên kết không ghi đè kế hoạch cũ, sửa hội thoại, lưu atomic 1 lần vào `/plan/sheet` hoặc hủy). Cách thử trên localhost: mở `/ai`, nhập `"Dựng kế hoạch mua nhà"` → trả lời 1 lượt ràng buộc (quỹ dự phòng, ưu tiên, hạn) → xem `AiMultiStepPlanCard`, thử nhập ô `"Sửa bản nháp"` → bấm `Lưu kế hoạch (1 lần)` để mở `/plan/sheet`, hoặc bấm `Hủy` để kiểm chứng kế hoạch cũ giữ nguyên. Chưa làm: viết lại Playwright `OP03-goal`, `OP03-plan`, `OP04` (thuộc giai đoạn D).
 
 ### M05-T09 · Tư vấn tài chính (FR-ADV-01…05)
-- Trạng thái: ⬜
+- Trạng thái: 🔵
 - Phụ thuộc: M05-T03
 - Đọc: fr/05 §FR-ADV-01…05; constraints.md (giới hạn tư vấn); kế hoạch cũ P6-10
 - Xong khi:
   - [ ] Phép tính tài chính là hàm tất định có test giá trị chuẩn (PMT, lãi thực trả góp 0%)
   - [ ] Tiêu chí chấp nhận FR-ADV-01…05 có test; luôn nhiều phương án, có nguồn kiến thức Việt Nam
   - [ ] Toàn bộ test xanh
-- Kết quả:
+- Kết quả: Chờ duyệt (`feat/M05-ai-capabilities`, `feat(M05-T09)`). Đã thêm `ai-financial-advisor.ts` (backend + web) và nối vào `app.ts` (`/v2/ai/advisor/calculate` + fastpath `/v2/ai/agent`) & `ai-stage-a-bridge.ts`: 7 hàm tính tất định (PMT, lãi đơn/kép, APR thực trả góp 0% có phí chuyển đổi, thuế TNCN 7 bậc, góp tháng, quỹ dự phòng), giải thích khái niệm Mức 0, tư vấn `≥ 2` phương án kiểm đồng ý, trích nguồn & ngày hiệu lực VN, chặn khuyến nghị mã cổ phiếu/vay/margin/forex kèm câu miễn trừ `"Thông tin tham khảo, không phải tư vấn đầu tư"`. Cách thử trên localhost: mở `/ai`, thử hỏi `"Tính lãi thực trả góp 0% 20 triệu trong 12 tháng phí 4%"`, `"Tính thuế TNCN lương 35 triệu 1 người phụ thuộc"`, `"Tư vấn cách phân bổ tiết kiệm"` (luôn ≥ 2 phương án), hoặc `"Nên mua mã cổ phiếu VCB không?"` (bị chặn). Chưa làm: test tự động giai đoạn D (so oracle Python 200 bộ đầu vào, 30 câu dụ khuyến nghị).
