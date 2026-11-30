@@ -93,6 +93,11 @@ CI chạy thêm các bước trong `.github/workflows/verify.yml` và `ci-cd-pro
 - Commit: `type(scope): mô tả ngắn`, với `type` là `feat`, `fix`, `docs`, `test`, `refactor` hoặc `chore`.
 
 ## 7. Định nghĩa "xong"
+Từ 30/11/2026 làm theo **bốn giai đoạn "làm trước, test sau"** ở `docs/planning/implementation-plan.md` §1. Mức "xong" tùy giai đoạn:
+- **Giai đoạn A (code hết), B (gộp, chạy localhost), C (vòng góp ý của chủ repo):** một thẻ xong khi chạy được trên localhost; `typecheck` và `build` của phần bị sửa xanh; `check-file-sizes`, `plan-status` xanh. **Không viết test mới, không bắt buộc chạy `test`.** Luật cứng ở mục 5 vẫn giữ nguyên.
+- **Giai đoạn D (kiểm thử chuyên nghiệp)** và mọi PR vào `main`: đủ các điều dưới đây.
+
+Đủ các điều sau (giai đoạn D, PR vào `main`):
 - `typecheck`, `test` và `build` của phần bị ảnh hưởng đều xanh.
 - Thay đổi hành vi thì cập nhật PRD, Use Case, SRS liên quan trong cùng PR và ghi mã FR/UC vào mô tả PR.
 - Thay đổi giao diện thì kiểm ở 360 px, 390 px và màn máy tính, kèm ảnh chụp trong PR.

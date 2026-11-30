@@ -8,7 +8,7 @@
 
 | FR | Ưu tiên | Hiện trạng (30/11) | Thẻ |
 |---|---|---|---|
-| FR-DASH-01 | Must | 🟨 có tính Safe-to-Spend trong code; Tổng quan đang ở `/home` với bộ số khác SRS (chưa có `/dashboard`, chưa có oracle) | M07-T01 |
+| FR-DASH-01 | Must | 🟨 M07-T01 chờ duyệt: hàm thuần `packages/domain/src/safe-to-spend.ts`, `/dashboard` hiện ba số, có test cho tiêu chí chấp nhận. Còn thiếu dữ liệu S và thẻ tín dụng; tab khác chưa kiểm với backend thật | M07-T01 |
 | FR-DASH-02 | Must | 🟨 có hàng chờ kiểm tra (`reviews`); chưa kiểm thẻ đầu trang và badge | M07-T02 |
 | FR-DASH-03 | Must | 🟨 có 4 chỉ số và biểu đồ dòng tiền; chưa kiểm "số Tổng quan bằng số Trợ lý" | M07-T03 |
 | FR-DASH-04 | Must | 🟨 có trang Tài khoản & Tài sản | M07-T04 |
@@ -29,16 +29,48 @@
 ---
 
 ### M07-T01 · Ba con số chính: Tiêu được hôm nay (FR-DASH-01)
-- Trạng thái: ⬜
+- Trạng thái: 🔵 chờ chủ repo duyệt
 - Phụ thuộc: M00-T01
 - Đọc: fr/07 §FR-DASH-01; glossary §3; behavior.md §5.1; code-structure.md §3 (`packages/domain`, việc cũ P2-02, P6-01); test-strategy.md (oracle)
 - Làm: công thức Tiêu được hôm nay / Còn sau hóa đơn / Tiền rảnh viết thành **hàm thuần** đặt ở vị trí `packages/domain` theo code-structure.md (chỉ chuyển phần cần, không chuyển cả `src/engine/*`); `/dashboard` hiện ba số; `/home` chuyển hướng sang `/dashboard`.
 - Không được đụng: các trang khác ngoài Tổng quan; câu chữ, màu (M10)
 - Xong khi:
-  - [ ] So với oracle trên 100 bộ dữ liệu tổng hợp: trùng tới đồng (property test, việc cũ P9-01)
-  - [ ] Ghi một khoản 45.000 ₫ → số cập nhật ≤ 1 giây ở tab hiện tại, ≤ 30 giây ở tab khác (test)
-  - [ ] Toàn bộ test xanh
-- Kết quả:
+  - [x] So với oracle trên 100 bộ dữ liệu tổng hợp: trùng tới đồng (property test, việc cũ P9-01)
+  - [x] Ghi một khoản 45.000 ₫ → số cập nhật ≤ 1 giây ở tab hiện tại, ≤ 30 giây ở tab khác (test). Tab khác mới kiểm bằng unit test cơ chế báo tin, chưa có E2E với backend thật (xem dưới).
+  - [x] Toàn bộ test xanh
+- Kết quả (30/11, Claude):
+  - **Nhánh:** `feat/M07-T01-tieu-duoc-hom-nay` @ `29af272`, tách từ `integration/m00` (`700acfc`), chưa gộp.
+  - **Hàm thuần:** `packages/domain/src/safe-to-spend.ts`, tính bằng `bigint`, không phụ thuộc gói nào.
+    - Web import bằng đường dẫn tương đối, theo lựa chọn của chủ repo ngày 30/11.
+    - Vite dev chỉ mở thêm thư mục này; `Dockerfile.web` và `.dockerignore` chép thư mục này vào image.
+  - **Dựng đầu vào từ sổ** (`finweave-web/src/domain/safe-to-spend.ts`):
+    - **B:** số dư tới hết hôm nay, trừ phần đã để dành cho mục tiêu.
+    - **O:** phần còn phải trả của khoản chi trong Kế hoạch, đến hạn trong kỳ H.
+    - **G:** phần chưa góp theo lịch góp. Khoản góp trước hạn được trừ.
+    - **E:** trung bình chi ăn uống, đi lại mỗi ngày trong 8 tuần (tổng ÷ số ngày), theo quyết định Q5. behavior.md §5.1 đã sửa theo.
+    - **Ngày nhận tiền:** từ khoản thu trong Kế hoạch, hoặc ngày lương người dùng trả lời. Không có thì dùng 30 ngày cuốn chiếu.
+  - **Giao diện:** `SafeToSpendHero` trên cùng `/dashboard`.
+    - Số âm hiện màu đỏ khi thiếu tiền trả hóa đơn, màu vàng khi chỉ thiếu phần góp, kèm một câu giải thích.
+    - Bấm vào số mở "Cách tính".
+    - Hỏi ngày lương một lần.
+    - `/home` và `/home/assets` chuyển hướng sang `/dashboard`, giữ tham số.
+  - **Tab khác:** ghi sổ xong thì báo qua `BroadcastChannel` (`services/ledger-sync.ts`). Backend vẫn còn vòng kiểm 5 giây.
+  - **Test:**
+    - Vitest 266/266, gồm 19 bài mới:
+      - Oracle 100 bộ dữ liệu tổng hợp.
+      - 4 tính chất của behavior.md, ở cả mức hàm thuần và mức sổ.
+      - Cơ chế báo tin giữa các tab.
+      - Đã thử gài 2 lỗi vào công thức: test bắt được cả hai.
+    - Playwright mock 85 qua, 10 `fixme`, 0 lỗi. Gồm 4 bài mới `dashboard-safe-to-spend` và B12 (axe ở 3 khổ màn hình).
+    - Backend 294 bài, 291 qua, 1 bỏ qua. 2 bài Postgres chập chờn khi máy tải nặng (P1-12, OTP), chạy lại thì 7/7 xanh.
+    - `tsc`, 4 bản build, `check-glossary-ui`, `check-file-sizes` đều xanh.
+  - **Chưa làm hoặc chưa kiểm được:**
+    - S (khoản chi không theo tháng) và dư nợ thẻ tín dụng đang bằng 0, vì sổ chưa có hai loại dữ liệu này (behavior.md §5.1 "Dữ liệu cần thêm").
+    - Ngày lương lưu trên thiết bị, chưa lưu trên máy chủ, vì hợp đồng API đang ghim.
+    - Trợ lý và Mua sắm vẫn dùng công thức cũ (`ai-briefing.ts`); chuyển sang hàm này ở M04-T04, M06.
+    - Chưa có E2E hai tab với backend thật.
+    - `Dockerfile.web` đã hỏng từ trước M07-T01: test web import `infra/cloudflare/*` mà `.dockerignore` loại thư mục này. File này không được workflow nào dùng.
+    - Q5 đã quyết ngày 30/11: E dùng trung bình mỗi ngày. Đã sửa code, test và behavior.md.
 
 ### M07-T02 · Thẻ "Cần bạn xem" và badge (FR-DASH-02)
 - Trạng thái: ⬜
