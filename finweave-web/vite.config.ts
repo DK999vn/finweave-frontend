@@ -4,6 +4,7 @@ import { rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { handleLocalBridgeRequest } from './scripts/local-bridge.mjs';
 import { wireValidatorsPlugin } from './scripts/wire-validators-plugin.ts';
+import { landingDevPlugin } from './scripts/landing-dev-plugin.ts';
 
 function finweaveLocalBridgePlugin(stripMsw: boolean): Plugin {
   let resolvedOutDir = resolve('dist');
@@ -61,7 +62,7 @@ export default defineConfig(({ command }) => {
       },
     },
     cacheDir: process.env.FINWEAVE_VITE_CACHE || 'node_modules/.vite',
-    plugins: [react(), finweaveLocalBridgePlugin(stripMsw), wireValidatorsPlugin()],
+    plugins: [react(), finweaveLocalBridgePlugin(stripMsw), wireValidatorsPlugin(), landingDevPlugin()],
     server: {
       port: webPort,
       strictPort: true,

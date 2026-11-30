@@ -195,6 +195,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (ending.current) return;
     ending.current = true;
     const destination = nextPath || (expired ? '/auth/expired' : '/auth/login');
+    // FR-LAND-01 mục 2: tự bấm Đăng xuất thì về landing "/?signed_out=1" (hết hạn phiên vẫn về /auth/expired).
+    const toLanding = !expired && !nextPath;
+    let signedOut = !user?.sessionId;
     if (nativeShellAvailable()) await nativeCollector('stop').catch(() => undefined);
     invalidateTransport();
     selectWorkspace(null);
@@ -202,6 +205,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ? identityServices
         .signOut({ sessionId: user.sessionId }, identityOptions())
         .then((r) => {
+          signedOut = dataMode !== 'backend' || (r as any).serverOutcome !== 'not_sent';
           if (dataMode === 'backend' && (r as any).serverOutcome === 'not_sent' && getApiSession() === null) {
             setSessionNotice('Phiên đã đóng trên client. Chưa xác nhận thu hồi phiên trên máy chủ.');
           }
@@ -221,6 +225,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     sessionStorage.removeItem('fw:gold-profile');
     sessionStorage.removeItem('fw:synthetic-challenge');
     if (isSandboxIdentity(user)) { try { localStorage.removeItem('finweave.vault.store.v1'); } catch {} }
+    if (toLanding) {
+      // Chờ máy chủ xóa cookie phiên rồi mới tải lại "/": còn cookie thì "/" chuyển thẳng sang /dashboard.
+      await serverCall;
+      if (signedOut) { window.location.replace('/?signed_out=1'); return; }
+    }
     setSessionDestination(destination);
     setUser(null);
     nav(destination, { replace: true });
@@ -660,9 +669,10 @@ function AuthScreen() {
       <div className="auth-layout">
         <header className="auth-header">
           <div className="auth-brand-row">
-            <Link className="auth-brand" to="/auth/login" aria-label="FinWeave · Đăng nhập">
+            {/* FR-LAND-01: logo về landing "/" bằng tải trang thật (route "/" của app chỉ chuyển hướng, landing do edge phục vụ). */}
+            <a className="auth-brand" href="/" aria-label="FinWeave · Trang chủ">
               <BrandLogo />
-            </Link>
+            </a>
             <div>
               <h1 className="auth-name">FinWeave</h1>
               <p className="auth-tagline">Personal Wealth · OCR · AI Quant</p>
