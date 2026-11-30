@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import type {FastifyRequest} from 'fastify';
-import {Identity} from '../src/runtime/identity.ts';
+import {EMAIL_OTP_TTL_MS,Identity} from '../src/runtime/identity.ts';
 import {ApiError} from '../src/runtime/errors.ts';
 import {hashPassword,token} from '../src/runtime/crypto.ts';
 import type {Config} from '../src/runtime/config.ts';
@@ -43,7 +43,8 @@ test('pending accounts can resume verification by signing in with the original p
  const fixture=setup('pending'),result=await identity.start(fixture.tx,request(),http);
  assert(!(result instanceof ApiError));assert.equal(result.mail?.email,'owner@example.test');
  assert.equal(result.data.synthetic,false);
- assert.equal(result.data.expiresAt,new Date(now+60_000).toISOString());
+ assert.equal(EMAIL_OTP_TTL_MS,600_000,'FR-AUTH-02: mã hạn 10 phút');
+ assert.equal(result.data.expiresAt,new Date(now+EMAIL_OTP_TTL_MS).toISOString());
  assert.equal(fixture.challengeExpiry,result.data.expiresAt);
 });
 test('registration can resend verification for an existing pending account with the same password',async()=>{

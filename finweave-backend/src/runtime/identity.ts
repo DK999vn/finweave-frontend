@@ -9,7 +9,11 @@ import { ApiError, fail } from './errors.ts';
 import { authReplay } from './replay.ts';
 import type { Delivery } from './replay.ts';
 import { ownedWorkspaceIds,blockOwnedWorkspaces } from './workspace.ts';
-const EMAIL_OTP_TTL_MS = 60_000;
+// P0-06 (G-06, FR-AUTH-02): mã 6 số hạn 10 phút, 5 lần thử mỗi mã; gửi lại sau 60 giây; tối đa 3 mã đăng ký/đăng
+// nhập mỗi 10 phút cho một email; mã mới làm mã cũ cùng luồng mất hiệu lực. Mã gắn với challenge và mục đích.
+// Mã xác thực lại (reauth) cần phiên + mật khẩu và đã có giới hạn riêng, nên không tính vào trần 3 mã (để vài lần
+// xác thực lại không chặn người dùng đăng nhập); thời gian chờ gửi lại của nó tính theo từng phiên.
+export const EMAIL_OTP_TTL_MS = 600_000, OTP_MAX_ATTEMPTS = 5, OTP_RESEND_AFTER_MS = 60_000, OTP_SEND_LIMIT = 3, OTP_SEND_WINDOW_S = 600;
 export interface Actor { identity:any; session:any; now:number; recovery:number; bearer:string|null; }
 export class Identity {
   config:Config; private dummy:string;
@@ -72,8 +76,16 @@ export class Identity {
     const secure = this.config.origin.startsWith('https://');
     return {data,authority:{kind:'owner',id},...(!key?{cookies:sessionCookies(access,csrf,false,secure)}:{})};
   }
-  async challenge(tx:Tx,identity:any,purpose:string,key:string|null,session:any=null):Promise<Delivery> {
-    const id=token(), nonce=token(), code=String(randomInt(1000000)).padStart(6,'0'), expires=new Date((await tx.now())+EMAIL_OTP_TTL_MS).toISOString();
+  async challenge(tx:Tx,identity:any,purpose:string,key:string|null,session:any=null):Promise<Delivery|ApiError> {
+    const now=await tx.now();
+    if(identity) {
+      const flow=[identity.id,purpose,session?.id??null];
+      const last=await tx.one('SELECT max(expires_at) AS at FROM fw_auth.challenges WHERE subject_id=$1 AND purpose=$2 AND session_id IS NOT DISTINCT FROM $3',flow);
+      if(last?.at&&new Date(last.at).getTime()-EMAIL_OTP_TTL_MS+OTP_RESEND_AFTER_MS>now) return new ApiError('RATE_LIMITED',429);
+      if(purpose!=='reauth') { const limited=await this.rate(tx,'otp-send:'+identity.id,OTP_SEND_LIMIT,OTP_SEND_WINDOW_S); if(limited) return limited; }
+      await tx.query('UPDATE fw_auth.challenges SET consumed=true WHERE subject_id=$1 AND purpose=$2 AND session_id IS NOT DISTINCT FROM $3 AND NOT consumed',flow);
+    }
+    const id=token(), nonce=token(), code=String(randomInt(1000000)).padStart(6,'0'), expires=new Date(now+EMAIL_OTP_TTL_MS).toISOString();
     await tx.query('INSERT INTO fw_auth.challenges(id,subject_id,purpose,nonce,code_digest,public_key,session_id,epoch,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[id,identity?.id??null,purpose,nonce,this.d('otp:'+id,code),key,session?.id??null,identity?.epoch??0,expires]);
     const synthetic = this.config.mode !== 'production';
     return {data:purpose==='reauth'?{challengeId:id,expiresAt:expires,nonce,channel:'email'}:{challengeId:id,state:'challenge',expiresAt:expires,synthetic,nonce,channel:'email'},...(identity?{mail:{email:identity.email,challengeId:id,code}}:{})};
@@ -110,7 +122,7 @@ export class Identity {
     if(!identity || identity.epoch!==c!.epoch || ['blocked','erased'].includes(identity.state) || !['register_'+(native?'native':'web'),'login_'+(native?'native':'web')].includes(c!.purpose)) fail('CHALLENGE_INVALID',401);
     if(native) await this.proof(tx,req,http,c!.public_key,'challenge:'+c!.id,null,c);
     return authReplay(tx,this.config,'challenge:'+c!.id+':'+identity.epoch,req,async()=>{
-      if(c!.consumed || c!.attempts>=5) return new ApiError('CHALLENGE_INVALID',401);
+      if(c!.consumed || c!.attempts>=OTP_MAX_ATTEMPTS) return new ApiError('CHALLENGE_INVALID',401);
       if(new Date(c!.expires_at).getTime()<=await tx.now()) return new ApiError('CHALLENGE_EXPIRED',401);
       await tx.query('UPDATE fw_auth.challenges SET attempts=attempts+1 WHERE id=$1',[c!.id]);
       if(!equal(c!.code_digest,this.d('otp:'+c!.id,req.input.code))) return new ApiError('CHALLENGE_INVALID',401);
@@ -184,7 +196,7 @@ export class Identity {
     const c=await tx.one('SELECT * FROM fw_auth.challenges WHERE id=$1 FOR UPDATE',[req.input.challengeId]);
     if(!c||c.subject_id!==a.identity.id||c.session_id!==a.session.id||c.epoch!==a.identity.epoch||c.purpose!=='reauth')fail('CHALLENGE_INVALID',401);
     return authReplay(tx,this.config,'reauth-verify:'+c.id+':'+a.identity.epoch,req,async()=>{
-      if(c.consumed||c.attempts>=5||new Date(c.expires_at).getTime()<=a.now)return new ApiError('CHALLENGE_INVALID',401);
+      if(c.consumed||c.attempts>=OTP_MAX_ATTEMPTS||new Date(c.expires_at).getTime()<=a.now)return new ApiError('CHALLENGE_INVALID',401);
       await tx.query('UPDATE fw_auth.challenges SET attempts=attempts+1 WHERE id=$1',[c.id]);
       if(!equal(c.code_digest,this.d('otp:'+c.id,req.input.code)))return new ApiError('CHALLENGE_INVALID',401);
       await tx.query('UPDATE fw_auth.challenges SET consumed=true WHERE id=$1',[c.id]);
