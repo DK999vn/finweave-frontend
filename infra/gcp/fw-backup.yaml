@@ -1,0 +1,47 @@
+# P1-13: Cloud Run Job fw-backup (deploy-infrastructure.md §10.3, ADR-0017).
+apiVersion: run.googleapis.com/v1
+kind: Job
+metadata:
+  name: fw-backup
+  labels:
+    app: finweave
+    env: prod
+    component: fw-backup
+    cloud.googleapis.com/location: asia-southeast1
+spec:
+  template:
+    metadata:
+      labels:
+        app: finweave
+        env: prod
+        component: fw-backup
+    spec:
+      taskCount: 1
+      template:
+        spec:
+          serviceAccountName: fw-backup-rt@finweave-run.iam.gserviceaccount.com
+          maxRetries: 1
+          timeoutSeconds: 1800
+          volumes:
+            - name: fw-backup-config
+              secret:
+                secretName: fw-backup-config
+                items:
+                  - key: '1'
+                    path: config.json
+          containers:
+            - name: fw-backup
+              image: asia-southeast1-docker.pkg.dev/finweave-run/finweave/backup@sha256:0000000000000000000000000000000000000000000000000000000000000000
+              args:
+                - backup
+              resources:
+                limits:
+                  cpu: '1'
+                  memory: 1Gi
+              env:
+                - name: FW_BACKUP_CONFIG_FILE
+                  value: /secrets/fw-backup/config.json
+              volumeMounts:
+                - name: fw-backup-config
+                  mountPath: /secrets/fw-backup
+                  readOnly: true
