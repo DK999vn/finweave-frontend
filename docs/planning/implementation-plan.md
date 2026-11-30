@@ -49,12 +49,12 @@ Hiện trạng FR: 🟨 có một phần hoặc đã code, chưa thử · ⬜ ch
 | 0 | [M00 Điểm xuất phát](modules/M00-diem-xuat-phat.md) | — | — | — | 🔵 T01–T03 · ⛔ T04 · 👤 T05, T06 | Claude, chủ repo |
 | 1 | [M04 Dùng thử & đường chấm](modules/M04-dung-thu-duong-cham.md) | [fr/04](../requirements/fr/04-demo.md) | 7 (7) | xem file module | 🔵 T01–T04 · ⬜ T05, T06 · D: T07 | Claude (T04–T06) |
 | 2 | [M07 Tổng quan & Giao dịch](modules/M07-tong-quan-giao-dich.md) | [fr/07](../requirements/fr/07-dashboard-transactions.md) | 17 (14) | xem file module | 🔵 T01, T02, T04–T09 · ⛔ T03 (Q2) | Claude |
-| 3 | [M05 Năng lực AI](modules/M05-nang-luc-ai.md) | [fr/05](../requirements/fr/05-ai-capabilities.md) | 28 (25) | xem file module | 🔵 T01, T03 · ⬜ còn lại | Antigravity |
+| 3 | [M05 Năng lực AI](modules/M05-nang-luc-ai.md) | [fr/05](../requirements/fr/05-ai-capabilities.md) | 28 (25) | xem file module | 🔵 T01–T09 | Antigravity |
 | 4 | [M08 Kế hoạch](modules/M08-ke-hoach.md) | [fr/08](../requirements/fr/08-plan.md) | 5 (3) | xem file module | 🔵 T01–T05 | Claude |
-| 5 | [M06 Mua sắm](modules/M06-mua-sam.md) | [fr/06](../requirements/fr/06-shopping.md) | 11 (11) | xem file module | ⬜ | Antigravity |
-| 6 | [M03 Trợ lý, giọng nói, quản trị AI](modules/M03-tro-ly.md) | [fr/03](../requirements/fr/03-assistant.md) | 17 (16) | xem file module | ⬜ | Antigravity |
+| 5 | [M06 Mua sắm](modules/M06-mua-sam.md) | [fr/06](../requirements/fr/06-shopping.md) | 11 (11) | xem file module | 🔵 T01–T04 | Antigravity |
+| 6 | [M03 Trợ lý, giọng nói, quản trị AI](modules/M03-tro-ly.md) | [fr/03](../requirements/fr/03-assistant.md) | 17 (16) | xem file module | 🔵 T01–T05 | Antigravity |
 | 7 | [M02 Đăng ký & đăng nhập](modules/M02-dang-nhap.md) | [fr/02](../requirements/fr/02-auth.md) | 15 (13) | xem file module | 🔵 T01–T04 · ⛔ T05 (Q6), định dạng mã khôi phục (Q7) | Claude |
-| 8 | [M09 Quyền riêng tư & Quản trị](modules/M09-rieng-tu-quan-tri.md) | [fr/09](../requirements/fr/09-privacy-admin.md) | 17 (11) | xem file module | ⬜ | Antigravity |
+| 8 | [M09 Quyền riêng tư & Quản trị](modules/M09-rieng-tu-quan-tri.md) | [fr/09](../requirements/fr/09-privacy-admin.md) | 17 (11) | xem file module | 🔵 T01–T06 | Antigravity |
 | 9 | [M01 Landing](modules/M01-landing.md) | [fr/01](../requirements/fr/01-landing.md) | 8 (4) | xem file module | 🔵 T01, T02 | Claude |
 | 10 | [M10 Tô giao diện](modules/M10-to-giao-dien.md) | ux-ui.md | — | — | ⬜ | Chủ repo |
 
@@ -64,11 +64,14 @@ Tổng: 125 FR (104 Must). `node tools/plan-status.mjs` đếm lại từ các f
 
 | Ai | Thẻ | Nhánh | Bắt đầu |
 |---|---|---|---|
-| Antigravity | — (rảnh; việc tiếp: M05-T05) | — | — |
+| Antigravity | M05, M06, M03, M09 xong giai đoạn A (🔵, 22 thẻ) | `feat/M05-ai-capabilities` (`47a8899`), `feat/M06-shopping` (`8e103e0`), `feat/M03-assistant-voice-gov` (`4a5ab21`), `feat/M09-privacy-admin` (`08fe53a`) | 30/11 |
 | Claude | M04-T04, M07 (trừ T03), M08, M02 (trừ T05), M01 xong (🔵); còn M04-T05, T06 chờ M05-T05, M06-T03 của Antigravity | `feat/M04-duong-cham` (`c243292`) → `feat/M07-tong-quan-giao-dich` (`375f44f`) → `feat/M08-ke-hoach` (`9bd95d5`) → `feat/M02-dang-nhap` (`3192e11`) → `feat/M01-landing` (`578e936`), mỗi nhánh tách từ nhánh trước | 30/11 |
 
 ### Nhánh gộp mới nhất
 
+**`integration/m02`** (30/11): `integration/m01` + toàn bộ giai đoạn A của Claude (M04-T04, M07, M08, M02, M01) và Antigravity (M05, M06, M03, M09). Gỡ xung đột ở `app.ts`, `App.tsx`, `Assistant.tsx`, `ai-agent.ts`, `workspace-routes.ts`, `PrivacyCenter.tsx`: giữ phần của cả hai bên; trong Trợ lý, thứ tự xét câu là ghi chép → hỏi đáp sổ → mua sắm → phân tích, radar, kế hoạch nhiều bước, tư vấn (đã thử: các bộ M05 không nhận câu mua sắm). Đã kiểm `tsc` hai phía, `verify-pins`, build, `check-file-sizes`, `check-glossary-ui`. Migration mới nhất `023` (M09).
+
+**Trước đó:** 
 **`integration/m01`** (30/11): `integration/m00` + M04-T01, T02, T03 + M05-T01, T03 + M07-T01. Đã gỡ các xung đột:
 - `App.tsx` giữ cả route `/dashboard` lẫn banner Demo.
 - `app.ts`: ghi chép tự nhiên xét trước, hỏi đáp sổ cái xét sau, vì bộ hỏi đáp coi "sáng cà phê 30k, trưa cơm 45k" là câu hỏi.
