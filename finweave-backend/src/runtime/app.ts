@@ -90,6 +90,7 @@ import { registerAiProactiveRoutes, runProactiveTick, tryHandleProactiveRadarFas
 import { executeGatedToolRequest, registerAiAgentGatewayRoutes } from './ai-agent-gateway.ts';
 import { registerAiMultiStepPlanRoutes, tryHandleMultiStepPlanFastpath } from './ai-multi-step-plan.ts';
 import { registerAiFinancialAdvisorRoutes, tryHandleFinancialAdvisorFastpath } from './ai-financial-advisor.ts';
+import { tryHandleShoppingAdvisor } from './shopping-advisor.ts';
 import { facts as loadWorkspaceFacts } from './business.ts';
 import {
   executeConfirmedToolCall,
@@ -477,6 +478,8 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       if (natural) return natural;
       const qa = await tryHandleLedgerQa({ tx, workspaceId: w.id, clockIso: new Date(actor.now).toISOString(), question, factsPayload: factRow.payload, hasEditStep: Boolean(body?.editStep) });
       if (qa) return qa;
+      const shop = await tryHandleShoppingAdvisor({ tx, workspaceId: w.id, clockIso: new Date(actor.now).toISOString(), question, factsPayload: factRow.payload, hasEditStep: Boolean(body?.editStep) });
+      if (shop) return shop;
       const analytics = await tryHandleChatAnalytics({ tx, workspaceId: w.id, clockIso: new Date(actor.now).toISOString(), question, factsPayload: factRow.payload, hasEditStep: Boolean(body?.editStep) });
       if (analytics) return analytics;
       const proactive = tryHandleProactiveRadarFastpath({ workspaceId: w.id, question, factsPayload: factRow.payload, clockIso: new Date(actor.now).toISOString() });
