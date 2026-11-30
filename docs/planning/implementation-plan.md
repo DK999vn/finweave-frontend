@@ -55,7 +55,7 @@ Hiện trạng FR: 🟨 có một phần hoặc đã code, chưa thử · ⬜ ch
 | 6 | [M03 Trợ lý, giọng nói, quản trị AI](modules/M03-tro-ly.md) | [fr/03](../requirements/fr/03-assistant.md) | 17 (16) | xem file module | ⬜ | Antigravity |
 | 7 | [M02 Đăng ký & đăng nhập](modules/M02-dang-nhap.md) | [fr/02](../requirements/fr/02-auth.md) | 15 (13) | xem file module | 🔵 T01–T04 · ⛔ T05 (Q6), định dạng mã khôi phục (Q7) | Claude |
 | 8 | [M09 Quyền riêng tư & Quản trị](modules/M09-rieng-tu-quan-tri.md) | [fr/09](../requirements/fr/09-privacy-admin.md) | 17 (11) | xem file module | ⬜ | Antigravity |
-| 9 | [M01 Landing](modules/M01-landing.md) | [fr/01](../requirements/fr/01-landing.md) | 8 (4) | xem file module | ⬜ | Claude |
+| 9 | [M01 Landing](modules/M01-landing.md) | [fr/01](../requirements/fr/01-landing.md) | 8 (4) | xem file module | 🔵 T01, T02 | Claude |
 | 10 | [M10 Tô giao diện](modules/M10-to-giao-dien.md) | ux-ui.md | — | — | ⬜ | Chủ repo |
 
 Tổng: 125 FR (104 Must). `node tools/plan-status.mjs` đếm lại từ các file module và kiểm mọi FR trong SRS có mặt đúng một lần.
@@ -65,7 +65,7 @@ Tổng: 125 FR (104 Must). `node tools/plan-status.mjs` đếm lại từ các f
 | Ai | Thẻ | Nhánh | Bắt đầu |
 |---|---|---|---|
 | Antigravity | — (rảnh; việc tiếp: M05-T05) | — | — |
-| Claude | M04-T04, M07 (trừ T03), M08, M02 (trừ T05) xong (🔵); tiếp theo M01, rồi M04-T05, T06 khi có M05-T05, M06-T03 của Antigravity | `feat/M04-duong-cham` (`c243292`) → `feat/M07-tong-quan-giao-dich` (`375f44f`) → `feat/M08-ke-hoach` (`9bd95d5`) → `feat/M02-dang-nhap` (`3192e11`), mỗi nhánh tách từ nhánh trước | 30/11 |
+| Claude | M04-T04, M07 (trừ T03), M08, M02 (trừ T05), M01 xong (🔵); còn M04-T05, T06 chờ M05-T05, M06-T03 của Antigravity | `feat/M04-duong-cham` (`c243292`) → `feat/M07-tong-quan-giao-dich` (`375f44f`) → `feat/M08-ke-hoach` (`9bd95d5`) → `feat/M02-dang-nhap` (`3192e11`) → `feat/M01-landing` (`578e936`), mỗi nhánh tách từ nhánh trước | 30/11 |
 
 ### Nhánh gộp mới nhất
 
