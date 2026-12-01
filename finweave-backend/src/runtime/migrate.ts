@@ -34,7 +34,9 @@ export async function migrateRuntime(pool: Pool, options?: UnitOfWorkOptions) {
   const migrations = await Promise.all(
     RUNTIME_MIGRATION_FILES.map(async name => {
       const sql = await readFile(new URL('../../database/runtime/' + name, import.meta.url), 'utf8');
-      return { id: name.slice(0, 3), sql, hash: sha(sql) };
+      // Checksum đã ghi có thể từ bản checkout CRLF (Windows) hoặc LF (Linux/Docker): coi hai kiểu xuống dòng là một.
+      const lf = sql.replace(/\r\n/g, '\n');
+      return { id: name.slice(0, 3), sql, hash: sha(sql), accepted: new Set([sha(sql), sha(lf), sha(lf.replace(/\n/g, '\r\n'))]) };
     }),
   );
   return unitOfWork(
@@ -47,7 +49,7 @@ export async function migrateRuntime(pool: Pool, options?: UnitOfWorkOptions) {
       for (const m of migrations) {
         const old = await tx.one('SELECT * FROM fw_runtime_meta.migrations WHERE id=$1', [m.id]);
         if (old) {
-          if (old.checksum !== m.hash) throw Error('RUNTIME_MIGRATION_CHECKSUM_MISMATCH:' + m.id);
+          if (!m.accepted.has(old.checksum)) throw Error('RUNTIME_MIGRATION_CHECKSUM_MISMATCH:' + m.id);
           continue;
         }
         await tx.query(m.sql);
