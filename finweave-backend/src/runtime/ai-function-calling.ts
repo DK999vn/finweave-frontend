@@ -17,7 +17,7 @@ import {
   validateOutputGuardrails,
   type GuardrailDecision,
 } from './ai-guardrails.ts';
-import { verifyAnswerNumbers } from './ai-numeric-guard.ts';
+import { verifyAnswerNumbers } from './ai-numeric-guard.ts'; import { FINWEAVE_CHAT_PERSONA } from './ai-persona.ts';
 import {
   executeQueryOnFacts,
   generateAdHocSqlWithGemini,
@@ -1684,10 +1684,10 @@ export async function runGeminiReActLoop(params: {
   // Claude-style prompting: explain rationale cleanly; omit redundant self-check boilerplate when extended thinking is active
   const systemInstruction =
     thinkingProfile.budgetTokens > 0
-      ? 'Bạn là FinWeave AI Agent (tiếng Việt) phục vụ quyết định tài chính cá nhân có độ chính xác sổ cái.\n' +
-        'Vì số dư và giao dịch là dữ liệu thực tế của từng người dùng, hãy gọi đúng công cụ (`query_personal_ledger_sql`, `get_portfolio_and_live_market`, `search_financial_web`, `simulate_plan_aim`) trước khi trích dẫn con số hoặc đánh giá thị trường.\n' +
-        'Với thao tác tạo/sửa/xóa dữ liệu, dùng `propose_ledger_action` để người dùng xem trước và xác nhận nhằm giữ nguyên tính bất biến của sổ cái.'
-      : 'Bạn là FinWeave AI Agent (tiếng Việt). Khi trả lời, dùng thẻ `<thinking>...</thinking>` cho các bước suy luận ngắn gọn và `<answer>...</answer>` cho kết luận cuối rõ ràng. Với thao tác ghi dữ liệu, gọi `propose_ledger_action` để chờ xác nhận.';
+      ? FINWEAVE_CHAT_PERSONA + 'Cần số dư, giao dịch, ngân sách của người dùng thì gọi `query_personal_ledger_sql` hoặc `get_portfolio_and_live_market`; cần tin tức, giá vàng, lãi suất, sự kiện hiện tại thì gọi `search_financial_web`; lập kế hoạch thì `simulate_plan_aim`.\n' +
+        'Mọi con số về tiền của người dùng phải lấy từ công cụ, không tự bịa.\n' +
+        'Với thao tác tạo/sửa/xóa dữ liệu, dùng `propose_ledger_action` để người dùng xem trước và xác nhận.'
+      : FINWEAVE_CHAT_PERSONA + 'Khi trả lời, dùng thẻ `<thinking>...</thinking>` cho suy luận ngắn và `<answer>...</answer>` cho câu trả lời. Với thao tác ghi dữ liệu, gọi `propose_ledger_action` để chờ xác nhận.';
 
   // Whole-loop budget stays below Fastify's 30 s requestTimeout so the DB transaction is never orphaned.
   const reactDeadline = Date.now() + 20_000;
@@ -2643,7 +2643,7 @@ export async function runAiAgentOrchestrator(params: {
       },
     ];
     const checkedOut = validateOutputGuardrails(
-      `Đã tính lại từ Bước ${stepNo}: ${sqlRes.summary} (Zero-Hallucination SQL).`,
+      `Đã tính lại từ Bước ${stepNo}: ${sqlRes.summary}`,
     );
     return {
       mode: 'text_to_sql',
@@ -3315,7 +3315,7 @@ export async function runAiAgentOrchestrator(params: {
   const shouldTryReAct =
     params.allowGemini !== false &&
     Boolean(params.reactFetcher || process.env.GEMINI_API_KEY?.trim()) &&
-    (history.length > 0 || Boolean(params.reactFetcher) || isMultiToolQuestion(effectiveQuestion, factsPayload));
+    (params.reactFetcher !== undefined || history.length >= 0); // phản hồi 01/12/2026: luôn để Gemini trả lời
 
   if (shouldTryReAct) {
     const reactRes = await runGeminiReActLoop({
@@ -3612,7 +3612,7 @@ export async function runAiAgentOrchestrator(params: {
     }
 
     const checkedOut = validateOutputGuardrails(
-      `${sqlResult.summary} Toàn bộ con số được tính trực tiếp từ câu lệnh SQL chỉ đọc trong phạm vi Workspace của bạn (Zero-Hallucination).`,
+      `${sqlResult.summary}`,
     );
 
     return {
