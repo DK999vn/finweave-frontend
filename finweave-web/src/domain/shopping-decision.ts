@@ -895,13 +895,13 @@ export function buildCuratedShoppingCatalog(
     if (withinBudget.length >= 1) {
       selectedPool = withinBudget;
     } else {
-      selectedPool = [...pool].sort((a, b) => a.priceVnd - b.priceVnd).slice(0, 3);
+      selectedPool = [...pool].sort((a, b) => a.priceVnd - b.priceVnd).slice(0, 10);
     }
   } else {
-    selectedPool = pool.slice(0, 3);
+    selectedPool = pool.slice(0, 10); // FR-SHOP-03: tối đa 10, giống backend
   }
 
-  return selectedPool.slice(0, 3).map((item) => ({
+  return selectedPool.slice(0, 10).map((item) => ({
     ...item,
     tier: classifyPurchaseTier(item.priceVnd, `${query} ${item.title}`),
     priceSignal: analyzePriceSignal(item.priceVnd, item.priceHistory90d),

@@ -400,7 +400,7 @@ export function AiGoalRoadmapCard({
     <div className="ai-roadmap-card">
       <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
         <div className="row" style={{ gap: 8 }}>
-          <Sparkles size={18} color="#0d9488" />
+          <Sparkles size={18} color="#c83228" />
           <strong>{r.goalName}</strong>
         </div>
         <Badge tone={r.feasible ? '' : 'warning'}>
@@ -815,7 +815,7 @@ export function AiShoppingDecisionCard({
       </div>
 
       <div className="ai-shopping-products" role="list" aria-label="Các lựa chọn sản phẩm">
-        {payload.products.slice(0, 3).map((item) => {
+        {payload.products.slice(0, 10).map((item) => { /* FR-SHOP-03: tối đa 10 thẻ */
           const isSelected = item.id === selected.id;
           const signalTone =
             item.priceSignal.verdict === 'great_deal_buy_now'
@@ -1110,7 +1110,7 @@ export function AiForecastRadarCard({
       yAxis: { type: 'value', axisLabel: { fontSize: 11, formatter: (v: number) => `${Math.round(v / 1e6)}tr` } },
       series: [
         { name: 'P10 Thận trọng', type: 'line', data: pts.map((p) => p.p10Vnd), lineStyle: { type: 'dashed', color: '#d97706' } },
-        { name: 'P50 Trung vị', type: 'line', data: pts.map((p) => p.p50Vnd), smooth: true, lineStyle: { width: 3, color: '#0f766e' } },
+        { name: 'P50 Trung vị', type: 'line', data: pts.map((p) => p.p50Vnd), smooth: true, lineStyle: { width: 3, color: '#c83228' } },
         { name: 'P90 Lạc quan', type: 'line', data: pts.map((p) => p.p90Vnd), lineStyle: { type: 'dotted', color: '#0284c7' } },
       ],
     });

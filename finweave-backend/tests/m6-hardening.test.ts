@@ -246,6 +246,10 @@ test('M6.1 & M6.4 Bank webhook honors source_webhook consent and bumps accounts 
     },
     async one(sql: string) {
       const s = sql.replace(/\s+/g, ' ').trim();
+      // CON-L02: không có bản ghi đồng ý là chưa đồng ý, nên DB giả phải có bản ghi cho phép source_webhook.
+      if (s.includes('FROM fw_ai.user_data_consents')) {
+        return { purposes: ['transaction_analysis', 'source_webhook'], revoked_at: null };
+      }
       if (s.includes('fw_commerce.resolve_bill_code')) {
         return { workspace_id: 'WS-M6-WH', subject_id: 'u1' };
       }

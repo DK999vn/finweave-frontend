@@ -3,6 +3,7 @@ import {assertResponseRevision} from './response-revision';
 import type { ValidateFunction } from 'ajv';
 import { revision, operations, errorCodes, loadValidators, validateError } from 'virtual:finweave-wire-validators';
 import {ApiError} from './api-error';
+import {TURNSTILE_OPERATIONS,takeTurnstileHeader} from './turnstile';
 export const API_REVISION=revision;
 function validateWire(validate: ValidateFunction, name: string, value: unknown) {
   if (!validate(value)) {
@@ -46,7 +47,7 @@ export async function realCall(operation:string,input:unknown,options:RealOption
   else{
    const csrf=readCsrfCookie(profile==='ops'?'ops':'user');
    const base=profile==='ops'?import.meta.env.VITE_OPS_API_URL:import.meta.env.VITE_API_URL;
-   response=await fetch((base??'')+route,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-FW-Contract-Revision':API_REVISION,'X-FW-Client':'web',...(request.mutation&&csrf?{'X-FW-CSRF':csrf}:{})},body:JSON.stringify(request),signal:c.signal});
+   response=await fetch((base??'')+route,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-FW-Contract-Revision':API_REVISION,'X-FW-Client':'web',...(request.mutation&&csrf?{'X-FW-CSRF':csrf}:{}),...(TURNSTILE_OPERATIONS.has(operation)?takeTurnstileHeader():{})},body:JSON.stringify(request),signal:c.signal});
   }
   if(captured!==epoch||c.signal.aborted)throw new ApiError('Phản hồi thuộc phiên cũ đã bị loại.','CANCELLED');
   assertResponseRevision(response,API_REVISION,!!request.mutation);

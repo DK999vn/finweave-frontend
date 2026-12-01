@@ -27,7 +27,8 @@ const ADMIN_SECURITY_HEADERS: Record<string, string> = {
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
   'X-Robots-Tag': 'noindex, nofollow',
-  'Content-Security-Policy-Report-Only':
+  // NFR-29: CSP chặn thật (trước đây chỉ báo cáo).
+  'Content-Security-Policy':
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
 };
 

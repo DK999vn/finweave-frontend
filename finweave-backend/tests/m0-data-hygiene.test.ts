@@ -227,6 +227,10 @@ test('M0 Integration (PostgreSQL 16): 017_momo_ai_core migration, OCR line-items
     const accountId = acc.json.data.affectedIds[0];
     wsVer = acc.json.workspaceVersion ?? acc.json.data.workspaceVersion;
 
+    // CON-L02: chưa có bản ghi đồng ý là chưa đồng ý; người dùng tự cho phép đọc ảnh hóa đơn trước khi quét.
+    const consentRes = await app.inject({ method: 'POST', url: '/v2/privacy/consents', headers: auth, payload: { workspaceId: wsId, purposes: ['ocr_receipts', 'age_18_plus'] } });
+    assert.equal(consentRes.statusCode, 200, consentRes.body);
+
     // 3. Scan + Save FujiMart screenshot -> persists multi-category receipt_line_items + queryable via CTE
     const scanRes = await callOp('scanScreenshot', { accountId, mimeType: 'image/png', imageBase64: pngBytes.toString('base64') }, auth, wsId, null);
     assert.equal(scanRes.status, 200, JSON.stringify(scanRes.json));

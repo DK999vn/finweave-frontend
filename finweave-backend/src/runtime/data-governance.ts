@@ -23,7 +23,15 @@ export type ConsentPurpose =
   | 'source_sms'
   | 'source_email'
   | 'source_ocr'
-  | 'source_webhook';
+  | 'source_webhook'
+  // CON-V03, FR-AUTH-01: xác nhận đủ 18 tuổi, lưu cùng bản ghi đồng ý (kèm phiên bản chính sách và thời điểm).
+  | 'age_18_plus';
+
+export const AGE_ATTESTATION: ConsentPurpose = 'age_18_plus';
+const ALL_CONSENT_PURPOSES = new Set<ConsentPurpose>([
+  'transaction_analysis', 'ocr_receipts', 'semantic_memory_rag', 'price_watch_alerts', 'personalized_advice',
+  'voice_recording', 'source_sms', 'source_email', 'source_ocr', 'source_webhook', 'age_18_plus',
+]);
 
 export interface AuditTrailEntry {
   id: string;
@@ -77,16 +85,8 @@ export interface ExportDataBundle {
   csvTransactions: string;
 }
 
-const DEFAULT_CONSENTS: ConsentPurpose[] = [
-  'transaction_analysis',
-  'ocr_receipts',
-  'semantic_memory_rag',
-  'price_watch_alerts',
-  'source_sms',
-  'source_email',
-  'source_ocr',
-  'source_webhook',
-];
+// CON-L02, FR-PRIV-02, FR-AI-GOV-04: mặc định chưa đồng ý. Chưa có bản ghi đồng ý thì coi như chưa đồng ý mục đích nào.
+const DEFAULT_CONSENTS: ConsentPurpose[] = [];
 
 const MEM_CONSENTS = new Map<string, { purposes: ConsentPurpose[]; updatedAt: string }>();
 const MEM_PERMISSIONS = new Map<string, { tier: AiPermissionTier; expiresAt: string | null }>();
@@ -201,22 +201,23 @@ export async function isReadOnlyAiPermission(tx: Tx | null, workspaceId: string)
            FROM fw_commerce.user_finance_profile WHERE workspace_id = $1`,
           [workspaceId],
         );
-        if (!row) return false;
-        if (row.ai_permission_tier === 'read_only') return true;
-        if (row.ai_permission_expires_at && Date.parse(String(row.ai_permission_expires_at)) < Date.now()) {
-          return true;
-        }
-        return false;
+        // FR-AI-GOV-03: chỉ "Chỉ đọc" mới chặn đề xuất ghi; mức Tự động hết hạn thì về Cùng làm (xem effectiveAiTier).
+        return Boolean(row) && row!.ai_permission_tier === 'read_only';
       },
       false,
     );
   }
-  const mem = MEM_PERMISSIONS.get(workspaceId);
-  if (!mem) return false;
-  if (mem.tier === 'read_only') return true;
-  if (mem.expiresAt && Date.parse(mem.expiresAt) < Date.now()) return true;
-  return false;
+  return MEM_PERMISSIONS.get(workspaceId)?.tier === 'read_only';
 }
+
+/** FR-AI-GOV-03: mức đang có hiệu lực. Tự động quá hạn thì về Cùng làm; Chỉ đọc và Cùng làm không có hạn. */
+export function effectiveAiTier(tier: AiPermissionTier, expiresAt: string | null, nowMs = Date.now()): AiPermissionTier {
+  if (tier === 'auto_envelope' && expiresAt && Date.parse(expiresAt) <= nowMs) return 'co_pilot';
+  return tier;
+}
+
+/** FR-AI-GOV-03: thời hạn của mức Tự động chỉ nhận 1 ngày (24 giờ), 7 ngày (mặc định) hoặc 30 ngày. */
+export const AUTO_TIER_DAYS = [1, 7, 30] as const;
 
 export async function hasConsentPurpose(
   tx: Tx | null,
@@ -233,7 +234,7 @@ export async function hasConsentPurpose(
            WHERE workspace_id = $1 ORDER BY granted_at DESC LIMIT 1`,
           [workspaceId],
         );
-        if (!cRow) return true;
+        if (!cRow) return false; // chưa có bản ghi đồng ý = chưa đồng ý (CON-L02)
         if (cRow.revoked_at) return false;
         const purposes = Array.isArray(cRow.purposes) ? cRow.purposes : [];
         // Backwards compatibility: if older consent row didn't store source_* keys yet, default source_* to true
@@ -246,7 +247,7 @@ export async function hasConsentPurpose(
     );
   }
   const mem = MEM_CONSENTS.get(workspaceId);
-  if (!mem) return true;
+  if (!mem) return false;
   return mem.purposes.includes(purpose);
 }
 
@@ -324,8 +325,9 @@ export async function getGovernanceOverview(
           [workspaceId],
         );
         if (pRow) {
-          aiPermissionTier = pRow.ai_permission_tier as AiPermissionTier;
           aiPermissionExpiresAt = pRow.ai_permission_expires_at ? String(pRow.ai_permission_expires_at) : null;
+          aiPermissionTier = effectiveAiTier(pRow.ai_permission_tier as AiPermissionTier, aiPermissionExpiresAt);
+          if (aiPermissionTier !== pRow.ai_permission_tier) aiPermissionExpiresAt = null;
         }
       },
       undefined,
@@ -440,9 +442,24 @@ export async function updateDataConsents(
   actorId: string,
   purposes: ConsentPurpose[],
 ): Promise<{ consents: ConsentPurpose[]; updatedAt: string }> {
-  const clean = [...new Set(purposes)];
+  // Chỉ nhận mục đích đã biết; xác nhận đủ 18 tuổi đã có thì giữ sang bản ghi mới (đổi lựa chọn không làm mất nó).
+  const clean = [...new Set(purposes)].filter((p) => ALL_CONSENT_PURPOSES.has(p));
   const nowIso = new Date().toISOString();
   if (tx) {
+    if (!clean.includes(AGE_ATTESTATION)) {
+      const prev = await safeSubquery(
+        tx,
+        'gov_consent_prev_age',
+        async () =>
+          tx.one(
+            `SELECT purposes FROM fw_ai.user_data_consents
+             WHERE workspace_id = $1 AND revoked_at IS NULL ORDER BY granted_at DESC LIMIT 1`,
+            [workspaceId],
+          ),
+        null,
+      );
+      if (Array.isArray(prev?.purposes) && prev.purposes.includes(AGE_ATTESTATION)) clean.push(AGE_ATTESTATION);
+    }
     await tx.query(`UPDATE fw_ai.user_data_consents SET revoked_at = clock_timestamp() WHERE workspace_id = $1 AND revoked_at IS NULL`, [
       workspaceId,
     ]);
@@ -458,6 +475,7 @@ export async function updateDataConsents(
       [workspaceId, token(), actorId, sealAuditSummary(consentSummary, workspaceId)],
     );
   } else {
+    if (!clean.includes(AGE_ATTESTATION) && MEM_CONSENTS.get(workspaceId)?.purposes.includes(AGE_ATTESTATION)) clean.push(AGE_ATTESTATION);
     MEM_CONSENTS.set(workspaceId, { purposes: clean, updatedAt: nowIso });
     pushMemAudit(workspaceId, actorId, 'consent_update', `Cập nhật đồng thuận NĐ 356/2025 (${clean.length} phạm vi)`);
   }
@@ -472,8 +490,8 @@ export async function updateAiPermissionTier(
 ): Promise<{ aiPermissionTier: AiPermissionTier; aiPermissionExpiresAt: string | null; walletPaused: boolean }> {
   const tier: AiPermissionTier = opts.revoke ? 'read_only' : opts.tier ?? 'co_pilot';
   const walletPaused = tier === 'read_only';
-  const days = Math.max(1, Math.min(365, opts.expiresInDays ?? 30));
-  const expiresAt = tier === 'read_only' ? null : new Date(Date.now() + days * 86_400_000).toISOString();
+  const days = (AUTO_TIER_DAYS as readonly number[]).includes(Number(opts.expiresInDays)) ? Number(opts.expiresInDays) : 7;
+  const expiresAt = tier === 'auto_envelope' ? new Date(Date.now() + days * 86_400_000).toISOString() : null;
 
   const wallet = await getAgentWallet(tx, workspaceId, opts.curMonth || vnMonth());
   await saveAgentWallet(tx, { ...wallet, paused: walletPaused });

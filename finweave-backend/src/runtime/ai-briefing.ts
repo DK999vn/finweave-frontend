@@ -1,4 +1,8 @@
 import { normalizeMerchantName, type NeedTier } from './data-hygiene.ts';
+import { computeSafeToSpend } from '../../../packages/domain/src/safe-to-spend.ts';
+
+/** Danh mục thiết yếu để ước lượng E, giống finweave-web/src/domain/safe-to-spend.ts (glossary §3). */
+const ESSENTIAL_CATEGORIES = ['ăn uống', 'đi lại', 'di chuyển'];
 
 export interface UpcomingBillItem {
   id: string;
@@ -51,8 +55,13 @@ export interface FinanceCycleInsights {
 export interface ProactiveBriefingData {
   asOfDate: string;
   availableCashVnd: number;
+  /** "Tiêu được" tới ngày nhận tiền (ADR-0021), có thể âm. */
   safeToSpendVnd: number;
-  /** Emergency fund kept out of Safe-to-Spend (N months of average spend). */
+  /** "Tiêu được hôm nay", "Còn sau hóa đơn", "Tiền rảnh": cùng hàm với Tổng quan. */
+  safeToSpendTodayVnd: number;
+  afterBillsVnd: number;
+  freeMoneyVnd: number;
+  /** Đã bỏ (ADR-0021: quỹ dự phòng là một mục tiêu); luôn 0, giữ để không vỡ client cũ. */
   emergencyReserveVnd: number;
   monthlyGoalAllocationVnd: number;
   upcomingBills7dTotalVnd: number;
@@ -358,12 +367,27 @@ export function computeProactiveBriefing(
   const burn7d = spend7d / 7;
   const burn30d = spend30d / 30;
   const weightedDailyBurnVnd = Math.round(burn7d > 0 || burn30d > 0 ? 0.6 * burn7d + 0.4 * burn30d : 0);
-  // Safe-to-Spend keeps an emergency fund aside: N months (default 3) of the average monthly spend
-  // over the last 90 days, so it never reports the whole savings balance as spendable.
-  const start90d = addDaysIso(asOfDate, -89);
-  const spend90d = normalExpenses.filter((e) => e.date >= start90d && e.date <= asOfDate).reduce((s, e) => s + e.amountVnd, 0);
-  const emergencyReserveVnd = Math.round((spend90d / 3) * (profileOpts?.emergencyMonthsTarget ? Number(profileOpts.emergencyMonthsTarget) : 3));
-  const safeToSpendVnd = Math.max(0, availableCashVnd - upcomingBills30dTotalVnd - monthlyGoalAllocationVnd - emergencyReserveVnd);
+  // G17, ADR-0021: cùng công thức "thác tiền 3 tầng" với Tổng quan (packages/domain): không trừ quỹ dự phòng
+  // 3 tháng (quỹ dự phòng là một mục tiêu có khoản góp, đã nằm trong G), kỳ tới ngày nhận tiền, không chặn ở 0.
+  const payday = profileOpts?.paydayOfMonth ? Number(profileOpts.paydayOfMonth) : 0;
+  const daysToPay = payday ? computeDaysUntilDom(asOfDate, payday) : 0;
+  const startEssential = addDaysIso(asOfDate, -55);
+  const essentialSpend = expenses
+    .filter((e) => e.date >= startEssential && ESSENTIAL_CATEGORIES.includes(e.category.toLowerCase()))
+    .reduce((s, e) => s + e.amountVnd, 0);
+  const sts = computeSafeToSpend({
+    today: asOfDate,
+    nextIncomeDate: daysToPay > 0 ? addDaysIso(asOfDate, daysToPay) : null,
+    spendableBalances: [BigInt(Math.round(availableCashVnd))],
+    creditCardDebt: 0n,
+    obligations: upcomingBills30d.map((b) => ({ amount: BigInt(Math.round(b.expectedAmountVnd)), due: b.dueDate })),
+    sinkingUnfunded: 0n,
+    goalUnfunded: BigInt(Math.round(monthlyGoalAllocationVnd)),
+    essentialPerDay: BigInt(Math.round(essentialSpend / 56)),
+    spentToday: BigInt(expenses.filter((e) => e.date === asOfDate).reduce((s, e) => s + e.amountVnd, 0)),
+  });
+  const emergencyReserveVnd = 0;
+  const safeToSpendVnd = Number(sts.safeToSpend);
   const runwayDays = weightedDailyBurnVnd > 0 ? Math.max(0, Math.floor(availableCashVnd / weightedDailyBurnVnd)) : 999;
 
   // 5. AI Weekly Recap (this week 7d vs prior 4 weeks average)
@@ -444,6 +468,9 @@ export function computeProactiveBriefing(
     asOfDate,
     availableCashVnd,
     safeToSpendVnd,
+    safeToSpendTodayVnd: Number(sts.safeToSpendToday),
+    afterBillsVnd: Number(sts.tier1AfterBills),
+    freeMoneyVnd: Number(sts.tier3Free),
     emergencyReserveVnd,
     monthlyGoalAllocationVnd,
     upcomingBills7dTotalVnd,

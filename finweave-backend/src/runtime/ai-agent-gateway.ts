@@ -166,29 +166,61 @@ export async function executeGatedToolRequest(params: {
   stepUpConfirmed?: boolean;
   nowIso: string;
   runTool: () => Promise<Record<string, unknown>>;
+  /** G16, FR-AGT-03: có tx thì khóa idempotency lưu bền trong fw_finance.commands (cùng transaction với lần ghi). */
+  tx?: Tx;
+  subjectId?: string;
 }): Promise<Record<string, unknown> | ReturnType<FastifyReply['send']>> {
-  const { res, workspaceId, workspaceVersion, toolName, args, nowIso } = params;
-  const idemKey = (params.idempotencyKey ?? (typeof args.idempotencyKey === 'string' ? args.idempotencyKey : '')).trim();
+  const { res, workspaceId, workspaceVersion, toolName, args, nowIso, tx, subjectId } = params;
+  const idemKey = (params.idempotencyKey ?? (typeof args.idempotencyKey === 'string' ? args.idempotencyKey : '')).trim().slice(0, 200);
   const cacheKey = idemKey ? `${workspaceId}:${idemKey}` : '';
-  if (cacheKey) {
+  const durable = Boolean(cacheKey && tx && subjectId);
+  if (durable) {
+    // Giữ chỗ trước khi chạy: lần bấm thứ hai cùng khóa phải chờ dòng này commit, rồi nhận lại kết quả cũ.
+    const reserved = await tx!.query(
+      `INSERT INTO fw_finance.commands(subject_id, workspace_id, operation, key, digest, result_ref, expires_at)
+       VALUES ($1, $2, 'aiToolExecute', $3, $4, 'pending', clock_timestamp() + interval '1 day') ON CONFLICT DO NOTHING`,
+      [subjectId, workspaceId, idemKey, toolName],
+    );
+    if ((reserved.rowCount ?? 0) === 0) {
+      const prior = await tx!.one(
+        `SELECT digest, result FROM fw_finance.commands WHERE subject_id = $1 AND workspace_id = $2 AND operation = 'aiToolExecute' AND key = $3`,
+        [subjectId, workspaceId, idemKey],
+      );
+      if (prior?.digest !== toolName) fail('IDEMPOTENCY_CONFLICT', 409);
+      if (prior?.result) return { ...(prior.result as Record<string, unknown>), idempotentReplay: true };
+      fail('IDEMPOTENCY_CONFLICT', 409);
+    }
+  } else if (cacheKey) {
     const existing = idempotencyResults.get(cacheKey);
     if (existing && Date.now() - existing.atMs < 86_400_000) {
       return { ...existing.payload, idempotentReplay: true };
     }
   }
+  // Không ghi gì (đề xuất cũ, cần xác thực lại) thì bỏ chỗ đã giữ để người dùng thử lại được với cùng khóa.
+  const release = async () => {
+    if (durable) {
+      await tx!.query(
+        `DELETE FROM fw_finance.commands WHERE subject_id = $1 AND workspace_id = $2 AND operation = 'aiToolExecute' AND key = $3 AND result IS NULL`,
+        [subjectId, workspaceId, idemKey],
+      );
+    }
+  };
 
   const expectedVer = args.expectedWorkspaceVersion ?? args.workspaceVersion;
   if (expectedVer !== undefined && Number.isFinite(Number(expectedVer)) && Number(expectedVer) !== workspaceVersion) {
+    await release();
     return res.code(409).send({
       executed: false,
       code: 'STALE_PROPOSAL',
       message: `Dữ liệu sổ đã đổi sang phiên bản v${workspaceVersion} (đề xuất tạo ở v${expectedVer}). Hãy tạo lại đề xuất mới trước khi lưu.`,
       expectedVersion: Number(expectedVer),
       currentVersion: workspaceVersion,
+      diff: { stale: true, expectedVersion: Number(expectedVer), currentVersion: workspaceVersion },
     });
   }
 
   if (requiresStepUpAuth(toolName, args) && !params.stepUpConfirmed && !args.stepUpConfirmed) {
+    await release();
     return res.code(403).send({
       executed: false,
       code: 'STEP_UP_REQUIRED',
@@ -198,6 +230,10 @@ export async function executeGatedToolRequest(params: {
   }
 
   const result = await params.runTool();
+  if (res.sent) {
+    await release();
+    return result;
+  }
   const meta = getToolMetadata(toolName);
   const createdMs = Date.parse(nowIso) || Date.now();
   const actionRecord: AssistantActionRecord = {
@@ -220,7 +256,13 @@ export async function executeGatedToolRequest(params: {
   actionHistoryByWs.set(workspaceId, [actionRecord, ...list].slice(0, 100));
 
   const out = { ...result, actionRecord, deepLink: meta.deepLink, undoable: meta.xFwUndoable };
-  if (cacheKey) idempotencyResults.set(cacheKey, { atMs: Date.now(), payload: out });
+  if (durable) {
+    await tx!.query(
+      `UPDATE fw_finance.commands SET result = $4::jsonb, result_ref = 'done'
+       WHERE subject_id = $1 AND workspace_id = $2 AND operation = 'aiToolExecute' AND key = $3`,
+      [subjectId, workspaceId, idemKey, JSON.stringify(out)],
+    );
+  } else if (cacheKey) idempotencyResults.set(cacheKey, { atMs: Date.now(), payload: out });
   return out;
 }
 

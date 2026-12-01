@@ -20,7 +20,9 @@ test('FR-DEMO-01 & FR-DEMO-04: login enters /sandbox consent screen (sample noti
   await expect(page.getByTestId('consent-transaction-analysis')).toBeChecked();
   await expect(page.getByTestId('consent-ocr-receipts')).toBeChecked();
   await expect(page.getByTestId('consent-voice-recording')).not.toBeChecked();
+  await expect(page.getByTestId('consent-age-18')).not.toBeChecked(); // CON-V03: không tích sẵn
 
+  await page.getByTestId('consent-age-18').check();
   await page.getByTestId('sandbox-start-btn').click();
   await expect(page).toHaveURL(/\/ai/);
 
@@ -48,6 +50,7 @@ test('FR-DEMO-05: sandbox banner and register button appear on all main routes a
 
   await page.goto('/auth/login');
   await page.getByTestId('enter-sandbox-btn').click();
+  await page.getByTestId('consent-age-18').check();
   await page.getByTestId('sandbox-start-btn').click(); // màn đồng ý của M04-T02
   await expect(page).toHaveURL(/\/ai/);
 
@@ -73,10 +76,11 @@ test('FR-DEMO-06: demo menu switches datasets and reset restores clean sample ba
 
   await page.goto('/auth/login');
   await page.getByTestId('enter-sandbox-btn').click();
+  await page.getByTestId('consent-age-18').check();
   await page.getByTestId('sandbox-start-btn').click(); // màn đồng ý của M04-T02
   await expect(page).toHaveURL(/\/ai/);
 
-  await page.getByRole('navigation', { name: 'Điều hướng chính' }).getByRole('link', { name: /Home/ }).click();
+  await page.getByRole('navigation', { name: 'Điều hướng chính' }).getByRole('link', { name: /Home|Tổng quan/ }).click();
   await expect(page).toHaveURL(/\/dashboard/);
   const heroMoney = page.locator('.money-hero .hero-money');
   await expect(heroMoney).toBeVisible();

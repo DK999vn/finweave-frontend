@@ -40,6 +40,9 @@ RUN apk add --no-cache tesseract-ocr tesseract-ocr-data-vie tesseract-ocr-data-e
 COPY --from=prod-deps /app/finweave-backend/node_modules ./node_modules
 COPY finweave-backend/package.json finweave-backend/pnpm-lock.yaml ./
 COPY finweave-backend/src ./src
+# Hàm thuần dùng chung với web (Tiêu được, ADR-0021); backend import bằng đường ../../../packages/domain/src.
+COPY packages/domain/package.json /app/packages/domain/package.json
+COPY packages/domain/src /app/packages/domain/src
 COPY finweave-backend/knowledge-base ./knowledge-base
 COPY finweave-backend/database/runtime ./database/runtime
 # Đúng các file docs/ runtime đọc (hợp đồng API, mô hình dữ liệu, cầu nối native được ghim; registry tool cho AI, manifest model AI).

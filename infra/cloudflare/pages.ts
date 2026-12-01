@@ -10,13 +10,19 @@ type PagesEnv = Env & {
 };
 const stagingOrigin = 'https://finweave-staging.pages.dev';
 const reportPath = '/v2/staging-csp-report';
+// NFR-29: CSP chặn thật ở mọi môi trường (trước đây chỉ báo cáo).
+const CSP_BASE = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+// FR-AUTH-14: Turnstile chỉ chạy trong app (đăng ký, đăng nhập, mã xác nhận, dữ liệu mẫu), không tải trên landing.
+const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
+const CSP_APP = CSP_BASE.replace("script-src 'self'", `script-src 'self' ${TURNSTILE_ORIGIN}`) + `; frame-src ${TURNSTILE_ORIGIN}`;
 const STATIC_SECURITY_HEADERS: Record<string, string> = {
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
-  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
-  'Content-Security-Policy-Report-Only': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+  // FR-VOICE-01: micro chỉ cho chính trang FinWeave (trước là microphone=() nên ghi âm bị chặn hẳn).
+  'Permissions-Policy': 'camera=(), microphone=(self), geolocation=(), payment=()',
+  'Content-Security-Policy': CSP_BASE,
 };
 
 /** Cookie phiên của app (`__Host-fw_session` trên HTTPS, `fw_test_session` ở máy dev). Chỉ xem có hay không, không đọc giá trị. */
@@ -26,7 +32,12 @@ export function hasSessionCookie(request: Request): boolean {
 }
 
 const LANDING_EVENTS = new Set(['view', 'cta']);
-const LANDING_CTAS = new Set(['try', 'signup', 'login', 'try-how', 'signup-end', 'install', 'install-ios']);
+const LANDING_CTAS = new Set([
+  'try', 'try-nav', 'try-how', 'try-end', 'try-bar',
+  'signup', 'signup-end', 'signup-bar', 'login', 'login-hero',
+  'feat-ghi', 'feat-hoi', 'feat-bao', 'feat-hieu', 'feat-lam', 'feat-mua',
+  'install', 'install-ios',
+]);
 async function landingEvent(request: Request): Promise<{ e: string; cta?: string } | null> {
   const text = await request.text().catch(() => '');
   if (text.length > 200) return null;
@@ -106,15 +117,20 @@ export default {
     headers.delete('Access-Control-Allow-Origin');
     headers.delete('Access-Control-Allow-Credentials');
     for (const [name, value] of Object.entries(STATIC_SECURITY_HEADERS)) headers.set(name, value);
-    if (isStaging && headers.get('Content-Type')?.startsWith('text/html')) {
+    const isHtml = headers.get('Content-Type')?.startsWith('text/html') ?? false;
+    const isLanding = path === '/' || path.startsWith('/landing');
+    const csp = isHtml && !isLanding ? CSP_APP : CSP_BASE;
+    headers.set('Content-Security-Policy', csp);
+    if (isStaging && isHtml) {
       headers.set('X-Robots-Tag', 'noindex');
       if (collectCsp) {
-        const policy = STATIC_SECURITY_HEADERS['Content-Security-Policy-Report-Only'] + '; report-uri ' + reportPath;
-        if (env.STAGING_CSP_ENFORCE === 'true') {
-          headers.delete('Content-Security-Policy-Report-Only');
-          headers.set('Content-Security-Policy', policy);
-        } else {
+        const policy = csp + '; report-uri ' + reportPath;
+        // Staging chặn như production và gửi báo cáo; STAGING_CSP_ENFORCE=false chỉ để chẩn đoán (về chế độ báo cáo).
+        if (env.STAGING_CSP_ENFORCE === 'false') {
+          headers.delete('Content-Security-Policy');
           headers.set('Content-Security-Policy-Report-Only', policy);
+        } else {
+          headers.set('Content-Security-Policy', policy);
         }
         if (env.STAGING_CSP_DB && request.method === 'GET' && response.ok) {
           const route = path === '/auth/login' || path === '/auth/register' || path === '/home' ? path : 'other';

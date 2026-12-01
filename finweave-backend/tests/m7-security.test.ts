@@ -74,54 +74,32 @@ test('M7 real PostgreSQL: AI SQL role, read-only, kill-switch, webhook, sandbox 
         headers: { origin, cookie: s.cookie, 'x-fw-csrf': s.csrf, 'content-type': 'application/json', 'x-fw-contract-revision': revision, 'x-fw-client': 'web' },
         ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }),
       });
-    const wallet = async (s: typeof a) => (await call(s, 'GET', '/v2/commerce/agent-wallet')).json();
-    const cash = async (s: typeof a) => (await call(s, 'GET', '/v2/ai/briefing')).json().availableCashVnd as number;
+    // G07 / CON-L17: bản dự thi không thanh toán thay người dùng. Ví ủy quyền, lệnh thanh toán và webhook ngân hàng đã tắt.
+    for (const [method, url] of [
+      ['POST', '/v2/commerce/agent-wallet'],
+      ['POST', '/v2/commerce/payment-intents'],
+      ['POST', '/v2/commerce/payment-intents/settle'],
+    ] as const) {
+      assert.equal((await call(a, method, url, {})).statusCode, 404, `${method} ${url}`);
+    }
+    const hook = await app.inject({
+      method: 'POST',
+      url: '/v2/commerce/bank-webhook',
+      headers: { 'content-type': 'application/json', authorization: 'Apikey m7-webhook-secret-0123456789' },
+      payload: JSON.stringify({ transferAmount: 300_000, content: 'CK FW123' }),
+    });
+    assert.equal(hook.statusCode, 404);
 
-    // 1. Read-only AI cannot touch the wallet or create payments through chat.
-    await call(a, 'POST', '/v2/commerce/agent-wallet', { paused: true });
-    assert.equal((await call(a, 'POST', '/v2/privacy/ai-permission', { tier: 'read_only', expiresInDays: 7 })).statusCode, 200);
-    const capBefore = (await wallet(a)).monthlyCapVnd;
-    const chatCap = (await call(a, 'POST', '/v2/ai/agent', { question: 'Đặt hạn mức ví 50 triệu mỗi tháng' })).json();
-    assert.notEqual(chatCap.mode, 'tool_proposal');
-    const afterChat = await wallet(a);
-    assert.equal(afterChat.paused, true, 'chat never lifts the kill-switch');
-    assert.equal(afterChat.monthlyCapVnd, capBefore, 'chat never changes the cap directly');
-    const chatPay = (await call(a, 'POST', '/v2/ai/agent', { question: 'Thanh toán hóa đơn tiền điện EVN 400k bằng ví ủy quyền' })).json();
-    assert.equal(chatPay.paymentIntent?.allowed, false);
-    assert.equal(chatPay.paymentIntent?.blockCode, 'AI_READ_ONLY');
+    // 1. Read-only hay Cùng làm, chat thanh toán đều bị chặn ở tầng phạm vi sản phẩm, không tạo lệnh trả tiền.
+    for (const tier of ['read_only', 'co_pilot'] as const) {
+      assert.equal((await call(a, 'POST', '/v2/privacy/ai-permission', { tier, expiresInDays: 7 })).statusCode, 200);
+      const chatPay = (await call(a, 'POST', '/v2/ai/agent', { question: 'Thanh toán hóa đơn tiền điện EVN 400k bằng ví ủy quyền' })).json();
+      assert.equal(chatPay.paymentIntent?.allowed, false, tier);
+      assert.equal(chatPay.paymentIntent?.blockCode, 'PAYMENTS_OUT_OF_SCOPE', tier);
+    }
 
-    // 2. With Co-Pilot rights, a wallet change is only a proposal that needs confirmation.
-    await call(a, 'POST', '/v2/privacy/ai-permission', { tier: 'co_pilot', expiresInDays: 7 });
-    const proposal = (await call(a, 'POST', '/v2/ai/agent', { question: 'Đặt hạn mức ví 3 triệu mỗi tháng, tối đa 1.5 triệu mỗi lần' })).json();
-    assert.equal(proposal.mode, 'tool_proposal');
-    assert.equal(proposal.toolCalls[0].name, 'configure_agent_wallet');
-    assert.equal((await wallet(a)).monthlyCapVnd, capBefore);
-
-    // 3. The kill-switch is re-checked at settlement.
-    await call(a, 'POST', '/v2/commerce/agent-wallet', { paused: false });
-    const intent = (await call(a, 'POST', '/v2/commerce/payment-intents', { merchantCanonical: 'EVN Điện lực', amountVnd: 300_000 })).json();
-    assert.equal(intent.allowed, true, JSON.stringify(intent));
-    await call(a, 'POST', '/v2/commerce/agent-wallet', { paused: true });
-    const blocked = (await call(a, 'POST', '/v2/commerce/payment-intents/settle', { intentToken: intent.intent.intentToken, passkeyVerified: true })).json();
-    assert.equal(blocked.code, 'WALLET_PAUSED');
-    assert.equal(intent.intent.demoAccount, true, 'no real receiving account configured');
-
-    // 4. A bank webhook (no signed-in user) finds and settles the intent; the ledger snapshot updates.
-    const cashBefore = await cash(a);
-    const hook = (content: string) =>
-      app.inject({
-        method: 'POST',
-        url: '/v2/commerce/bank-webhook',
-        headers: { 'content-type': 'application/json', authorization: 'Apikey m7-webhook-secret-0123456789' },
-        payload: JSON.stringify({ transferAmount: 300_000, content }),
-      });
-    const settled = (await hook(`CK ${intent.intent.billCode} thanh toan`)).json();
-    assert.equal(settled.status, 'PAID', JSON.stringify(settled));
-    assert.equal((await hook(`CK ${intent.intent.billCode}`)).json().code, 'ALREADY_SETTLED');
-    assert.equal(await cash(a), cashBefore - 300_000);
-
-    // 5. Sandbox B sees none of A's activity.
-    assert.equal((await wallet(b)).spentThisMonthVnd, 0);
+    // 2. Sandbox B không thấy gì của A.
+    assert.notEqual(a.body.workspaceId, b.body.workspaceId);
 
     // 6. AI SQL runs as fw_ai_sql: safe views work, everything else is denied.
     const userPool = new Pool({ connectionString: cluster.configs.user.databaseUrl, max: 1 });

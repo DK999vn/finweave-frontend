@@ -72,8 +72,14 @@ describe('Pages staging cache policy', () => {
     for (const response of [staging, other]) expect(response.headers.get('Access-Control-Allow-Origin')).toBeNull();
     expect(staging.headers.get('X-Robots-Tag')).toBe('noindex');
     expect(other.headers.get('X-Robots-Tag')).toBeNull();
-    expect(staging.headers.get('Content-Security-Policy-Report-Only')).toContain('report-uri /v2/staging-csp-report');
-    expect(other.headers.get('Content-Security-Policy-Report-Only')).not.toContain('report-uri');
+    // NFR-29: CSP chặn thật ở mọi nơi; chỉ staging gắn thêm report-uri.
+    expect(staging.headers.get('Content-Security-Policy')).toContain('report-uri /v2/staging-csp-report');
+    expect(other.headers.get('Content-Security-Policy')).toContain("default-src 'self'");
+    expect(other.headers.get('Content-Security-Policy')).not.toContain('report-uri');
+    expect(other.headers.get('Content-Security-Policy-Report-Only')).toBeNull();
+    // Turnstile chỉ được mở trong app, không ở landing; micro chỉ cho chính trang (giọng nói).
+    expect(other.headers.get('Content-Security-Policy')).toContain('https://challenges.cloudflare.com');
+    expect(other.headers.get('Permissions-Policy')).toContain('microphone=(self)');
   });
 
   it('keeps crawler metadata on staging out of the SPA fallback', async () => {
@@ -126,12 +132,18 @@ describe('Pages staging cache policy', () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it('enforces CSP only when the staging flag is explicitly enabled', async () => {
-    const stageEnv = { ...env, STAGING_CSP_REPORTS: 'true', STAGING_CSP_ENFORCE: 'true',
-      ASSETS: { fetch: async () => new Response('fixture', { headers: { 'Content-Type': 'text/html' } }) } };
-    const staging = await pages.fetch(new Request('https://finweave-staging.pages.dev/auth/login'), stageEnv);
+  it('enforces CSP everywhere; staging falls back to report-only only when the flag is explicitly false', async () => {
+    const html = { fetch: async () => new Response('fixture', { headers: { 'Content-Type': 'text/html' } }) };
+    const enforced = { ...env, STAGING_CSP_REPORTS: 'true', ASSETS: html };
+    const staging = await pages.fetch(new Request('https://finweave-staging.pages.dev/auth/login'), enforced);
     expect(staging.headers.get('Content-Security-Policy')).toContain('report-uri /v2/staging-csp-report');
     expect(staging.headers.get('Content-Security-Policy-Report-Only')).toBeNull();
-    expect((await pages.fetch(request('/auth/login'), stageEnv)).headers.get('Content-Security-Policy')).toBeNull();
+    expect((await pages.fetch(request('/auth/login'), enforced)).headers.get('Content-Security-Policy')).toContain("object-src 'none'");
+
+    const reportOnly = { ...enforced, STAGING_CSP_ENFORCE: 'false' };
+    const diag = await pages.fetch(new Request('https://finweave-staging.pages.dev/auth/login'), reportOnly);
+    expect(diag.headers.get('Content-Security-Policy')).toBeNull();
+    expect(diag.headers.get('Content-Security-Policy-Report-Only')).toContain('report-uri /v2/staging-csp-report');
+    expect((await pages.fetch(request('/auth/login'), reportOnly)).headers.get('Content-Security-Policy')).not.toBeNull();
   });
 });

@@ -19,6 +19,7 @@ import { PrivacySections } from '../components/PrivacySections';
 import { PrivacyExportDeletePanel } from '../components/PrivacyExportDeletePanel';
 import { PrivacyLineageSupportPanel } from '../components/PrivacyLineageSupportPanel';
 import { loadLocalAgentWallet, saveLocalAgentWallet } from '../domain/agent-wallet';
+import { AGENT_PAYMENTS_ENABLED } from '../domain/product-scope';
 import {
   CONSENT_PURPOSE_OPTIONS,
   addLearnedMerchantAlias,
@@ -393,6 +394,14 @@ export function PrivacyCenter() {
     setToast('Đã lưu quy tắc chuẩn hóa thương hiệu tự học.');
   };
 
+  // G13: xuất dữ liệu cần xác thực lại; dẫn người dùng tới mục Xuất dữ liệu có ô xác thực lại.
+  const reauthHint = (err: any) => {
+    const text = String(err?.code ?? err?.message ?? '');
+    if (!/REAUTH_REQUIRED|ACTION_NOT_ALLOWED/.test(text)) return '';
+    document.getElementById('export-data')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return 'Cần xác thực lại trước khi xuất dữ liệu: nhập mật khẩu và mã xác nhận ở mục Xuất dữ liệu.';
+  };
+
   const handleExportJson = async () => {
     if (masked || busy) return;
     if (isBackend) {
@@ -402,7 +411,7 @@ export function PrivacyCenter() {
         triggerDownload('finweave-export-backend.json', 'application/json', JSON.stringify(bundle.jsonBundle, null, 2));
         setExportNotice(`Đã xuất JSON toàn bộ dữ liệu từ máy chủ (${(bundle.jsonBundle.events as any[])?.length ?? 0} giao dịch).`);
       } catch (err: any) {
-        setToast(err?.message || 'Không thể xuất JSON từ máy chủ.');
+        setToast(reauthHint(err) || err?.message || 'Không thể xuất JSON từ máy chủ.');
       } finally {
         setBusy(false);
       }
@@ -422,7 +431,7 @@ export function PrivacyCenter() {
         triggerDownload('finweave-transactions-backend.csv', 'text/csv;charset=utf-8', bundle.csvTransactions);
         setExportNotice('Đã xuất CSV toàn bộ giao dịch từ máy chủ đúng chuẩn RFC-4180.');
       } catch (err: any) {
-        setToast(err?.message || 'Không thể xuất CSV từ máy chủ.');
+        setToast(reauthHint(err) || err?.message || 'Không thể xuất CSV từ máy chủ.');
       } finally {
         setBusy(false);
       }
@@ -478,9 +487,11 @@ export function PrivacyCenter() {
           <Badge tone={activeTier === 'read_only' ? 'warning' : 'planned'}>
             Quyền AI: {activeTier}
           </Badge>
-          <Badge tone={wallet.paused ? 'error' : 'positive'}>
-            Ví AI: {wallet.paused ? 'Đang tạm dừng' : 'Đang hoạt động'}
-          </Badge>
+          {AGENT_PAYMENTS_ENABLED && (
+            <Badge tone={wallet.paused ? 'error' : 'positive'}>
+              Ví AI: {wallet.paused ? 'Đang tạm dừng' : 'Đang hoạt động'}
+            </Badge>
+          )}
         </div>
       </div>
       <PrivacySections activeSection={typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('section') : null} />
@@ -686,9 +697,11 @@ export function PrivacyCenter() {
                   {tier === 'read_only' ? 'Read-Only' : tier === 'co_pilot' ? 'Co-Pilot' : 'Auto-Envelope'}
                 </Button>
               ))}
-              <Button disabled={masked || busy} onClick={() => void handleToggleWalletPause()}>
-                {wallet.paused ? 'Mở lại Ví AI' : 'Tạm dừng Ví AI'}
-              </Button>
+              {AGENT_PAYMENTS_ENABLED && (
+                <Button disabled={masked || busy} onClick={() => void handleToggleWalletPause()}>
+                  {wallet.paused ? 'Mở lại Ví AI' : 'Tạm dừng Ví AI'}
+                </Button>
+              )}
               <Button variant="danger" disabled={masked || busy} onClick={() => void handleRevokeAi()}>
                 Thu hồi quyền AI ngay
               </Button>

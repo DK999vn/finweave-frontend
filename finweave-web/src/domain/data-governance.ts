@@ -23,7 +23,8 @@ export type ConsentPurpose =
   | 'source_sms'
   | 'source_email'
   | 'source_ocr'
-  | 'source_webhook';
+  | 'source_webhook'
+  | 'age_18_plus'; // CON-V03: xác nhận đủ 18 tuổi, lưu cùng bản ghi đồng ý, không phải công tắc
 
 export interface DataSourceConnection {
   id: string;

@@ -17,6 +17,7 @@ import {
   validateOutputGuardrails,
   type GuardrailDecision,
 } from './ai-guardrails.ts';
+import { verifyAnswerNumbers } from './ai-numeric-guard.ts';
 import {
   executeQueryOnFacts,
   generateAdHocSqlWithGemini,
@@ -42,7 +43,7 @@ import {
   groundedProductsToOptions,
   type GroundedProductSeed,
   type ShoppingProductOption,
-  isShoppingDecisionQuery,
+  isShoppingDecisionQuery, MAX_SHOPPING_PRODUCTS,
   parseAgentWalletCapsFromText,
   simulatePurchaseDecision,
   tierDisplayLabel,
@@ -69,9 +70,8 @@ import {
 import {
   getAgentWallet,
   isBillPaymentIntentQuery,
-  prepareBillOrCheckout,
   type PaymentIntentCardPayload,
-  readOnlyPaymentBlock,
+  agentPaymentIntent,
   vnMonth,
 } from './agent-wallet.ts';
 import { hasConsentPurpose, isReadOnlyAiPermission } from './data-governance.ts';
@@ -834,7 +834,7 @@ export async function searchShoppingProductsGroundedWithSuggestions(
   const model = getPrimaryModel('chat');
   const budgetLine = budgetCapVnd ? `Ngân sách tối đa khoảng ${budgetCapVnd} VND.` : '';
   const prompt =
-    `Dùng Google Search tìm đúng 3 sản phẩm đang được bán tại Việt Nam phù hợp yêu cầu: "${query.slice(0, 300)}". ${budgetLine}\n` +
+    `Dùng Google Search tìm tối đa ${MAX_SHOPPING_PRODUCTS} sản phẩm khác nhau (ít nhất 2) đang được bán tại Việt Nam phù hợp yêu cầu: "${query.slice(0, 300)}". ${budgetLine}\n` +
     'Chỉ trả về DUY NHẤT một mảng JSON, không markdown, dạng ' +
     '[{"title":"...","priceVnd":12345000,"merchantName":"...","url":"https://...","pros":["...","..."],"cons":["..."]}]. ' +
     'priceVnd là giá niêm yết hiện tại (số nguyên VND), url là trang sản phẩm thật bạn vừa tìm thấy. Không bịa sản phẩm.';
@@ -847,7 +847,7 @@ export async function searchShoppingProductsGroundedWithSuggestions(
         body: JSON.stringify({
           contents: [{ role: 'user', parts: [{ text: prompt }] }],
           tools: [{ google_search: {} }],
-          generationConfig: { temperature: 0.1, maxOutputTokens: 900 },
+          generationConfig: { temperature: 0.1, maxOutputTokens: 2400 }, // FR-SHOP-03: đủ cho 10 sản phẩm
         }),
         signal: AbortSignal.timeout(opts.timeoutMs ?? 9000),
       },
@@ -876,7 +876,7 @@ export async function searchShoppingProductsGroundedWithSuggestions(
       .filter((p: GroundedProductSeed) => p.title && p.priceVnd >= 1000 && p.sourceUrl);
     if (items.length < 2) return null;
     const searchSuggestions = extractGroundingSearchSuggestions(candidate, new Date().toISOString(), query);
-    return { products: items.slice(0, 3), ...(searchSuggestions ? { searchSuggestions } : {}) };
+    return { products: items.slice(0, MAX_SHOPPING_PRODUCTS), ...(searchSuggestions ? { searchSuggestions } : {}) };
   } catch {
     return null;
   }
@@ -1031,9 +1031,9 @@ export async function loadPlanAimWorkbookRecord(
       }
     }
   }
+  if (tx && config) return null; // G29: có DB thì chỉ đọc bản mã hóa; file chỉ dùng khi chạy không có DB
   const filePath = resolve(runtimeStateDir, `plan-aim-${safeSubject}-${safeWorkspace}.json`);
-  try {
-    const raw = await readFile(filePath, 'utf8');
+  try { const raw = await readFile(filePath, 'utf8');
     return JSON.parse(raw) as PlanAimWorkbook;
   } catch {
     return null;
@@ -1065,8 +1065,8 @@ export async function savePlanAimWorkbookRecord(
       [scope, dig, sealed],
     );
   }
-  await mkdir(runtimeStateDir, { recursive: true }).catch(() => {}); // M08-T05: Postgres là bản chính, file phụ hỏng thì bỏ qua
-  const filePath = resolve(runtimeStateDir, `plan-aim-${safeSubject}-${safeWorkspace}.json`);
+  if (tx && config) return nextWb; // G29: Postgres (mã hóa) là bản duy nhất, không ghi bản rõ ra đĩa
+  await mkdir(runtimeStateDir, { recursive: true }).catch(() => {}); const filePath = resolve(runtimeStateDir, `plan-aim-${safeSubject}-${safeWorkspace}.json`);
   await writeFile(filePath, JSON.stringify(nextWb, null, 2), { mode: 0o600 }).catch(() => {});
   return nextWb;
 }
@@ -1647,7 +1647,7 @@ export async function runGeminiReActLoop(params: {
       status: 'done',
     },
   ];
-  const toolsUsed = new Set<string>();
+  const toolsUsed = new Set<string>(); const toolPayloads: unknown[] = [];
   const citations: AiCitation[] = [];
   const toolCalls: ToolCallProposal[] = [];
   const liveMarketQuotes: LiveMarketQuoteSummary[] = [];
@@ -1752,7 +1752,7 @@ export async function runGeminiReActLoop(params: {
           status: 'done',
         });
       }
-      const checked = validateOutputGuardrails(cleanAnswer);
+      const checked = verifyAnswerNumbers(validateOutputGuardrails(cleanAnswer), toolPayloads, params.question); // FR-AI-09
       const used = [...toolsUsed];
       const mode: AiAgentResponse['mode'] =
         used.length > 1
@@ -2148,9 +2148,7 @@ export async function runGeminiReActLoop(params: {
           outputPayload = { ...need };
         } else {
           const readOnly = params.tx ? await isReadOnlyAiPermission(params.tx, params.workspaceId) : false;
-          const pi = readOnly
-            ? readOnlyPaymentBlock()
-            : await prepareBillOrCheckout({
+          const pi = await agentPaymentIntent(readOnly, {
                 tx: params.tx,
                 workspaceId: params.workspaceId,
                 merchantCanonical,
@@ -2284,7 +2282,7 @@ export async function runGeminiReActLoop(params: {
         outputSummary: summary.slice(0, 180),
         status: 'done',
       });
-      responseParts.push({ functionResponse: { name, response: outputPayload } });
+      responseParts.push({ functionResponse: { name, response: outputPayload } }); toolPayloads.push(outputPayload);
     }
 
     contents.push({ role: 'user', parts: responseParts });
@@ -3210,7 +3208,7 @@ export async function runAiAgentOrchestrator(params: {
     }
 
     const wallet = await getAgentWallet(tx ?? null, workspaceId, vnMonth(clockIso));
-    const paymentIntent: PaymentIntentCardPayload = aiReadOnly ? readOnlyPaymentBlock() : await prepareBillOrCheckout({
+    const paymentIntent: PaymentIntentCardPayload = await agentPaymentIntent(aiReadOnly, {
       tx,
       workspaceId,
       walletOverride: wallet,
@@ -3223,7 +3221,7 @@ export async function runAiAgentOrchestrator(params: {
 
     const conclusion = paymentIntent.allowed && paymentIntent.intent
       ? `Đã chuẩn bị lệnh thanh toán ${paymentIntent.intent.billCode} cho ${paymentIntent.intent.merchantCanonical} số tiền khóa cứng ${fmtVnd(paymentIntent.intent.amountVnd)}${paymentIntent.intent.requiresPasskey ? ' (yêu cầu xác thực WebAuthn Passkey)' : ''}.`
-      : `Lệnh thanh toán cho "${merchantCanonical}" bị chặn bởi chính sách bảo mật Ví Ủy Quyền AI (${paymentIntent.blockCode}): ${paymentIntent.blockReason}`;
+      : paymentIntent.blockCode === 'PAYMENTS_OUT_OF_SCOPE' ? `Hóa đơn "${merchantCanonical}" dự kiến ${fmtVnd(amountVnd)}. ${paymentIntent.blockReason}` : `Lệnh thanh toán cho "${merchantCanonical}" bị chặn bởi chính sách bảo mật Ví Ủy Quyền AI (${paymentIntent.blockCode}): ${paymentIntent.blockReason}`;
 
     const checkedOut = validateOutputGuardrails(conclusion);
     return {

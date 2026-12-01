@@ -12,6 +12,8 @@ import {
   verifyBankWebhookAuth,
 } from '../src/runtime/agent-wallet.ts';
 import { REACT_TOOL_DECLARATIONS, runAiAgentOrchestrator } from '../src/runtime/ai-function-calling.ts';
+import { updateDataConsents } from '../src/runtime/data-governance.ts';
+import { AGENT_PAYMENTS_ENABLED } from '../src/runtime/product-scope.ts';
 
 function sampleM4Facts() {
   return {
@@ -191,6 +193,8 @@ test('GATE M4 VietQR & Bank Webhook (SePay/Casso): auto-reconciles FW-BILL-xxxx 
   assert.equal(verifyBankWebhookAuth({ 'x-sepay-signature': sig }, rawBody, secret), true);
   assert.equal(verifyBankWebhookAuth({ authorization: 'Apikey wrong' }, rawBody, secret), false);
 
+  // CON-L02: chưa có bản ghi đồng ý thì webhook bị bỏ qua; ở đây người dùng đã cho phép nguồn webhook.
+  await updateDataConsents(null, 'WS-M4-WH', 'u1', ['source_webhook']);
   const beforeEvents = IN_MEMORY_LEDGER_EVENTS.length;
   const whRes = await processBankWebhook({
     payload: {
@@ -239,8 +243,15 @@ test('GATE M4 Integration: Tools 12-13 registered, orchestrator dispatches radar
     clockIso: '2026-11-25T18:00:00+07:00',
   });
   assert.equal(payTurn.mode, 'payment_intent');
-  assert(payTurn.paymentIntent?.allowed);
-  assert(payTurn.paymentIntent?.intent?.billCode.startsWith('FW-BILL-'));
+  if (AGENT_PAYMENTS_ENABLED) {
+    assert(payTurn.paymentIntent?.allowed);
+    assert(payTurn.paymentIntent?.intent?.billCode.startsWith('FW-BILL-'));
+  } else {
+    // CON-L17: bản dự thi không phát hành lệnh thanh toán, Trợ lý giải thích và gợi ý ghi sổ sau khi tự trả.
+    assert.equal(payTurn.paymentIntent?.allowed, false);
+    assert.equal(payTurn.paymentIntent?.blockCode, 'PAYMENTS_OUT_OF_SCOPE');
+    assert.equal(payTurn.paymentIntent?.intent, undefined);
+  }
 
   // Raw-body exact HMAC verification check (whitespace difference in JSON breaks wrong rawBody)
   const rawFormatted = '{\n  "content": "FW-BILL-RAW1",\n  "transferAmount": 100000\n}';

@@ -5,6 +5,7 @@ import { tryBuildMockWebSafetyResponse } from '../domain/ai-web-safety';
 import { tryBuildMockProactiveResponse, type ActionSuggestionChip } from '../domain/ai-proactive';
 import { tryBuildMockMultiStepPlanResponse, type MultiStepPlanDraft } from '../domain/ai-multi-step-plan';
 import { tryBuildMockFinancialAdvisorResponse } from '../domain/ai-financial-advisor';
+import { isKnowledgeRagQuery } from '../domain/ai-rag';
 
 export interface AssistantActionHistoryEntry {
   id: string;
@@ -143,15 +144,18 @@ export function runStageAMockExtensions(
   store: Store,
   clockIso: string,
 ): AiAgentResponse | null {
+  // Câu thuộc kho kiến thức (APR trả góp, thuế TNCN...) đi nhánh Knowledge RAG có trích dẫn văn bản,
+  // không đi tìm web hay advisor tính tay. Bộ chặn prompt injection vẫn chạy trước.
+  const knowledge = isKnowledgeRagQuery(question);
   const safety = tryBuildMockWebSafetyResponse(question, clockIso);
-  if (safety) return safety;
+  if (safety && !(knowledge && safety.mode === 'web_search')) return safety;
   const analytics = tryBuildMockAnalyticsResponse(question, store, clockIso);
   if (analytics) return analytics;
   const proactive = tryBuildMockProactiveResponse(question, store, clockIso);
   if (proactive) return proactive;
   const multiPlan = tryBuildMockMultiStepPlanResponse(question, store);
   if (multiPlan) return multiPlan;
-  const advisor = tryBuildMockFinancialAdvisorResponse(question, store, clockIso);
+  const advisor = knowledge ? null : tryBuildMockFinancialAdvisorResponse(question, store, clockIso);
   if (advisor) return advisor;
   return null;
 }

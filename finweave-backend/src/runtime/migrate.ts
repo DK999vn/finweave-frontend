@@ -26,6 +26,8 @@ export const RUNTIME_MIGRATION_FILES = [
   '020_feature_flags.sql',
   '021_password_pepper_version.sql',
   '022_sandbox_workspaces.sql',
+  '023_privacy_admin_workflows.sql',
+  '024_privacy_policies.sql',
 ] as const;
 
 export async function migrateRuntime(pool: Pool, options?: UnitOfWorkOptions) {

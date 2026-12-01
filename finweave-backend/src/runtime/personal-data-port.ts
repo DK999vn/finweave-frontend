@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { executeRightToBeForgotten, exportWorkspaceDataBundle } from './data-governance.ts';
 import { fail } from './errors.ts';
-import { unitOfWork, type Tx } from './uow.ts';
+import { safeSubquery, unitOfWork, type Tx } from './uow.ts';
 
 export interface DeletionStateRecord {
   workspaceId: string;
@@ -84,7 +84,7 @@ export const PersonalDataPort = {
   }): Promise<DeletionStateRecord> {
     if (params.mode === 'ai_memory') {
       await executeRightToBeForgotten(params.tx, params.workspaceId, params.actorId);
-      return getWorkspaceDeletionState(params.workspaceId);
+      return loadDeletionState(params.tx, params.workspaceId);
     }
     if (!params.reauthVerified) {
       const e = new Error('REAUTH_REQUIRED') as Error & { statusCode?: number };
@@ -109,7 +109,7 @@ export const PersonalDataPort = {
         keyShreddedAtIso: new Date(nowMs).toISOString(),
         emailNotices: [`${new Date(nowMs).toISOString()}: Đã gửi email xác nhận xóa ngay & tiêu hủy khóa mã hóa workspace.`],
       };
-      deletionStatesByWs.set(params.workspaceId, rec);
+      await persistDeletionState(params.tx, rec);
       return rec;
     }
     const scheduledMs = nowMs + 7 * 86_400_000;
@@ -125,7 +125,7 @@ export const PersonalDataPort = {
         `Lịch nhắc email 24h trước khi xóa: ${new Date(scheduledMs - 86_400_000).toISOString()}.`,
       ],
     };
-    deletionStatesByWs.set(params.workspaceId, rec);
+    await persistDeletionState(params.tx, rec);
     return rec;
   },
 };
@@ -144,6 +144,42 @@ export function getWorkspaceDeletionState(workspaceId: string): DeletionStateRec
   );
 }
 
+/**
+ * G20: trạng thái xóa tài khoản lưu bền ở fw_privacy.deletion_requests (023, policy ở 024) thay vì chỉ trong bộ nhớ,
+ * để khởi động lại hay chạy nhiều instance không làm mất yêu cầu xóa. Bảng chưa có (DB cũ) thì dùng bản trong bộ nhớ.
+ */
+export async function persistDeletionState(tx: Tx | null, rec: DeletionStateRecord): Promise<void> {
+  deletionStatesByWs.set(rec.workspaceId, rec);
+  if (rec.status === 'crypto_shredded' || rec.keyShreddedAtIso) shreddedKeyWorkspaces.add(rec.workspaceId);
+  if (!tx || rec.status === 'none') return;
+  await safeSubquery(tx, 'privacy_deletion_save', async () => {
+    await tx.query(
+      `INSERT INTO fw_privacy.deletion_requests(workspace_id, status, mode, freeze_active, scheduled_erase_at, key_shredded_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp())
+       ON CONFLICT (workspace_id) DO UPDATE SET status = excluded.status, mode = excluded.mode, freeze_active = excluded.freeze_active,
+         scheduled_erase_at = excluded.scheduled_erase_at, key_shredded_at = excluded.key_shredded_at, updated_at = clock_timestamp()`,
+      [rec.workspaceId, rec.status, rec.mode, rec.freezeActive, rec.scheduledEraseAtIso ?? new Date().toISOString(), rec.keyShreddedAtIso],
+    );
+  }, undefined);
+}
+
+export async function loadDeletionState(tx: Tx | null, workspaceId: string): Promise<DeletionStateRecord> {
+  const mem = getWorkspaceDeletionState(workspaceId);
+  if (!tx) return mem;
+  const row = await safeSubquery(tx, 'privacy_deletion_load', async () =>
+    tx.one(`SELECT status, mode, freeze_active, scheduled_erase_at, key_shredded_at FROM fw_privacy.deletion_requests WHERE workspace_id = $1`, [workspaceId]), null);
+  if (!row) return mem;
+  return {
+    ...mem,
+    workspaceId,
+    status: row.status === 'requested' ? 'frozen' : row.status,
+    mode: row.mode,
+    freezeActive: Boolean(row.freeze_active),
+    scheduledEraseAtIso: row.scheduled_erase_at ? new Date(row.scheduled_erase_at).toISOString() : null,
+    keyShreddedAtIso: row.key_shredded_at ? new Date(row.key_shredded_at).toISOString() : null,
+  };
+}
+
 export function isWorkspaceKeyShredded(workspaceId: string): boolean {
   return shreddedKeyWorkspaces.has(workspaceId);
 }
@@ -159,8 +195,15 @@ export function registerPersonalDataPortRoutes(
     ownedWorkspaceIds: (tx: Tx, identityId: string) => Promise<string[]>;
   },
 ): void {
-  const env = (mutate: boolean) => ({ mutate, actorRequired: true });
-  const withWs = async <T>(http: FastifyRequest, wsInput: string | undefined, mutate: boolean, fn: (w: any, actorId: string, tx: Tx, nowIso: string) => Promise<T>) => {
+  // Envelope giống endpointEnvelope ở app.ts: có `mutation` thì identity.actor bắt buộc header X-FW-CSRF
+  // (trước đây thiếu trường này nên các lệnh POST xóa tài khoản không bị kiểm CSRF).
+  const env = (mutate: boolean) => ({
+    contractVersion: '2.0.0', requestId: 'endpoint-auth', operationId: 'getSession', workspaceId: null, input: {},
+    mutation: mutate ? { idempotencyKey: 'endpoint-auth', expectedWorkspaceVersion: null, expectedObjectVersions: {}, previewToken: null } : null,
+  });
+  /** G13, FR-AUTH-09: server tự xác định phiên vừa xác thực lại trong 5 phút, không tin cờ do client gửi. */
+  const freshReauth = (actor: any) => Boolean(actor?.session?.reauth_at) && new Date(actor.session.reauth_at).getTime() >= actor.now - 300_000;
+  const withWs = async <T>(http: FastifyRequest, wsInput: string | undefined, mutate: boolean, fn: (w: any, actorId: string, tx: Tx, nowIso: string, reauthVerified: boolean) => Promise<T>) => {
     if (deps.config.profile !== 'user' || (http.headers.origin !== undefined && http.headers.origin !== deps.config.origin)) fail('FORBIDDEN', 403);
     return unitOfWork(deps.pool, async (tx) => {
       const actor = await deps.identity.actor(tx, env(mutate), http);
@@ -168,20 +211,20 @@ export function registerPersonalDataPortRoutes(
       if (!wsId) fail('NOT_FOUND', 404);
       const w = await deps.authorizeWorkspace(tx, actor, { ...env(false), workspaceId: wsId });
       await tx.context(actor.identity.id, String(w.id));
-      return fn(w, String(actor.identity.id), tx, new Date(actor.now).toISOString());
+      return fn(w, String(actor.identity.id), tx, new Date(actor.now).toISOString(), freshReauth(actor));
     });
   };
 
   app.post('/v2/privacy/export-link', async (http) => {
     const b = (http.body ?? {}) as { workspaceId?: string; format?: 'json' | 'csv'; reauthVerified?: boolean };
-    return withWs(http, b.workspaceId, true, async (w, _actorId, tx, nowIso) => {
+    return withWs(http, b.workspaceId, true, async (w, _actorId, tx, nowIso, reauthOk) => {
       const factRow = await deps.loadWorkspaceFacts(tx, w);
       const rec = await PersonalDataPort.export({
         tx,
         workspaceId: String(w.id),
         factsPayload: (factRow?.payload ?? {}) as Record<string, unknown>,
         format: b.format === 'csv' ? 'csv' : 'json',
-        reauthVerified: Boolean(b.reauthVerified),
+        reauthVerified: reauthOk, // G13: server tự kiểm, bỏ qua cờ client gửi
         nowIso,
       });
       return { downloadUrl: `/v2/privacy/export/download/${rec.token}`, expiresAtIso: rec.expiresAtIso, singleUse: true };
@@ -201,18 +244,18 @@ export function registerPersonalDataPortRoutes(
 
   app.get('/v2/privacy/delete/status', async (http) => {
     const q = (http.query ?? {}) as { workspaceId?: string };
-    return withWs(http, q.workspaceId, false, async (w) => getWorkspaceDeletionState(String(w.id)));
+    return withWs(http, q.workspaceId, false, async (w, _a, tx) => loadDeletionState(tx, String(w.id)));
   });
 
   app.post('/v2/privacy/delete', async (http) => {
     const b = (http.body ?? {}) as { workspaceId?: string; mode?: 'ai_memory' | 'account_7d' | 'account_immediate'; reauthVerified?: boolean; confirmPhrase?: string };
-    return withWs(http, b.workspaceId, true, async (w, actorId, tx, nowIso) =>
+    return withWs(http, b.workspaceId, true, async (w, actorId, tx, nowIso, reauthOk) =>
       PersonalDataPort.erase({
         tx,
         workspaceId: String(w.id),
         actorId,
         mode: b.mode ?? 'account_7d',
-        reauthVerified: Boolean(b.reauthVerified),
+        reauthVerified: reauthOk, // G13: server tự kiểm, bỏ qua cờ client gửi
         confirmPhrase: b.confirmPhrase,
         nowIso,
       }),
@@ -221,14 +264,14 @@ export function registerPersonalDataPortRoutes(
 
   app.post('/v2/privacy/delete/cancel', async (http, res) => {
     const b = (http.body ?? {}) as { workspaceId?: string };
-    return withWs(http, b.workspaceId, true, async (w) => {
+    return withWs(http, b.workspaceId, true, async (w, _a, tx) => {
       const wsId = String(w.id);
-      const cur = getWorkspaceDeletionState(wsId);
+      const cur = await loadDeletionState(tx, wsId);
       if (cur.status !== 'frozen') {
         return res.code(409).send({ cancelled: false, message: 'Không thể hủy ở trạng thái hiện tại.' });
       }
       const next: DeletionStateRecord = { ...cur, status: 'cancelled', freezeActive: false, scheduledEraseAtIso: null };
-      deletionStatesByWs.set(wsId, next);
+      await persistDeletionState(tx, next);
       return next;
     });
   });

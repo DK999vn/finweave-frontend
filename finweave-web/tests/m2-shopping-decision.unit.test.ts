@@ -59,7 +59,9 @@ describe('Sprint M2 Shopping Copilot, 3-Tier Affordability & Wishlist', () => {
       clockIso: store.clock,
     });
     expect(res.mode).toBe('shopping_decision');
-    expect(res.shoppingDecision?.products).toHaveLength(3);
+    // FR-SHOP-03: tối đa 10 thẻ, ít nhất 2 để so sánh (trước đây cắt cứng còn 3).
+    expect(res.shoppingDecision?.products.length).toBeGreaterThanOrEqual(2);
+    expect(res.shoppingDecision?.products.length).toBeLessThanOrEqual(10);
 
     const edited = await askAiAgent({
       mode: 'synthetic_mock',
@@ -115,9 +117,12 @@ describe('Sprint M2 Shopping Copilot, 3-Tier Affordability & Wishlist', () => {
       workspaceId: null,
       actorId: 'u1',
       store,
-      question: 'Tư vấn mua tai nghe chống ồn 4 triệu',
+      // Câu "Tư vấn mua ..." giờ đi luồng shopping-advisor v2 (thẻ shoppingAdvisor). Wishlist nhận sản phẩm của
+      // luồng shoppingDecision, nên dùng câu hỏi của luồng đó.
+      question: 'Tìm giúp mình tai nghe chống ồn khoảng 4 triệu đáng mua nhất, xem tháng này ví mình mua nổi không?',
       clockIso: store.clock,
     });
+    expect(res.shoppingDecision).toBeTruthy();
     const first = res.shoppingDecision!.products[0];
     const saved = await saveShoppingWishlistItem({
       mode: 'synthetic_mock',

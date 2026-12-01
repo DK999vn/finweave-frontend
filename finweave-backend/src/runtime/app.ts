@@ -19,6 +19,8 @@ import {
   type BankWebhookPayload,
   vnMonth,
 } from './agent-wallet.ts';
+import { AGENT_PAYMENTS_ENABLED } from './product-scope.ts';
+import { requireTurnstile } from './turnstile.ts';
 import {
   executeRightToBeForgotten,
   exportWorkspaceDataBundle,
@@ -212,7 +214,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       res.header('Access-Control-Allow-Origin', config.origin)
         .header('Access-Control-Allow-Credentials', 'true')
         .header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS')
-        .header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-FW-Contract-Revision, X-FW-Client, X-FW-CSRF, X-FW-Workspace, X-Webhook-Signature, X-SePay-Signature, X-Casso-Signature');
+        .header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-FW-Contract-Revision, X-FW-Client, X-FW-CSRF, X-FW-Workspace, X-FW-Turnstile, X-Webhook-Signature, X-SePay-Signature, X-Casso-Signature');
     }
     return res.code(204).send();
   });
@@ -337,21 +339,14 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
         const parsed = open<unknown[]>(config.replayKey, sealed, 'tag-rules:' + actor.identity.id);
         return { rules: Array.isArray(parsed) ? parsed : [] };
       } catch {
-        // Fallback to local file below if sealed replay envelope is unreadable
+        // Bản mã hóa hỏng: trả như chưa có quy tắc (G29: không còn bản rõ trên đĩa để đọc thay)
       }
     }
-    const tagRulesFile = resolve(runtimeStateDir, `tag-rules-${actor.identity.id}.json`);
-    try {
-      const raw = await readFile(tagRulesFile, 'utf8');
-      const parsed = JSON.parse(raw);
-      return { rules: Array.isArray(parsed) ? parsed : [] };
-    } catch {
-      return { rules: null };
-    }
+    return { rules: null };
   });
   app.put('/v2/tag-rules', async (http) => {
     if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
-    const { actor, rules } = await unitOfWork(pool, async tx => {
+    const { rules } = await unitOfWork(pool, async tx => {
       const a = await identity.actor(tx, endpointEnvelope(true), http);
       const body = http.body as { rules?: unknown[] };
       if (!Array.isArray(body?.rules)) fail('BAD_REQUEST', 400);
@@ -364,9 +359,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       );
       return { actor: a, rules: nextRules };
     });
-    await mkdir(runtimeStateDir, { recursive: true }).catch(() => {}); // M07-T09: Postgres (fw_auth.replays) là bản chính; file chỉ là bản sao phụ
-    const tagRulesFile = resolve(runtimeStateDir, `tag-rules-${actor.identity.id}.json`);
-    await writeFile(tagRulesFile, JSON.stringify(rules, null, 2), { mode: 0o600 }).catch(() => {});
+    // G29: chỉ lưu bản mã hóa trong Postgres (fw_auth.replays), không ghi bản rõ ra đĩa.
     return { saved: true, count: rules.length };
   });
   const geminiModels = getModelChain('chat');
@@ -542,7 +535,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       await tx.context(actor.identity.id, w.id);
       const reqArgs = (body?.args ?? {}) as Record<string, unknown>;
       return executeGatedToolRequest({
-        res, workspaceId: w.id, workspaceVersion: w.version, toolName, args: reqArgs,
+        res, workspaceId: w.id, workspaceVersion: w.version, toolName, args: reqArgs, tx, subjectId: actor.identity.id,
         idempotencyKey: body?.idempotencyKey, stepUpConfirmed: body?.stepUpConfirmed,
         nowIso: new Date(actor.now).toISOString(),
         runTool: async () => {
@@ -830,6 +823,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
   });
   app.post('/v2/commerce/agent-wallet', async (http) => {
     if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    if (!AGENT_PAYMENTS_ENABLED) fail('NOT_FOUND', 404); // CON-L17: ngoài phạm vi bản dự thi
     const body = (http.body ?? {}) as {
       workspaceId?: string;
       enabled?: boolean;
@@ -862,6 +856,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
   });
   app.post('/v2/commerce/payment-intents', async (http) => {
     if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    if (!AGENT_PAYMENTS_ENABLED) fail('NOT_FOUND', 404); // CON-L17
     const body = (http.body ?? {}) as {
       workspaceId?: string;
       merchantCanonical?: string;
@@ -901,6 +896,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
   });
   app.post('/v2/commerce/payment-intents/settle', async (http) => {
     if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
+    if (!AGENT_PAYMENTS_ENABLED) fail('NOT_FOUND', 404); // CON-L17
     const body = (http.body ?? {}) as {
       workspaceId?: string;
       intentToken?: string;
@@ -959,6 +955,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     });
   });
   app.post('/v2/commerce/bank-webhook', async (http) => {
+    if (!AGENT_PAYMENTS_ENABLED) fail('NOT_FOUND', 404); // CON-L17
     const secret = process.env.FW_BANK_WEBHOOK_SECRET?.trim() || process.env.BANK_WEBHOOK_SECRET?.trim() || '';
     const rawBody = typeof (http as any).rawBody === 'string' ? (http as any).rawBody : JSON.stringify(http.body ?? {});
     if (!verifyBankWebhookAuth(http.headers as Record<string, string | string[] | undefined>, rawBody, secret)) {
@@ -1017,6 +1014,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       const actor = await identity.actor(tx, endpointEnvelope(true), http);
       const limited = await identity.rate(tx, 'privacy:' + actor.identity.id, 30, 60);
       if (limited) throw limited;
+      if (body?.tier === 'auto_envelope' && !body?.revoke) { identity.fresh(actor); await identity.assertNoRecentReset(tx, actor.identity.id); } // FR-AUTH-09, 10
       const wsId =
         typeof body?.workspaceId === 'string' && body.workspaceId.trim()
           ? body.workspaceId.trim()
@@ -1039,6 +1037,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     const query = (http.query ?? {}) as { workspaceId?: string };
     return unitOfWork(pool, async (tx) => {
       const actor = await identity.actor(tx, endpointEnvelope(false), http);
+      identity.fresh(actor); await identity.assertNoRecentReset(tx, actor.identity.id); // G13: FR-AUTH-09, FR-AUTH-10
       const wsId =
         typeof query?.workspaceId === 'string' && query.workspaceId.trim()
           ? query.workspaceId.trim()
@@ -1321,6 +1320,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     if (config.profile !== 'user') fail('FORBIDDEN', 403);
     if (http.headers.origin !== undefined && http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
     if (!isSandboxEnabled(config)) fail('FORBIDDEN', 403);
+    await requireTurnstile(http.headers); // FR-AUTH-14, FR-DEMO-01: /sandbox chạy Turnstile
     const body = (http.body && typeof http.body === 'object' ? http.body : {}) as { scenario?: unknown; consents?: unknown };
     const scenario = normalizeSandboxScenario(body.scenario);
     const consents = normalizeSandboxConsents(body.consents);
@@ -1462,6 +1462,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       };
       const browser = !!http.headers.cookie || http.headers['x-fw-client'] === 'web' || config.profile === 'ops' || ['verifyIdentityChallenge', 'requestPasswordReset', 'resetIdentityPassword', 'redeemOwnerRecoveryCode'].includes(op);
       if (op === 'verifyNativeIdentityChallenge' && http.headers['x-fw-client'] !== 'android') fail('BAD_REQUEST');
+      if (config.profile === 'user' && (op === 'registerIdentity' || op === 'requestPasswordReset')) await requireTurnstile(http.headers); // FR-AUTH-14, ngoài transaction
       if (['registerIdentity', 'signIn', 'verifyIdentityChallenge', 'verifyNativeIdentityChallenge'].includes(op) && http.headers.authorization) fail('UNAUTHENTICATED', 401);
       if (browser) {
         if (http.headers.origin !== config.origin) fail('FORBIDDEN', 403);

@@ -4,6 +4,7 @@ import { posting } from '../engine/posting.ts';
 import { token } from './crypto.ts';
 import { hasConsentPurpose } from './data-governance.ts';
 import { eventRevision, group } from './finance-store.ts';
+import { AGENT_PAYMENTS_ENABLED } from './product-scope.ts';
 import { safeSubquery, type Tx } from './uow.ts';
 
 export interface AgentWalletConfig {
@@ -126,6 +127,26 @@ export function readOnlyPaymentBlock(): PaymentIntentCardPayload {
     blockReason: 'Quyền AI đang ở mức Chỉ đọc (Read-Only). Hãy cấp quyền lại tại /privacy-center.',
     policyLayers: [{ layer: '0. AI Permission Tier', passed: false, detail: 'Đang ở chế độ Read-Only' }],
   };
+}
+
+/** CON-L17: bản dự thi không thanh toán thay người dùng (xem product-scope.ts). */
+export function outOfScopePaymentBlock(): PaymentIntentCardPayload {
+  return {
+    allowed: false,
+    blockCode: 'PAYMENTS_OUT_OF_SCOPE',
+    blockReason:
+      'FinWeave không thanh toán thay bạn. Bạn trả bằng ứng dụng ngân hàng hoặc ví của mình, rồi nói "đã trả" để Trợ lý lập đề xuất ghi khoản chi vào sổ.',
+    policyLayers: [{ layer: '0. Phạm vi sản phẩm', passed: false, detail: 'FinWeave không giữ, không chuyển tiền' }],
+  };
+}
+
+/** Cửa duy nhất để Trợ lý phát hành lệnh thanh toán: tôn trọng phạm vi sản phẩm (CON-L17) rồi tới mức quyền chỉ đọc. */
+export async function agentPaymentIntent(
+  readOnly: boolean,
+  params: Parameters<typeof prepareBillOrCheckout>[0],
+): Promise<PaymentIntentCardPayload> {
+  if (!AGENT_PAYMENTS_ENABLED) return outOfScopePaymentBlock();
+  return readOnly ? readOnlyPaymentBlock() : prepareBillOrCheckout(params);
 }
 
 /** Receiving account for VietQR. Without FW_VIETQR_BANK_BIN + FW_VIETQR_ACCOUNT_NO the QR is a non-payable demo. */

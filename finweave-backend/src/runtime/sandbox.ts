@@ -29,6 +29,7 @@ const ALLOWED_SANDBOX_CONSENTS = new Set<ConsentPurpose>([
   'price_watch_alerts',
   'personalized_advice',
   'voice_recording',
+  'age_18_plus', // CON-V03: màn vào dữ liệu mẫu cũng hỏi xác nhận đủ 18 tuổi
 ]);
 
 export function normalizeSandboxConsents(raw: unknown): ConsentPurpose[] {

@@ -1,0 +1,6 @@
+{
+  "name": "@finweave/domain",
+  "private": true,
+  "type": "module",
+  "description": "Hàm thuần dùng chung giữa web và backend (code-structure.md D-CODE-01). Không có phụ thuộc."
+}

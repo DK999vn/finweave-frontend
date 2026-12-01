@@ -65,7 +65,7 @@ function corsHeaders(req: Request, env: Env): Record<string, string> {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Credentials': 'true',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-FW-Contract-Revision, X-FW-Client, X-FW-CSRF, X-FW-Workspace, X-Webhook-Signature, X-SePay-Signature, X-Casso-Signature',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-FW-Contract-Revision, X-FW-Client, X-FW-CSRF, X-FW-Workspace, X-FW-Turnstile, X-Webhook-Signature, X-SePay-Signature, X-Casso-Signature',
     'Access-Control-Expose-Headers': 'X-FW-Contract-Revision, Content-Type',
     Vary: 'Origin',
   };

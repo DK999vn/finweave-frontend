@@ -926,14 +926,17 @@ export function buildCuratedShoppingCatalog(
     } else if (withinBudget.length === 1) {
       selectedPool = withinBudget;
     } else {
-      selectedPool = [...pool].sort((a, b) => a.priceVnd - b.priceVnd).slice(0, 3);
+      selectedPool = [...pool].sort((a, b) => a.priceVnd - b.priceVnd).slice(0, MAX_SHOPPING_PRODUCTS);
     }
   } else {
-    selectedPool = pool.slice(0, 3);
+    selectedPool = pool.slice(0, MAX_SHOPPING_PRODUCTS);
   }
 
   return finalizeShoppingOptions(query, selectedPool, customPerks);
 }
+
+/** FR-SHOP-03: tối đa 10 thẻ sản phẩm mỗi lượt tư vấn (ít nhất 2 thì mới so sánh). */
+export const MAX_SHOPPING_PRODUCTS = 10;
 
 export interface GroundedProductSeed {
   title: string;
@@ -949,7 +952,7 @@ export function finalizeShoppingOptions(
   seeds: readonly RawCatalogSeed[],
   customPerks: readonly PaymentPerkRule[] = [],
 ): ShoppingProductOption[] {
-  return seeds.slice(0, 3).map((item) => ({
+  return seeds.slice(0, MAX_SHOPPING_PRODUCTS).map((item) => ({
     ...item,
     tier: classifyPurchaseTier(item.priceVnd, `${query} ${item.title}`),
     priceSignal: analyzePriceSignal(item.priceVnd, item.priceHistory90d),
@@ -965,7 +968,7 @@ export function groundedProductsToOptions(
 ): ShoppingProductOption[] {
   const seeds: RawCatalogSeed[] = products
     .filter((p) => p.title && Number.isFinite(p.priceVnd) && p.priceVnd >= 1000 && /^https:\/\//.test(p.sourceUrl))
-    .slice(0, 3)
+    .slice(0, MAX_SHOPPING_PRODUCTS)
     .map((p, i) => ({
       id: `gnd-${i + 1}`,
       title: p.title.slice(0, 140),

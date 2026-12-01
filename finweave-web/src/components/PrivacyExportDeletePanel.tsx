@@ -3,6 +3,14 @@ import { Download, Trash2, AlertTriangle, RotateCcw } from 'lucide-react';
 import { Badge, Button } from './ui';
 import { dataMode } from '../services/api';
 import { activeWorkspace } from '../services/real-transport';
+import { readCsrfCookie } from '../services/csrf';
+import { ReauthPrompt } from './ReauthPrompt';
+
+// G13: header cho route privacy; CSRF bắt buộc với lệnh ghi dùng cookie (FR-AUTH-08).
+const privacyHeaders = () => {
+  const csrf = readCsrfCookie('user');
+  return { 'Content-Type': 'application/json', 'X-FW-Client': 'web', ...(csrf ? { 'X-FW-CSRF': csrf } : {}) };
+};
 
 const DEL_STATE_KEY = 'fw.privacy.account_deletion_state.v1';
 
@@ -28,7 +36,8 @@ export function PrivacyExportDeletePanel({
   masked: boolean;
   onNotice: (msg: string) => void;
 }) {
-  const [reauthOk, setReauthOk] = useState(false);
+  const [reauthUntil, setReauthUntil] = useState(0);
+  const reauthOk = reauthUntil > Date.now();
   const [exportLink, setExportLink] = useState<{ url: string; expiresAt: string; used: boolean } | null>(null);
   const [delPhrase, setDelPhrase] = useState('');
   const [delState, setDelState] = useState<LocalDeletionState>(() => loadDelState());
@@ -50,8 +59,8 @@ export function PrivacyExportDeletePanel({
       const r = await fetch(`${base}/v2/privacy/export-link`, {
         method: 'POST',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ workspaceId: activeWorkspace(), format, reauthVerified: true }),
+        headers: privacyHeaders(),
+        body: JSON.stringify({ workspaceId: activeWorkspace(), format }),
       }).catch(() => null);
       const j = r && r.ok ? await r.json() : null;
       if (j?.downloadUrl) {
@@ -59,6 +68,9 @@ export function PrivacyExportDeletePanel({
         onNotice('Đã tạo liên kết tải dùng 1 lần (hết hạn sau 24 giờ).');
         return;
       }
+      setReauthUntil(0);
+      onNotice('Chưa tạo được liên kết xuất dữ liệu. Hãy xác thực lại rồi thử lại.');
+      return;
     }
     setExportLink({
       url: `#local-export-${format}-${Date.now()}`,
@@ -79,17 +91,21 @@ export function PrivacyExportDeletePanel({
     }
     if (dataMode === 'backend') {
       const base = (import.meta as { env?: Record<string, string> }).env?.VITE_API_URL ?? '';
-      await fetch(`${base}/v2/privacy/delete`, {
+      const r = await fetch(`${base}/v2/privacy/delete`, {
         method: 'POST',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: privacyHeaders(),
         body: JSON.stringify({
           workspaceId: activeWorkspace(),
           mode: mode === 'immediate' ? 'account_immediate' : 'account_7d',
-          reauthVerified: true,
           confirmPhrase: delPhrase.trim(),
         }),
-      }).catch(() => {});
+      }).catch(() => null);
+      if (!r || !r.ok) {
+        setReauthUntil(0);
+        onNotice('Chưa gửi được yêu cầu xóa tài khoản. Hãy xác thực lại rồi thử lại.');
+        return;
+      }
     }
     const sched = new Date(Date.now() + (mode === '7d' ? 7 * 86_400_000 : 0)).toISOString();
     saveDel({ status: mode === 'immediate' ? 'erased' : 'frozen', mode, scheduledEraseAtIso: sched });
@@ -107,7 +123,7 @@ export function PrivacyExportDeletePanel({
       await fetch(`${base}/v2/privacy/delete/cancel`, {
         method: 'POST',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: privacyHeaders(),
         body: JSON.stringify({ workspaceId: activeWorkspace() }),
       }).catch(() => {});
     }
@@ -124,10 +140,7 @@ export function PrivacyExportDeletePanel({
           </span>
           <Badge>Liên kết 24h · 1 lần tải</Badge>
         </div>
-        <label className="row small" style={{ gap: 6 }}>
-          <input type="checkbox" checked={reauthOk} onChange={(e) => setReauthOk(e.target.checked)} />
-          Đã xác thực lại chủ tài khoản (bị chặn nếu đang trong 24h khóa bảo mật)
-        </label>
+        <ReauthPrompt verifiedUntil={reauthUntil} onVerified={setReauthUntil} />
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <Button disabled={masked} onClick={() => void handleIssueExportLink('json')}>
             Tạo link tải JSON

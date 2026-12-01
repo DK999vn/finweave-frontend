@@ -38,6 +38,8 @@ function createMemoryPool(users: Map<string, { identity: any; session: any }>) {
   for (const u of users.values()) if (u.session) sessions.set(u.session.id, u.session);
   const runSql = async (sql: string, values: unknown[] = []) => {
     if (/^(BEGIN|COMMIT|ROLLBACK|SET LOCAL|SELECT set_config)/.test(sql)) return { rows: [], rowCount: 0 };
+    // FR-AUTH-10: chưa có lần đặt lại mật khẩu nào nên không có khóa 24 giờ.
+    if (sql.includes("operation='security_lock'") && sql.startsWith('SELECT')) return { rows: [], rowCount: 0 };
     if (sql.includes('clock_timestamp')) return { rows: [{ now: Date.now() }], rowCount: 1 };
     if (sql.includes('fw_control.read_state')) return { rows: [{ epoch: 0, locked: false, maintenance: false }], rowCount: 1 };
     if (sql.includes('FROM fw_auth.sessions WHERE secret_digest=$1')) {
@@ -662,7 +664,7 @@ test('WebAuthn Passkey blocks AiTM phishing origin/rpIdHash relay and cloned sig
         label: 'Security Key',
       },
     });
-    assert.equal(regVerifyRes.statusCode, 200);
+    assert.equal(regVerifyRes.statusCode, 200, regVerifyRes.body);
     assert.equal(regVerifyRes.json().registered, true);
 
     // 2. Anti-enumeration: unenrolled/unknown email still returns 200 options, while verify rejects with 401

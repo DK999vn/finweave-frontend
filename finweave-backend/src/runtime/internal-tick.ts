@@ -28,6 +28,8 @@ export interface InternalTickSummary {
     authExpired: boolean;
     ingestionProcessed: number;
     forecastProcessed: number;
+    /** Radar chủ động (M05-T06): đếm riêng, không gộp vào hàng đợi dự báo. */
+    proactiveProcessed: number;
     agentProcessed: number;
     retentionPurged: boolean;
   };
@@ -81,6 +83,7 @@ export async function runInternalTick(
     authExpired: false,
     ingestionProcessed: 0,
     forecastProcessed: 0,
+    proactiveProcessed: 0,
     agentProcessed: 0,
     retentionPurged: false,
   };
@@ -125,7 +128,7 @@ export async function runInternalTick(
       }
       if (runners.runProactive && Date.now() < deadline) {
         const ran = await runners.runProactive().catch(() => false);
-        if (ran) tasks.forecastProcessed++;
+        if (ran) tasks.proactiveProcessed++;
       }
       if (runners.runAgent) {
         for (let i = 0; i < 5 && Date.now() < deadline; i++) {

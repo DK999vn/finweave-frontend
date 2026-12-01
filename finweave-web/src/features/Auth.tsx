@@ -20,6 +20,8 @@ import {
 import { Button } from '../components/ui';
 import { BrandLogo } from '../components/BrandLogo';
 import { DemoEntryRoute } from '../components/DemoEntryRoute';
+import { TurnstileWidget } from '../components/TurnstileWidget';
+import { TURNSTILE_ENABLED } from '../services/turnstile';
 import { identityServices, identityOptions, setApiSession, getApiSession, dataMode } from '../services/api';
 import { nativeCollector, nativeShellAvailable } from '../native/collector';
 import { clearPresentationDrafts } from '../services/presentation';
@@ -421,6 +423,9 @@ function AuthScreen() {
   const [code, setCode] = useState('');
   const [visible, setVisible] = useState(false);
   const [ack, setAck] = useState(false);
+  const [adult, setAdult] = useState(false);
+  const [humanOk, setHumanOk] = useState(true); // FR-AUTH-14: Turnstile đã qua (luôn true khi không bật Turnstile)
+  const [turnstileRound, setTurnstileRound] = useState(0);
   const [error, setError] = useState('');
   const [result, setResult] = useState('');
   const [busy, setBusy] = useState(false);
@@ -460,6 +465,9 @@ function AuthScreen() {
       if (!mock && ['register', 'reset'].includes(screen) && [...password.normalize('NFC')].length < 15) {
         throw new Error('Mật khẩu cần tối thiểu 15 ký tự (ví dụ: StrongPass!2026).');
       }
+      if (!mock && (screen === 'register' || screen === 'forgot') && !humanOk) {
+        throw new Error('Đang kiểm tra kết nối an toàn. Chờ ô kiểm tra hiện dấu tích rồi bấm lại.');
+      }
       if (screen === 'login') {
         const response = await identityServices.signIn(
           { email: email.trim(), password },
@@ -472,6 +480,10 @@ function AuthScreen() {
       } else if (screen === 'register') {
         if (!ack) {
           throw new Error(mock ? 'Xác nhận sử dụng dữ liệu giả để tiếp tục.' : 'Vui lòng xác nhận điều khoản khởi tạo tài khoản.');
+        }
+        // CON-V03, FR-AUTH-01: chỉ người từ 18 tuổi. Xác nhận được lưu kèm bản ghi đồng ý ở lần đầu vào app (ConsentGate).
+        if (!mock && !adult) {
+          throw new Error('FinWeave chỉ dành cho người từ 18 tuổi. Hãy tích ô xác nhận đủ 18 tuổi để tiếp tục.');
         }
         const response = await identityServices.registerIdentity(
           { name, email: email.trim(), password, passwordConfirmation: confirm, syntheticAcknowledgement: ack },
@@ -540,8 +552,9 @@ function AuthScreen() {
       }
     } catch (ex) {
       if(['REAUTH_REQUIRED','CHALLENGE_EXPIRED','CHALLENGE_INVALID','INVALID_CREDENTIALS'].includes((ex as any)?.code))attempts.current.clear();
-      setError((ex as any)?.code==='INVALID_CREDENTIALS'?'Email hoặc mật khẩu chưa đúng. Nếu chưa có tài khoản, hãy chọn Tạo tài khoản.':(ex as any)?.code==='SERVICE_UNAVAILABLE'&&(ex as Error).message==='SERVICE_UNAVAILABLE'&&['login','register','forgot'].includes(screen)?'Máy chủ chưa gửi được email. Vui lòng thử lại. Nếu lỗi tiếp tục, cần kiểm tra cấu hình dịch vụ email.':(ex as Error).message);
+      setError((ex as any)?.code==='FORBIDDEN'&&TURNSTILE_ENABLED&&['register','forgot'].includes(screen)?'Chưa xác minh được kết nối an toàn. Đợi ô kiểm tra hiện dấu tích rồi gửi lại.':(ex as any)?.code==='INVALID_CREDENTIALS'?'Email hoặc mật khẩu chưa đúng. Nếu chưa có tài khoản, hãy chọn Tạo tài khoản.':(ex as any)?.code==='SERVICE_UNAVAILABLE'&&(ex as Error).message==='SERVICE_UNAVAILABLE'&&['login','register','forgot'].includes(screen)?'Máy chủ chưa gửi được email. Vui lòng thử lại. Nếu lỗi tiếp tục, cần kiểm tra cấu hình dịch vụ email.':(ex as Error).message);
       requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.auth-form input:not([type=checkbox])')?.focus());
+      if (screen === 'register' || screen === 'forgot') setTurnstileRound((n) => n + 1); // mã Turnstile dùng một lần
     } finally {
       setBusy(false);
       submitLock.current = false;
@@ -886,6 +899,20 @@ function AuthScreen() {
                     />
                     Tôi xác nhận khởi tạo không gian tài chính cá nhân FinWeave.
                   </label>
+                )}
+                {screen === 'register' && !mock && (
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={adult}
+                      onChange={(e) => setAdult(e.target.checked)}
+                      data-testid="register-age-18"
+                    />
+                    Tôi đủ 18 tuổi. FinWeave chỉ dành cho người từ 18 tuổi.
+                  </label>
+                )}
+                {!mock && (screen === 'register' || screen === 'forgot') && (
+                  <TurnstileWidget key={`${screen}-${turnstileRound}`} onReady={setHumanOk} />
                 )}
                 {error && (
                   <p className="notice error" id="auth-error" role="alert">

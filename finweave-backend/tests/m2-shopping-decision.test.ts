@@ -95,7 +95,8 @@ test('M2 Integration: runAiAgentOrchestrator shopping flow, CoT Step 3 filter & 
   });
   assert.equal(res.mode, 'shopping_decision');
   assert(res.shoppingDecision);
-  assert.equal(res.shoppingDecision.products.length, 3);
+  // FR-SHOP-03: tối đa 10 thẻ sản phẩm, ít nhất 2 để so sánh (trước đây cắt cứng còn 3).
+  assert(res.shoppingDecision.products.length >= 2 && res.shoppingDecision.products.length <= 10);
   assert(res.toolsUsed?.includes('search_shopping_products'));
   assert(res.toolsUsed?.includes('evaluate_purchase_affordability'));
 
