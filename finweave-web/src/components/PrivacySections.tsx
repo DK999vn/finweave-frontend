@@ -26,9 +26,9 @@ export const ND356_PURPOSE_SPECS: readonly PurposeConsentSpec[] = [
   },
   {
     key: 'voice_recording',
-    title: 'Giọng nói (Chép lời & Đọc to)',
+    title: 'Giọng nói (nói thay vì gõ)',
     benefit: 'Nói chuyện với Trợ lý bằng tiếng Việt ba miền.',
-    risk: 'Đoạn âm thanh ngắn gửi tới Groq / câu chữ tới Azure, không lưu trữ lâu dài.',
+    risk: 'Giọng nói được trình duyệt (Google/Microsoft) hoặc Groq chuyển thành chữ; FinWeave không lưu đoạn thu âm.',
   },
   {
     key: 'ai_memory',
@@ -137,52 +137,6 @@ export function PrivacySections({ activeSection }: { activeSection?: string | nu
         </div>
       </section>
 
-      <section id="assistant-settings" className="card stack" style={{ padding: 12, gap: 8 }}>
-        <div className="row between" style={{ gap: 6 }}>
-          <span className="row" style={{ gap: 6 }}>
-            <Sliders size={16} />
-            <h2>Cài đặt Trợ lý (đồng bộ theo tài khoản)</h2>
-          </span>
-          <Button
-            variant="ghost"
-            onClick={() => {
-              setGreetingOn(true);
-              setReadMode('when_spoken');
-              setPolicyAckVersion(ND_CONSENT_VERSION);
-              try {
-                localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ greetingOn: true, readMode: 'when_spoken' }));
-              } catch {}
-              setNotice('Đã khôi phục cài đặt Trợ lý mặc định.');
-            }}
-          >
-            <RotateCcw size={14} /> Khôi phục mặc định
-          </Button>
-        </div>
-        <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
-          <label className="row small" style={{ gap: 6 }}>
-            <input
-              type="checkbox"
-              checked={greetingOn}
-              onChange={(e) => {
-                setGreetingOn(e.target.checked);
-                try {
-                  localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ greetingOn: e.target.checked, readMode }));
-                } catch {}
-              }}
-            />
-            Hiện lời chào &amp; lời chúc khi mở Trợ lý
-          </label>
-          <label className="row small" style={{ gap: 6 }}>
-            Đọc to:
-            <select value={readMode} onChange={(e) => setReadMode(e.target.value as 'always' | 'when_spoken' | 'never')}>
-              <option value="when_spoken">Chỉ khi tôi nói</option>
-              <option value="always">Luôn đọc</option>
-              <option value="never">Không đọc</option>
-            </select>
-          </label>
-        </div>
-        {notice && <p className="notice info small" role="status">{notice}</p>}
-      </section>
     </div>
   );
 }

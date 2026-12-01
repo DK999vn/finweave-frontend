@@ -6,6 +6,7 @@ import { tryBuildMockProactiveResponse, type ActionSuggestionChip } from '../dom
 import { tryBuildMockMultiStepPlanResponse, type MultiStepPlanDraft } from '../domain/ai-multi-step-plan';
 import { tryBuildMockFinancialAdvisorResponse } from '../domain/ai-financial-advisor';
 import { isKnowledgeRagQuery } from '../domain/ai-rag';
+import { tryBuildSmallTalkResponse } from '../domain/ai-smalltalk';
 
 export interface AssistantActionHistoryEntry {
   id: string;
@@ -149,6 +150,8 @@ export function runStageAMockExtensions(
   const knowledge = isKnowledgeRagQuery(question);
   const safety = tryBuildMockWebSafetyResponse(question, clockIso);
   if (safety && !(knowledge && safety.mode === 'web_search')) return safety;
+  const smallTalk = tryBuildSmallTalkResponse(question);
+  if (smallTalk) return smallTalk;
   const analytics = tryBuildMockAnalyticsResponse(question, store, clockIso);
   if (analytics) return analytics;
   const proactive = tryBuildMockProactiveResponse(question, store, clockIso);

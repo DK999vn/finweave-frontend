@@ -32,6 +32,8 @@ export function landingDevPlugin(): Plugin {
       const landingDir = resolve(server.config.root, 'landing');
       const publicDir = resolve(landingDir, 'public');
       server.middlewares.use((req, res, next) => {
+        // Vite dev gắn base vào đường dẫn đã có /landing/ (cả trong CSS url()); gộp lại trước khi xử lý.
+        if (req.url?.startsWith('/landing/landing/')) req.url = req.url.slice('/landing'.length);
         const path = new URL(req.url ?? '/', 'http://localhost').pathname;
         // FR-LAND-07: bản deploy ghi log ẩn danh lượt xem, lượt bấm; ở máy dev chỉ nhận rồi bỏ.
         if (path === '/e' && req.method === 'POST') { req.resume(); res.statusCode = 204; res.end(); return; }
@@ -41,7 +43,10 @@ export function landingDevPlugin(): Plugin {
           }
           // Landing được phục vụ ngay ở "/", nên đường dẫn tương đối ./main.ts, ./landing.css phải đổi thành /landing/...
           const source = readFileSync(resolve(landingDir, 'index.html'), 'utf8').replace(/(src|href)="\.\//g, (_m, attr: string) => attr + '="/landing/');
-          server.transformIndexHtml('/landing/index.html', source, req.originalUrl).then(html => {
+          server.transformIndexHtml('/landing/index.html', source, req.originalUrl).then(transformed => {
+            // Vite dev gắn thêm /landing/ trước đường dẫn tuyệt đối vốn đã có /landing/ (vd. /landing/early.js → /landing/landing/early.js).
+            // Bản build thì đúng; ở đây gộp lại để file trong landing/public tải được.
+            const html = transformed.replace(/\/landing\/landing\//g, '/landing/');
             res.statusCode = 200; res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.setHeader('Cache-Control', 'no-store');
             res.end(req.method === 'HEAD' ? undefined : html);
           }, next);

@@ -53,14 +53,12 @@ function watchVisibility(el: Element, onChange: (visible: boolean) => void, thre
 
 function initChrome(isLite: boolean): void {
   const nav = document.getElementById('fw-nav');
-  const hint = document.getElementById('scroll-hint');
   const bar = document.getElementById('mobile-cta-bar');
   const after = document.getElementById('van-de');
   const footer = document.querySelector('.fw-footer');
   const sync = () => {
     const y = window.scrollY || 0;
     nav?.classList.toggle('is-scrolled', y > 40);
-    hint?.classList.toggle('is-hidden', y > 40);
     if (bar && after) {
       const pastHero = after.getBoundingClientRect().top < window.innerHeight * 0.6;
       const atFooter = footer ? footer.getBoundingClientRect().top < window.innerHeight - 40 : false;

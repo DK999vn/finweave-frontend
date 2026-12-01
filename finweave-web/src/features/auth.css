@@ -745,3 +745,14 @@
     scroll-behavior: auto;
   }
 }
+/* Giao diện đăng nhập gọn: một cột, logo trên, form ở giữa, nền trắng (phản hồi 01/12/2026) */
+.auth-shell { background: #fff; padding-top: clamp(32px, 8vh, 88px); }
+.auth-layout--clean { grid-template-columns: 1fr; max-width: 440px; gap: 24px; }
+.auth-layout--clean .auth-header { align-items: center; text-align: center; }
+.auth-layout--clean .auth-brand-row { gap: 12px; color: inherit; text-decoration: none; }
+.auth-layout--clean .auth-brand .brand-logo-icon { width: 44px; height: 44px; border-radius: 12px; }
+.auth-layout--clean .auth-name { font-size: 30px; letter-spacing: -0.8px; }
+.auth-layout--clean .auth-content { max-width: none; }
+.auth-layout--clean .auth-card { box-shadow: 0 12px 40px -24px rgba(31, 19, 16, 0.25); }
+.auth-layout--clean .auth-demo { background: #fafafa; border-color: #eee; }
+[data-theme='dark'] .auth-shell { background: var(--color-bg); }

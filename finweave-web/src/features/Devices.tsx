@@ -23,7 +23,7 @@ const time = (v: string | null) => v ? new Date(v).toLocaleString('vi-VN') : 'Ch
 export const receiptLabels = { received: 'Đã gửi lên máy chủ', parsed: 'Đã đọc thông tin', posted: 'Đã ghi sổ', needs_review: 'Chờ kiểm tra', ignored: 'Không phải giao dịch', failed: 'Xử lý thất bại' };
 function Header({ title }: {
     title: string;
-}) { return <><div className="page-heading"><div><div className="eyebrow">DỮ LIỆU · KẾT NỐI TRONG TẦM KIỂM SOÁT</div><h1>{title}</h1></div></div><Subtabs items={dataTabs}/></>; }
+}) { return <><div className="page-heading"><div><h2>{title}</h2></div></div></>; }
 export function CoverageStrip() { const op = useOperational(); if (!isAutomatedTestEnv() || !op.state)
     return null; const active = op.state.devices.filter(d => d.status === 'active'), review = op.state.receipts.filter(r => r.state === 'needs_review').length; return <div className="op-coverage"><span className="small">{active.length ? `${active.length} thiết bị minh họa · ${review} thông báo chờ kiểm tra` : 'Chưa kết nối điện thoại · Bạn vẫn có thể nhập giao dịch thủ công hoặc CSV.'}</span><Link className="table-btn" to="/data/devices">Thiết bị & đồng bộ <ArrowRight size={14}/></Link></div>; }
 export function Devices() {

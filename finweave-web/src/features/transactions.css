@@ -26,3 +26,7 @@
 .filter-options { padding:0 20px 20px; }
 @media(max-width:639px) { .transaction-heading { padding:20px 16px; } .transaction-heading h1 { font-size:26px; } .transactions-page .subtabs button { padding:12px 9px; } .filter-options { padding:0 14px 16px; } }
 @media(prefers-reduced-motion:reduce) { .filter-summary>svg { transition:none; } }
+
+/* Trang Data: tiêu đề mục là chữ thường trên nền trắng, không khối tô màu (phản hồi 01/12/2026) */
+.transaction-heading { padding: 0; border: 0; background: none; box-shadow: none; }
+.transaction-heading h2 { margin: 0; color: var(--color-ink); }

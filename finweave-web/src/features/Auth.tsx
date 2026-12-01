@@ -4,19 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { useGSAP } from '@gsap/react';
 import gsap from 'gsap';
-import {
-  Camera,
-  Eye,
-  EyeOff,
-  Fingerprint,
-  Info,
-  LogOut,
-  Moon,
-  Sparkles,
-  Sun,
-  Tags,
-  TrendingUp,
-} from 'lucide-react';
+import { Eye, EyeOff, Fingerprint, Info, LogOut } from 'lucide-react';
 import { Button } from '../components/ui';
 import { BrandLogo } from '../components/BrandLogo';
 import { DemoEntryRoute } from '../components/DemoEntryRoute';
@@ -30,7 +18,6 @@ import { clearTagRulesLocalCache } from '../domain/tag-rules';
 import { realCall, selectWorkspace, invalidateTransport } from '../services/real-transport';
 import { getSavedRealAccount, LAST_EMAIL_STORAGE_KEY } from '../services/mock-auth';
 import { authenticateWithPasskey, registerPasskey } from '../services/passkey';
-import heroVault from './assets/hero-vault.webp';
 import './auth.css';
 
 gsap.registerPlugin(useGSAP);
@@ -361,7 +348,7 @@ function AuthScreen() {
     return options;
   };
 
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+  const [theme] = useState<'light' | 'dark'>(() => {
     try {
       const saved = localStorage.getItem(THEME_KEY);
       if (saved === 'dark' || saved === 'light') return saved;
@@ -380,27 +367,7 @@ function AuthScreen() {
     () => {
       const mm = gsap.matchMedia();
       mm.add('(prefers-reduced-motion: no-preference)', () => {
-        gsap.from('.auth-pillar', {
-          y: 10,
-          duration: 0.28,
-          stagger: 0.04,
-          ease: 'power2.out',
-          clearProps: 'transform',
-        });
-        gsap.from('.auth-hero-showcase', {
-          y: 12,
-          scale: 0.98,
-          duration: 0.42,
-          ease: 'power2.out',
-          clearProps: 'transform',
-        });
-        gsap.to('.auth-visual-art', {
-          y: -5,
-          duration: 3.4,
-          repeat: -1,
-          yoyo: true,
-          ease: 'sine.inOut',
-        });
+        gsap.from('.auth-card', { y: 10, autoAlpha: 0, duration: 0.3, ease: 'power2.out', clearProps: 'transform,opacity,visibility' });
       });
     },
     { scope: shellRef, dependencies: [screen] },
@@ -663,98 +630,14 @@ function AuthScreen() {
 
   return (
     <main className="auth-shell" id="auth-main" ref={shellRef}>
-      <div className="auth-topbar">
-        <span className="auth-env-pill">
-          <span className="auth-env-dot" aria-hidden="true" />
-          {mock ? 'FinWeave Personal Vault · Local-First & Live Market' : 'Kết nối Backend · PostgreSQL & OTP'}
-        </span>
-        <button
-          type="button"
-          className="auth-theme-toggle"
-          onClick={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
-          aria-label={theme === 'light' ? 'Bật chế độ tối' : 'Bật chế độ sáng'}
-        >
-          {theme === 'light' ? <Moon size={15} /> : <Sun size={15} />}
-          <span>{theme === 'light' ? 'Chế độ tối' : 'Chế độ sáng'}</span>
-        </button>
-      </div>
-
-      <div className="auth-layout">
+      <div className="auth-layout auth-layout--clean">
         <header className="auth-header">
-          <div className="auth-brand-row">
-            {/* FR-LAND-01: logo về landing bằng tải trang thật. Dùng "/landing/" chứ không "/": còn cookie phiên cũ (phiên
-                của app gắn theo tab) thì "/" chuyển sang /dashboard rồi lại về đây. */}
-            <a className="auth-brand" href="/landing/" aria-label="FinWeave · Trang chủ">
-              <BrandLogo />
-            </a>
-            <div>
-              <h1 className="auth-name">FinWeave</h1>
-              <p className="auth-tagline">Personal Wealth · OCR · AI Quant</p>
-            </div>
-          </div>
-
-          <p className="auth-headline">Hợp nhất ngân hàng, ví điện tử, tiền mặt, vàng &amp; cổ phiếu trong một bảng điều khiển.</p>
-          <p className="auth-lead">
-            Thiết kế tối ưu cho giao dịch Việt Nam: quét ảnh TPBank/ZaloPay tự gắn nhãn đối tác, theo dõi 40+ cổ phiếu HOSE &amp; giá vàng trực tiếp, cùng cố vấn AI Quant bảo vệ bằng Guardrails.
-          </p>
-
-          <div className="auth-hero-showcase fw-hover-lift">
-            <img
-              src={heroVault}
-              width={1000}
-              height={558}
-              fetchPriority="high"
-              alt="FinWeave Glassmorphic Wealth Vault 3D Illustration"
-              className="auth-visual-art"
-            />
-            <div className="auth-showcase-caption">
-              <div className="auth-showcase-chips">
-                <span className="auth-showcase-chip">Windows OCR + Gemini Vision</span>
-                <span className="auth-showcase-chip">SJC / 9999 &amp; 40+ VN Stocks</span>
-                <span className="auth-showcase-chip">PII Redacted AI</span>
-              </div>
-              <p>Dữ liệu sổ cái, quy tắc đối tác &amp; lịch sử giao dịch lưu trữ bền vững trực tiếp trên máy của bạn.</p>
-            </div>
-          </div>
-
-          <div className="auth-pillars">
-            <div className="auth-pillar fw-hover-lift">
-              <span className="auth-pillar-icon" aria-hidden="true">
-                <Camera size={16} />
-              </span>
-              <div>
-                <strong>OCR TPBank &amp; ZaloPay</strong>
-                <span>Đọc nhiều giao dịch từ 1 ảnh chụp màn hình</span>
-              </div>
-            </div>
-            <div className="auth-pillar fw-hover-lift">
-              <span className="auth-pillar-icon" aria-hidden="true">
-                <Tags size={16} />
-              </span>
-              <div>
-                <strong>Tự gắn nhãn đối tác</strong>
-                <span>Ghi nhớ quy tắc VD: NGUYEN DUY LONG → #Cafe</span>
-              </div>
-            </div>
-            <div className="auth-pillar fw-hover-lift">
-              <span className="auth-pillar-icon" aria-hidden="true">
-                <TrendingUp size={16} />
-              </span>
-              <div>
-                <strong>Giá Vàng SJC &amp; 40+ Mã CK</strong>
-                <span>Cập nhật trực tiếp theo phiên &amp; thêm mã tùy chọn</span>
-              </div>
-            </div>
-            <div className="auth-pillar fw-hover-lift">
-              <span className="auth-pillar-icon" aria-hidden="true">
-                <Sparkles size={16} />
-              </span>
-              <div>
-                <strong>AI Decision Gateway</strong>
-                <span>PII Sanitizer, Semantic Cache &amp; Token Budget</span>
-              </div>
-            </div>
-          </div>
+          {/* FR-LAND-01: logo về landing bằng tải trang thật. Dùng "/landing/" chứ không "/": còn cookie phiên cũ (phiên
+              của app gắn theo tab) thì "/" chuyển sang /dashboard rồi lại về đây. */}
+          <a className="auth-brand-row auth-brand" href="/landing/" aria-label="FinWeave · Trang chủ">
+            <BrandLogo />
+            <span className="auth-name">FinWeave</span>
+          </a>
         </header>
 
         <section className="auth-content" aria-labelledby="auth-title">
@@ -778,13 +661,10 @@ function AuthScreen() {
               <div className="auth-demo">
                 <Info size={20} aria-hidden="true" />
                 <div>
-                  <p className="auth-demo-title">Không gian Tài chính Cá nhân FinWeave</p>
                   <p>
-                    {mock
-                      ? screen === 'login'
-                        ? 'Đăng nhập bằng email & mật khẩu tài khoản của bạn để đồng bộ sổ cái, quy tắc Auto-Tag và bảng giá trực tiếp.'
-                        : 'Tạo tài khoản bằng email cá nhân (VD: ten@gmail.com). Dữ liệu giao dịch và quy tắc đối tác được lưu trữ bền vững trên thiết bị của bạn.'
-                      : 'Đăng nhập bằng email thật, hoặc bấm Dùng thử với dữ liệu mẫu để vào thẳng không gian MoMo Demo có sẵn sổ cái 3 tháng & AI.'}
+                    {screen === 'login'
+                      ? 'Đăng nhập bằng email, hoặc dùng thử ngay với dữ liệu mẫu.'
+                      : 'Tạo tài khoản bằng email của bạn.'}
                   </p>
                   {screen === 'login' && (
                     <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 6 }}>

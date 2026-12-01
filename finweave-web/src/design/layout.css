@@ -1323,3 +1323,7 @@
     grid-template-columns: 1fr;
   }
 }
+/* Trang Data: gộp Giao dịch và Dữ liệu (phản hồi 01/12/2026) */
+.data-hub-head { display: flex; flex-direction: column; gap: 10px; }
+.data-hub-title { margin: 0; font-size: var(--text-h1, 29px); line-height: 1.2; letter-spacing: -0.02em; }
+.data-hub-tabs { margin: 0; }

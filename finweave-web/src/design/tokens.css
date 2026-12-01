@@ -14,24 +14,25 @@
   --fw-amethyst: #6642a0;
   --fw-sapphire: #2f56b8;
 
-  /* Lớp ngữ nghĩa (Light) */
-  --color-bg: #f6f1ec;
-  --color-surface: #fffdfb;
-  --color-surface-alt: #fbf6f1;
-  --color-ink: #2c1814;
-  --color-muted: #68514a;
+  /* Lớp ngữ nghĩa (Light). Phản hồi 01/12/2026: nền trắng, chữ và viền xám trung tính; đỏ chỉ để nhấn
+     (nút chính, mục đang chọn) và cho số âm/lỗ; xanh lá cho số dương; vàng và xanh dương cho biểu đồ. */
+  --color-bg: #f7f7f8;
+  --color-surface: #ffffff;
+  --color-surface-alt: #f7f7f8;
+  --color-ink: #1d1d1f;
+  --color-muted: #5f6368;
   --color-primary: #c83228;
   --color-primary-hover: #a6251d;
   --color-primary-soft: #fdece8;
-  --color-income: #16725f;
-  --color-expense: #b31f37;
+  --color-income: #15803d;
+  --color-expense: #c8281f;
   --color-refund: #2f56b8;
   --color-warning: #8a5000;
   --color-error: #a6141f;
   --color-planned: #6642a0;
   --color-simulated: #8a4f00;
-  --color-unknown: #685953;
-  --color-border: #e3d9cf;
+  --color-unknown: #5f6368;
+  --color-border: #e6e6e8;
   --color-focus: #2f56b8;
 
   /* Tương thích ngược với biến cục bộ trong các module con */
@@ -46,11 +47,11 @@
   --primary: var(--color-primary);
 
   /* Màu tài sản và biểu đồ */
-  --chart-bank: #c83228;
-  --chart-wallet: #1b8c78;
-  --chart-cash: #8d64c6;
-  --chart-stock: #3f63c7;
-  --chart-gold: #c28a22;
+  --chart-bank: #15803d;
+  --chart-wallet: #0ea5e9;
+  --chart-cash: #84cc16;
+  --chart-stock: #2563eb;
+  --chart-gold: #e5a50a;
 
   /* Typography */
   --font-display: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
