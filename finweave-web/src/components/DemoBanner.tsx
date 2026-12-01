@@ -67,7 +67,6 @@ export function DemoBanner() {
       data-testid="sandbox-banner"
       role="region"
       aria-label="Thanh thông báo dữ liệu mẫu"
-      style={{ gap: 8, flexWrap: 'wrap', padding: '8px 16px' }}
     >
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         <Badge tone="unknown">Dữ liệu mẫu · Đăng ký để lưu sổ thật</Badge>

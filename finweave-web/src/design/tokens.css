@@ -1,32 +1,58 @@
 :root {
-  /* Botanical Finance Atelier — Zero Violet / Zero AI-Slop Palette */
-  --color-bg: #f4f6f4;
-  --color-surface: #ffffff;
-  --color-surface-alt: #f8faf8;
-  --color-ink: #0f241d;
-  --color-muted: #52665f;
-  --color-primary: #0d4a3a;
-  --color-primary-hover: #0a3b2e;
-  --color-primary-soft: #e6f2ec;
-  --color-income: #057a55;
-  --color-expense: #c24139;
-  --color-refund: #0369a1;
-  --color-warning: #92400e;
-  --color-error: #b91c1c;
-  --color-planned: #0f766e;
-  --color-simulated: #92400e;
-  --color-unknown: #475569;
-  --color-border: #d9e3dc;
-  --color-focus: #0284c7;
+  /* Thần Tài: đỏ son, vàng kim, ngọc lục bảo trên nền trắng kem.
+     Lớp gốc (primitive) -> lớp ngữ nghĩa (--color-*). */
+  --fw-red: #c83228;
+  --fw-red-deep: #a6251d;
+  --fw-gold: #e5b24c;
+  --fw-gold-light: #f7d88b;
+  --fw-skin: #f5c7b8;
+  --fw-blush: #e88d88;
+  --fw-cream: #f6f1ec;
+  --fw-sand: #e3d9cf;
+  --fw-jade: #16725f;
+  --fw-brown: #2c1814;
+  --fw-amethyst: #6642a0;
+  --fw-sapphire: #2f56b8;
 
-  /* Asset & Chart Palette (Emerald / Ocean / Slate / Gold — Zero Purple) */
-  --chart-bank: #0d4a3a;
-  --chart-wallet: #0d9488;
-  --chart-cash: #65a30d;
-  --chart-stock: #0284c7;
-  --chart-gold: #d97706;
+  /* Lớp ngữ nghĩa (Light) */
+  --color-bg: #f6f1ec;
+  --color-surface: #fffdfb;
+  --color-surface-alt: #fbf6f1;
+  --color-ink: #2c1814;
+  --color-muted: #68514a;
+  --color-primary: #c83228;
+  --color-primary-hover: #a6251d;
+  --color-primary-soft: #fdece8;
+  --color-income: #16725f;
+  --color-expense: #b31f37;
+  --color-refund: #2f56b8;
+  --color-warning: #8a5000;
+  --color-error: #a6141f;
+  --color-planned: #6642a0;
+  --color-simulated: #8a4f00;
+  --color-unknown: #685953;
+  --color-border: #e3d9cf;
+  --color-focus: #2f56b8;
 
-  /* Editorial Typography */
+  /* Tương thích ngược với biến cục bộ trong các module con */
+  --surface: var(--color-surface);
+  --surface-alt: var(--color-surface-alt);
+  --bg-card: var(--color-surface);
+  --color-bg-soft: var(--color-surface-alt);
+  --border: var(--color-border);
+  --ink: var(--color-ink);
+  --muted: var(--color-muted);
+  --color-text-muted: var(--color-muted);
+  --primary: var(--color-primary);
+
+  /* Màu tài sản và biểu đồ */
+  --chart-bank: #c83228;
+  --chart-wallet: #1b8c78;
+  --chart-cash: #8d64c6;
+  --chart-stock: #3f63c7;
+  --chart-gold: #c28a22;
+
+  /* Typography */
   --font-display: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
   --font-body: 'Inter', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -69,8 +95,8 @@
   --radius-pill: 999px;
   --border-width: 1px;
 
-  --shadow-card: 0 1px 3px rgba(15, 36, 29, 0.04), 0 8px 24px -12px rgba(15, 36, 29, 0.08);
-  --shadow-dialog: 0 24px 80px rgba(8, 22, 17, 0.28);
+  --shadow-card: 0 1px 3px rgba(44, 24, 20, 0.05), 0 8px 24px -12px rgba(44, 24, 20, 0.11);
+  --shadow-dialog: 0 24px 80px rgba(28, 15, 12, 0.32);
 
   --breakpoint-mobile: 640px;
   --breakpoint-shell: 1000px;
@@ -86,25 +112,25 @@
 }
 
 [data-theme='dark'] {
-  --color-bg: #080f0c;
-  --color-surface: #101b16;
-  --color-surface-alt: #15241e;
-  --color-ink: #eaf2ee;
-  --color-muted: #93aba1;
-  --color-primary: #10b981;
-  --color-primary-hover: #34d399;
-  --color-primary-soft: rgba(16, 185, 129, 0.14);
-  --color-income: #34d399;
-  --color-expense: #f87171;
-  --color-refund: #38bdf8;
-  --color-warning: #fbbf24;
-  --color-error: #fca5a5;
-  --color-planned: #2dd4bf;
-  --color-simulated: #f59e0b;
-  --color-unknown: #94a3b8;
-  --color-border: #21342c;
-  --color-focus: #38bdf8;
-  --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  --color-bg: #160d0b;
+  --color-surface: #221411;
+  --color-surface-alt: #2e1c17;
+  --color-ink: #f6f0ea;
+  --color-muted: #c4ada4;
+  --color-primary: #eab652;
+  --color-primary-hover: #f7d88b;
+  --color-primary-soft: rgba(234, 182, 82, 0.16);
+  --color-income: #5fcab4;
+  --color-expense: #ff8f8f;
+  --color-refund: #9db1f5;
+  --color-warning: #ffc766;
+  --color-error: #ffb4ab;
+  --color-planned: #c3a5ee;
+  --color-simulated: #f0a63c;
+  --color-unknown: #b3a49e;
+  --color-border: #442c24;
+  --color-focus: #9db1f5;
+  --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.03);
   --shadow-dialog: 0 28px 90px rgba(0, 0, 0, 0.68);
 }
 

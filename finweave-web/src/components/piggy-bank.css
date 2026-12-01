@@ -1,0 +1,6 @@
+.piggy-art{display:block;flex:none;margin-inline:auto}
+.empty .piggy-art{margin-bottom:12px}
+.piggy-shadow{fill:#3b231d;opacity:.12}
+.piggy-coin{animation:piggy-coin 2.4s ease-in-out 3}
+@keyframes piggy-coin{0%,100%{transform:translateY(0)}50%{transform:translateY(9px)}}
+@media (prefers-reduced-motion:reduce){.piggy-coin{animation:none}}

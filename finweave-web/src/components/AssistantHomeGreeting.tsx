@@ -67,12 +67,12 @@ export function AssistantHomeGreeting({
   const wText = remote?.wishText ?? LOCAL_WISHES[0];
 
   return (
-    <section className="card stack" style={{ padding: '10px 12px', gap: 4 }} data-testid="assistant-home-greeting" data-ai-generated="true">
-      <div className="row between" style={{ gap: 8, flexWrap: 'wrap' }}>
-        <span className="row small" style={{ gap: 6 }}>
-          <Sparkles size={15} />
+    <section className="card stack assistant-greeting-card" data-testid="assistant-home-greeting" data-ai-generated="true">
+      <div className="row between assistant-greeting-head">
+        <span className="row small assistant-greeting-title">
+          <Sparkles size={15} className="assistant-greeting-icon" aria-hidden="true" />
           <strong>{gText}</strong>
-          <Badge>AI</Badge>
+          <Badge>Trợ lý</Badge>
         </span>
         <Button
           variant="ghost"

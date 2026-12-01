@@ -6,7 +6,7 @@ test('GATE 5: Auto-Match #5, Live-Sync PlanAimSheet #6, and #Tag Breakdown Home/
   page.on('pageerror', (err) => pageErrors.push(err.message));
 
   // 1. #5 on /plan/items: create an upcoming plan starting after current clock (2026-11-01)
-  await page.getByRole('navigation', { name: 'Điều hướng chính', exact: true }).getByRole('link', { name: /^Plan/ }).click();
+  await page.getByRole('navigation', { name: 'Điều hướng chính', exact: true }).getByRole('link', { name: /^(Plan|Kế hoạch)/ }).click();
   await page.getByRole('link', { name: 'Lịch thu & thanh toán', exact: true }).click();
   await expect(page).toHaveURL(/\/plan\/items/);
 
@@ -29,7 +29,7 @@ test('GATE 5: Auto-Match #5, Live-Sync PlanAimSheet #6, and #Tag Breakdown Home/
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   // 3. Record tagged posted expense (#Siêu thị) on bank at 2026-11-01 via UC-06 on /home
-  await page.getByRole('navigation', { name: 'Điều hướng chính', exact: true }).getByRole('link', { name: /^Home/ }).click();
+  await page.getByRole('navigation', { name: 'Điều hướng chính', exact: true }).getByRole('link', { name: /^(Home|Tổng quan)/ }).click();
   await expect(page).toHaveURL(/\/dashboard/);
   await page.getByRole('button', { name: 'Ghi giao dịch', exact: true }).click();
   await page.locator('#field-kind').selectOption('expense');
@@ -51,7 +51,7 @@ test('GATE 5: Auto-Match #5, Live-Sync PlanAimSheet #6, and #Tag Breakdown Home/
   await expect(page.locator('#transaction-history')).toContainText('Đi chợ FujiMart cuối tuần');
 
   // 5. #5 Auto-Match on /plan/items -> 1-click "Liên kết ngay" opens planLink preview modal and links
-  await page.getByRole('navigation', { name: 'Điều hướng chính', exact: true }).getByRole('link', { name: /^Plan/ }).click();
+  await page.getByRole('navigation', { name: 'Điều hướng chính', exact: true }).getByRole('link', { name: /^(Plan|Kế hoạch)/ }).click();
   await page.getByRole('link', { name: 'Lịch thu & thanh toán', exact: true }).click();
   const planCard = page.locator('article.card', { hasText: 'Đi chợ FujiMart kế hoạch' });
   await expect(planCard).toBeVisible();

@@ -10,12 +10,12 @@ interface PlanAimChartsProps {
 }
 
 const PALETTE = {
-  emerald: '#0d4a3a',
-  emeraldBright: '#10b981',
-  teal: '#0d9488',
-  ocean: '#0284c7',
-  gold: '#d97706',
-  crimson: '#c24139',
+  emerald: '#c83228',
+  emeraldBright: '#e5b24c',
+  teal: '#269b86',
+  ocean: '#5c7ce0',
+  gold: '#c28a22',
+  crimson: '#a3203f',
   slate: '#475569',
 };
 
@@ -35,11 +35,11 @@ function useThemeColors() {
 
   return {
     isDark,
-    text: isDark ? '#e6efeb' : '#182420',
-    muted: isDark ? '#95aca3' : '#5e6f68',
-    grid: isDark ? 'rgba(148, 172, 163, 0.16)' : 'rgba(13, 74, 58, 0.1)',
-    tooltipBg: isDark ? '#12211c' : '#ffffff',
-    tooltipBorder: isDark ? '#27453b' : '#d5e0db',
+    text: isDark ? '#efeae6' : '#241a18',
+    muted: isDark ? '#ada094' : '#6f615e',
+    grid: isDark ? 'rgba(173, 159, 147, 0.16)' : 'rgba(70, 22, 17, 0.1)',
+    tooltipBg: isDark ? '#211412' : '#ffffff',
+    tooltipBorder: isDark ? '#442e28' : '#e1dad4',
   };
 }
 
@@ -394,7 +394,7 @@ export function PlanAimCharts({ sheet, evaluated, goalPlan, masked }: PlanAimCha
         type: 'pie',
         radius: ['46%', '72%'],
         center: ['50%', '44%'],
-        itemStyle: { borderRadius: 6, borderColor: theme.isDark ? '#0f1c18' : '#ffffff', borderWidth: 2 },
+        itemStyle: { borderRadius: 6, borderColor: theme.isDark ? '#1c110f' : '#ffffff', borderWidth: 2 },
         label: { color: theme.text, formatter: '{b}: {d}%', fontSize: 11 },
         data: scenarios.map((s) => ({
           name: s.name,

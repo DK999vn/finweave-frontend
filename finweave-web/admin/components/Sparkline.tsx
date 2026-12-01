@@ -8,7 +8,7 @@ interface SparklineProps {
   label?: string;
 }
 
-export function Sparkline({ data, width = 160, height = 36, color = '#154f38', label = 'Lưu lượng RPS' }: SparklineProps) {
+export function Sparkline({ data, width = 160, height = 36, color = '#9a261f', label = 'Lưu lượng RPS' }: SparklineProps) {
   if (!data.length) {
     return <div className="sparkline-empty small muted">Đang thu thập dữ liệu…</div>;
   }

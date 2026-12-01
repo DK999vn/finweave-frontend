@@ -169,13 +169,30 @@
 .demo-strip {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 32px;
-  background: var(--color-primary-soft);
-  font-size: 11.5px;
-  letter-spacing: 0.25px;
+  gap: 10px;
+  padding: 10px 32px;
+  background: color-mix(in srgb, var(--chart-gold) 12%, var(--color-surface));
+  border-bottom: 1px solid var(--color-border);
+  font-size: 12px;
+  letter-spacing: 0.15px;
   line-height: 18px;
-  color: var(--color-primary);
+  color: var(--color-ink);
+}
+
+.demo-strip select {
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: 13px;
+}
+
+.demo-strip .btn {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 13px;
 }
 
 .status-dot {
@@ -187,7 +204,7 @@
 }
 
 .demo-strip .badge {
-  margin-left: auto;
+  margin-left: 0;
 }
 
 .main-content {
@@ -250,9 +267,9 @@
 }
 
 .money-hero {
-  background: #0d4a3a;
+  background: #8f1d17;
   color: #ffffff;
-  border-color: #0d4a3a;
+  border-color: #c28a22;
   position: relative;
   overflow: hidden;
 }
@@ -270,7 +287,7 @@
 }
 
 .money-hero .btn {
-  color: #e2f1e8;
+  color: #fdece8;
 }
 
 .hero-label {
@@ -288,7 +305,7 @@
 }
 
 .money-hero p {
-  color: #cde3d5;
+  color: #f5dcd7;
 }
 
 .hero-bottom {
@@ -301,11 +318,11 @@
 
 .hero-bottom .badge {
   background: rgba(255, 255, 255, 0.16);
-  color: #eef7f1;
+  color: #fff6f3;
 }
 
 .hero-link {
-  color: #eef7f1;
+  color: #fff6f3;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -467,10 +484,11 @@
   left: calc(var(--sidebar) + 32px);
   bottom: 24px;
   max-width: calc(100vw - 460px);
-  background: #0d3b2e;
+  background: #381410;
   color: #ffffff;
+  border: 1px solid rgba(229, 178, 76, 0.35);
   padding: 12px 16px;
-  border-radius: 10px;
+  border-radius: 12px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -548,7 +566,7 @@
 }
 
 [data-theme='dark'] .user-message {
-  color: #042419;
+  color: #1c0f0c;
 }
 
 .assistant-message {
@@ -876,8 +894,8 @@
   }
 
   .period-control {
-    min-width: 0;
-    flex: 1;
+    min-width: 112px;
+    flex: 1 1 112px;
   }
 
   .period-control select {
@@ -889,18 +907,18 @@
 
   .scope-btn {
     gap: 4px;
-    padding: 7px 4px;
-    font-size: 12px;
+    padding: 7px 6px;
+    font-size: 11.5px;
   }
 
   .scope-btn span {
-    max-width: 64px;
+    max-width: 60px;
     white-space: nowrap;
   }
 
   .profile-btn {
     padding: 4px;
-    min-width: 44px;
+    min-width: 40px;
   }
 
   .profile-btn>svg {
@@ -913,8 +931,8 @@
   }
 
   .header .icon-btn {
-    width: 44px;
-    padding: 10px;
+    width: 38px;
+    padding: 8px;
   }
 
   .demo-strip {

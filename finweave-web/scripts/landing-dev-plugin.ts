@@ -8,7 +8,20 @@ import { extname, resolve, sep } from 'node:path';
 
 /** Giống hasSessionCookie ở pages.ts: chỉ xem có cookie phiên hay không, không đọc giá trị. */
 const SESSION_COOKIE = /(?:^|;\s*)(?:__Host-fw_session|fw_test_session)=./;
-const TYPES: Record<string, string> = { '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json' };
+const TYPES: Record<string, string> = {
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.webp': 'image/webp',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.json': 'application/json',
+  '.woff2': 'font/woff2',
+  '.webmanifest': 'application/manifest+json',
+};
 const LANDING_PATHS = new Set(['/', '/landing', '/landing/', '/landing/index.html']);
 
 export function landingDevPlugin(): Plugin {

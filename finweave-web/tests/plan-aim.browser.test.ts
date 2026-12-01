@@ -295,7 +295,7 @@ test('Home page displays 4 updated KPI tiles (Thu nhập, Chi tiêu, Hiệu su�
   await expect(page.locator('.desktop-transactions tbody tr', { hasText: 'Nạp ví' })).toHaveCount(0);
 
   // Account modal displays inline transfer history and button to open Transfers tab
-  await page.getByRole('navigation', { name: 'Điều hướng chính', exact: true }).getByRole('link', { name: /^Home/ }).click();
+  await page.getByRole('navigation', { name: 'Điều hướng chính', exact: true }).getByRole('link', { name: /^(Home|Tổng quan)/ }).click();
   await page.getByRole('link', { name: 'Tài khoản & Tài sản', exact: true }).click();
   await page.locator('.account-tile').first().click();
   await expect(page.getByRole('dialog')).toContainText('Lịch sử chuyển tiền liên quan');

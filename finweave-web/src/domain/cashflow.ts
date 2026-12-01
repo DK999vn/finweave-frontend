@@ -31,9 +31,9 @@ export function cashflowGraph(events:Event[],scope:string[],grouping:'category'|
  if(volume.isZero())return {nodes:[],links:[],inflow:'0',outflow:'0',change:'0',volume:'0'};
  if(change.isNegative())nodes.push({name:'balance-decrease',label:'Giảm số dư',value:change.abs().toFixed(0),color:'#b78664',depth:0,note:'Phần tiền ra vượt tiền vào trong kỳ.'});
  for(const node of nodes)links.push({source:node.name,target:'cash-pool',value:Number(node.value)});
- nodes.push({name:'cash-pool',label:'Dòng tiền',value:volume.toFixed(0),color:'#329954',depth:1});
+ nodes.push({name:'cash-pool',label:'Dòng tiền',value:volume.toFixed(0),color:'#a82923',depth:1});
  if(change.isPositive()){
-  nodes.push({name:'balance-increase',label:'Tăng số dư',value:change.toFixed(0),color:'#329954',depth:2,note:'Tiền vào trừ tiền ra trong kỳ; không phải số dư cuối kỳ.'});
+  nodes.push({name:'balance-increase',label:'Tăng số dư',value:change.toFixed(0),color:'#a82923',depth:2,note:'Tiền vào trừ tiền ra trong kỳ; không phải số dư cuối kỳ.'});
   links.push({source:'cash-pool',target:'balance-increase',value:change.toNumber()});
  }
  for(const node of groups.values()){nodes.push(node);links.push({source:'cash-pool',target:node.name,value:Number(node.value)});}

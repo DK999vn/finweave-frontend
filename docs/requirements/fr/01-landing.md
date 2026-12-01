@@ -96,7 +96,7 @@ Bố cục của FinWeave chỉ học **nhịp và cơ chế** (ghim, so le, d�
 | A1 | Header | Cuộn > 40 px | Nền từ trong suốt sang màu nền + bóng nhẹ | 300 ms | Đổi ngay | Must |
 | A2 | Hero: tiêu đề phụ, nút | Sau LCP | Trượt lên 16 px + hiện dần, so le 80 ms. Tiêu đề chính hiện sẵn, chỉ dịch nhẹ 8 px | 500 ms | Hiện sẵn | Should |
 | A2b | Hero: linh vật | Lặp | Nhún 8 px, nghiêng ±2° | 4 giây, `ease-in-out` | Đứng yên | Should |
-| A2c | Hero: ghim | Cuộn trong **tối đa 50% chiều cao màn hình** | Tiêu đề ghim; điện thoại giả trượt lên và phóng từ 0,9 lên 1 | Gắn với cuộn | Không ghim | Should |
+| A2c | Hero: ghim, chuyển cảnh trời → đất | Cuộn **230% chiều cao màn hình** trên máy tính, 170% trên điện thoại (sửa 01/12/2026 theo storyboard `Tải nguyên ảnh UXUI/Landing page`; mức 50% cũ quá ngắn cho 11 khung) | Tiêu đề ghim bên trái; nền trời trôi lên hết khỏi khung; Thần tài cưỡi heo đất rơi qua 9 khung, tiếp đất (khung 10, 11), rồi đổi sang ảnh động đứng nhìn quanh; 4 thẻ năng lực hiện quanh linh vật | Gắn với cuộn, `scrub` 0,6 giây | Không ghim, giữ khung 1 và hiện sẵn 4 thẻ | Should |
 | A3 | Hero: cụm từ nổi bật | Sau A2 | Một lớp phủ màu chạy `scaleX` từ 0 lên 1 phía sau cụm "hiểu túi tiền" | 700 ms | Có màu sẵn | Could |
 | A4 | Hero: gợi ý cuộn | Lặp tới khi cuộn | Máy tính: chấm chạy trong khung hình con chuột. Màn cảm ứng: mũi tên và ngón tay vuốt lên. Ẩn khi cuộn > 40 px | 2 giây | Mũi tên tĩnh | Could |
 | A5 | Phần 2: nỗi đau → giải pháp | Phần vào 30% màn hình | Nỗi đau và giải pháp **đặt cạnh nhau**; khi vào màn, thẻ giải pháp chuyển từ xám sang màu và nhích sang 8 px. Không lật thẻ, để người đọc không mất chữ đang đọc | 400 ms, so le 150 ms | Đổi màu | Should |

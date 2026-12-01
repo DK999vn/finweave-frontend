@@ -9,10 +9,12 @@
   <meta property="og:description" content="Ghi chép bằng một câu nói, biết hôm nay tiêu được bao nhiêu, hỏi trước khi mua." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://finweave.pages.dev/" />
-  <meta property="og:image" content="https://finweave.pages.dev/landing/mascot-wave.webp" />
-  <meta name="theme-color" content="#ffffff" />
+  <meta property="og:image" content="https://finweave.pages.dev/landing/art/than-tai.webp" />
+  <meta name="theme-color" content="#c8e3f6" />
+  <link rel="icon" type="image/webp" href="/landing/finweave-icon.webp" />
   <link rel="manifest" href="/manifest.webmanifest" />
-  <!-- FR-LAND-06: bắt beforeinstallprompt sớm nhất có thể, trước khi module chính tải. Script thường, cùng origin (CSP script-src 'self'). -->
+  <link rel="preload" as="image" href="/landing/sky-bg.webp" fetchpriority="high" />
+  <!-- FR-LAND-06: bắt beforeinstallprompt sớm nhất có thể, trước khi module chính tải. -->
   <script src="/landing/early.js"></script>
   <link rel="stylesheet" href="./landing.css" />
   <script type="module" src="./main.ts"></script>
@@ -20,129 +22,470 @@
 <body>
   <a class="skip" href="#noi-dung">Đến nội dung chính</a>
 
-  <!-- FR-LAND-01 mục 4: trình duyệt trong app Zalo, Messenger, Facebook, TikTok (hiện bằng main.ts). -->
+  <!-- FR-LAND-01 mục 4: trình duyệt trong app Zalo, Messenger, Facebook, TikTok -->
   <div class="inapp" id="inapp-bar" hidden role="region" aria-label="Mở bằng trình duyệt">
-    <p><strong>Mở bằng Chrome hoặc Safari để cài app và dùng giọng nói.</strong></p>
-    <ol>
-      <li>Bấm nút <b>⋯</b> ở góc màn hình.</li>
-      <li>Chọn <b>Mở bằng trình duyệt</b>, hoặc sao chép link rồi dán vào Chrome hay Safari.</li>
-    </ol>
-    <button type="button" id="copy-link" class="btn">Sao chép link</button>
-    <span id="copy-status" role="status" class="small"></span>
+    <div class="fw-wrap fw-inapp-inner">
+      <div>
+        <p><strong>Mở bằng Chrome hoặc Safari để cài app và dùng giọng nói.</strong></p>
+        <ol>
+          <li>Bấm nút <b>⋯</b> ở góc màn hình.</li>
+          <li>Chọn <b>Mở bằng trình duyệt</b>, hoặc sao chép link rồi dán vào Chrome hay Safari.</li>
+        </ol>
+      </div>
+      <div class="fw-inapp-actions">
+        <button type="button" id="copy-link" class="btn">Sao chép link</button>
+        <span id="copy-status" role="status" class="small"></span>
+      </div>
+    </div>
   </div>
+
+  <!-- A1: header trong suốt trên nền trời, có nền khi cuộn quá 40 px -->
+  <header class="fw-nav" id="fw-nav">
+    <div class="fw-wrap fw-nav-inner">
+      <a class="fw-brand" href="/" aria-label="FinWeave · Trang chủ">
+        <img src="/landing/finweave-icon.webp" width="34" height="34" alt="" />
+        <span>FinWeave</span>
+      </a>
+      <nav class="fw-nav-links" aria-label="Mục trên trang">
+        <a href="#loi-ich">Tính năng</a>
+        <a href="#cach-dung">Cách dùng</a>
+        <a href="#an-toan">An toàn</a>
+        <a href="#hoi-dap">Hỏi đáp</a>
+      </nav>
+      <div class="fw-nav-actions">
+        <a class="btn ghost" href="/auth/login" data-cta="login">Đăng nhập</a>
+        <a class="btn primary" href="/sandbox" data-cta="try-nav">Dùng thử</a>
+      </div>
+    </div>
+  </header>
 
   <p class="notice" id="signed-out" hidden role="status">Bạn đã đăng xuất an toàn.</p>
 
   <main id="noi-dung">
-    <!-- 1. Đầu trang -->
-    <header class="hero" aria-labelledby="hero-title">
-      <div class="brand">
-        <svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#b91c1c"/><path d="M9 22V10h12v3h-8v2h7v3h-7v4z" fill="#fff"/></svg>
-        <span>FinWeave</span>
-      </div>
-      <div class="hero-grid">
-        <div>
-          <h1 id="hero-title">Trợ lý tài chính hiểu túi tiền của bạn</h1>
-          <p class="lead">Ghi chép bằng một câu nói, biết hôm nay tiêu được bao nhiêu, hỏi trước khi mua.</p>
-          <div class="cta-row">
-            <a class="btn primary" href="/sandbox" data-cta="try">Dùng thử với dữ liệu mẫu</a>
-            <a class="btn" href="/auth/register" data-cta="signup">Đăng ký</a>
-            <a class="btn ghost" href="/auth/login" data-cta="login">Đăng nhập</a>
+    <!--
+      1. Đầu trang. Cảnh được ghim trong khi cuộn (storyboard "Chuyển cảnh giữa Section 1 và Section 2"):
+      trời trôi lên, Thần tài cưỡi heo đất rơi qua mây (khung 1–9), tiếp đất choáng (10), đứng dậy (11),
+      rồi nhìn quanh và cười (ảnh động Section 2) cùng các thẻ năng lực nổi quanh. Tiêu đề ghim bên trái suốt cảnh.
+    -->
+    <section class="fw-hero" id="dau-trang" aria-labelledby="hero-title">
+      <div class="fw-hero-scene" id="hero-scene">
+        <div class="fw-sky" aria-hidden="true">
+          <img class="fw-sky-img" id="sky-img" src="/landing/sky-bg.webp" width="1600" height="772" alt="" fetchpriority="high" />
+        </div>
+        <div class="fw-ground" id="hero-ground" aria-hidden="true"></div>
+
+        <div class="fw-wrap fw-hero-grid">
+          <div class="fw-hero-copy">
+            <h1 id="hero-title">Trợ lý tài chính<br /><span class="fw-accent-word" id="hero-hl">hiểu túi tiền</span><br />của bạn<span class="fw-spark" aria-hidden="true"></span></h1>
+            <p class="fw-hero-lead" data-hero-enter>Ghi chép bằng một câu nói, biết hôm nay tiêu được bao nhiêu, hỏi trước khi mua.</p>
+            <div class="cta-row" data-hero-enter>
+              <a class="btn primary lg" href="/sandbox" data-cta="try">Dùng thử với dữ liệu mẫu</a>
+              <a class="btn lg" href="/auth/register" data-cta="signup">Đăng ký</a>
+              <a class="btn ghost" href="/auth/login" data-cta="login-hero">Đăng nhập</a>
+            </div>
+            <p class="fw-hero-note small" data-hero-enter>Dành cho người từ 18 tuổi · Không cần đăng ký, không cần tài khoản ngân hàng.</p>
+          </div>
+
+          <div class="fw-hero-stage" id="hero-stage">
+            <figure class="fw-mascot" id="fall-wrap">
+              <img
+                class="fw-mascot-fall"
+                id="fall-sprite"
+                src="/landing/frames/f01.webp"
+                width="600"
+                height="600"
+                alt="Linh vật Thần tài của FinWeave cưỡi heo đất vàng"
+                fetchpriority="high"
+              />
+              <img
+                class="fw-mascot-idle"
+                id="s2-mascot"
+                src="/landing/than-tai-s2-still.webp"
+                data-anim="/landing/than-tai-s2.webp"
+                data-still="/landing/than-tai-s2-still.webp"
+                width="260"
+                height="260"
+                alt=""
+                aria-hidden="true"
+              />
+            </figure>
+            <ul class="fw-chips" id="hero-chips" aria-label="FinWeave giúp bạn">
+              <li class="fw-chip c1">Ghi bằng một câu nói</li>
+              <li class="fw-chip c2">Biết hôm nay tiêu được bao nhiêu</li>
+              <li class="fw-chip c3">Hỏi trước khi mua</li>
+              <li class="fw-chip c4">Không tự ý ghi sổ</li>
+            </ul>
           </div>
         </div>
-        <figure class="hero-figure">
-          <img src="/landing/mascot-wave.webp" width="320" height="320" alt="Linh vật Thần tài của FinWeave vẫy tay chào" fetchpriority="high" />
-          <figcaption class="phone" aria-label="Ví dụ màn hình điện thoại">
-            <span class="small">Tiêu được hôm nay</span>
-            <strong>2.814.116 ₫</strong>
-            <span class="small">Còn 30 ngày tới kỳ nhận tiền</span>
-          </figcaption>
-        </figure>
-      </div>
-    </header>
 
-    <!-- 2. Vấn đề và giải pháp -->
-    <section aria-labelledby="pain-title">
-      <h2 id="pain-title">Ba nỗi lo quen thuộc, ba cách gỡ</h2>
-      <div class="grid3">
-        <article><h3>Cuối tháng không biết tiền đi đâu</h3><p>FinWeave gom mọi khoản vào một sổ và cho bạn xem theo danh mục, theo ngày, bấm vào là thấy từng giao dịch.</p></article>
-        <article><h3>Ghi chép mệt nên bỏ giữa chừng</h3><p>Chỉ cần nói một câu như "trưa ăn phở bốn lăm nghìn" hoặc chụp hóa đơn, Trợ lý điền sẵn cho bạn.</p></article>
-        <article><h3>Mua xong mới thấy hụt tiền</h3><p>Hỏi trước khi mua: Trợ lý cho biết mua bây giờ có ổn không và gợi ý ba phương án.</p></article>
+        <a class="fw-scroll-hint" id="scroll-hint" href="#van-de" aria-label="Cuộn xuống phần tiếp theo">
+          <span class="fw-mouse" aria-hidden="true"><span class="fw-mouse-dot"></span></span>
+          <span class="fw-touch-arrow" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+          </span>
+        </a>
       </div>
     </section>
 
-    <!-- 3. Lợi ích và tính năng -->
-    <section aria-labelledby="feat-title">
-      <h2 id="feat-title">Sáu việc FinWeave làm cho bạn</h2>
-      <ul class="features">
-        <li><strong>Ghi chép bằng chat, giọng nói, ảnh.</strong> Một câu là đủ.</li>
-        <li><strong>Hỏi số liệu.</strong> Con số tính thẳng từ sổ của bạn, bấm để xem cách tính.</li>
-        <li><strong>Báo trước khi sắp hụt tiền.</strong> Ví dụ: ngày mai trừ tiền điện thoại mà ví không đủ.</li>
-        <li><strong>Giải thích và gợi ý tài chính</strong> bằng lời dễ hiểu.</li>
-        <li><strong>Trợ lý làm thay</strong> những việc lặp lại, nhưng chỉ làm khi bạn bấm xác nhận.</li>
-        <li><strong>Hỏi trước khi mua</strong> để biết món đồ có vừa túi tiền không.</li>
-      </ul>
-    </section>
-
-    <!-- 4. Cách hoạt động. Số khớp dữ liệu mẫu (đã chạy thử 30/11): 2.859.116 ₫ → 2.814.116 ₫ sau khi ghi 45.000 ₫. -->
-    <section aria-labelledby="how-title">
-      <h2 id="how-title">Dùng thế nào?</h2>
-      <ol class="steps">
-        <li><strong>Nói hoặc chụp hóa đơn.</strong> "Trưa ăn phở bốn lăm nghìn".</li>
-        <li><strong>Xem trước, bấm xác nhận.</strong> Trợ lý không ghi gì khi bạn chưa đồng ý.</li>
-        <li><strong>Thấy "Tiêu được hôm nay" thay đổi</strong>: 2.859.116 ₫ → 2.814.116 ₫.</li>
-      </ol>
-      <a class="btn primary" href="/sandbox" data-cta="try-how">Dùng thử với dữ liệu mẫu</a>
-    </section>
-
-    <!-- 5. An toàn -->
-    <section aria-labelledby="safe-title">
-      <h2 id="safe-title">An toàn với tiền của bạn</h2>
-      <ul class="features">
-        <li>Mọi con số được tính thẳng từ sổ của bạn, Trợ lý không tự bịa số.</li>
-        <li>Trợ lý không ghi gì khi bạn chưa bấm xác nhận, và hoàn tác được.</li>
-        <li>Thông tin định danh được che trước khi gửi cho AI.</li>
-        <li>Đội vận hành không xem được dữ liệu của bạn nếu bạn không cho phép, và bạn xóa được hết bất cứ lúc nào.</li>
-      </ul>
-    </section>
-
-    <!-- 6. Câu hỏi thường gặp: dùng details để chạy cả khi tắt JavaScript. -->
-    <section aria-labelledby="faq-title">
-      <h2 id="faq-title">Câu hỏi thường gặp</h2>
-      <details><summary>Có mất phí không?</summary><p>Không. FinWeave là dự án dự thi, dùng miễn phí.</p></details>
-      <details><summary>FinWeave có kết nối hay trừ tiền từ ngân hàng, ví của tôi không?</summary><p>Không. Bạn tự ghi, FinWeave giúp ghi nhanh hơn. FinWeave không đặt hàng, không thanh toán thay bạn.</p></details>
-      <details><summary>Dữ liệu để ở đâu, ai xem được?</summary><p>Dữ liệu nằm trong sổ của riêng bạn. Đội vận hành không xem được nếu bạn không cho phép.</p></details>
-      <details><summary>Muốn xóa hết thì làm sao?</summary><p>Vào trang Quyền riêng tư trong app, chọn xóa dữ liệu và tài khoản.</p></details>
-      <details><summary>Dùng trên iPhone thế nào?</summary><p>Mở bằng Safari, bấm Chia sẻ, chọn "Thêm vào Màn hình chính".</p></details>
-    </section>
-
-    <!-- 7. Kết -->
-    <section aria-labelledby="end-title" class="end">
-      <h2 id="end-title">Thử hỏi Trợ lý</h2>
-      <ul class="chips">
-        <li>"Tháng này mình tiêu ăn uống bao nhiêu?"</li>
-        <li>"Mua tai nghe 2,9 triệu bây giờ có ổn không?"</li>
-        <li>"Sáng cà phê 30k, trưa cơm 45k"</li>
-      </ul>
-      <div class="cta-row">
-        <a class="btn primary" href="/auth/register" data-cta="signup-end">Đăng ký</a>
-        <button type="button" class="btn" id="install-btn" hidden data-cta="install">Cài FinWeave</button>
-        <button type="button" class="btn" id="install-ios" hidden data-cta="install-ios" aria-expanded="false" aria-controls="ios-steps">Cài lên màn hình chính</button>
-        <span id="install-note" class="small" hidden>Dùng ngay trên trình duyệt.</span>
+    <!-- 2. Vấn đề và giải pháp: một câu lớn có cụm nhấn, dải minh họa, 3 cặp nỗi lo → cách gỡ, rồi băng "trợ thủ" -->
+    <section class="fw-section fw-manifesto" id="van-de" aria-labelledby="pain-title">
+      <div class="fw-wrap">
+        <h2 id="pain-title" class="fw-statement">Giữ tiền đã khó,<br />ghi chép <span class="fw-accent-word">còn khó hơn</span></h2>
+        <p class="fw-statement-sub">Ghi chép thủ công rất dễ bỏ dở sau vài ngày. FinWeave biến việc giữ sổ thành một câu nói hoặc một tấm ảnh, rồi trả lời thẳng hôm nay bạn tiêu bao nhiêu thì vừa.</p>
       </div>
-      <ol id="ios-steps" class="steps" hidden>
-        <li>Bấm nút <b>Chia sẻ</b> (hình vuông có mũi tên lên).</li>
-        <li>Chọn <b>Thêm vào Màn hình chính</b>.</li>
-        <li>Bấm <b>Thêm</b>.</li>
-      </ol>
+
+      <div class="fw-art-band" aria-hidden="true">
+        <img class="b1" src="/landing/art/dong-xu.webp" width="110" height="115" loading="lazy" alt="" />
+        <img class="b2" src="/landing/art/li-xi.webp" width="110" height="169" loading="lazy" alt="" />
+        <img class="b3" src="/landing/art/heo-dat.webp" width="180" height="140" loading="lazy" alt="" />
+        <img class="b4" src="/landing/art/thoi-vang-adong.webp" width="120" height="82" loading="lazy" alt="" />
+        <img class="b5" src="/landing/art/thoi-vang-phuongtay.webp" width="180" height="132" loading="lazy" alt="" />
+        <img class="b6" src="/landing/art/dong-xu.webp" width="82" height="86" loading="lazy" alt="" />
+      </div>
+
+      <div class="fw-wrap">
+        <ol class="fw-pains">
+          <li class="fw-pain" data-pain-pair>
+            <p class="fw-pain-q"><span class="fw-pain-no">01</span>Cuối tháng không biết tiền đi đâu</p>
+            <div class="fw-pain-a" data-solution>
+              <h3>Gom mọi nguồn vào một sổ</h3>
+              <p>Tiền mặt, thẻ và ví nằm chung một chỗ. Bấm vào con số nào cũng thấy từng giao dịch gốc.</p>
+            </div>
+          </li>
+          <li class="fw-pain" data-pain-pair>
+            <p class="fw-pain-q"><span class="fw-pain-no">02</span>Ghi chép mệt nên bỏ giữa chừng</p>
+            <div class="fw-pain-a" data-solution>
+              <h3>Nói một câu hoặc chụp hóa đơn</h3>
+              <p>Nói “trưa ăn phở bốn lăm nghìn” hay chụp hóa đơn, Trợ lý điền sẵn để bạn bấm xác nhận.</p>
+            </div>
+          </li>
+          <li class="fw-pain" data-pain-pair>
+            <p class="fw-pain-q"><span class="fw-pain-no">03</span>Mua xong mới thấy hụt tiền</p>
+            <div class="fw-pain-a" data-solution>
+              <h3>Hỏi trước khi mua</h3>
+              <p>Trợ lý trừ trước hóa đơn và tiền để dành, cho biết mua ngay có ổn không và gợi ý trả thẳng, trả góp hay đợi.</p>
+            </div>
+          </li>
+        </ol>
+      </div>
+
+      <div class="fw-wrap">
+        <div class="fw-banner">
+          <div class="fw-banner-copy">
+            <h2 class="fw-banner-title">Trợ thủ <span class="fw-accent-word">hiểu túi tiền</span><br />của riêng bạn</h2>
+            <p>Mỗi người tiêu tiền một kiểu. FinWeave đọc từ sổ của chính bạn để trả lời bằng con số của bạn, không phải con số trung bình. Bạn vẫn là người quyết định.</p>
+          </div>
+          <img class="fw-banner-art" src="/landing/art/than-tai.webp" width="220" height="292" loading="lazy" alt="" aria-hidden="true" />
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Lợi ích và tính năng (A6): cột trái ghim, cột phải thẻ lớn cuộn qua, trễ so le -->
+    <section class="fw-section fw-features" id="loi-ich" aria-labelledby="feat-title">
+      <div class="fw-wrap fw-split">
+        <div class="fw-split-left">
+          <h2 id="feat-title">Với FinWeave,<br /><span class="fw-accent-word">mỗi ngày</span> bạn có thể…</h2>
+          <p class="fw-split-note small">Số trong các ví dụ lấy từ bộ dữ liệu mẫu.</p>
+        </div>
+
+        <div class="fw-cards">
+          <article class="fw-card t-rose" data-feat-card data-delay="0">
+            <h3>Ghi chép<br /><span class="fw-accent-word">nhẹ tênh</span></h3>
+            <p>Một câu nói hay ảnh chụp hóa đơn được tách thành số tiền, danh mục và nguồn tiền.</p>
+            <a class="fw-card-btn" href="/sandbox" data-cta="feat-ghi">Thử ngay</a>
+            <div class="fw-mini" aria-hidden="true">
+              <span class="fw-mini-bubble">Trưa ăn phở 45k</span>
+              <span class="fw-mini-line"><span>Ăn uống · Tiền mặt</span><b class="tabular neg">−45.000 ₫</b></span>
+            </div>
+            <img class="fw-card-art" src="/landing/art/li-xi.webp" width="110" height="169" loading="lazy" alt="" aria-hidden="true" />
+          </article>
+
+          <article class="fw-card t-gold" data-feat-card data-delay="0.05">
+            <h3>Hỏi số liệu<br /><span class="fw-accent-word">rõ từng đồng</span></h3>
+            <p>Con số tính thẳng từ sổ của bạn. Bấm thẻ căn cứ để mở đúng danh sách giao dịch đã cộng.</p>
+            <a class="fw-card-btn" href="/sandbox" data-cta="feat-hoi">Thử ngay</a>
+            <div class="fw-mini" aria-hidden="true">
+              <span class="fw-mini-bubble">Tháng này ăn uống bao nhiêu?</span>
+              <span class="fw-mini-line"><span>Xem 3 giao dịch gốc</span><b class="tabular">107.000 ₫</b></span>
+            </div>
+            <img class="fw-card-art" src="/landing/art/dong-xu.webp" width="110" height="115" loading="lazy" alt="" aria-hidden="true" />
+          </article>
+
+          <article class="fw-card t-sky" data-feat-card data-delay="0.2">
+            <h3>Biết trước<br /><span class="fw-accent-word">khi sắp hụt tiền</span></h3>
+            <p>Nhắc trước ngày trừ tiền nhà, cước điện thoại hay gói định kỳ tăng giá khi tài khoản sắp không đủ.</p>
+            <a class="fw-card-btn" href="/sandbox" data-cta="feat-bao">Thử ngay</a>
+            <div class="fw-mini" aria-hidden="true">
+              <span class="fw-mini-tag">Nhắc sớm</span>
+              <span class="fw-mini-line"><span>Ngày mai trừ cước, ví còn 145.000 ₫</span><b class="tabular">200.000 ₫</b></span>
+            </div>
+            <img class="fw-card-art" src="/landing/art/heo-dat.webp" width="180" height="140" loading="lazy" alt="" aria-hidden="true" />
+          </article>
+
+          <article class="fw-card t-cream" data-feat-card data-delay="0.25">
+            <h3>Hiểu chuyện tiền<br /><span class="fw-accent-word">dễ hơn</span></h3>
+            <p>Bản tin tuần tóm tắt chi tiêu, giải thích khái niệm bằng lời thường, đối chiếu giá vàng và cổ phiếu theo nguồn công bố.</p>
+            <a class="fw-card-btn" href="/sandbox" data-cta="feat-hieu">Thử ngay</a>
+            <div class="fw-mini" aria-hidden="true">
+              <span class="fw-mini-tag">Bản tin tuần</span>
+              <span class="fw-mini-line"><span>7 ngày qua so với trung bình</span><b class="tabular pos">Ổn định</b></span>
+            </div>
+            <img class="fw-card-art" src="/landing/art/thoi-vang-adong.webp" width="120" height="82" loading="lazy" alt="" aria-hidden="true" />
+          </article>
+
+          <article class="fw-card t-jade" data-feat-card data-delay="0.1">
+            <h3>Để Trợ lý<br /><span class="fw-accent-word">làm thay</span></h3>
+            <p>Gán nhóm cho các khoản cùng cửa hàng hay lập lịch để dành, nhưng luôn chờ bạn xem trước và hoàn tác được.</p>
+            <a class="fw-card-btn" href="/sandbox" data-cta="feat-lam">Thử ngay</a>
+            <div class="fw-mini" aria-hidden="true">
+              <span class="fw-mini-tag">Chờ bạn xác nhận</span>
+              <span class="fw-mini-line"><span>Gán #Cà_phê cho 4 giao dịch</span><b>Xác nhận</b></span>
+            </div>
+            <img class="fw-card-art" src="/landing/art/than-tai.webp" width="220" height="292" loading="lazy" alt="" aria-hidden="true" />
+          </article>
+
+          <article class="fw-card t-rose" data-feat-card data-delay="0.15">
+            <h3>Mua sắm<br /><span class="fw-accent-word">tỉnh táo hơn</span></h3>
+            <p>Hỏi “mua bây giờ có ổn không”, xem khả năng chi trả và ba phương án: trả thẳng, trả góp hay đợi.</p>
+            <a class="fw-card-btn" href="/sandbox" data-cta="feat-mua">Thử ngay</a>
+            <div class="fw-mini" aria-hidden="true">
+              <span class="fw-mini-bubble">Mua tai nghe 2,9 triệu có ổn không?</span>
+              <span class="fw-mini-line"><span>3 phương án đối chiếu</span><b>Xem gợi ý</b></span>
+            </div>
+            <img class="fw-card-art" src="/landing/art/thoi-vang-phuongtay.webp" width="180" height="132" loading="lazy" alt="" aria-hidden="true" />
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Cách hoạt động (A7, A8): thẻ lớn, chữ bên trái, màn hình giả bên phải -->
+    <section class="fw-section fw-how" id="cach-dung" aria-labelledby="how-title">
+      <div class="fw-wrap">
+        <h2 id="how-title" class="fw-section-title">Biến việc ghi sổ thành<br /><span class="fw-accent-word">chuyện nhẹ nhàng</span></h2>
+        <div class="fw-how-card">
+          <div class="fw-how-copy">
+            <h3>Ba bước, chưa tới mười giây</h3>
+            <ol class="fw-steps" id="demo-steps">
+              <li class="fw-step is-active" data-step="1">
+                <strong>Nói hoặc chụp hóa đơn.</strong>
+                <span>Ví dụ: “Trưa ăn phở bốn lăm nghìn”.</span>
+              </li>
+              <li class="fw-step" data-step="2">
+                <strong>Xem trước, bấm xác nhận.</strong>
+                <span>Trợ lý tách sẵn danh mục, số tiền và không ghi gì khi bạn chưa đồng ý.</span>
+              </li>
+              <li class="fw-step" data-step="3">
+                <strong>Thấy “Tiêu được hôm nay” thay đổi ngay.</strong>
+                <span class="tabular">Từ 2.859.116 ₫ xuống 2.814.116 ₫, đúng khoản vừa chi.</span>
+              </li>
+            </ol>
+            <div class="cta-row">
+              <a class="btn primary lg" href="/sandbox" data-cta="try-how">Dùng thử với dữ liệu mẫu</a>
+              <button type="button" class="btn" id="demo-replay">Xem lại</button>
+            </div>
+          </div>
+
+          <div class="fw-phone-wrap">
+            <div class="fw-phone-frame" id="demo-phone" aria-label="Minh họa thao tác ghi giao dịch trên điện thoại">
+              <div class="fw-phone-notch" aria-hidden="true"></div>
+              <div class="fw-phone-card">
+                <div class="fw-phone-card-head">
+                  <span class="small">Tiêu được hôm nay</span>
+                  <span class="fw-phone-delta" id="demo-delta">−45.000 ₫</span>
+                </div>
+                <strong class="fw-phone-num tabular" id="demo-safe-num">2.859.116 ₫</strong>
+                <span class="fw-phone-period">Tính từ sổ mẫu</span>
+              </div>
+
+              <div class="fw-phone-chat">
+                <div class="fw-phone-bubble-user" id="demo-user-bubble">
+                  <span id="demo-typed">trưa ăn phở 45k</span><span class="fw-cursor" aria-hidden="true"></span>
+                </div>
+
+                <div class="fw-phone-proposal" id="demo-proposal">
+                  <div class="fw-phone-prop-head">
+                    <strong>Đề xuất của Trợ lý</strong>
+                    <span>Chờ xác nhận</span>
+                  </div>
+                  <div class="fw-phone-prop-row">
+                    <span>Ăn uống · Tiền mặt</span>
+                    <strong class="tabular neg">−45.000 ₫</strong>
+                  </div>
+                  <div class="fw-phone-prop-impact">
+                    Sau khi ghi: <strong class="tabular">2.814.116 ₫</strong>/ngày
+                  </div>
+                  <div class="fw-phone-prop-btn" id="demo-confirm">Xác nhận ghi sổ</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. An toàn (A9) -->
+    <section class="fw-section fw-safe" id="an-toan" aria-labelledby="safe-title">
+      <div class="fw-wrap">
+        <h2 id="safe-title" class="fw-section-title">An toàn với tiền của bạn<br />luôn là <span class="fw-accent-word">ưu tiên số 1</span></h2>
+        <div class="fw-safe-card">
+          <ul class="fw-safe-list">
+            <li>
+              <span class="fw-safe-icon" aria-hidden="true">
+                <svg class="fw-draw-svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+              </span>
+              <div><h3>Số liệu tính thẳng từ sổ</h3><p>Mọi con số được tính thẳng từ sổ của bạn, Trợ lý không tự bịa số.</p></div>
+            </li>
+            <li>
+              <span class="fw-safe-icon" aria-hidden="true">
+                <svg class="fw-draw-svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              </span>
+              <div><h3>Không tự ý ghi sổ</h3><p>Trợ lý không ghi gì khi bạn chưa bấm xác nhận, và hoàn tác được.</p></div>
+            </li>
+            <li>
+              <span class="fw-safe-icon" aria-hidden="true">
+                <svg class="fw-draw-svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="m1 1 22 22"/></svg>
+              </span>
+              <div><h3>Che thông tin định danh</h3><p>Thông tin định danh được che trước khi gửi cho AI; bạn bật hoặc tắt từng quyền bất kỳ lúc nào.</p></div>
+            </li>
+            <li>
+              <span class="fw-safe-icon" aria-hidden="true">
+                <svg class="fw-draw-svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
+              </span>
+              <div><h3>Dữ liệu là của bạn</h3><p>Đội vận hành không xem được số dư, giao dịch của bạn nếu bạn không cho phép.</p></div>
+            </li>
+          </ul>
+          <img class="fw-safe-art" src="/landing/art/heo-dat.webp" width="180" height="140" loading="lazy" alt="" aria-hidden="true" />
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Câu hỏi thường gặp (details/summary chạy cả khi tắt JavaScript) -->
+    <section class="fw-section fw-faq" id="hoi-dap" aria-labelledby="faq-title">
+      <div class="fw-wrap fw-split">
+        <div class="fw-split-left">
+          <h2 id="faq-title">Câu hỏi<br /><span class="fw-accent-word">thường gặp</span></h2>
+          <img class="fw-faq-art" src="/landing/art/thoi-vang-phuongtay.webp" width="180" height="132" loading="lazy" alt="" aria-hidden="true" />
+        </div>
+        <div class="fw-faq-list">
+          <details>
+            <summary>Có mất phí không?</summary>
+            <p>Không. FinWeave là dự án dự thi, hiện dùng miễn phí trên trình duyệt điện thoại và máy tính.</p>
+          </details>
+          <details>
+            <summary>FinWeave có kết nối hay trừ tiền từ ngân hàng, ví của tôi không?</summary>
+            <p>Không. Bạn tự ghi hoặc chụp ảnh hóa đơn để FinWeave ghi nhanh giúp bạn. FinWeave không kết nối trừ tiền, không đặt hàng hay thanh toán thay bạn.</p>
+          </details>
+          <details>
+            <summary>Dữ liệu để ở đâu, ai xem được?</summary>
+            <p>Dữ liệu nằm trong sổ riêng của bạn. Đội vận hành không xem được số dư hay giao dịch nếu bạn không cấp quyền hỗ trợ tạm thời.</p>
+          </details>
+          <details>
+            <summary>Muốn xóa hết thì làm sao?</summary>
+            <p>Vào mục Quyền riêng tư trong ứng dụng để xuất dữ liệu, hoặc chọn xóa toàn bộ dữ liệu và tài khoản bất cứ lúc nào.</p>
+          </details>
+          <details>
+            <summary>Dùng trên iPhone thế nào?</summary>
+            <p>Mở FinWeave bằng Safari, bấm nút Chia sẻ rồi chọn “Thêm vào Màn hình chính” để dùng như ứng dụng trên máy.</p>
+          </details>
+          <details>
+            <summary>Ai làm FinWeave?</summary>
+            <p>Một đội sinh viên dự thi công nghệ tài chính 2026, muốn giúp người trẻ kiểm soát chi tiêu hằng ngày dễ hơn.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. Kết (A10 hiện từng từ, A11 dải câu hỏi mẫu) -->
+    <section class="fw-section fw-end" id="ket" aria-labelledby="end-title">
+      <div class="fw-wrap fw-end-head">
+        <p class="fw-end-kicker">Trợ lý tài chính hiểu túi tiền</p>
+        <h2 id="end-title" class="fw-word-reveal">Giúp bạn làm được nhiều hơn với tiền</h2>
+        <p class="fw-end-sub">Ai cũng có dự định riêng. FinWeave muốn chuyện tiền bạc thôi là rào cản: biết rõ hôm nay tiêu được bao nhiêu, để tự tin với những việc lớn hơn.</p>
+      </div>
+
+      <div class="fw-marquee-group" id="prompt-marquee">
+        <div class="fw-marquee-row" data-dir="left">
+          <ul class="fw-marquee-track">
+            <li>“Tháng này mình tiêu cà phê bao nhiêu?”</li>
+            <li>“Trưa ăn phở 45k”</li>
+            <li>“Mua tai nghe 2,9 triệu bây giờ có ổn không?”</li>
+            <li>“Còn bao nhiêu tới ngày lương?”</li>
+            <li>“Netflix tháng này trừ ngày nào?”</li>
+          </ul>
+          <ul class="fw-marquee-track" aria-hidden="true">
+            <li>“Tháng này mình tiêu cà phê bao nhiêu?”</li>
+            <li>“Trưa ăn phở 45k”</li>
+            <li>“Mua tai nghe 2,9 triệu bây giờ có ổn không?”</li>
+            <li>“Còn bao nhiêu tới ngày lương?”</li>
+            <li>“Netflix tháng này trừ ngày nào?”</li>
+          </ul>
+        </div>
+        <div class="fw-marquee-row" data-dir="right">
+          <ul class="fw-marquee-track">
+            <li>“Sáng cà phê 30k, trưa cơm 45k”</li>
+            <li>“Quỹ dự phòng còn thiếu bao nhiêu?”</li>
+            <li>“Hóa đơn điện tháng này có tăng bất thường không?”</li>
+            <li>“Tháng này mình tiêu ăn uống bao nhiêu?”</li>
+            <li>“Mua xe trả góp thì mỗi ngày còn tiêu được bao nhiêu?”</li>
+          </ul>
+          <ul class="fw-marquee-track" aria-hidden="true">
+            <li>“Sáng cà phê 30k, trưa cơm 45k”</li>
+            <li>“Quỹ dự phòng còn thiếu bao nhiêu?”</li>
+            <li>“Hóa đơn điện tháng này có tăng bất thường không?”</li>
+            <li>“Tháng này mình tiêu ăn uống bao nhiêu?”</li>
+            <li>“Mua xe trả góp thì mỗi ngày còn tiêu được bao nhiêu?”</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="fw-wrap">
+        <div class="fw-end-card">
+          <div class="fw-end-copy">
+            <h3>Sẵn sàng nắm rõ túi tiền hôm nay?</h3>
+            <p>Vào ngay bộ dữ liệu mẫu có sẵn 3 tháng giao dịch, hoặc đăng ký tài khoản riêng miễn phí.</p>
+            <div class="cta-row">
+              <a class="btn primary lg" href="/sandbox" data-cta="try-end">Dùng thử với dữ liệu mẫu</a>
+              <a class="btn lg" href="/auth/register" data-cta="signup-end">Đăng ký</a>
+              <button type="button" class="btn lg" id="install-btn" hidden data-cta="install">Cài FinWeave</button>
+              <button type="button" class="btn lg" id="install-ios" hidden data-cta="install-ios" aria-expanded="false" aria-controls="ios-steps">Cài lên màn hình chính</button>
+              <span id="install-note" class="small" hidden>Dùng ngay trên trình duyệt.</span>
+            </div>
+            <ol id="ios-steps" class="fw-ios-steps" hidden>
+              <li>Bấm nút <b>Chia sẻ</b> (hình vuông có mũi tên lên).</li>
+              <li>Chọn <b>Thêm vào Màn hình chính</b>.</li>
+              <li>Bấm <b>Thêm</b>.</li>
+            </ol>
+          </div>
+          <img class="fw-end-art" src="/landing/frames/f01.webp" width="600" height="600" loading="lazy" alt="" aria-hidden="true" />
+        </div>
+      </div>
     </section>
   </main>
 
   <!-- 8. Chân trang -->
-  <footer>
-    <p><strong>finweave.pages.dev</strong> là địa chỉ chính thức duy nhất của FinWeave.</p>
-    <p><a href="/privacy-center">Chính sách quyền riêng tư</a> · <a href="/auth/login">Điều khoản sử dụng</a> · <a href="mailto:security@finweave.pages.dev">Liên hệ bảo mật</a></p>
-    <p><strong>Dự án dự thi, không phải sản phẩm chính thức của MoMo.</strong></p>
+  <footer class="fw-footer">
+    <div class="fw-wrap fw-footer-grid">
+      <div>
+        <div class="fw-brand">
+          <img src="/landing/finweave-icon.webp" width="28" height="28" alt="" />
+          <span>FinWeave</span>
+        </div>
+        <p class="small"><strong>finweave.pages.dev</strong> là địa chỉ chính thức duy nhất của FinWeave.</p>
+      </div>
+      <div class="fw-footer-links">
+        <a href="/me/privacy">Chính sách quyền riêng tư</a>
+        <a href="/auth/login">Điều khoản sử dụng</a>
+        <a href="mailto:security@finweave.pages.dev">Liên hệ bảo mật</a>
+      </div>
+      <p class="fw-contest-note"><strong>Dự án dự thi, không phải sản phẩm chính thức của MoMo.</strong> FinWeave dành cho người từ 18 tuổi.</p>
+    </div>
   </footer>
+
+  <!-- A12: lời kêu gọi luôn trong tầm tay; trượt lên sau khi qua cảnh đầu trang -->
+  <div class="fw-mobile-bar" id="mobile-cta-bar" role="region" aria-label="Bắt đầu nhanh">
+    <span class="fw-bar-text">Dùng thử ngay với dữ liệu mẫu, không cần đăng ký</span>
+    <a class="btn primary" href="/sandbox" data-cta="try-bar">Dùng thử</a>
+    <a class="btn" href="/auth/register" data-cta="signup-bar">Đăng ký</a>
+  </div>
 </body>
 </html>

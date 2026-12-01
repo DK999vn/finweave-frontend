@@ -37,7 +37,7 @@ export function OverviewPage({
 
   const latencySegments = signals
     ? [
-        { label: '<100ms (Nhanh)', value: signals.latencyCounts.lt100ms, pct: signals.latencyPct.lt100ms, color: '#16a34a' },
+        { label: '<100ms (Nhanh)', value: signals.latencyCounts.lt100ms, pct: signals.latencyPct.lt100ms, color: '#9a261f' },
         { label: '<1s (Bình thường)', value: signals.latencyCounts.lt1s, pct: signals.latencyPct.lt1s, color: '#d97706' },
         { label: '≥1s (Chậm)', value: signals.latencyCounts.ge1s, pct: signals.latencyPct.ge1s, color: '#dc2626' },
       ]
@@ -45,7 +45,7 @@ export function OverviewPage({
 
   const statusSegments = signals
     ? [
-        { label: 'Thành công (2xx/3xx)', value: signals.statusCounts.ok, pct: signals.totalRequests > 0 ? Math.round((signals.statusCounts.ok / signals.totalRequests) * 100) : 0, color: '#16a34a' },
+        { label: 'Thành công (2xx/3xx)', value: signals.statusCounts.ok, pct: signals.totalRequests > 0 ? Math.round((signals.statusCounts.ok / signals.totalRequests) * 100) : 0, color: '#9a261f' },
         { label: 'Từ chối (4xx)', value: signals.statusCounts.denied, pct: signals.totalRequests > 0 ? Math.round((signals.statusCounts.denied / signals.totalRequests) * 100) : 0, color: '#eab308' },
         { label: 'Lỗi máy chủ (5xx)', value: signals.statusCounts.unavailable, pct: signals.totalRequests > 0 ? Math.round((signals.statusCounts.unavailable / signals.totalRequests) * 100) : 0, color: '#dc2626' },
       ]

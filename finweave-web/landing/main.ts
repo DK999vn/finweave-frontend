@@ -1,5 +1,7 @@
-// Landing FinWeave (FR-LAND-01, 04, 06, 07). TypeScript thuần, không import gì của app, không đọc localStorage hay IndexedDB.
-// Tắt JavaScript thì trang vẫn đủ nội dung và 4 lối sang app (FR-LAND-08); script này chỉ thêm phần tiện lợi.
+// Landing FinWeave (FR-LAND-01, 03, 04, 06, 07). TypeScript thuần, không import gì của app, không đọc localStorage hay IndexedDB.
+// Tắt JavaScript thì trang vẫn đủ nội dung và 4 lối sang app (FR-LAND-08).
+import { initLandingAnimations } from './animations';
+import { initDemoPhone } from './demo-phone';
 
 type InstallPrompt = Event & { prompt(): Promise<void>; userChoice?: Promise<unknown> };
 declare global { interface Window { __fwInstallPrompt?: InstallPrompt } }
@@ -9,7 +11,13 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 // FR-LAND-07: đếm lượt xem và lượt bấm, không cookie, không định danh, không gửi bên thứ ba.
 function track(name: string, cta?: string) {
   try {
-    void fetch('/e', { method: 'POST', credentials: 'omit', keepalive: true, headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ e: name, cta }) }).catch(() => {});
+    void fetch('/e', {
+      method: 'POST',
+      credentials: 'omit',
+      keepalive: true,
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ e: name, cta }),
+    }).catch(() => {});
   } catch { /* đo đếm không được thì bỏ qua */ }
 }
 
@@ -28,8 +36,12 @@ if (/Zalo|FBAN|FBAV|FB_IAB|Messenger|Instagram|TikTok|musical_ly|BytedanceWebvie
   $('inapp-bar')?.removeAttribute('hidden');
   $('copy-link')?.addEventListener('click', async () => {
     const status = $('copy-status');
-    try { await navigator.clipboard.writeText(location.origin + '/'); if (status) status.textContent = 'Đã sao chép link.'; }
-    catch { if (status) status.textContent = 'Không sao chép được, hãy giữ ngón tay trên thanh địa chỉ để chép.'; }
+    try {
+      await navigator.clipboard.writeText(location.origin + '/');
+      if (status) status.textContent = 'Đã sao chép link.';
+    } catch {
+      if (status) status.textContent = 'Không sao chép được, hãy giữ ngón tay trên thanh địa chỉ để chép.';
+    }
   });
 }
 
@@ -51,7 +63,7 @@ if (!standalone) {
       iosBtn.setAttribute('aria-expanded', String(Boolean(open)));
     });
   } else {
-    note?.removeAttribute('hidden'); // Firefox, Safari trên Mac: không có sự kiện cài → "Dùng ngay trên trình duyệt".
+    note?.removeAttribute('hidden');
     showInstall();
     window.addEventListener('fw-install-ready', showInstall);
     installBtn?.addEventListener('click', async () => {
@@ -66,6 +78,12 @@ if (!standalone) {
 
 // Lượt xem và lượt bấm từng lời kêu gọi.
 track('view');
-document.querySelectorAll<HTMLElement>('[data-cta]').forEach(el => el.addEventListener('click', () => track('cta', el.dataset.cta)));
+document.querySelectorAll<HTMLElement>('[data-cta]').forEach((el) => {
+  el.addEventListener('click', () => track('cta', el.dataset.cta));
+});
+
+// FR-LAND-03: Hiệu ứng cuộn + màn hình giả lập thao tác.
+const isLite = initLandingAnimations();
+initDemoPhone(isLite);
 
 export {};

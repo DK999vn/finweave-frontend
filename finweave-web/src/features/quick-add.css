@@ -1,8 +1,94 @@
-/* FR-TXN-01: nút (+) Ghi nhanh trên thanh điều hướng dưới (điện thoại). Chỉ bố cục; màu dùng token có sẵn, tô ở M10. */
-.bottom-nav.has-quick-add { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-.quick-add { position: relative; display: flex; align-items: center; justify-content: center; }
-.quick-add-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 100%; height: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 11px; cursor: pointer; }
-.quick-add-btn:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
-.quick-add-menu { position: absolute; bottom: 68px; left: 50%; transform: translateX(-50%); z-index: 30; display: flex; flex-direction: column; min-width: 180px; padding: 6px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 12px; }
-.quick-add-menu button { min-height: 44px; padding: 8px 12px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.quick-add-menu button:focus-visible { outline: 2px solid currentColor; }
+/* FR-TXN-01: nút (+) Ghi nhanh nổi bật giữa thanh điều hướng dưới trên điện thoại. */
+.bottom-nav.has-quick-add {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.quick-add {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.quick-add-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 50px;
+  min-height: 46px;
+  padding: 5px 6px;
+  border: 1px solid var(--color-primary);
+  border-radius: 14px;
+  background: var(--color-primary);
+  color: #ffffff;
+  font: inherit;
+  font-size: 9.5px;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--color-primary) 32%, transparent);
+  transition: transform var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease);
+}
+
+[data-theme='dark'] .quick-add-btn {
+  color: #1c0f0c;
+}
+
+.quick-add-btn:active {
+  transform: scale(0.95);
+}
+
+.quick-add-btn:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.quick-add-menu {
+  position: absolute;
+  bottom: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--z-dialog);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 210px;
+  padding: 8px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-dialog);
+}
+
+.quick-add-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease);
+}
+
+.quick-add-menu button:hover {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+.quick-add-menu button:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: -2px;
+}

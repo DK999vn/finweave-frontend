@@ -1,17 +1,21 @@
-.transactions-page { --tx-accent: #28594a; --tx-soft: #e9f3ed; background:linear-gradient(180deg,var(--tx-soft),transparent 700px); border-radius:16px; }
-.transactions-flow { --tx-accent: #26784b; --tx-soft: #e7f5df; }
-.transactions-transfers { --tx-accent: #0f766e; --tx-soft: #e6f7f5; }
+.transactions-page { --tx-accent: #8f1d17; --tx-soft: #f9ecea; background: linear-gradient(180deg, var(--tx-soft), transparent 700px); border-radius: 16px; }
+.transactions-flow { --tx-accent: #1b7a5a; --tx-soft: #e6f4ee; }
+.transactions-transfers { --tx-accent: #a66d14; --tx-soft: #fcf4df; }
 .transactions-refunds { --tx-accent: #256b9e; --tx-soft: #e1f1fd; }
+[data-theme='dark'] .transactions-page { --tx-accent: #eab652; --tx-soft: rgba(200, 50, 40, 0.14); }
+[data-theme='dark'] .transactions-flow { --tx-accent: #4ade80; --tx-soft: rgba(27, 122, 90, 0.16); }
+[data-theme='dark'] .transactions-transfers { --tx-accent: #eab652; --tx-soft: rgba(229, 178, 76, 0.14); }
+[data-theme='dark'] .transactions-refunds { --tx-accent: #60a5fa; --tx-soft: rgba(37, 107, 158, 0.16); }
 .transaction-heading {
-  padding: 28px;
-  border: 1px solid color-mix(in srgb, var(--tx-accent) 18%, white);
+  padding: 26px 28px;
+  border: 1px solid color-mix(in srgb, var(--tx-accent) 26%, var(--color-border));
   border-radius: 16px;
-  background: radial-gradient(ellipse at right bottom, var(--tx-soft), transparent 70%), linear-gradient(110deg, #fff, var(--tx-soft));
-  border-left: 5px solid var(--tx-accent);
+  background: radial-gradient(ellipse at right bottom, var(--tx-soft), transparent 70%), linear-gradient(110deg, var(--color-surface), var(--tx-soft));
+  box-shadow: var(--shadow-soft);
 }
 .transaction-heading h1, .transaction-heading .eyebrow { color: var(--tx-accent); }
 .transactions-page .subtabs .active { color: var(--tx-accent); border-color: var(--tx-accent); background: var(--tx-soft); border-radius: 8px 8px 0 0; }
-.transactions-page .transaction-list { border-top: 3px solid var(--tx-accent); }
+.transactions-page .transaction-list { border: 1px solid color-mix(in srgb, var(--tx-accent) 24%, var(--color-border)); }
 .transactions-page .transaction-list .card-head { background: linear-gradient(90deg, var(--tx-soft), transparent); border-radius: 8px; padding: 12px; }
 .transactions-page .filter-card { padding: 0; }
 .filter-summary { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:16px 20px; cursor:pointer; list-style:none; font-weight:600; color:var(--tx-accent); }

@@ -1,4 +1,5 @@
 // FR-DASH-01: ba con số chính trên cùng Tổng quan. Giao diện chỉ đủ để kiểm FR; màu, câu chữ, chuyển động để M10.
+import { ChevronDown } from 'lucide-react';
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { MoneyValue, useApp } from '../app/context';
 import { Badge, Button } from '../components/ui';
@@ -43,7 +44,19 @@ export function SafeToSpendHero() {
   return (
     <section className="card safe-hero stack" data-testid="safe-to-spend" data-tone={view.tone} data-rolling={view.rolling} data-days-left={view.daysLeft} data-period-end={view.periodEnd} aria-labelledby="safe-today-label">
       <h2 id="safe-today-label" className="sr-only">Tiêu được hôm nay</h2>
-      <Tile testId="safe-today" label="Tiêu được hôm nay" value={view.safeToSpendToday} big negative={view.safeToSpendToday < 0n} expanded={open} onToggle={toggle} />
+      <div className="safe-hero-top">
+        <Tile testId="safe-today" label="Tiêu được hôm nay" value={view.safeToSpendToday} big negative={view.safeToSpendToday < 0n} expanded={open} onToggle={toggle} />
+        <button
+          type="button"
+          className="safe-toggle-btn"
+          aria-expanded={open}
+          aria-controls="safe-explain"
+          onClick={toggle}
+        >
+          <span>{open ? 'Ẩn cách tính' : 'Xem cách tính'}</span>
+          <ChevronDown size={15} className="safe-toggle-chevron" data-open={open} aria-hidden="true" />
+        </button>
+      </div>
       <p className="small" data-testid="safe-period">
         {view.rolling ? `30 ngày tới (chưa biết ngày nhận tiền)` : `đến ngày nhận tiền ${until} (còn ${view.daysLeft} ngày)`}
       </p>

@@ -41,8 +41,8 @@ export function ShoppingAdvisorCard({
   const local = advisor.context.consentGranted && store ? safeToSpendFor(store, paydayDay(readPayday())) : null;
 
   return (
-    <section className="card stack" data-ai-generated="true" style={{ padding: 12, gap: 10 }}>
-      <div className="row between" style={{ gap: 8, flexWrap: 'wrap' }}>
+    <section className="card stack shopping-advisor-card" data-ai-generated="true">
+      <div className="row between shopping-advisor-head">
         <strong>Tư vấn mua sắm</strong>
         <span className="badge">{advisor.stage === 'clarification' ? 'Làm rõ nhu cầu' : 'Đã nạp bối cảnh'}</span>
       </div>
@@ -95,27 +95,27 @@ export function ShoppingAdvisorCard({
 
       {advisor.stage === 'recommendations' && advisor.items.length > 0 && (
         <div className="stack" style={{ gap: 10 }}>
-          <div style={{ overflowX: 'auto' }}>
-            <table className="table" style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
+          <div className="shopping-advisor-scroll">
+            <table className="table shopping-advisor-table">
               <thead>
                 <tr>
-                  <th style={{ position: 'sticky', left: 0, background: 'var(--bg-card, #fff)', textAlign: 'left', padding: 6 }}>Sản phẩm</th>
-                  <th style={{ textAlign: 'left', padding: 6 }}>Giá tham khảo</th>
-                  <th style={{ textAlign: 'left', padding: 6 }}>Nhà bán</th>
-                  <th style={{ textAlign: 'left', padding: 6 }}>Đánh giá</th>
-                  <th style={{ textAlign: 'left', padding: 6 }}>Độ phù hợp</th>
-                  <th style={{ textAlign: 'left', padding: 6 }}>Khả năng chi trả</th>
+                  <th className="shopping-advisor-sticky">Sản phẩm</th>
+                  <th>Giá tham khảo</th>
+                  <th>Nhà bán</th>
+                  <th>Đánh giá</th>
+                  <th>Độ phù hợp</th>
+                  <th>Khả năng chi trả</th>
                 </tr>
               </thead>
               <tbody>
                 {advisor.items.map((it: any) => (
                   <tr key={it.id}>
-                    <td style={{ position: 'sticky', left: 0, background: 'var(--bg-card, #fff)', padding: 6, fontWeight: 600 }}>{it.title}</td>
-                    <td style={{ padding: 6 }}>{fmtVnd(it.referencePriceVnd, masked)}</td>
-                    <td style={{ padding: 6 }}>{it.seller}</td>
-                    <td style={{ padding: 6 }}>{it.ratingText}</td>
-                    <td style={{ padding: 6 }}>{it.fitScore}/100</td>
-                    <td style={{ padding: 6 }}>{it.affordabilityScore !== null ? `${it.affordabilityScore}/100 · ${it.verdict}` : '—'}</td>
+                    <td className="shopping-advisor-sticky">{it.title}</td>
+                    <td>{fmtVnd(it.referencePriceVnd, masked)}</td>
+                    <td>{it.seller}</td>
+                    <td>{it.ratingText}</td>
+                    <td>{it.fitScore}/100</td>
+                    <td>{it.affordabilityScore !== null ? `${it.affordabilityScore}/100 · ${it.verdict}` : '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -123,7 +123,7 @@ export function ShoppingAdvisorCard({
           </div>
           <div className="stack" style={{ gap: 8 }}>
             {advisor.items.map((it: any) => (
-              <div key={it.id} className="card stack" style={{ padding: 10, gap: 4 }}>
+              <div key={it.id} className="card stack shopping-advisor-item">
                 <div className="row between" style={{ gap: 6, flexWrap: 'wrap' }}>
                   <strong>{it.title}</strong>
                   <span className="badge">{it.badge}{it.verdict ? ` · ${it.verdict}` : ''}</span>
@@ -132,7 +132,7 @@ export function ShoppingAdvisorCard({
                   <strong>{fmtVnd(it.referencePriceVnd, masked)}</strong> · {it.priceNote} ({it.fetchedAt}) · {it.seller} · {it.ratingText}
                   {it.affordabilityScore !== null && ` · Điểm chi trả ${it.affordabilityScore}/100`}
                 </div>
-                <ul className="small" style={{ margin: '2px 0 2px 16px' }}>
+                <ul className="small shopping-advisor-pros">
                   {(it.pros ?? []).map((p: string, pi: number) => <li key={pi}>{p}</li>)}
                 </ul>
                 <p className="small muted">Lưu ý: {it.caveat}</p>

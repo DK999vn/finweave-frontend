@@ -28,8 +28,8 @@
   gap: 10px;
   padding: 8px 10px;
   border-radius: 10px;
-  border: 1px solid var(--border, #d8e2dd);
-  background: var(--surface-alt, #f6faf8);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-alt);
   cursor: pointer;
 }
 
@@ -40,8 +40,8 @@
   gap: 6px;
   padding: 5px 10px;
   border-radius: 8px;
-  border: 1px solid var(--border, #d8e2dd);
-  background: var(--surface-alt, #f6faf8);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-alt);
   font-size: 12px;
 }
 
@@ -58,8 +58,8 @@
   gap: 8px;
   padding: 8px 10px;
   border-radius: 10px;
-  border: 1px solid var(--border, #d8e2dd);
-  background: var(--surface-alt, #f6faf8);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-alt);
 }
 
 .privacy-alias-form {
@@ -73,8 +73,8 @@
   min-width: 0;
   padding: 7px 9px;
   border-radius: 8px;
-  border: 1px solid var(--border, #cbd8d2);
-  background: var(--surface, #ffffff);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
   color: inherit;
   font: inherit;
   font-size: 13px;
@@ -84,15 +84,15 @@
 :root[data-theme='dark'] .privacy-lineage-pill,
 :root[data-theme='dark'] .privacy-alias-chip,
 :root[data-theme='dark'] .privacy-audit-row {
-  background: #142620;
-  border-color: #254238;
+  background: var(--color-surface-alt);
+  border-color: var(--color-border-strong);
 }
 
 :root[data-theme='dark'] .privacy-alias-form input,
 :root[data-theme='dark'] .privacy-alias-form select {
-  background: #142620;
-  border-color: #28473c;
-  color: #e6efeb;
+  background: var(--color-surface-alt);
+  border-color: var(--color-border-strong);
+  color: var(--color-ink);
 }
 
 @media (max-width: 920px) {

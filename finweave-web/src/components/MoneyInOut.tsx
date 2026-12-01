@@ -17,6 +17,8 @@ export function MoneyInOut(){
  const defaultMonth=(store&&store.clock.slice(0,10)<period.end?store.clock.slice(0,10):previousDay(period.end)).slice(0,7);
  const[anchor,setAnchor]=useState(defaultMonth),[selected,setSelected]=useState(defaultMonth),[account,setAccount]=useState('scope');
  const[showExpense,setShowExpense]=useState(false),[showIncome,setShowIncome]=useState(false);
+ const[isDark,setIsDark]=useState(()=>typeof document!=='undefined'&&document.documentElement.dataset.theme==='dark');
+ useEffect(()=>{if(typeof document==='undefined'||typeof MutationObserver==='undefined')return;const sync=()=>setIsDark(document.documentElement.dataset.theme==='dark');sync();const obs=new MutationObserver(sync);obs.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});return()=>obs.disconnect();},[]);
  const ref=useRef<HTMLDivElement>(null);
  useEffect(()=>{setAnchor(defaultMonth);setSelected(defaultMonth);},[defaultMonth,period.start,period.end]);
  const scope=account==='scope'||!period.scope.includes(account)?period.scope:[account];
@@ -32,17 +34,17 @@ export function MoneyInOut(){
   const chart=echarts.init(ref.current,undefined,{renderer:'svg'});
   chart.setOption({animation:!matchMedia('(prefers-reduced-motion: reduce)').matches,animationDuration:200,
    grid:{left:18,right:18,top:26,bottom:8},
-   tooltip:{trigger:'axis',renderMode:'richText',confine:true,axisPointer:{type:'shadow'},formatter:(items:any[])=>{
+   tooltip:{trigger:'axis',renderMode:'richText',confine:true,backgroundColor:isDark?'#211412':'#fff',borderColor:isDark?'#442e28':'#e5dcd4',textStyle:{color:isDark?'#f5eee8':'#241a18'},axisPointer:{type:'shadow'},formatter:(items:any[])=>{
     const row=months[items[0]?.dataIndex];return row?`${monthLabel(row.month)}\n${row.available?`Thu nhập: ${money(row.snap.income)}\nChi tiêu: ${money(row.snap.net)}`:'Chưa có dữ liệu theo dõi'}`:'';
    }},
-   xAxis:{type:'category',data:months.map(m=>m.month),axisLine:{show:false},axisTick:{show:false},axisLabel:{show:false,interval:0,color:'#788079',fontSize:12,formatter:(m:string)=>m===selected?`{selected|${monthLabel(m)}}`:monthLabel(m),rich:{selected:{color:'#173f32',fontWeight:700}}},triggerEvent:true},
+   xAxis:{type:'category',data:months.map(m=>m.month),axisLine:{show:false},axisTick:{show:false},axisLabel:{show:false,interval:0,color:isDark?'#ada094':'#7b6b66',fontSize:12,formatter:(m:string)=>m===selected?`{selected|${monthLabel(m)}}`:monthLabel(m),rich:{selected:{color:isDark?'#eab652':'#8f1d17',fontWeight:700}}},triggerEvent:true},
    yAxis:{type:'value',show:false},
-   series:[{name:'Thu nhập',key:'income',color:'#07945b'},{name:'Chi tiêu',key:'net',color:'#dc4545'}].map(s=>({name:s.name,type:'bar',barMaxWidth:40,barGap:'18%',itemStyle:{borderRadius:[4,4,0,0]},data:months.map(m=>({value:m.available?Number(m.snap[s.key as 'income'|'net']):null,itemStyle:{color:s.color,opacity:m.month===selected ? .85 : .35}}))}))
+   series:[{name:'Thu nhập',key:'income',color:'#1b7a5a'},{name:'Chi tiêu',key:'net',color:'#dc4545'}].map(s=>({name:s.name,type:'bar',barMaxWidth:40,barGap:'18%',itemStyle:{borderRadius:[4,4,0,0]},data:months.map(m=>({value:m.available?Number(m.snap[s.key as 'income'|'net']):null,itemStyle:{color:s.color,opacity:m.month===selected ? .85 : .35}}))}))
   });
   chart.on('click',(event:any)=>{const month=event.componentType==='xAxis'?event.value:months[event.dataIndex]?.month;if(month)setSelected(month);});
   const observer=new ResizeObserver(()=>chart.resize());observer.observe(ref.current);
   return()=>{observer.disconnect();chart.dispose();};
- },[months,selected,masked]);
+ },[months,selected,masked,isDark]);
  if(!store||!current)return null;
  const categories=(kind:'income'|'expense')=>{
   if(kind==='expense')return current.snap.cats.map(c=>({name:c.name,value:c.net}));

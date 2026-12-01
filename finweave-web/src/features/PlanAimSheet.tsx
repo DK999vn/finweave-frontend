@@ -318,7 +318,7 @@ export function PlanAimSheet() {
 
       <div className="pa-ribbon">
         <div className="pa-ribbon-title">
-          <FileSpreadsheet size={20} color="#0d9488" />
+          <FileSpreadsheet size={20} color="#c83228" />
           <div>
             <strong>Excel &amp; Sheet Financial Workbook</strong>
             <div className="meta muted">{persistedMsg} · Tất cả ô xám/xanh có thể sửa trực tiếp để tính lại công thức &amp; biểu đồ theo thời gian thực.</div>
