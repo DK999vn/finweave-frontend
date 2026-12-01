@@ -1,0 +1,3 @@
+# Ép bản vá cho lỗ hổng GHSA-ghv9-86vm-4v8m (cross-spawn, kéo theo qua @capacitor/cli).
+overrides:
+  'cross-spawn@>=7.0.0 <7.1.0': 7.1.0
