@@ -83,6 +83,8 @@ const GEMINI_URL = (model: string) =>
 // Model trả 4xx/5xx (chưa mở cho khóa, hết hạn mức) hoặc treo quá giờ thì tạm bỏ qua 10 phút để câu sau không phải chờ lại.
 const geminiModelCooldown = new Map<string, number>();
 const GEMINI_MODEL_COOLDOWN_MS = 10 * 60_000;
+// Model trả lời được gần nhất: gọi trước để không phải chờ model chính đang quá tải ở mỗi lượt.
+let lastGoodGeminiModel: string | null = null;
 
 /** Gọi Gemini theo chuỗi model 'chat' (chính rồi dự phòng); trả về phản hồi OK đầu tiên hoặc null. */
 async function postGeminiChat(opts: {
@@ -95,7 +97,11 @@ async function postGeminiChat(opts: {
   const chain = getModelChain('chat');
   const now = Date.now();
   const usable = chain.filter((m) => (geminiModelCooldown.get(m) ?? 0) <= now);
-  const order = usable.length ? usable : chain;
+  const order = usable.length ? usable : [...chain];
+  if (lastGoodGeminiModel && order.includes(lastGoodGeminiModel)) {
+    order.splice(order.indexOf(lastGoodGeminiModel), 1);
+    order.unshift(lastGoodGeminiModel);
+  }
   for (const model of order) {
     const remainingMs = opts.deadline - Date.now();
     if (remainingMs < 1500) break;
@@ -108,6 +114,7 @@ async function postGeminiChat(opts: {
       });
       if (res.ok) {
         geminiModelCooldown.delete(model);
+        lastGoodGeminiModel = model;
         return { res, model };
       }
       geminiModelCooldown.set(model, Date.now() + GEMINI_MODEL_COOLDOWN_MS);
@@ -1717,7 +1724,7 @@ export async function runGeminiReActLoop(params: {
   // Claude-style prompting: explain rationale cleanly; omit redundant self-check boilerplate when extended thinking is active
   const systemInstruction =
     thinkingProfile.budgetTokens > 0
-      ? FINWEAVE_CHAT_PERSONA + 'Cần số dư, giao dịch, ngân sách của người dùng thì gọi `query_personal_ledger_sql` hoặc `get_portfolio_and_live_market`; cần tin tức, giá vàng, lãi suất, sự kiện hiện tại thì gọi `search_financial_web`; lập kế hoạch thì `simulate_plan_aim`.\n' +
+      ? FINWEAVE_CHAT_PERSONA + 'Cần số dư, giao dịch, ngân sách của người dùng thì gọi `query_personal_ledger_sql` hoặc `get_portfolio_and_live_market`; cần giá vàng hoặc giá cổ phiếu hiện tại thì gọi `get_portfolio_and_live_market` (includeGold, stockSymbols); cần tin tức, lãi suất, sự kiện hiện tại thì gọi `search_financial_web`; lập kế hoạch thì `simulate_plan_aim`.\n' +
         'Mọi con số về tiền của người dùng phải lấy từ công cụ, không tự bịa.\n' +
         'Với thao tác tạo/sửa/xóa dữ liệu, dùng `propose_ledger_action` để người dùng xem trước và xác nhận.'
       : FINWEAVE_CHAT_PERSONA + 'Khi trả lời, dùng thẻ `<thinking>...</thinking>` cho suy luận ngắn và `<answer>...</answer>` cho câu trả lời. Với thao tác ghi dữ liệu, gọi `propose_ledger_action` để chờ xác nhận.';
@@ -1901,8 +1908,18 @@ export async function runGeminiReActLoop(params: {
             ...(web.searchSuggestions ? { searchSuggestions: web.searchSuggestions } : {}),
           };
         } else {
-          summary = 'Không lấy được kết quả Search trực tiếp.';
-          outputPayload = { available: false };
+          const wantsGold = /\b(?:vang|pnj|sjc|btmc)\b/.test(fold(`${params.question} ${subQ}`));
+          const market = wantsGold ? await collectLiveMarket(params.marketProvider, true, []) : null;
+          if (market?.summaries.length) {
+            for (const s of market.summaries) {
+              if (!liveMarketQuotes.some((x) => x.label === s.label && x.at === s.at)) liveMarketQuotes.push(s);
+            }
+            summary = 'Google Search tạm chưa dùng được; lấy bảng giá vàng trực tiếp.';
+            outputPayload = { available: false, liveMarketQuotes: market.summaries, warnings: market.warnings };
+          } else {
+            summary = 'Không lấy được kết quả Search trực tiếp.';
+            outputPayload = { available: false };
+          }
         }
       } else if (name === 'simulate_plan_aim') {
         const sim = computeGoalRoadmapAndWorkbook(params.question, params.factsPayload, params.clockIso, {
@@ -3440,6 +3457,20 @@ export async function runAiAgentOrchestrator(params: {
           })
         : null;
 
+    let goldLine = '';
+    let goldQuotes: LiveMarketQuoteSummary[] = [];
+    let goldCitation: AiCitation | null = null;
+    if (!webRes && /\b(?:vang|pnj|sjc|btmc)\b/.test(q)) {
+      const market = await collectLiveMarket(marketProvider, true, []);
+      const g = market.summaries.find((m) => m.unit === 'chi');
+      if (g) {
+        goldQuotes = market.summaries;
+        const at = new Date(g.at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
+        goldLine = `Giá vàng ${g.label}: mua vào ${fmtVnd(Number(g.price))}/chỉ${g.sell ? `, bán ra ${fmtVnd(Number(g.sell))}/chỉ` : ''} (cập nhật ${at}).`;
+        if (g.url) goldCitation = { title: g.label, url: g.url };
+      }
+    }
+
     const isGoldEvaluation =
       /\bvang\b/.test(q) && /\b(?:tot\s*hay\s*xau|co\s*nen|nen\s*khong|rui\s*ro|phan\s*tich|xu\s*huong|the\s*nao|dau\s*tu)\b/.test(q);
     const isEquityQuery =
@@ -3462,6 +3493,11 @@ export async function runAiAgentOrchestrator(params: {
         'Lưu ý: Thông tin chỉ mang tính tham khảo khách quan, không phải khuyến nghị mua/bán hay cam kết lợi nhuận.';
     }
 
+    if (goldLine) {
+      offlineFallback = isGoldEvaluation
+        ? `${goldLine}\n${offlineFallback.replace('; hiện chưa có kết nối Internet trực tiếp nên hệ thống không tự bịa giá vàng thị trường hôm nay', '')}`
+        : `${goldLine}\n${holdingsSummary}\nLưu ý: Giá chỉ mang tính tham khảo, chênh lệch mua–bán vàng trong nước thường lớn nên lướt sóng ngắn hạn dễ lỗ.`;
+    }
     const rawAnswer = webRes ? webRes.text : offlineFallback;
     const checkedOut = validateOutputGuardrails(rawAnswer);
 
@@ -3470,12 +3506,13 @@ export async function runAiAgentOrchestrator(params: {
       turnId,
       conclusion: checkedOut.text.split('\n')[0] || baselineSql.summary,
       narrative: checkedOut.text,
-      model: webRes?.model ?? 'FinWeave Quantitative Baseline (Offline Fallback)',
+      model: webRes?.model ?? (goldLine ? 'FinWeave · Bảng giá vàng trực tiếp' : 'FinWeave Quantitative Baseline (Offline Fallback)'),
       piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
       outputVerified: checkedOut.verified,
       sqlResult: baselineSql,
-      citations: webRes?.citations ?? [],
+      citations: webRes?.citations ?? (goldCitation ? [goldCitation] : []),
       ...(webRes?.searchSuggestions ? { groundingSearchSuggestions: webRes.searchSuggestions } : {}),
+      ...(goldQuotes.length ? { liveMarketQuotes: goldQuotes } : {}),
       reasoningSteps: [
         baseGuardrailStep,
         {
@@ -3484,7 +3521,7 @@ export async function runAiAgentOrchestrator(params: {
           title: webRes ? 'Tìm kiếm web & đối chiếu sổ cái' : 'Đối chiếu sổ cái (Offline)',
           thought: 'Lấy bối cảnh dòng tiền cá nhân và tra cứu thị trường.',
           inputSummary: pii.sanitized.slice(0, 120),
-          outputSummary: webRes ? `${webRes.citations.length} nguồn trích dẫn` : 'Chế độ ngoại tuyến (không tự bịa số)',
+          outputSummary: webRes ? `${webRes.citations.length} nguồn trích dẫn` : goldLine ? 'Bảng giá vàng trực tiếp' : 'Chế độ ngoại tuyến (không tự bịa số)',
           status: 'done',
         },
       ],
