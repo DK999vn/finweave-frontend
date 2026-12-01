@@ -76,7 +76,47 @@ import {
 } from './agent-wallet.ts';
 import { hasConsentPurpose, isReadOnlyAiPermission } from './data-governance.ts';
 import { classifyNeedTier, normalizeMerchantName } from './data-hygiene.ts';
-import { getPrimaryModel } from './model-manifest.ts';
+import { getModelChain } from './model-manifest.ts';
+
+const GEMINI_URL = (model: string) =>
+  `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+// Model trả 4xx/5xx (chưa mở cho khóa, hết hạn mức) thì tạm bỏ qua 10 phút để câu sau không phải chờ lại.
+const geminiModelCooldown = new Map<string, number>();
+const GEMINI_MODEL_COOLDOWN_MS = 10 * 60_000;
+
+/** Gọi Gemini theo chuỗi model 'chat' (chính rồi dự phòng); trả về phản hồi OK đầu tiên hoặc null. */
+async function postGeminiChat(opts: {
+  key: string;
+  fetcher?: typeof fetch;
+  body: (isFallback: boolean) => unknown;
+  attemptTimeoutMs: number;
+  deadline: number;
+}): Promise<{ res: Response; model: string } | null> {
+  const chain = getModelChain('chat');
+  const now = Date.now();
+  const usable = chain.filter((m) => (geminiModelCooldown.get(m) ?? 0) <= now);
+  const order = usable.length ? usable : chain;
+  for (const model of order) {
+    const remainingMs = opts.deadline - Date.now();
+    if (remainingMs < 1500) break;
+    try {
+      const res = await (opts.fetcher ?? fetch)(GEMINI_URL(model), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': opts.key },
+        body: JSON.stringify(opts.body(model !== chain[0])),
+        signal: AbortSignal.timeout(Math.min(opts.attemptTimeoutMs, remainingMs)),
+      });
+      if (res.ok) {
+        geminiModelCooldown.delete(model);
+        return { res, model };
+      }
+      geminiModelCooldown.set(model, Date.now() + GEMINI_MODEL_COOLDOWN_MS);
+    } catch {
+      // Hết giờ hoặc lỗi mạng: thử model kế tiếp trong thời gian còn lại.
+    }
+  }
+  return null;
+}
 
 export type AiToolName =
   | 'add_transaction'
@@ -721,34 +761,30 @@ async function tryGeminiToolOrNarrative(params: {
 } | null> {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) return null;
-  const model = getPrimaryModel('chat');
-
   const systemInstruction =
     'Bạn là Trợ lý Tài chính Cá nhân FinWeave bằng tiếng Việt. Hãy phân tích khách quan 2 chiều (lợi thế, rủi ro, bối cảnh vĩ mô và đối chiếu quỹ dự phòng cá nhân) dựa trên dữ liệu đã ẩn danh được cung cấp, kèm ghi chú thông tin chỉ mang tính tham khảo. ' +
     'TUYỆT ĐỐI KHÔNG phím hàng mua/bán cổ phiếu cụ thể theo kiểu chắc thắng, không khuyến nghị margin, forex, phái sinh hay cam kết lợi nhuận. ' +
     'Khi người dùng yêu cầu thêm/sửa/xóa giao dịch, lập ngân sách hoặc tạo Plan & Aim, hãy gọi đúng tool declaration tương ứng.';
 
   try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemInstruction }] },
-          contents: [
-            {
-              role: 'user',
-              parts: [{ text: `Ngữ cảnh đã ẩn danh:\n${params.contextSummary}\n\nYêu cầu (${params.clockIso.slice(0, 10)}): ${params.sanitizedQuestion}` }],
-            },
-          ],
-          tools: [{ functionDeclarations: GEMINI_FUNCTION_DECLARATIONS }],
-          generationConfig: { temperature: 0.15, maxOutputTokens: 500 },
-        }),
-        signal: AbortSignal.timeout(6000),
-      },
-    );
-    if (!res.ok) return null;
+    const hit = await postGeminiChat({
+      key,
+      attemptTimeoutMs: 6000,
+      deadline: Date.now() + 9000,
+      body: () => ({
+        systemInstruction: { parts: [{ text: systemInstruction }] },
+        contents: [
+          {
+            role: 'user',
+            parts: [{ text: `Ngữ cảnh đã ẩn danh:\n${params.contextSummary}\n\nYêu cầu (${params.clockIso.slice(0, 10)}): ${params.sanitizedQuestion}` }],
+          },
+        ],
+        tools: [{ functionDeclarations: GEMINI_FUNCTION_DECLARATIONS }],
+        generationConfig: { temperature: 0.15, maxOutputTokens: 500 },
+      }),
+    });
+    if (!hit) return null;
+    const { res, model } = hit;
     const json: any = await res.json();
     const parts: any[] = json?.candidates?.[0]?.content?.parts ?? [];
     const fnPart = parts.find((p) => p.functionCall);
@@ -831,7 +867,6 @@ export async function searchShoppingProductsGroundedWithSuggestions(
 ): Promise<{ products: GroundedProductSeed[]; searchSuggestions?: GroundingSearchSuggestions } | null> {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) return null;
-  const model = getPrimaryModel('chat');
   const budgetLine = budgetCapVnd ? `Ngân sách tối đa khoảng ${budgetCapVnd} VND.` : '';
   const prompt =
     `Dùng Google Search tìm tối đa ${MAX_SHOPPING_PRODUCTS} sản phẩm khác nhau (ít nhất 2) đang được bán tại Việt Nam phù hợp yêu cầu: "${query.slice(0, 300)}". ${budgetLine}\n` +
@@ -839,20 +874,20 @@ export async function searchShoppingProductsGroundedWithSuggestions(
     '[{"title":"...","priceVnd":12345000,"merchantName":"...","url":"https://...","pros":["...","..."],"cons":["..."]}]. ' +
     'priceVnd là giá niêm yết hiện tại (số nguyên VND), url là trang sản phẩm thật bạn vừa tìm thấy. Không bịa sản phẩm.';
   try {
-    const res = await (opts.fetcher ?? fetch)(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          tools: [{ google_search: {} }],
-          generationConfig: { temperature: 0.1, maxOutputTokens: 2400 }, // FR-SHOP-03: đủ cho 10 sản phẩm
-        }),
-        signal: AbortSignal.timeout(opts.timeoutMs ?? 9000),
-      },
-    );
-    if (!res.ok) return null;
+    const attemptTimeoutMs = opts.timeoutMs ?? 9000;
+    const hit = await postGeminiChat({
+      key,
+      fetcher: opts.fetcher,
+      attemptTimeoutMs,
+      deadline: Date.now() + attemptTimeoutMs + 4000,
+      body: () => ({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        tools: [{ google_search: {} }],
+        generationConfig: { temperature: 0.1, maxOutputTokens: 2400 }, // FR-SHOP-03: đủ cho 10 sản phẩm
+      }),
+    });
+    if (!hit) return null;
+    const { res } = hit;
     const json: any = await res.json();
     const candidate = json?.candidates?.[0];
     const text = (candidate?.content?.parts ?? []).map((p: any) => p?.text ?? '').join('\n');
@@ -935,8 +970,6 @@ export async function callGeminiWithWebSearch(params: {
 }): Promise<{ model: string; text: string; citations: AiCitation[]; searchSuggestions?: GroundingSearchSuggestions } | null> {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) return null;
-  const model = getPrimaryModel('chat');
-
   const systemInstruction =
     'Bạn là Trợ lý Tài chính Cá nhân FinWeave bằng tiếng Việt. ' +
     'Hãy sử dụng công cụ Google Search để tra cứu thông tin tài chính/thị trường mới nhất tại thời điểm hiện tại (ưu tiên kết quả gần nhất trước). ' +
@@ -944,30 +977,29 @@ export async function callGeminiWithWebSearch(params: {
     'TUYỆT ĐỐI KHÔNG phím hàng chắc thắng, không khuyến nghị margin, forex, đòn bẩy hay cam kết lợi nhuận.';
 
   try {
-    const res = await (params.fetcher ?? fetch)(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemInstruction }] },
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  text: `Ngày tham chiếu: ${params.clockIso.slice(0, 10)}\nDữ liệu cá nhân đã ẩn danh trong app:\n${params.personalContextSummary}\n\nCâu hỏi: ${params.sanitizedQuestion}`,
-                },
-              ],
-            },
-          ],
-          tools: [{ google_search: {} }],
-          generationConfig: { temperature: 0.2, maxOutputTokens: 900 },
-        }),
-        signal: AbortSignal.timeout(9000),
-      },
-    );
-    if (!res.ok) return null;
+    const hit = await postGeminiChat({
+      key,
+      fetcher: params.fetcher,
+      attemptTimeoutMs: 9000,
+      deadline: Date.now() + 13_000,
+      body: () => ({
+        systemInstruction: { parts: [{ text: systemInstruction }] },
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: `Ngày tham chiếu: ${params.clockIso.slice(0, 10)}\nDữ liệu cá nhân đã ẩn danh trong app:\n${params.personalContextSummary}\n\nCâu hỏi: ${params.sanitizedQuestion}`,
+              },
+            ],
+          },
+        ],
+        tools: [{ google_search: {} }],
+        generationConfig: { temperature: 0.2, maxOutputTokens: 900 },
+      }),
+    });
+    if (!hit) return null;
+    const { res, model } = hit;
     const json: any = await res.json();
     const candidate = json?.candidates?.[0];
     const parts: any[] = candidate?.content?.parts ?? [];
@@ -1626,7 +1658,7 @@ export async function runGeminiReActLoop(params: {
 }): Promise<AiAgentResponse | null> {
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) return null;
-  const model = getPrimaryModel('chat');
+  let model = getModelChain('chat')[0];
   const fetcher = params.reactFetcher ?? fetch;
 
   const thinkingProfile = selectThinkingProfile(
@@ -1696,29 +1728,28 @@ export async function runGeminiReActLoop(params: {
     if (remainingMs < 1500) break;
     let json: any;
     try {
-      const generationConfig: Record<string, unknown> = {
-        temperature: 0.2,
-        maxOutputTokens: 1200,
-        ...(thinkingProfile.budgetTokens > 0
-          ? { thinkingConfig: { thinkingBudget: thinkingProfile.budgetTokens, includeThoughts: true } }
-          : {}),
-      };
-      const res = await fetcher(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemInstruction }] },
-            contents,
-            tools: [{ functionDeclarations: REACT_TOOL_DECLARATIONS }],
-            generationConfig,
-          }),
-          signal: AbortSignal.timeout(Math.min(10000, remainingMs)),
-        },
-      );
-      if (!res.ok) return null;
-      json = await res.json();
+      // Model dự phòng (bản lite) gọi không kèm thinkingConfig để tránh bị từ chối cấu hình.
+      const hit = await postGeminiChat({
+        key,
+        fetcher,
+        attemptTimeoutMs: 10000,
+        deadline: reactDeadline,
+        body: (isFallback) => ({
+          systemInstruction: { parts: [{ text: systemInstruction }] },
+          contents,
+          tools: [{ functionDeclarations: REACT_TOOL_DECLARATIONS }],
+          generationConfig: {
+            temperature: 0.2,
+            maxOutputTokens: 1200,
+            ...(!isFallback && thinkingProfile.budgetTokens > 0
+              ? { thinkingConfig: { thinkingBudget: thinkingProfile.budgetTokens, includeThoughts: true } }
+              : {}),
+          },
+        }),
+      });
+      if (!hit) return null;
+      model = hit.model;
+      json = await hit.res.json();
     } catch {
       return null;
     }
