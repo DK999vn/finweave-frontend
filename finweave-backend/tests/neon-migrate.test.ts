@@ -107,7 +107,8 @@ test('P1-12 unit: rehearseOnNeonBranch creates branch, runs migrate+verify, and 
   }
 });
 
-test('P1-12 PostgreSQL: parallel locked migrations apply exactly once, schema verifies, and lock timeout rejects cleanly', async () => {
+// Dựng PostgreSQL bằng bản embedded chỉ có cho Windows (initdb.exe); trên Linux CI bỏ qua như các test cluster khác.
+test('P1-12 PostgreSQL: parallel locked migrations apply exactly once, schema verifies, and lock timeout rejects cleanly', { skip: process.platform !== 'win32' }, async () => {
   const rawDir = resolve('.local', 'p1-12-mig-' + Date.now());
   await mkdir(rawDir, { recursive: true });
   const dir = shortPath(rawDir);
