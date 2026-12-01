@@ -88,6 +88,7 @@ test('PET-04 reduced motion uses the static poster, pet stays clear of dialogs a
  await expect(page.locator('.floating-pet')).toBeVisible();
  await page.getByRole('button',{name:'Thiết lập và demo',exact:true}).click();
  await page.getByRole('button',{name:'Đăng xuất demo',exact:true}).click();
+ await page.waitForURL(/signed_out=1/);await page.goto('/auth/login');
  await expect(page.locator('.floating-pet')).toHaveCount(0);
  await expect(page.getByRole('heading',{name:'Đăng nhập FinWeave',exact:true})).toBeVisible();
 });

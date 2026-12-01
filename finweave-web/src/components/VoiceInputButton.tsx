@@ -64,7 +64,8 @@ export function VoiceInputButton({
     finalTextRef.current = '';
     rec.onresult = (event: any) => {
       let interim = '';
-      for (let i = event.resultIndex; i < event.results.length; i++) {
+      const from = typeof event.resultIndex === 'number' ? event.resultIndex : 0;
+      for (let i = from; i < event.results.length; i++) {
         const piece = String(event.results[i][0]?.transcript ?? '');
         if (event.results[i].isFinal) finalTextRef.current += piece;
         else interim += piece;
@@ -88,8 +89,9 @@ export function VoiceInputButton({
     rec.onend = () => {
       recognitionRef.current = null;
       finish();
+      // Như ChatGPT: nói xong thì chữ nằm sẵn trong ô nhập để người dùng xem lại rồi tự bấm gửi.
       const text = finalTextRef.current.trim();
-      if (text) onTranscript(normalizeVietnameseMoneySpeech(text), true);
+      if (text) onTranscript(normalizeVietnameseMoneySpeech(text), false);
     };
     try {
       rec.start();
@@ -108,7 +110,7 @@ export function VoiceInputButton({
       const res = await transcribeAudioClip(wavBlob);
       if (res.available && res.transcript) {
         clearBufferedRetryAudio();
-        onTranscript(normalizeVietnameseMoneySpeech(res.transcript), true);
+        onTranscript(normalizeVietnameseMoneySpeech(res.transcript), false);
       } else {
         onError?.('Mình chưa nghe được, bạn gõ giúp mình nhé.');
       }

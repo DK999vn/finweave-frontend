@@ -1327,3 +1327,6 @@
 .data-hub-head { display: flex; flex-direction: column; gap: 10px; }
 .data-hub-title { margin: 0; font-size: var(--text-h1, 29px); line-height: 1.2; letter-spacing: -0.02em; }
 .data-hub-tabs { margin: 0; }
+
+.data-hub-tabs .active,
+.transactions-page .data-hub-tabs .active { color: var(--color-ink); background: transparent; border-color: var(--color-primary); }

@@ -50,7 +50,8 @@ test('GATE M1: AI-First Live HUD, Safe-to-Spend, Weekly Recap, Dual-Path Voice, 
   await expect(briefing).toContainText('+20.5%');
 
   // 2. Dual-path Voice (SpeechRecognition vi-VN) populates Vietnamese currency into composer
-  const voiceBtn = page.getByRole('button', { name: 'Nhập giọng nói tiếng Việt', exact: true });
+  page.on('dialog', (d) => void d.accept());
+  const voiceBtn = page.getByRole('button', { name: 'Bấm để nói tiếng Việt', exact: true });
   await expect(voiceBtn).toBeVisible();
   await voiceBtn.click();
   await expect(page.getByLabel('Câu hỏi cho trợ lý')).toHaveValue('Chi 2.500.000 đ mua tai nghe');

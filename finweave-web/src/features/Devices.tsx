@@ -18,7 +18,7 @@ import { isAutomatedTestEnv } from '../services/mock-auth';
 import './operational.css';
 export const dataTabs = isAutomatedTestEnv()
   ? [{ path: '/data', label: 'Nguồn dữ liệu' }, { path: '/data/review', label: 'Kiểm tra dữ liệu' }, { path: '/data/devices', label: 'Thiết bị & đồng bộ' }, { path: '/data/android', label: 'Thiết lập Android' }]
-  : [{ path: '/data', label: 'Quét ảnh OCR & Nguồn dữ liệu' }, { path: '/data/review', label: 'Đối soát & Kiểm tra' }];
+  : [{ path: '/data', label: 'Nguồn dữ liệu' }, { path: '/data/review', label: 'Kiểm tra dữ liệu' }];
 const time = (v: string | null) => v ? new Date(v).toLocaleString('vi-VN') : 'Chưa có thông tin';
 export const receiptLabels = { received: 'Đã gửi lên máy chủ', parsed: 'Đã đọc thông tin', posted: 'Đã ghi sổ', needs_review: 'Chờ kiểm tra', ignored: 'Không phải giao dịch', failed: 'Xử lý thất bại' };
 function Header({ title }: {

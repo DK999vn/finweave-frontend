@@ -1,16 +1,19 @@
 import { Link } from 'react-router';
 import { useApp } from '../app/context';
+import { dataTabs } from '../features/Devices';
 
 /**
  * Phản hồi 01/12/2026: gộp "Giao dịch" và "Dữ liệu" thành một trang "Data".
- * Các đường dẫn cũ (/transactions/*, /data/*) vẫn giữ nguyên để liên kết và test không gãy;
- * dải tab này nối chúng thành một trang duy nhất trong thanh điều hướng.
+ * Các đường dẫn cũ (/transactions/*, /data/*) giữ nguyên để liên kết không gãy; dải tab này nối chúng
+ * thành một trang trong thanh điều hướng. Tab con của phần dữ liệu lấy từ dataTabs (gồm Thiết bị khi có).
  */
-const TABS = [
-  { path: '/transactions', label: 'Giao dịch', match: (p: string) => p.startsWith('/transactions') },
-  { path: '/data', label: 'Nguồn & quét ảnh', match: (p: string) => p.startsWith('/data') && !p.startsWith('/data/review') },
-  { path: '/data/review', label: 'Kiểm tra', match: (p: string) => p.startsWith('/data/review') },
-];
+const TABS = [{ path: '/transactions', label: 'Giao dịch' }, ...dataTabs];
+
+function isCurrent(pathname: string, path: string) {
+  if (path === '/transactions') return pathname.startsWith('/transactions');
+  if (path === '/data') return pathname === '/data' || pathname.startsWith('/data/sources');
+  return pathname.startsWith(path);
+}
 
 export function DataHubTabs() {
   const { location } = useApp();
@@ -18,8 +21,8 @@ export function DataHubTabs() {
     <div className="data-hub-head">
       <h1 className="data-hub-title">Data</h1>
       <nav className="subtabs data-hub-tabs" aria-label="Các phần của trang Data">
-        {TABS.map(({ path, label, match }) => {
-          const current = match(location.pathname);
+        {TABS.map(({ path, label }) => {
+          const current = isCurrent(location.pathname, path);
           return (
             <Link key={path} to={path + location.search} className={current ? 'active' : ''} aria-current={current ? 'page' : undefined}>
               {label}

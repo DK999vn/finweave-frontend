@@ -6,7 +6,7 @@ test('OCR explains an empty workspace and creates a zero-balance account in plac
  await page.getByRole('button',{name:'Reset demo',exact:true}).click();
  await page.locator('#field-scenario').selectOption('F-EMPTY');
  await confirmAction(page);
- await page.getByRole('navigation',{name:'Điều hướng chính',exact:true}).getByRole('link',{name:/^Dữ liệu/}).click();
+ await page.getByRole('navigation',{name:'Điều hướng chính',exact:true}).getByRole('link',{name:/^Data/}).click();await page.getByRole('link',{name:'Nguồn dữ liệu',exact:true}).click();
  await expect(page.getByText('Thêm tài khoản tiền để bắt đầu quét ảnh',{exact:true})).toBeVisible();
  await expect(page.locator('#screenshot-account')).toBeDisabled();
  await expect(page.getByRole('button',{name:'Chọn ảnh giao dịch',exact:true})).toBeDisabled();

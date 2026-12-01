@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './authenticated-fixture';
+import { showEvidence } from './ui-workflow';
 
 async function sendPrompt(page: Page, text: string) {
   const input = page.getByLabel('Câu hỏi cho trợ lý');
@@ -26,6 +27,7 @@ test('GATE M3: 3-Way Hybrid Memory RAG (0 VND error), VN Knowledge RAG citations
   // 1. Semantic Personal Memory query -> finds beverages across receipt line-items & events without keyword match
   await sendPrompt(page, 'Dạo này mình hay mua đồ uống giải khát gì nhất và tốn bao nhiêu?');
   const firstMsg = page.locator('article.message').first();
+  await showEvidence(page, firstMsg);
   const memCard = firstMsg.locator('.ai-rag-card');
   await expect(memCard).toBeVisible();
   await expect(memCard).toContainText('610.500');

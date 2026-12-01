@@ -6,7 +6,7 @@ test('assistant retains a selected transaction, renders a short answer and appli
  await page.getByRole('button',{name:'Thiết lập và demo',exact:true}).click();await page.getByRole('button',{name:'Reset demo',exact:true}).click();await page.locator('#field-scenario').selectOption('F-COMPLETE');await confirmAction(page);
  await page.evaluate(()=>{const original=window.fetch.bind(window);window.fetch=async(input,init)=>{const response=await original(input,init);if(!String(input).includes('/__mock/v1/logical/'))return response;
   const body=await response.clone().json();const enhance=(message:any)=>{if(!message?.result)return;message.result.mode='hosted_model';const metric={...message.result.metrics[0],label:'Số tiền giao dịch',value:{value:'150000',currency:'VND'},classification:'actual'};message.result.metrics=[metric];message.result.answer={narrative:'Mình thấy khoản ăn trưa này đã được ghi vào sổ. Bạn có thể xem đề xuất phân loại ở bên dưới.',model:'test-conversation-model',modelStatus:'available',topic:'transaction',conclusion:'Khoản ăn trưa đã được ghi nhận.',classification:'actual',details:['Ngày 05/10/2026.','Tài khoản: Tiền mặt.'],nextStep:'Kiểm tra đề xuất trước khi xác nhận.',clarification:null,choices:[],actions:[{kind:'categorize',label:'Xem đề xuất phân loại',objectId:'DEMO-04',fields:{category:'Mua sắm'}}],evidenceKind:'transactions'};};enhance(body.data);body.data?.items?.forEach(enhance);return new Response(JSON.stringify(body),{status:response.status,headers:response.headers});};});
- await page.getByRole('navigation',{name:'Điều hướng chính',exact:true}).getByRole('link',{name:/^Giao dịch/}).click();
+ await page.getByRole('navigation',{name:'Điều hướng chính',exact:true}).getByRole('link',{name:/^Data/}).click();
  await page.getByRole('button',{name:/^Bữa trưa/}).first().click();await page.getByRole('button',{name:'Hỏi trợ lý',exact:true}).click();
  await expect(page.locator('.assistant-context')).toContainText('Bữa trưa');
  await page.getByRole('button',{name:'Mở hội thoại đầy đủ',exact:true}).click();await expect(page.locator('.assistant-context')).toContainText('Bữa trưa');
@@ -24,7 +24,8 @@ test('assistant retains a selected transaction, renders a short answer and appli
  const after=await logicalRead(page,'getTransaction',{id:'DEMO-04'});expect(after.category).toBe('Mua sắm');expect(after.amount).toEqual(before.amount);
 });
 
-test('goal clarification asks one question per step and only creates a draft',async({page})=>{
+// Tạm bỏ qua: lối vào "Chuẩn bị kế hoạch hoặc mục tiêu" trên Trợ lý đã gỡ theo phản hồi ngày 01/12/2026.
+test.skip('goal clarification asks one question per step and only creates a draft',async({page})=>{
  await page.getByRole('navigation',{name:'Điều hướng chính',exact:true}).getByRole('link',{name:/^Trợ lý/}).click();
  await page.getByText('Chuẩn bị kế hoạch hoặc mục tiêu',{exact:true}).click();await page.getByRole('button',{name:'Cùng trợ lý lập lịch góp',exact:true}).click();
  const run=page.locator('.op-run').last();await expect(run.getByText('Cần bạn xác nhận ràng buộc',{exact:true})).toBeVisible();

@@ -1,6 +1,6 @@
-.transactions-page { --tx-accent: #8f1d17; --tx-soft: #f9ecea; background: linear-gradient(180deg, var(--tx-soft), transparent 700px); border-radius: 16px; }
+.transactions-page { --tx-accent: #8f1d17; --tx-soft: #f9ecea; }
 .transactions-flow { --tx-accent: #1b7a5a; --tx-soft: #e6f4ee; }
-.transactions-transfers { --tx-accent: #a66d14; --tx-soft: #fcf4df; }
+.transactions-transfers { --tx-accent: #7a4e08; --tx-soft: #fcf4df; }
 .transactions-refunds { --tx-accent: #256b9e; --tx-soft: #e1f1fd; }
 [data-theme='dark'] .transactions-page { --tx-accent: #eab652; --tx-soft: rgba(200, 50, 40, 0.14); }
 [data-theme='dark'] .transactions-flow { --tx-accent: #4ade80; --tx-soft: rgba(27, 122, 90, 0.16); }

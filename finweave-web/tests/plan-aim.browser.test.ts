@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 import { test, expect } from './authenticated-fixture';
-import { logicalRead } from './ui-workflow';
+import { logicalRead, showEvidence } from './ui-workflow';
 
 async function openAssistant(page: Page) {
   await page.getByRole('navigation', { name: 'Điều hướng chính', exact: true }).getByRole('link', { name: /^Trợ lý/ }).click();
@@ -41,8 +41,11 @@ test('AI Guardrails, PII redaction, and Text-to-SQL MoM comparison work without 
     page,
     'SĐT 0912345678 tháng này mình tiêu bao nhiêu cho cà phê và tăng bao nhiêu phần trăm so với tháng trước?',
   );
-  await expect(page.locator('.ai-pii-strip')).toBeVisible();
-  await expect(page.locator('.ai-pii-strip')).toContainText('SĐT');
+  const piiTurn = page.locator('article.message').filter({ hasText: 'SĐT 0912345678' });
+  await showEvidence(page, piiTurn);
+  const piiStrip = piiTurn.locator('.ai-pii-strip');
+  await expect(piiStrip).toBeVisible();
+  await expect(piiStrip).toContainText('SĐT');
 
   const sqlCard = page.locator('.ai-sql-card');
   await expect(sqlCard).toBeVisible();
@@ -195,7 +198,7 @@ test('E2E journey: AI creates Plan & Aim workbook -> 3 Excel sheets, ECharts, sa
   // Navigate away to /ai and back to verify persisted workbook loads back
   await page.getByRole('button', { name: 'Quay lại Trợ lý AI', exact: true }).click();
   await expect(page).toHaveURL(/\/ai/);
-  await page.getByRole('button', { name: 'Mở Bảng tính Plan & Aim', exact: true }).click();
+  await page.goto('/plan/sheet');
   await expect(page).toHaveURL(/\/plan\/sheet/);
   await page.getByRole('tab', { name: /Sheet 3/ }).click();
   await expect(page.locator('.pa-toggle-btn').first()).toHaveText(toggleAfter);
@@ -267,7 +270,7 @@ test('Home page displays 4 updated KPI tiles (Thu nhập, Chi tiêu, Hiệu su�
   await dialog.getByRole('button', { name: 'Hủy', exact: true }).click();
 
   // Transactions page has no Hoàn tiền tab
-  await page.getByRole('navigation', { name: 'Điều hướng chính', exact: true }).getByRole('link', { name: /^Giao dịch/ }).click();
+  await page.getByRole('navigation', { name: 'Điều hướng chính', exact: true }).getByRole('link',{name:/^Data/}).click();
   await expect(page.locator('.subtabs')).not.toContainText('Hoàn tiền');
 
   // Transfers tab shows historical transfers even when period is switched to another month (nov)

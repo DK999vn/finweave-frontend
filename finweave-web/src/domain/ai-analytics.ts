@@ -31,7 +31,7 @@ const fmtVnd = (n: bigint | number): string =>
   `${new Intl.NumberFormat('vi-VN').format(typeof n === 'bigint' ? n : Math.round(n))} ₫`;
 
 const ANALYTICS_RE =
-  /\b(?:phan bo|co cau|bieu do|xu huong|theo danh muc|theo tai khoan|theo cua hang|top \d+|nhom chi nao|tien di dau|so sanh chi)\b/u;
+  /\b(?:phan bo|co cau|bieu do|xu huong|theo danh muc|theo tai khoan|theo cua hang|top \d+|tien di dau|so sanh chi)\b/u;
 
 export function tryBuildMockAnalyticsResponse(question: string, store: Store, clockIso: string): AiAgentResponse | null {
   const f = fold(question);

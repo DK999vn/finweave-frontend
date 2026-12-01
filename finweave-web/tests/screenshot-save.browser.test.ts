@@ -11,7 +11,7 @@ test('seven OCR rows show an inline date error, then save the four selected vali
    return originalFetch(input,init);
   };
  });
- await page.getByRole('navigation',{name:'Điều hướng chính',exact:true}).getByRole('link',{name:/^Dữ liệu/}).click();
+ await page.getByRole('navigation',{name:'Điều hướng chính',exact:true}).getByRole('link',{name:/^Data/}).click();await page.getByRole('link',{name:'Nguồn dữ liệu',exact:true}).click();
  await page.locator('.ocr-quick-presets').getByRole('button',{name:'TPBank',exact:true}).click();
  await expect(page.getByRole('heading',{name:'7 giao dịch tìm thấy'})).toBeVisible();
  await page.getByRole('button',{name:'Xác nhận và lưu 7 giao dịch',exact:true}).click();

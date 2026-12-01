@@ -367,7 +367,7 @@ function AuthScreen() {
     () => {
       const mm = gsap.matchMedia();
       mm.add('(prefers-reduced-motion: no-preference)', () => {
-        gsap.from('.auth-card', { y: 10, autoAlpha: 0, duration: 0.3, ease: 'power2.out', clearProps: 'transform,opacity,visibility' });
+        gsap.from('.auth-card', { y: 10, duration: 0.3, ease: 'power2.out', clearProps: 'transform' });
       });
     },
     { scope: shellRef, dependencies: [screen] },
@@ -635,8 +635,8 @@ function AuthScreen() {
           {/* FR-LAND-01: logo về landing bằng tải trang thật. Dùng "/landing/" chứ không "/": còn cookie phiên cũ (phiên
               của app gắn theo tab) thì "/" chuyển sang /dashboard rồi lại về đây. */}
           <a className="auth-brand-row auth-brand" href="/landing/" aria-label="FinWeave · Trang chủ">
-            <BrandLogo />
-            <span className="auth-name">FinWeave</span>
+            <BrandLogo decorative />
+            <h1 className="auth-name">FinWeave</h1>
           </a>
         </header>
 

@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 import { test, expect } from './authenticated-fixture';
-import { logicalRead } from './ui-workflow';
+import { logicalRead, showEvidence } from './ui-workflow';
 
 async function openAssistant(page: Page) {
   await page.getByRole('navigation', { name: 'Điều hướng chính', exact: true }).getByRole('link', { name: /^Trợ lý/ }).click();
@@ -79,6 +79,7 @@ test('GATE 4: Chat Multimodal OCR inside timeline, Ctrl+V paste, bulk save & Rev
   await expect(ocrTurn).toContainText('106.500');
   await expect(ocrTurn).toContainText('55.000');
 
+  await showEvidence(page, ocrTurn);
   const cotCard = ocrTurn.locator('.ai-cot-card');
   await expect(cotCard).toBeVisible();
   await cotCard.locator('.ai-cot-toggle').click();
@@ -119,7 +120,7 @@ test('GATE 4: Chat Multimodal OCR inside timeline, Ctrl+V paste, bulk save & Rev
   await expect(pastedTurn.locator('.ai-tool-card')).toHaveCount(2);
 
   // 3. Reverse Duplicate Warning (#8): manual UC-06 entry matching saved OCR event displays warning before confirm
-  await page.getByRole('navigation', { name: 'Điều hướng chính', exact: true }).getByRole('link', { name: /^Giao dịch/ }).click();
+  await page.getByRole('navigation', { name: 'Điều hướng chính', exact: true }).getByRole('link',{name:/^Data/}).click();
   await expect(page).toHaveURL(/\/transactions/);
   await page.getByRole('button', { name: 'Ghi giao dịch', exact: true }).click();
   await page.locator('#field-account').selectOption('cash');

@@ -34,32 +34,17 @@ test('GATE M4: 7 Forecasting Models ECharts Radar, Agent Wallet 5-Layer Policy +
   await expect(forecastCard).toContainText('Nước khoáng');
   await expect(forecastCard.locator('.ai-forecast-chart svg')).toBeVisible();
 
-  // 2. Click "Chuẩn bị thanh toán VietQR" -> spawns AiPaymentIntentCard requiring Passkey Step-Up
-  await forecastCard.getByRole('button', { name: /Chuẩn bị thanh toán VietQR/i }).first().click();
-  const secondMsg = page.locator('article.message').nth(1);
-  const payCard = secondMsg.locator('.ai-payment-card');
-  await expect(payCard).toBeVisible();
-  await expect(payCard).toContainText('FW-BILL-');
-  await expect(payCard).toContainText('Yêu cầu xác thực Passkey');
-
-  const settleBtn = payCard.getByRole('button', { name: /Thanh toán mẫu & Ghi sổ giao dịch/i });
-  await expect(settleBtn).toBeDisabled();
-
-  // 3. Complete Passkey verification -> settle Sandbox payment & record Double-Entry expense
-  await payCard.getByRole('button', { name: /Xác thực Passkey \(AP2\)/i }).click();
-  await expect(settleBtn).toBeEnabled();
-  await settleBtn.click();
-  await expect(payCard).toContainText('PAID · Đã hạch toán Double-Entry');
+  // 2. Thanh toán thay người dùng đã tắt (CON-L17): không có nút chuẩn bị thanh toán VietQR.
+  await expect(forecastCard.getByRole('button', { name: /Chuẩn bị thanh toán VietQR/i })).toHaveCount(0);
 
   // 4. Privacy Mask hides chart & redacts VietQR / amounts
   await page.getByRole('button', { name: 'Ẩn thông tin tài chính', exact: true }).click();
   await expect(forecastCard).toContainText('Biểu đồ dự báo đã ẩn cùng số tiền');
-  await expect(payCard).toContainText('•••••• ₫');
   await page.getByRole('button', { name: 'Hiện thông tin tài chính', exact: true }).click();
 
   // 5. Mobile 390x844 responsive check
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(payCard).toBeVisible();
+  await expect(forecastCard).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   expect(overflow).toBe(false);
   expect(pageErrors).toEqual([]);

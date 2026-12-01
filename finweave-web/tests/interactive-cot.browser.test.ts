@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './authenticated-fixture';
+import { showEvidence } from './ui-workflow';
 
 async function openAssistant(page: Page) {
   await page.getByRole('navigation', { name: 'Điều hướng chính', exact: true }).getByRole('link', { name: /^Trợ lý/ }).click();
@@ -24,6 +25,7 @@ test('GATE 3: Interactive CoT accordion, 2-way step editing, Privacy Mask & mobi
 
   // 1. Goal planning displays collapsible 4-step CoT above conclusion
   await sendPrompt(page, 'Lập kế hoạch mua nhà 2 tỷ trong 5 năm');
+  await showEvidence(page);
   const firstCotCard = page.locator('.ai-cot-card').first();
   await expect(firstCotCard).toBeVisible();
   await firstCotCard.locator('.ai-cot-toggle').click();

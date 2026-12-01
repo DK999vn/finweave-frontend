@@ -108,7 +108,7 @@ for(const entry of ['goal','plan'])test.fixme(`OP03-${entry} Agent draft edits a
 // M05-T07, M05-T08 (FR-AGT-03, 06): cùng hộp thoại bản nháp như OP03; viết lại bằng test hành vi.
 test.fixme('OP04 changed financial snapshot disables draft confirmation until explicit recompute and preview',async({page})=>{
  await beginDraft(page);await page.getByRole('dialog').getByRole('button',{name:'Đóng',exact:true}).click();
- await page.getByRole('navigation',{name:'Điều hướng chính',exact:true}).getByRole('link',{name:/Giao dịch/}).click();
+ await page.getByRole('navigation',{name:'Điều hướng chính',exact:true}).getByRole('link',{name:/^Data/}).click();
  await page.getByRole('button',{name:'Ghi giao dịch',exact:true}).click();
  await page.locator('#field-description').fill('Cập nhật nền sau bản nháp');await page.locator('#field-amount').fill('10000');await confirmAction(page);
  await page.getByRole('button',{name:'Mở trợ lý contextual',exact:true}).click();

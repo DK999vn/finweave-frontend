@@ -1,5 +1,5 @@
 import {expect} from '@playwright/test';
-import type {Page} from '@playwright/test';
+import type {Locator,Page} from '@playwright/test';
 import type {OperationId,Input,Output} from '../src/contracts/operations';
 
 export async function confirmAction(page: Page) {
@@ -32,4 +32,11 @@ export async function logicalRead<K extends OperationId>(page:Page, operationId:
     if(!response.ok)throw new Error(await response.text());
     return (await response.json()).data;
   },{operationId,input});
+}
+
+/** Mở ô "Xem cách FinWeave tính" (suy luận, SQL, bộ nhớ thu gọn mặc định từ 01/12/2026) của một tin nhắn; mặc định là tin mới nhất (nằm trên cùng). */
+export async function showEvidence(page: Page, scope?: Locator) {
+  const details = (scope ?? page.locator('article.message').first()).locator('details.assistant-evidence').first();
+  await details.waitFor({ state: 'attached', timeout: 15000 });
+  if (!(await details.evaluate((d) => (d as HTMLDetailsElement).open))) await details.locator('summary').click();
 }
