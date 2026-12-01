@@ -83,6 +83,15 @@ export const DATA_PROCESSORS_REGISTRY: readonly DataProcessorEntry[] = [
     retention: 'Theo truy vấn tìm kiếm công khai, không gắn dữ liệu cá nhân',
     policyUrl: 'https://policies.google.com/privacy',
   },
+  {
+    id: 'tiki_product_search',
+    adapterKey: 'shopping-retail-search',
+    name: 'Tiki (tìm sản phẩm khi tư vấn mua sắm)',
+    dataSent: 'Chỉ từ khóa tên hàng đã làm sạch (VD "tai nghe chống ồn") và khoảng giá; không gửi sổ cái, tên, email hay số điện thoại',
+    location: 'Việt Nam',
+    retention: 'Theo chính sách bảo mật của Tiki, không gắn với tài khoản FinWeave',
+    policyUrl: 'https://tiki.vn/bao-mat-thong-tin-ca-nhan',
+  },
 ];
 
 export function registerDataProcessorRoutes(app: FastifyInstance): void {

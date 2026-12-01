@@ -498,6 +498,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
         question,
         factsPayload: factRow.payload,
         sensitiveNames: [actor.identity.name, actor.identity.email],
+        retailSearchFetcher: fetch, // FR-SHOP: giá thật từ Tiki khi Google Search hết hạn mức
         conversationId: typeof body?.conversationId === 'string' ? body.conversationId.trim().slice(0, 80) : undefined,
         history,
         selectedContext: body?.selectedContext,

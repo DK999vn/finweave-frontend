@@ -20,6 +20,7 @@ const FALLBACK_PROCESSORS: ProcessorRow[] = [
   { id: 'gmail_otp', name: 'Gmail (OTP & Cảnh báo)', dataSent: 'Email nhận mã OTP & cảnh báo bảo mật', location: 'Toàn cầu', retention: 'Theo hộp thư người dùng', policyUrl: 'https://policies.google.com/privacy' },
   { id: 'hibp_pwned', name: 'Have I Been Pwned (k-anonymity)', dataSent: '5 ký tự đầu SHA-1 mật khẩu (không gửi mật khẩu thật)', location: 'Úc / CDN', retention: 'Không lưu truy vấn cá nhân', policyUrl: 'https://haveibeenpwned.com/Privacy' },
   { id: 'google_search', name: 'Google Search Grounding', dataSent: 'Từ khóa tra cứu công khai (đã xóa mọi số liệu cá nhân)', location: 'Toàn cầu', retention: 'Theo truy vấn công khai', policyUrl: 'https://policies.google.com/privacy' },
+  { id: 'tiki_product_search', name: 'Tiki (tìm sản phẩm khi tư vấn mua sắm)', dataSent: 'Chỉ từ khóa tên hàng và khoảng giá (không gửi dữ liệu cá nhân)', location: 'Việt Nam', retention: 'Theo chính sách của Tiki', policyUrl: 'https://tiki.vn/bao-mat-thong-tin-ca-nhan' },
 ];
 
 export function DataProcessorsTable() {

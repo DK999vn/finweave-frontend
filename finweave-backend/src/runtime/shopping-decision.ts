@@ -183,7 +183,19 @@ export function analyzePriceSignal(
   priceHistory90d: readonly number[],
 ): PriceSignalAnalysis {
   const history = priceHistory90d.filter((x) => Number.isFinite(x) && x > 0);
-  const series = history.length > 0 ? [...history].sort((a, b) => a - b) : [currentPriceVnd];
+  // Sản phẩm tìm trên mạng (Google Search, Tiki) chỉ có giá hiện tại: một mốc giá thì không so được với chính nó.
+  if (history.length < 2) {
+    return {
+      verdict: 'fair_price',
+      label: 'Chưa có lịch sử giá',
+      currentPriceVnd,
+      median90dVnd: currentPriceVnd,
+      min90dVnd: currentPriceVnd,
+      deltaVsMedianPct: 0,
+      recommendation: 'Mới có giá hiện tại, chưa đủ dữ liệu 90 ngày để kết luận Sale xịn hay Sale ảo. Lưu Wishlist để FinWeave canh giá giúp bạn.',
+    };
+  }
+  const series = [...history].sort((a, b) => a - b);
   const min90dVnd = series[0];
   const midIdx = Math.floor(series.length / 2);
   const median90dVnd =
