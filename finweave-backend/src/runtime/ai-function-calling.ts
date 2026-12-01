@@ -80,7 +80,7 @@ import { getModelChain } from './model-manifest.ts';
 
 const GEMINI_URL = (model: string) =>
   `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-// Model trả 4xx/5xx (chưa mở cho khóa, hết hạn mức) thì tạm bỏ qua 10 phút để câu sau không phải chờ lại.
+// Model trả 4xx/5xx (chưa mở cho khóa, hết hạn mức) hoặc treo quá giờ thì tạm bỏ qua 10 phút để câu sau không phải chờ lại.
 const geminiModelCooldown = new Map<string, number>();
 const GEMINI_MODEL_COOLDOWN_MS = 10 * 60_000;
 
@@ -112,7 +112,8 @@ async function postGeminiChat(opts: {
       }
       geminiModelCooldown.set(model, Date.now() + GEMINI_MODEL_COOLDOWN_MS);
     } catch {
-      // Hết giờ hoặc lỗi mạng: thử model kế tiếp trong thời gian còn lại.
+      // Hết giờ hoặc lỗi mạng: model treo cũng tạm bỏ qua, thử model kế tiếp trong thời gian còn lại.
+      geminiModelCooldown.set(model, Date.now() + GEMINI_MODEL_COOLDOWN_MS);
     }
   }
   return null;
