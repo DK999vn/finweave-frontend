@@ -139,6 +139,8 @@ flowchart TD
 
 Lưu ý: constraints.md CON-V05 ghi giá của `gemini-3.5-flash` (1,50 / 9,00). Đó là đời trước của `gemini-3.6-flash` và không còn được chọn.
 
+> **Cập nhật 02/12/2026 — code đang chạy khác bảng trên.** Đo trên khóa production ngày 01/12/2026: `gemini-3.8-flash` trả 503 "high demand" kể cả với yêu cầu tối giản, `gemini-3.6-flash` treo tới hết giờ, chỉ `gemini-3.5-flash-lite` trả lời (1–3 giây, gọi tool và thinking đều chạy); Google Search grounding trả 429 trên cả ba. Vì vậy `model-manifest.json` hiện đặt **`gemini-3.5-flash-lite` làm model chính** cho `chat` và `planning`, `3.8-flash` và `3.6-flash` làm dự phòng. Đánh đổi: suy luận nhiều bước, lập kế hoạch và câu chữ tiếng Việt kém hơn; con số không bị ảnh hưởng vì do code tính và đi qua bước kiểm số. Khi 3.8-flash ổn định (hoặc đã bật gói trả phí), chạy lại `finweave-backend/scripts/diagnose-gemini.ts` và bộ đánh giá rồi mới đổi lại. Ngoài chuỗi Gemini, code còn có dự phòng Groq (trả lời) và Tavily (tìm web), chỉ bật khi có `GROQ_API_KEY` / `TAVILY_API_KEY`.
+
 ### 4.2. Chuỗi dự phòng
 
 | Loại việc | Thứ tự | Cuối cùng |
