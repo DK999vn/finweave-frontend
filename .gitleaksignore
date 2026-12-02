@@ -4,3 +4,8 @@
 d29fddf17ad7ed2f80b5b0cd1de22a87bb9d1b99:finweave-backend/tests/m6-hardening.test.ts:generic-api-key:317
 # localStorage key name 'fw.privacy.default_masked.v1' (not a secret)
 671c54e8897ab468c5d6607d90a12f2cba2880b3:finweave-web/src/components/PrivacyLineageSupportPanel.tsx:generic-api-key:9
+# previousOpenapiSha256 contract-pin hashes in the restored local-* contracts (SHA-256 digests, not secrets)
+77bd840dd6ecc2e447b6bb8ba935f1ea4617d68e:docs/contracts/local-assistant/openapi.json:generic-api-key:36954
+77bd840dd6ecc2e447b6bb8ba935f1ea4617d68e:docs/contracts/local-finance/openapi.json:generic-api-key:31616
+77bd840dd6ecc2e447b6bb8ba935f1ea4617d68e:docs/contracts/local-ops/openapi.json:generic-api-key:10304
+77bd840dd6ecc2e447b6bb8ba935f1ea4617d68e:docs/contracts/local-business/openapi.json:generic-api-key:55482
