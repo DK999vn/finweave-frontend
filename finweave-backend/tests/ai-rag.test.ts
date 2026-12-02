@@ -81,9 +81,9 @@ test('GATE M3 Eval 2: Knowledge Base RAG cites official VN docs for APR trap & P
   assert.equal(pit.insuranceVnd, 3_150_000);
   assert.equal(pit.taxableIncomeVnd, 5_150_000);
   assert.equal(pit.taxPayableVnd, 257_500);
-  // Spans three brackets (insurance capped at 46,8tr): 10tr x 5% + 20tr x 10% + 3,254tr x 20%.
-  assert.equal(computeVnPersonalIncomeTax(60_000_000, 1).taxableIncomeVnd, 33_254_000);
-  assert.equal(computeVnPersonalIncomeTax(60_000_000, 1).taxPayableVnd, 3_150_800);
+  // Spans three brackets (insurance capped at 50,6tr): 10tr x 5% + 20tr x 10% + 2,893tr x 20%.
+  assert.equal(computeVnPersonalIncomeTax(60_000_000, 1).taxableIncomeVnd, 32_893_000);
+  assert.equal(computeVnPersonalIncomeTax(60_000_000, 1).taxPayableVnd, 3_078_600);
   assert.equal(pit.netMonthlyVnd, 26_592_500);
 
   const facts = sampleRagFacts();

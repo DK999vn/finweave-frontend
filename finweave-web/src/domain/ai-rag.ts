@@ -537,7 +537,7 @@ export function computeVnPersonalIncomeTax(grossMonthlyVnd: number, dependents: 
 } {
   const gross = Math.max(0, Math.round(grossMonthlyVnd));
   const deps = Math.max(0, Math.round(dependents));
-  const insuranceVnd = Math.round(Math.min(gross, 46_800_000) * 0.095 + Math.min(gross, 99_200_000) * 0.01);
+  const insuranceVnd = Math.round(Math.min(gross, 50_600_000) * 0.095 + Math.min(gross, 106_200_000) * 0.01);
   const personalDeductionVnd = 15_500_000;
   const dependentDeductionVnd = 6_200_000 * deps;
   const taxableIncomeVnd = Math.max(0, gross - insuranceVnd - personalDeductionVnd - dependentDeductionVnd);
