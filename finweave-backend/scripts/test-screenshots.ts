@@ -31,10 +31,13 @@ try{
  assert.equal((await send(registration)).status,503);
  let start=await send(registration);assert.equal(start.status,200);assert.equal(mails.length,1);check('mail failure is visible and the same registration request retries delivery');
  const wrong=await call('signIn',{email:'screenshots@owner.test',password:'incorrect password',installationPublicKey:null},null);assert.equal(wrong.status,401);assert.equal(mails.length,1);
- start=await call('signIn',{email:'screenshots@owner.test',password,installationPublicKey:null},null);assert.equal(start.status,200);assert.equal(mails.length,2);check('pending registration resumes through a real emailed OTP after a valid login');
+ const tooSoon=await call('signIn',{email:'screenshots@owner.test',password,installationPublicKey:null},null);assert.equal(tooSoon.status,429);assert.equal(tooSoon.body.code,'RATE_LIMITED');
+ await cluster.admin.query("UPDATE fw_auth.challenges SET expires_at = expires_at - interval '61 seconds' WHERE subject_id = (SELECT id FROM fw_auth.identities WHERE email = 'screenshots@owner.test')");
+ start=await call('signIn',{email:'screenshots@owner.test',password,installationPublicKey:null},null);assert.equal(start.status,200,JSON.stringify(start.body));assert.equal(mails.length,2);check('pending registration resumes through a real emailed OTP after a valid login');
  const verified=await call('verifyIdentityChallenge',{challengeId:start.body.data.challengeId,code:mails.at(-1).code},null);
  const cookies=verified.headers['set-cookie'] as string[];auth={cookie:cookies.map(x=>x.split(';')[0]).join('; '),'x-fw-csrf':cookies[1].split(';')[0].split('=')[1]};
  const ws=await call('createWorkspace',{trackingStart:'2026-01-01',currency:'VND',timezone:'Asia/Ho_Chi_Minh'},null);assert.equal(ws.status,200);workspace=ws.body.data.id;version=ws.body.data.version;
+ const consentRes=await app.inject({method:'POST',url:'/v2/privacy/consents',headers:{'content-type':'application/json',origin:cluster.configs.user.origin,...auth},payload:{workspaceId:workspace,purposes:['transaction_analysis','ocr_receipts','source_ocr','age_18_plus']}});assert.equal(consentRes.statusCode,200,consentRes.body);
  const accountInput={name:'Test BIDV',kind:'bank',opening:{value:'100000',currency:'VND'},openingDate:'2026-01-01'};
  const preview=await call('previewMutation',{operationId:'createAccount',input:accountInput,expectedWorkspaceVersion:version,expectedObjectVersions:{}});
  const create=request('createAccount',accountInput);create.mutation!.previewToken=preview.body.data.previewToken;const account=(await send(create)).body.data.affectedIds[0];
