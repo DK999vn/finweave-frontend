@@ -1,0 +1,98 @@
+# Render Blueprint: backend production FinWeave trên gói Free (không cần thẻ, không trả trước).
+# Hướng dẫn từng bước: docs/guides/render-deploy.md
+# - Hai service: user (sau finweave.pages.dev) và ops (sau finweave-admin.pages.dev).
+# - Vùng Singapore, cùng nơi với database Neon.
+# - Không tự deploy khi push: sau hạn nộp 03/12/2026 sản phẩm không được thay đổi, nên deploy bằng tay.
+# - File bí mật (user.json / ops.json) KHÔNG khai báo ở đây: tải lên mục "Secret Files" của từng service.
+# - Mọi biến "sync: false" được Render hỏi khi tạo Blueprint: chép đúng giá trị trong file .env đang chạy được
+#   (cùng bộ biến mà tools/start-production-backend.ps1 nạp). Biến nào .env không có thì để trống.
+services:
+  - type: web
+    name: finweave-user
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: feat/M10-ux-ui
+    dockerfilePath: ./Dockerfile.backend
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: false
+    envVars:
+      - key: FW_MODE
+        value: production
+      - key: FW_CORS_ORIGIN
+        sync: false
+      - key: FW_DATA_ENCRYPTION_KEY
+        sync: false
+      - key: FW_EDGE_SHARED_SECRET
+        sync: false
+      - key: FW_ENABLE_DEMO_SANDBOX
+        sync: false
+      - key: FW_BANK_WEBHOOK_SECRET
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: TAVILY_API_KEY
+        sync: false
+      - key: MAIL_PROVIDER
+        sync: false
+      - key: MAIL_PUBLIC_ORIGIN
+        sync: false
+      - key: GMAIL_USER
+        sync: false
+      - key: GMAIL_APP_PASSWORD
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        sync: false
+      - key: CRON_SECRET
+        sync: false
+      - key: FW_PROFILE
+        value: user
+      - key: FW_SECRET_FILE
+        value: /etc/secrets/user.json
+
+  - type: web
+    name: finweave-ops
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: feat/M10-ux-ui
+    dockerfilePath: ./Dockerfile.backend
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: false
+    envVars:
+      - key: FW_MODE
+        value: production
+      - key: FW_CORS_ORIGIN
+        sync: false
+      - key: FW_DATA_ENCRYPTION_KEY
+        sync: false
+      - key: FW_EDGE_SHARED_SECRET
+        sync: false
+      - key: FW_ENABLE_DEMO_SANDBOX
+        sync: false
+      - key: FW_BANK_WEBHOOK_SECRET
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: MAIL_PROVIDER
+        sync: false
+      - key: MAIL_PUBLIC_ORIGIN
+        sync: false
+      - key: GMAIL_USER
+        sync: false
+      - key: GMAIL_APP_PASSWORD
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        sync: false
+      - key: CRON_SECRET
+        sync: false
+      - key: FW_PROFILE
+        value: ops
+      - key: FW_SECRET_FILE
+        value: /etc/secrets/ops.json
