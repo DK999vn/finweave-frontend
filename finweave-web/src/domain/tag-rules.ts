@@ -45,19 +45,19 @@ export const CATEGORY_OPTIONS = [
 
 export const DEFAULT_TAG_RULES: TagRule[] = [
   {
-    id: 'RULE-LONG',
-    pattern: 'NGUYEN DUY LONG',
+    id: 'RULE-FRIEND-1',
+    pattern: 'BAN MAU MOT',
     matchField: 'counterparty',
     category: 'Ăn uống',
-    customTag: 'Bạn Long · Cafe/Cơm',
+    customTag: 'Bạn bè · Cafe/Cơm',
     kind: 'expense',
     autoConfirm: true,
     hits: 3,
     updatedAt: '2026-11-14T10:00:00+07:00',
   },
   {
-    id: 'RULE-TANH',
-    pattern: 'NGUYEN VAN TANH',
+    id: 'RULE-SENDER',
+    pattern: 'NGUOI GUI MAU',
     matchField: 'counterparty',
     category: 'Thu nhập',
     customTag: 'Thu chuyển khoản',
@@ -78,22 +78,22 @@ export const DEFAULT_TAG_RULES: TagRule[] = [
     updatedAt: '2026-11-14T10:00:00+07:00',
   },
   {
-    id: 'RULE-NGOC',
-    pattern: 'VU THI NGOC',
+    id: 'RULE-FRIEND-2',
+    pattern: 'BAN MAU HAI',
     matchField: 'counterparty',
     category: 'Mua sắm',
-    customTag: 'Mua đồ chị Ngọc',
+    customTag: 'Mua đồ qua bạn',
     kind: 'expense',
     autoConfirm: false,
     hits: 1,
     updatedAt: '2026-11-14T10:00:00+07:00',
   },
   {
-    id: 'RULE-HUYENNGO',
-    pattern: 'HO KINH DOANH DICH VU HUYEN NGO',
+    id: 'RULE-EATERY',
+    pattern: 'HO KINH DOANH DICH VU MAU',
     matchField: 'counterparty',
     category: 'Ăn uống',
-    customTag: 'Quán Huyền Ngô',
+    customTag: 'Quán quen',
     kind: 'expense',
     autoConfirm: true,
     hits: 2,
@@ -111,11 +111,11 @@ export const DEFAULT_TAG_RULES: TagRule[] = [
     updatedAt: '2026-10-20T10:00:00+07:00',
   },
   {
-    id: 'RULE-NHAT',
-    pattern: 'TRAN SY NHAT',
+    id: 'RULE-FRIEND-5',
+    pattern: 'BAN MAU NAM',
     matchField: 'counterparty',
     category: 'Gia đình & Bạn bè',
-    customTag: 'Sỹ Nhật',
+    customTag: 'Bạn thân',
     kind: 'any',
     autoConfirm: false,
     hits: 2,
@@ -169,7 +169,7 @@ export const DEFAULT_TAG_RULES: TagRule[] = [
 
 /**
  * Extracts likely counterparty name or merchant keyword from bank/e-wallet OCR text
- * so users can bind one-click auto-tagging rules (e.g. NGUYEN DUY LONG).
+ * so users can bind one-click auto-tagging rules (e.g. BAN MAU MOT).
  */
 export function extractCounterparty(description: string): string {
   const withoutTag = description.replace(/^\[#[^\]]+\]\s*/g, '');
@@ -215,7 +215,7 @@ export function extractCounterparty(description: string): string {
     return foldText(headerClean).toUpperCase().replace(/^SIEU THI\s+/, '').slice(0, 48);
   }
 
-  // TPBank pattern: "Toi: NGUYEN DUY LONG DAM TRUNG KIEN chuyen tien QR"
+  // TPBank pattern: "Toi: BAN MAU MOT DAM TRUNG KIEN chuyen tien QR"
   const tpMatch = clean.match(
     /(?:T[ớo]i|Toi|Den|Đến)\s*:\s*(.+?)(?:\s+(?:chuyen\s*tien|chuyển\s*tiền|thanh\s*toan|thanh\s*toán|QR\b)|\s+[A-Z][a-z]+\s+[A-Z][a-z]+\s+[A-Z][a-z]+|$)/i,
   );
@@ -229,7 +229,7 @@ export function extractCounterparty(description: string): string {
     if (candidate.length >= 4) return candidate.slice(0, 64);
   }
 
-  // ZaloPay pattern: "Nhan tien tu TRAN SY NHAT HOANG" / "Chuyen tien/thanh toan den TRAN SY NHAT"
+  // ZaloPay pattern: "Nhan tien tu BAN MAU NAM" / "Chuyen tien/thanh toan den BAN MAU NAM"
   const zpMatch = clean.match(
     /(?:Nhận tiền từ|Nhan tien tu|thanh toán đến|thanh toan den|tới|đến)\s+([A-ZĐÀ-Ỹ0-9][A-ZĐÀ-Ỹa-zđà-ỹ0-9\s.&-]{2,64})/i,
   );
