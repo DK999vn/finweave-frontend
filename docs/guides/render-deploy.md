@@ -42,8 +42,22 @@ Sau khi link thật chạy qua Render:
 - Gỡ tác vụ tự chạy: `Unregister-ScheduledTask -TaskName FinWeaveProductionBackend -Confirm:$false`
 - Tắt hai cửa sổ backend và đường hầm.
 
+## Gửi mã xác nhận qua HTTPS (bắt buộc trên gói Free)
+
+Render Free chặn cổng SMTP, nên backend gửi thư qua một web app Google Apps Script chạy trên Gmail của dự án (`infra/mail-relay/Code.gs`). Mỗi thư được ký HMAC; relay từ chối chữ ký sai, thư quá 5 phút và thư trùng. Hạn mức Gmail thường: khoảng 100 người nhận mỗi ngày.
+
+1. Tạo một chuỗi bí mật 64 ký tự hex (PowerShell, chép thẳng vào clipboard):
+   `$b=New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); -join ($b | ForEach-Object { $_.ToString('x2') }) | Set-Clipboard`
+2. Mở https://script.google.com → **New project** → dán toàn bộ `Code.gs` → Lưu.
+3. **Project Settings** → **Script Properties** → thêm `RELAY_SECRET` = chuỗi ở bước 1.
+4. Chọn hàm `authorize` → **Run** → cấp quyền gửi thư.
+5. **Deploy → New deployment → Web app**: *Execute as* **Me**, *Who has access* **Anyone** → chép địa chỉ kết thúc bằng `/exec`.
+6. Render `finweave-user` → Environment: `MAIL_PROVIDER=webhook`, `MAIL_WEBHOOK_URL=<địa chỉ /exec>`, `MAIL_WEBHOOK_SECRET=<chuỗi ở bước 1>` → **Save, rebuild, and deploy**.
+
+## Chống bot (Turnstile)
+Web đã gắn ô Turnstile, nhưng backend chỉ kiểm mã khi có `FW_TURNSTILE_SECRET`. Lấy **Secret Key** của đúng widget đang dùng (Cloudflare → Turnstile), đặt vào `finweave-user`, rồi thử lại Sandbox và đăng ký: nếu khóa không khớp widget thì cả hai bị chặn, khi đó xóa biến và deploy lại.
+
 ## Rủi ro cần kiểm ngay sau khi lên
-- **Gửi OTP qua Gmail:** có thể bị chặn nếu Render chặn cổng SMTP ở gói Free. Thử đăng ký bằng email thật; nếu không nhận được mã thì đặt `MAIL_PROVIDER` sang Resend (gửi qua HTTPS) với `RESEND_API_KEY`.
 - **RAM 512 MB:** nếu log báo hết bộ nhớ (out of memory) thì báo lại để giảm tải (ví dụ tắt OCR Tesseract, dùng Gemini đọc ảnh).
 - **Bật lại sau khi ngủ mất tới 1 phút:** job ping ở bước 5 là để giám khảo không gặp cảnh này.
 - **Sau 23:59:59 ngày 03/12 không deploy lại** (`autoDeploy` đã tắt), trừ khi khởi động lại vì sự cố.
