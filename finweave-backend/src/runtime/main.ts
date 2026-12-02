@@ -1,5 +1,6 @@
 import { Pool } from 'pg';
 import { sendEmail } from './mail.ts';
+import { sendWebhook } from './mail-webhook.ts';
 import { mkdir,writeFile } from 'node:fs/promises';
 import { resolve,dirname } from 'node:path';
 import { loadConfig,listenAddress } from './config.ts';
@@ -54,7 +55,7 @@ const mailDir=resolve(dirname(process.env.FW_SECRET_FILE!), 'mail');if(config.mo
 const resendKey=process.env.RESEND_API_KEY?.trim();
 const resendFrom=process.env.RESEND_FROM_EMAIL?.trim();
 const mailProvider=process.env.MAIL_PROVIDER?.trim()||'resend';
-if(!['resend','gmail'].includes(mailProvider))throw Error('MAIL_PROVIDER_INVALID');
+if(!['resend','gmail','webhook'].includes(mailProvider))throw Error('MAIL_PROVIDER_INVALID');
 const mailOrigin=process.env.MAIL_PUBLIC_ORIGIN?.trim()||config.origin;
 let inlineWorkers: InlineWorkerRunners | undefined;
 if(config.profile==='user'){
@@ -74,6 +75,7 @@ const app=await buildApp(config,pool,{async send(mail){
     if(!mail.notice)await writeFile(resolve(mailDir,'latest-otp.json'),JSON.stringify(payload)); // thư cảnh báo không ghi đè mã OTP mà test đọc
     return;
   }
+  if(mailProvider==='webhook')return sendWebhook(mail,mailOrigin,{url:process.env.MAIL_WEBHOOK_URL,secret:process.env.MAIL_WEBHOOK_SECRET});
   await sendEmail(mail,{
     provider:mailProvider as 'resend'|'gmail',apiKey:resendKey,from:resendFrom,origin:mailOrigin,
     gmail:{user:process.env.GMAIL_USER,appPassword:process.env.GMAIL_APP_PASSWORD},

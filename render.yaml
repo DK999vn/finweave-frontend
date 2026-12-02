@@ -48,6 +48,12 @@ services:
         sync: false
       - key: CRON_SECRET
         sync: false
+      - key: MAIL_WEBHOOK_URL
+        sync: false
+      - key: MAIL_WEBHOOK_SECRET
+        sync: false
+      - key: FW_TURNSTILE_SECRET
+        sync: false
       - key: FW_PROFILE
         value: user
       - key: FW_SECRET_FILE
