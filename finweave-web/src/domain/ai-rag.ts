@@ -422,13 +422,13 @@ const LOCAL_KNOWLEDGE_DOCS: Array<{
   {
     docId: 'vn-personal-income-tax',
     title: 'Thuế Thu nhập Cá nhân (TNCN) & Giảm trừ gia cảnh tại Việt Nam',
-    sectionTitle: 'Giảm trừ gia cảnh & Biểu thuế lũy tiến 7 bậc',
+    sectionTitle: 'Giảm trừ gia cảnh & Biểu thuế lũy tiến 5 bậc',
     category: 'Thuế & Pháp lý',
     effectiveDate: '2026-01-01',
-    sourceReference: 'Luật Thuế TNCN & Nghị quyết 954/2020/UBTVQH14',
+    sourceReference: 'Luật Thuế TNCN sửa đổi 2025 & Nghị quyết 110/2025/UBTVQH15',
     chunkIndex: 0,
     contentText:
-      'Giảm trừ bản thân 11.000.000 đ/tháng, mỗi người phụ thuộc 4.400.000 đ/tháng, bảo hiểm bắt buộc NLĐ 10,5% (8% BHXH + 1,5% BHYT + 1% BHTN). Biểu thuế lũy tiến 7 bậc: 5%, 10%, 15%, 20%, 25%, 30%, 35%. Ví dụ lương 30 triệu với 1 người phụ thuộc nộp thuế 967.500 đ/tháng, thực nhận 25.882.500 đ.',
+      'Giảm trừ bản thân 15.500.000 đ/tháng, mỗi người phụ thuộc 6.200.000 đ/tháng, bảo hiểm bắt buộc NLĐ 10,5% (8% BHXH + 1,5% BHYT + 1% BHTN). Biểu thuế lũy tiến 5 bậc: 5%, 10%, 20%, 30%, 35%. Ví dụ lương 30 triệu với 1 người phụ thuộc nộp thuế 257.500 đ/tháng, thực nhận 26.592.500 đ.',
   },
   {
     docId: 'installment-apr-trap',
@@ -538,19 +538,11 @@ export function computeVnPersonalIncomeTax(grossMonthlyVnd: number, dependents: 
   const gross = Math.max(0, Math.round(grossMonthlyVnd));
   const deps = Math.max(0, Math.round(dependents));
   const insuranceVnd = Math.round(Math.min(gross, 46_800_000) * 0.095 + Math.min(gross, 99_200_000) * 0.01);
-  const personalDeductionVnd = 11_000_000;
-  const dependentDeductionVnd = 4_400_000 * deps;
+  const personalDeductionVnd = 15_500_000;
+  const dependentDeductionVnd = 6_200_000 * deps;
   const taxableIncomeVnd = Math.max(0, gross - insuranceVnd - personalDeductionVnd - dependentDeductionVnd);
 
-  const brackets: [number, number][] = [
-    [5_000_000, 0.05],
-    [10_000_000, 0.1],
-    [18_000_000, 0.15],
-    [32_000_000, 0.2],
-    [52_000_000, 0.25],
-    [80_000_000, 0.3],
-    [Number.POSITIVE_INFINITY, 0.35],
-  ];
+  const brackets: [number, number][] = [[10_000_000, 0.05], [30_000_000, 0.1], [60_000_000, 0.2], [100_000_000, 0.3], [Number.POSITIVE_INFINITY, 0.35]];
   let prev = 0;
   let tax = 0;
   let bracket = 0;
@@ -573,7 +565,7 @@ export function computeVnPersonalIncomeTax(grossMonthlyVnd: number, dependents: 
     taxableIncomeVnd,
     taxPayableVnd,
     netMonthlyVnd: gross - insuranceVnd - taxPayableVnd,
-    bracketSummary: bracket > 0 ? `Bậc ${bracket}/7` : 'Miễn thuế (dưới ngưỡng)',
+    bracketSummary: bracket > 0 ? `Bậc ${bracket}/5` : 'Miễn thuế (dưới ngưỡng)',
   };
 }
 

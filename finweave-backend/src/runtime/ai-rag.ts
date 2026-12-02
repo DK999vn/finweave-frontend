@@ -989,19 +989,11 @@ export function computeVnPersonalIncomeTax(grossMonthlyVnd: number, dependents: 
   const gross = Math.max(0, Math.round(grossMonthlyVnd));
   const deps = Math.max(0, Math.round(dependents));
   const insuranceVnd = Math.round(Math.min(gross, 46_800_000) * 0.095 + Math.min(gross, 99_200_000) * 0.01);
-  const personalDeductionVnd = 11_000_000;
-  const dependentDeductionVnd = 4_400_000 * deps;
+  const personalDeductionVnd = 15_500_000;
+  const dependentDeductionVnd = 6_200_000 * deps;
   const taxableIncomeVnd = Math.max(0, gross - insuranceVnd - personalDeductionVnd - dependentDeductionVnd);
 
-  const brackets: [number, number][] = [
-    [5_000_000, 0.05],
-    [10_000_000, 0.1],
-    [18_000_000, 0.15],
-    [32_000_000, 0.2],
-    [52_000_000, 0.25],
-    [80_000_000, 0.3],
-    [Number.POSITIVE_INFINITY, 0.35],
-  ];
+  const brackets: [number, number][] = [[10_000_000, 0.05], [30_000_000, 0.1], [60_000_000, 0.2], [100_000_000, 0.3], [Number.POSITIVE_INFINITY, 0.35]];
 
   let prevCap = 0;
   let taxPayable = 0;
@@ -1027,7 +1019,7 @@ export function computeVnPersonalIncomeTax(grossMonthlyVnd: number, dependents: 
     taxableIncomeVnd,
     taxPayableVnd,
     netMonthlyVnd,
-    bracketSummary: highestBracket > 0 ? `Bậc ${highestBracket}/7` : 'Miễn thuế (dưới ngưỡng)',
+    bracketSummary: highestBracket > 0 ? `Bậc ${highestBracket}/5` : 'Miễn thuế (dưới ngưỡng)',
   };
 }
 

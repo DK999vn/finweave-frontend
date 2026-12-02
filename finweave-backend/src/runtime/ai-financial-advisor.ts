@@ -36,12 +36,12 @@ export interface FormulaCalculationResult {
 
 export const VN_KNOWLEDGE_CATALOG: VnKnowledgeCitation[] = [
   {
-    id: 'vn-pit-954',
-    title: 'Biểu thuế TNCN lũy tiến 7 bậc & mức giảm trừ gia cảnh',
-    source: 'Luật Thuế TNCN & Nghị quyết 954/2020/UBTVQH14',
-    effectiveDate: '2020-07-01',
+    id: 'vn-pit-2026',
+    title: 'Biểu thuế TNCN lũy tiến 5 bậc & mức giảm trừ gia cảnh',
+    source: 'Luật Thuế TNCN sửa đổi 2025 & Nghị quyết 110/2025/UBTVQH15',
+    effectiveDate: '2026-01-01',
     validUntil: '2027-12-31',
-    summary: 'Giảm trừ bản thân 11 triệu ₫/tháng; mỗi người phụ thuộc 4,4 triệu ₫/tháng; thuế suất lũy tiến 5%–35%.',
+    summary: 'Giảm trừ bản thân 15,5 triệu ₫/tháng; mỗi người phụ thuộc 6,2 triệu ₫/tháng; thuế suất lũy tiến 5%–35%.',
   },
   {
     id: 'vn-sbv-installment',
@@ -137,18 +137,10 @@ export function calcInstallmentEffectiveApr(priceVnd: number, months: number, co
 }
 
 export function calcVnPersonalIncomeTax(grossIncomeVnd: number, dependentsCount = 0) {
-  const selfDeduction = 11_000_000;
-  const depDeduction = Math.max(0, Math.round(dependentsCount)) * 4_400_000;
+  const selfDeduction = 15_500_000;
+  const depDeduction = Math.max(0, Math.round(dependentsCount)) * 6_200_000;
   const taxableVnd = Math.max(0, Math.round(grossIncomeVnd) - selfDeduction - depDeduction);
-  const brackets: [number, number][] = [
-    [5_000_000, 0.05],
-    [10_000_000, 0.10],
-    [18_000_000, 0.15],
-    [32_000_000, 0.20],
-    [52_000_000, 0.25],
-    [80_000_000, 0.30],
-    [Number.POSITIVE_INFINITY, 0.35],
-  ];
+  const brackets: [number, number][] = [[10_000_000, 0.05], [30_000_000, 0.1], [60_000_000, 0.2], [100_000_000, 0.3], [Number.POSITIVE_INFINITY, 0.35]];
   let prevCap = 0;
   let tax = 0;
   for (const [cap, rate] of brackets) {
@@ -159,9 +151,9 @@ export function calcVnPersonalIncomeTax(grossIncomeVnd: number, dependentsCount 
   }
   const taxVnd = Math.round(tax);
   return {
-    formulaName: 'Thuế TNCN lũy tiến Việt Nam (7 bậc)',
-    formulaDescription: 'Thu nhập chịu thuế = Thu nhập - 11 triệu (bản thân) - 4,4 triệu × Người phụ thuộc; áp biểu 5%→35%',
-    inputs: { grossIncomeVnd, dependentsCount, effectiveDate: '2020-07-01' },
+    formulaName: 'Thuế TNCN lũy tiến Việt Nam (5 bậc)',
+    formulaDescription: 'Thu nhập chịu thuế = Thu nhập - 15,5 triệu (bản thân) - 6,2 triệu × Người phụ thuộc; áp biểu 5%→35% (chưa trừ bảo hiểm bắt buộc)',
+    inputs: { grossIncomeVnd, dependentsCount, effectiveDate: '2026-01-01' },
     outputs: { taxableVnd, taxVnd, netAfterTaxVnd: Math.max(0, Math.round(grossIncomeVnd) - taxVnd) },
   };
 }

@@ -29,7 +29,7 @@ describe('Sprint M3 3-Way Hybrid RAG, Knowledge Base & Zero PII', () => {
   it('askAiAgent dispatches Knowledge RAG for APR 5%/6m & VN PIT 30M + 1 dependent', async () => {
     const store = fixture('F-MOMO-DEMO');
     expect(computeEffectiveInstallmentApr(5, 6).effectiveAprPct).toBe(17.14);
-    expect(computeVnPersonalIncomeTax(30_000_000, 1).taxPayableVnd).toBe(967_500);
+    expect(computeVnPersonalIncomeTax(30_000_000, 1).taxPayableVnd).toBe(257_500);
 
     const aprRes = await askAiAgent({
       mode: 'synthetic_mock',
@@ -53,7 +53,7 @@ describe('Sprint M3 3-Way Hybrid RAG, Knowledge Base & Zero PII', () => {
     });
     expect(taxRes.mode).toBe('rag_knowledge');
     expect(taxRes.citations?.some((c) => c.sourceType === 'knowledge_base' && c.docId === 'vn-personal-income-tax')).toBe(true);
-    expect(taxRes.narrative).toContain('967.500');
+    expect(taxRes.narrative).toContain('257.500');
   });
 
   it('strips raw phone, email & bank account numbers before indexing store memory', () => {

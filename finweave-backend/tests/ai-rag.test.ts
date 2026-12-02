@@ -79,9 +79,12 @@ test('GATE M3 Eval 2: Knowledge Base RAG cites official VN docs for APR trap & P
   assert.equal(computeEffectiveInstallmentApr(5, 6).effectiveAprPct, 17.14);
   const pit = computeVnPersonalIncomeTax(30_000_000, 1);
   assert.equal(pit.insuranceVnd, 3_150_000);
-  assert.equal(pit.taxableIncomeVnd, 11_450_000);
-  assert.equal(pit.taxPayableVnd, 967_500);
-  assert.equal(pit.netMonthlyVnd, 25_882_500);
+  assert.equal(pit.taxableIncomeVnd, 5_150_000);
+  assert.equal(pit.taxPayableVnd, 257_500);
+  // Spans three brackets (insurance capped at 46,8tr): 10tr x 5% + 20tr x 10% + 3,254tr x 20%.
+  assert.equal(computeVnPersonalIncomeTax(60_000_000, 1).taxableIncomeVnd, 33_254_000);
+  assert.equal(computeVnPersonalIncomeTax(60_000_000, 1).taxPayableVnd, 3_150_800);
+  assert.equal(pit.netMonthlyVnd, 26_592_500);
 
   const facts = sampleRagFacts();
   const aprRes = await runAiAgentOrchestrator({
@@ -104,8 +107,8 @@ test('GATE M3 Eval 2: Knowledge Base RAG cites official VN docs for APR trap & P
   });
   assert.equal(taxRes.mode, 'rag_knowledge');
   assert(taxRes.citations?.some((c) => c.sourceType === 'knowledge_base' && c.docId === 'vn-personal-income-tax'));
-  assert(taxRes.narrative.includes('967.500'));
-  assert(taxRes.narrative.includes('25.882.500'));
+  assert(taxRes.narrative.includes('257.500'));
+  assert(taxRes.narrative.includes('26.592.500'));
 
   const dec13Hits = await searchKnowledgeBase('Nghị định 13 bảo vệ dữ liệu cá nhân');
   assert(dec13Hits.some((h) => h.docId === 'data-privacy-decree-13'));
