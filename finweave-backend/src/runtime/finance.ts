@@ -235,10 +235,11 @@ export async function financeOperation(tx: Tx, config: Config, a: Actor, req: En
         if (op === 'previewMutation') return await command(tx, config, a.identity.id, req, w.version, async () => {
             if (!financeMutations.includes(i.operationId) && !businessMutations.includes(i.operationId) && !['createAccount', 'archiveAccount'].includes(i.operationId)) fail('ACTION_NOT_ALLOWED');
             if (i.expectedWorkspaceVersion !== w.version) fail('VERSION_CONFLICT', 409); await checkVersions(tx, w.id, i.expectedObjectVersions);
-            const before = await snapshot(tx, w, a.now), probe = { ...req, operationId: i.operationId, input: i.input, mutation: { ...req.mutation!, expectedWorkspaceVersion: w.version, expectedObjectVersions: i.expectedObjectVersions, previewToken: null } };
+            const pCtx = i.context ? { period: i.context.period, accountIds: i.context.accountIds ?? [] } : undefined;
+            const before = await snapshot(tx, w, a.now, pCtx), probe = { ...req, operationId: i.operationId, input: i.input, mutation: { ...req.mutation!, expectedWorkspaceVersion: w.version, expectedObjectVersions: i.expectedObjectVersions, previewToken: null } };
             await tx.query('SAVEPOINT preview_effect');
             let after: any;
-            try { if (['createAccount', 'archiveAccount'].includes(probe.operationId)) await workspaceOperation(tx, config, a, probe, true); else if (businessMutations.includes(probe.operationId)) await applyBusiness(tx, a, w, probe); else await applyFinance(tx, a, w, probe); await tx.query('SET CONSTRAINTS ALL IMMEDIATE'); after = await snapshot(tx, (await tx.one('SELECT * FROM fw_finance.workspaces WHERE id=$1', [w.id]))!, a.now); } finally { await tx.query('ROLLBACK TO SAVEPOINT preview_effect'); await tx.query('RELEASE SAVEPOINT preview_effect'); }
+            try { if (['createAccount', 'archiveAccount'].includes(probe.operationId)) await workspaceOperation(tx, config, a, probe, true); else if (businessMutations.includes(probe.operationId)) await applyBusiness(tx, a, w, probe); else await applyFinance(tx, a, w, probe); await tx.query('SET CONSTRAINTS ALL IMMEDIATE'); after = await snapshot(tx, (await tx.one('SELECT * FROM fw_finance.workspaces WHERE id=$1', [w.id]))!, a.now, pCtx); } finally { await tx.query('ROLLBACK TO SAVEPOINT preview_effect'); await tx.query('RELEASE SAVEPOINT preview_effect'); }
             const id = token(), expiresAt = new Date(a.now + 5 * 60000).toISOString(), digest = previewDigest(i.operationId, i.input, w.version, i.expectedObjectVersions);
             const warnings: string[] = businessMutations.includes(i.operationId) ? ['Plan/Goal changes preserve actual cash; referenced Plan/Goal versions identify the proposed changes.'] : [];
             if (i.operationId === 'createEvent' && i.input?.posting !== 'draft' && i.input?.accountId && i.input?.kind && i.input?.amount?.value && /^\d{4}-\d{2}-\d{2}$/.test(String(i.input?.date ?? ''))) {
@@ -303,6 +304,8 @@ export async function financeOperation(tx: Tx, config: Config, a: Actor, req: En
     } catch (e) { if (e instanceof EngineInputError) fail(e.code === 'UNIT_INCOMPATIBLE' ? 'UNIT_INCOMPATIBLE' : 'VALIDATION'); throw e; }
 }
 async function reviewProjection(tx: Tx, r: any) { const { observationId, receiptId, ...p } = r.payload; return { id: r.id, version: r.version, ...p, history: await histories(tx, r.workspace_id, r.id) }; }
-async function snapshot(tx: Tx, w: any, now: number) {
-    const f = (await facts(tx, w)).payload; return overview(f, w.id, w.version, { period: { start: w.tracking_start, endExclusive: new Date(now + 7 * 3600000 + 86400000).toISOString().slice(0, 10), timezone: 'Asia/Ho_Chi_Minh' }, accountIds: [], snapshotVersion: w.version }, now);
+async function snapshot(tx: Tx, w: any, now: number, pCtx?: { period: { start: string; endExclusive: string; timezone: 'Asia/Ho_Chi_Minh' }; accountIds: string[] }) {
+    const f = (await facts(tx, w)).payload;
+    const ctx = pCtx ? { ...pCtx, snapshotVersion: w.version } : { period: { start: w.tracking_start, endExclusive: new Date(now + 7 * 3600000 + 86400000).toISOString().slice(0, 10), timezone: 'Asia/Ho_Chi_Minh' }, accountIds: [], snapshotVersion: w.version };
+    return overview(f, w.id, w.version, ctx, now);
 }

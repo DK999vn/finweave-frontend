@@ -475,17 +475,23 @@ export function PrivacyCenter() {
 
   const displayAliases =
     isBackend && remoteOv ? remoteOv.dataQuality.merchantAliases : [...gov.learnedAliases, ...DEFAULT_MERCHANT_ALIASES.slice(0, 6)];
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.location.hash === '#processors') {
+      document.getElementById('processors')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, []);
+  const AI_TIER_LABELS: Record<string, string> = { read_only: 'Chỉ đọc', propose_with_confirm: 'Đề xuất (chờ xác nhận)', auto_with_cap: 'Tự động trong hạn mức' };
 
   return (
     <div className="stack privacy-center-page">
       <div className="page-heading">
         <div>
-          <div className="eyebrow">QUẢN TRỊ DỮ LIỆU · 4 TRỤ CỘT FINTECH / OPEN BANKING</div>
+          <div className="eyebrow">QUẢN TRỊ DỮ LIỆU &amp; BẢO MẬT CÁ NHÂN</div>
           <h1>Trung tâm Bảo mật &amp; Quyền AI</h1>
         </div>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <Badge tone={activeTier === 'read_only' ? 'warning' : 'planned'}>
-            Quyền AI: {activeTier}
+            Quyền AI: {AI_TIER_LABELS[activeTier] ?? activeTier}
           </Badge>
           {AGENT_PAYMENTS_ENABLED && (
             <Badge tone={wallet.paused ? 'error' : 'positive'}>

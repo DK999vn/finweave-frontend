@@ -357,9 +357,15 @@ export function computeProactiveBriefing(
   }
 
 
-  // 4. Weighted daily burn & Runway days (filtering one-off outlier spikes >5x median)
+  // 4. Weighted daily burn & Runway days (filtering non-housing one-off outlier spikes >5x median)
   const expenseMedian = median(expenses.map((e) => e.amountVnd));
-  const normalExpenses = expenses.filter((e) => expenseMedian === 0 || e.amountVnd <= Math.max(5_000_000, expenseMedian * 5));
+  const normalExpenses = expenses.filter(
+    (e) =>
+      expenseMedian === 0 ||
+      e.amountVnd <= Math.max(5_000_000, expenseMedian * 5) ||
+      /nhà ở|thuê/i.test(e.category) ||
+      /thuê\s*nhà|thuê\s*căn\s*hộ/i.test(e.description),
+  );
   const start7d = addDaysIso(asOfDate, -6);
   const start30d = addDaysIso(asOfDate, -29);
   const spend7d = normalExpenses.filter((e) => e.date >= start7d && e.date <= asOfDate).reduce((s, e) => s + e.amountVnd, 0);
@@ -445,7 +451,7 @@ export function computeProactiveBriefing(
     suggestedPrompts.push(`Kiểm tra hóa đơn ${topCreep.merchant} tăng ${topCreep.increasePct}% gần đây`);
   }
   if (upcomingBills7d.length > 0) {
-    suggestedPrompts.push(`Hóa đơn ${upcomingBills7d[0].merchant} sắp tới ảnh hưởng Safe-to-Spend thế nào?`);
+    suggestedPrompts.push(`Hóa đơn ${upcomingBills7d[0].merchant} sắp tới ảnh hưởng Tiêu được thế nào?`);
   }
   suggestedPrompts.push('Tháng này mình tiêu bao nhiêu cho cà phê và tăng bao nhiêu phần trăm so với tháng trước?');
   if (suggestedPrompts.length < 3) {

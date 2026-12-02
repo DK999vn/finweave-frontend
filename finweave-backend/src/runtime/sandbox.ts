@@ -52,6 +52,74 @@ export function normalizeSandboxScenario(raw: unknown): SandboxScenario {
   return 'F-MOMO-DEMO';
 }
 
+export interface SandboxSeedEvent {
+  id: string;
+  kind: 'income' | 'expense';
+  accountId: string;
+  amount: string;
+  date: string;
+  category: string;
+  desc: string;
+}
+
+/**
+ * Giao dịch mẫu theo tháng dương lịch (giờ Việt Nam): hai tháng trước có đủ một tháng chi tiêu,
+ * tháng này có các khoản đến hôm nay. Khoản `always` luôn có mặt (dồn về hôm nay nếu chưa tới ngày),
+ * để câu "Tháng này mình tiêu ăn uống bao nhiêu?" không ra 0 vào đầu tháng. Không tạo giao dịch tương lai.
+ */
+export function buildSandboxSeedEvents(now: number, accBank: string, accWallet: string): SandboxSeedEvent[] {
+  const vn = new Date(now + 7 * 3600000);
+  const y = vn.getUTCFullYear();
+  const m = vn.getUTCMonth();
+  const todayDay = vn.getUTCDate();
+  const dateOf = (monthOffset: number, day: number) =>
+    new Date(Date.UTC(y, m + monthOffset, monthOffset === 0 ? Math.min(day, todayDay) : day)).toISOString().slice(0, 10);
+  // [khóa, ngày trong tháng, loại, tài khoản, danh mục, mô tả, số tiền tháng -2/-1/0, luôn có trong tháng này]
+  const W = accWallet;
+  const B = accBank;
+  const template: Array<[string, number, 'income' | 'expense', string, string, string, [number, number, number], boolean?]> = [
+    ['sal', 1, 'income', B, 'Thu nhập', 'Lương · Công ty TechCorp', [32_000_000, 32_000_000, 33_500_000], true],
+    ['rent', 2, 'expense', B, 'Nhà ở', 'Tiền thuê căn hộ', [6_500_000, 6_500_000, 6_500_000]],
+    ['pho', 2, 'expense', W, 'Ăn uống', 'Phở Thìn trưa', [45_000, 50_000, 45_000], true],
+    ['cafe1', 3, 'expense', W, 'Cà phê', 'Highlands Coffee sáng làm việc', [55_000, 55_000, 59_000], true],
+    ['evn', 5, 'expense', B, 'Hóa đơn', 'Thanh toán tiền điện EVN Hà Nội', [680_000, 710_000, 965_000]],
+    ['fjm', 6, 'expense', W, 'Ăn uống', 'Siêu thị FujiMart · Hóa đơn 6 món', [185_000, 162_000, 107_000], true],
+    ['grab1', 7, 'expense', W, 'Đi lại', 'Grab đi làm', [85_000, 92_000, 88_000]],
+    ['cafe2', 8, 'expense', W, 'Cà phê', 'Phúc Long Trà sữa & Cà phê meetup', [65_000, 65_000, 69_000]],
+    ['com', 9, 'expense', W, 'Ăn uống', 'Cơm trưa văn phòng', [55_000, 55_000, 60_000]],
+    ['vnpt', 10, 'expense', B, 'Hóa đơn', 'Cước Internet VNPT', [220_000, 220_000, 250_000]],
+    ['grabfood', 13, 'expense', W, 'Ăn uống', 'GrabFood bữa tối', [135_000, 148_000, 156_000]],
+    ['netflix', 14, 'expense', B, 'Giải trí', 'Netflix gói Premium', [260_000, 260_000, 260_000]],
+    ['cafe3', 15, 'expense', W, 'Cà phê', 'Highlands Coffee cuối tuần', [59_000, 59_000, 65_000]],
+    ['lau', 17, 'expense', W, 'Ăn uống', 'Lẩu cuối tuần cùng bạn', [420_000, 380_000, 450_000]],
+    ['xang', 19, 'expense', W, 'Đi lại', 'Đổ xăng', [80_000, 80_000, 85_000]],
+    ['bun', 22, 'expense', W, 'Ăn uống', 'Bún chả Hàng Mành', [50_000, 50_000, 55_000]],
+    ['cafe4', 24, 'expense', W, 'Cà phê', 'The Coffee House', [49_000, 49_000, 55_000]],
+    ['cho', 26, 'expense', W, 'Ăn uống', 'Đi chợ cuối tuần', [260_000, 240_000, 275_000]],
+  ];
+  // [tháng lệch, khóa, ngày, danh mục, mô tả, số tiền] — khoản phát sinh một lần, trả từ tài khoản ngân hàng.
+  const extras: Array<[number, string, number, string, string, number]> = [
+    [-2, 'uniqlo', 20, 'Mua sắm', 'Áo khoác Uniqlo', 690_000],
+    [-1, 'shopee', 12, 'Mua sắm', 'Shopee · Đồ gia dụng', 350_000],
+    [-1, 'pharmacity', 21, 'Sức khỏe', 'Pharmacity · Thuốc cảm', 150_000],
+    [-1, 'cgv', 16, 'Giải trí', 'CGV xem phim', 180_000],
+  ];
+  const events: SandboxSeedEvent[] = [];
+  for (const offset of [-2, -1, 0]) {
+    for (const [key, day, kind, accountId, category, desc, amounts, always] of template) {
+      if (offset === 0 && day > todayDay && !always) continue;
+      // Biên lai FujiMart tháng này giữ id cũ: receipt_line_items trỏ tới 'MM-FJM-01'.
+      const id = key === 'fjm' && offset === 0 ? 'MM-FJM-01' : `mm-${key}-${offset + 3}`;
+      const note = key === 'evn' && offset === 0 ? `${desc} (Tăng đột biến)` : desc;
+      events.push({ id, kind, accountId, amount: String(amounts[offset + 2]), date: dateOf(offset, day), category, desc: note });
+    }
+  }
+  for (const [offset, key, day, category, desc, amount] of extras) {
+    events.push({ id: `mm-${key}-${offset + 3}`, kind: 'expense', accountId: B, amount: String(amount), date: dateOf(offset, day), category, desc });
+  }
+  return events;
+}
+
 export async function seedSandboxWorkspace(
   tx: Tx,
   opts: {
@@ -129,25 +197,7 @@ export async function seedSandboxWorkspace(
     });
 
     if (scenario === 'F-MOMO-DEMO') {
-      const seedEvents: Array<{
-        id: string;
-        kind: 'income' | 'expense';
-        accountId: string;
-        amount: string;
-        date: string;
-        category: string;
-        desc: string;
-      }> = [
-        { id: 'mm-sal-1', kind: 'income', accountId: accBank, amount: '32000000', date: daysAgo(62), category: 'Thu nhập', desc: 'Lương tháng trước · Công ty TechCorp' },
-        { id: 'mm-sal-2', kind: 'income', accountId: accBank, amount: '32000000', date: daysAgo(32), category: 'Thu nhập', desc: 'Lương tháng · Công ty TechCorp' },
-        { id: 'mm-sal-3', kind: 'income', accountId: accBank, amount: '33500000', date: daysAgo(3), category: 'Thu nhập', desc: 'Lương tháng này · Công ty TechCorp' },
-        { id: 'mm-evn-1', kind: 'expense', accountId: accWallet, amount: '680000', date: daysAgo(58), category: 'Hóa đơn', desc: 'Thanh toán tiền điện EVN Hà Nội' },
-        { id: 'mm-evn-2', kind: 'expense', accountId: accWallet, amount: '710000', date: daysAgo(28), category: 'Hóa đơn', desc: 'Thanh toán tiền điện EVN Hà Nội' },
-        { id: 'mm-evn-3', kind: 'expense', accountId: accWallet, amount: '965000', date: daysAgo(1), category: 'Hóa đơn', desc: 'Thanh toán tiền điện EVN Hà Nội (Tăng đột biến)' },
-        { id: 'mm-cafe-1', kind: 'expense', accountId: accWallet, amount: '55000', date: daysAgo(4), category: 'Cà phê', desc: 'Highlands Coffee sáng làm việc' },
-        { id: 'mm-cafe-2', kind: 'expense', accountId: accWallet, amount: '65000', date: daysAgo(2), category: 'Cà phê', desc: 'Phúc Long Trà sữa & Cà phê meetup' },
-        { id: 'MM-FJM-01', kind: 'expense', accountId: accWallet, amount: '107000', date: daysAgo(6), category: 'Ăn uống', desc: 'Siêu thị FujiMart · Hóa đơn 6 món' },
-      ];
+      const seedEvents = buildSandboxSeedEvents(now, accBank, accWallet);
       for (const ev of seedEvents) {
         const payload = {
           kind: ev.kind,

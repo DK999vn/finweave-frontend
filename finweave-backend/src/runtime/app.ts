@@ -7,6 +7,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { ipBucket } from './client-ip.ts';
 import { registerEdgeAuth } from './edge-auth.ts';
+import { registerAuthResendRoute } from './auth-resend.ts';
 import { tmpdir } from 'node:os';
 import { hybridRetrieveMemory, indexWorkspaceMemory, searchKnowledgeBase, syncKnowledgeBaseToDb } from './ai-rag.ts';
 import {
@@ -42,7 +43,7 @@ import { issueWebAuthnChallengeDb, consumeWebAuthnChallengeDb, loadPasskeys, sav
 import { unitOfWork, safeSubquery } from './uow.ts';
 import { ApiError, fail } from './errors.ts';
 import { workspaceOperation, authorizeWorkspace } from './workspace.ts';
-import { getModelChain } from './model-manifest.ts';
+import { postGeminiChat } from './gemini-chain.ts';
 import { object, eventRevision, group, opening, history } from './finance-store.ts';
 import { posting } from '../engine/posting.ts';
 import { decodeScreenshot, recognizeScreenshot, type OcrResult } from './screenshot-ocr.ts';
@@ -112,6 +113,8 @@ import {
 } from './ai-function-calling.ts';
 import { checkProposalFreshness, tryHandleNaturalRecording } from './ai-natural-record.ts';
 import { tryHandleLedgerQa } from './ai-qa-engine.ts';
+import { persistAgentTurn, registerAiConversationRoutes } from './ai-conversations.ts';
+import { resolveFollowUpUtterance } from './ai-followup.ts';
 import {
   buildWorkbookFromLedger,
   evaluateWorkbookFormulas,
@@ -362,7 +365,6 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     // G29: chỉ lưu bản mã hóa trong Postgres (fw_auth.replays), không ghi bản rõ ra đĩa.
     return { saved: true, count: rules.length };
   });
-  const geminiModels = getModelChain('chat');
   const formatGeminiEngineLabel = (model: string) =>
     model
       .split('-')
@@ -384,47 +386,23 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     const key = process.env.GEMINI_API_KEY?.trim();
     if (!key) return res.code(200).send({ available: false, message: 'Server GEMINI_API_KEY not configured' });
     const prompt = `Bạn là Cố vấn Tài chính Cá nhân FinWeave. Chỉ dùng đúng số liệu dưới đây (không bịa số), trả lời súc tích tiếng Việt theo 3 phần: (1) Chẩn đoán nhanh, (2) Phân tích rủi ro/cơ hội, (3) Khuyến nghị cụ thể.\n\nDỮ LIỆU SỔ SÁCH:\n${groundedContext}\n\nCÂU HỎI:\n${question}`;
-    let lastError = 'Upstream Gemini API error';
-    let lastStatus = 502;
-    let allTimedOut = true;
-    const chatDeadline = Date.now() + 22_000;
-    for (const model of geminiModels) {
-      const remainingMs = chatDeadline - Date.now();
-      if (remainingMs < 1500) break;
-      try {
-        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0.25, maxOutputTokens: 700 },
-          }),
-          signal: AbortSignal.timeout(Math.min(8000, remainingMs)),
-        });
-        allTimedOut = false;
-        const json: any = await r.json().catch(() => null);
-        if (r.ok) {
-          const text = String(json?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
-          if (text) {
-            return { available: true, text, engine: `${formatGeminiEngineLabel(model)} (Server Proxy)`, model };
-          }
-          lastError = 'Empty Gemini response';
-          continue;
-        }
-        lastStatus = r.status;
-        lastError = String(json?.error?.message || `Gemini HTTP ${r.status}`);
-        continue;
-      } catch (err: any) {
-        if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
-          lastError = 'Gemini timeout';
-        } else {
-          allTimedOut = false;
-          lastError = String(err?.message || 'Upstream Gemini API error');
-        }
-        continue;
-      }
+    const hit = await postGeminiChat({
+      key,
+      kind: 'chat',
+      task: 'chat',
+      attemptTimeoutMs: 8000,
+      deadline: Date.now() + 22_000,
+      body: () => ({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0.25, maxOutputTokens: 700 },
+      }),
+    });
+    if (hit) {
+      const json: any = await hit.res.json().catch(() => null);
+      const text = String(json?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+      if (text) return { available: true, text, engine: `${formatGeminiEngineLabel(hit.model)} (Server Proxy)`, model: hit.model };
     }
-    return res.code(allTimedOut ? 504 : 502).send({ available: false, upstreamStatus: lastStatus, message: lastError });
+    return res.code(502).send({ available: false, upstreamStatus: 502, message: 'Upstream Gemini API unavailable' });
   });
   app.post('/v2/ai/agent', async (http) => {
     if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
@@ -473,48 +451,49 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
       await tx.context(actor.identity.id, w.id);
       if (!(await hasConsentPurpose(tx, w.id, 'transaction_analysis'))) fail('ACTION_NOT_ALLOWED', 403);
-      const safety = tryHandleWebSafetyFastpath({ workspaceId: w.id, question, clockIso: new Date(actor.now).toISOString(), sensitiveNames: [actor.identity.name, actor.identity.email] });
-      if (safety) return safety;
-      const factRow = await loadWorkspaceFacts(tx, w);
-      const natural = await tryHandleNaturalRecording({ tx, workspaceId: w.id, workspaceVersion: w.version, clockIso: new Date(actor.now).toISOString(), question, factsPayload: factRow.payload, isReadOnly: await isReadOnlyAiPermission(tx, w.id) });
-      if (natural) return natural;
-      const qa = await tryHandleLedgerQa({ tx, workspaceId: w.id, clockIso: new Date(actor.now).toISOString(), question, factsPayload: factRow.payload, hasEditStep: Boolean(body?.editStep) });
-      if (qa) return qa;
-      const shop = await tryHandleShoppingAdvisor({ tx, workspaceId: w.id, clockIso: new Date(actor.now).toISOString(), question, factsPayload: factRow.payload, hasEditStep: Boolean(body?.editStep) });
-      if (shop) return shop;
-      const analytics = await tryHandleChatAnalytics({ tx, workspaceId: w.id, clockIso: new Date(actor.now).toISOString(), question, factsPayload: factRow.payload, hasEditStep: Boolean(body?.editStep) });
-      if (analytics) return analytics;
-      const proactive = tryHandleProactiveRadarFastpath({ workspaceId: w.id, question, factsPayload: factRow.payload, clockIso: new Date(actor.now).toISOString() });
-      if (proactive) return proactive;
-      const multiPlan = tryHandleMultiStepPlanFastpath({ workspaceId: w.id, question, factsPayload: factRow.payload });
-      if (multiPlan) return multiPlan;
-      const advisor = await tryHandleFinancialAdvisorFastpath({ tx, workspaceId: w.id, question, factsPayload: factRow.payload, clockIso: new Date(actor.now).toISOString() });
-      if (advisor) return advisor;
-      return runAiAgentOrchestrator({
-        tx,
-        workspaceId: w.id,
-        actorId: actor.identity.id,
-        clockIso: new Date(actor.now).toISOString(),
-        question,
-        factsPayload: factRow.payload,
-        sensitiveNames: [actor.identity.name, actor.identity.email],
-        retailSearchFetcher: fetch, // FR-SHOP: giá thật từ Tiki khi Google Search hết hạn mức
-        conversationId: typeof body?.conversationId === 'string' ? body.conversationId.trim().slice(0, 80) : undefined,
-        history,
-        selectedContext: body?.selectedContext,
-        editStep:
-          body?.editStep && Number.isFinite(Number(body.editStep.stepNo)) && typeof body.editStep.instruction === 'string'
-            ? {
-                stepNo: Math.max(1, Math.min(10, Math.round(Number(body.editStep.stepNo)))),
-                instruction: body.editStep.instruction.trim().slice(0, 600),
-                ...(typeof body.editStep.baseTurnId === 'string' ? { baseTurnId: body.editStep.baseTurnId.slice(0, 80) } : {}),
-                ...(typeof body.editStep.baseQuestion === 'string' ? { baseQuestion: body.editStep.baseQuestion.slice(0, 600) } : {}),
-                ...(Array.isArray(body.editStep.priorSteps) ? { priorSteps: body.editStep.priorSteps.slice(0, 10) } : {}),
-              }
-            : undefined,
-      });
+      const nowIso = new Date(actor.now).toISOString();
+      const effectiveQuestion = !body?.editStep && history?.length ? resolveFollowUpUtterance(question, history) : question;
+      const requestedConvId = typeof body?.conversationId === 'string' ? body.conversationId.trim().slice(0, 80) : undefined;
+      const resolveResponse = async () => {
+        const safety = tryHandleWebSafetyFastpath({ workspaceId: w.id, question, clockIso: nowIso, sensitiveNames: [actor.identity.name, actor.identity.email] });
+        if (safety) return safety;
+        const factRow = await loadWorkspaceFacts(tx, w);
+        const natural = await tryHandleNaturalRecording({ tx, workspaceId: w.id, workspaceVersion: w.version, clockIso: nowIso, question, factsPayload: factRow.payload, isReadOnly: await isReadOnlyAiPermission(tx, w.id) });
+        if (natural) return natural;
+        const qa = await tryHandleLedgerQa({ tx, workspaceId: w.id, clockIso: nowIso, question: effectiveQuestion, factsPayload: factRow.payload, hasEditStep: Boolean(body?.editStep) });
+        if (qa) return qa;
+        const shop = await tryHandleShoppingAdvisor({ tx, workspaceId: w.id, clockIso: nowIso, question: effectiveQuestion, factsPayload: factRow.payload, hasEditStep: Boolean(body?.editStep) });
+        if (shop) return shop;
+        const analytics = await tryHandleChatAnalytics({ tx, workspaceId: w.id, clockIso: nowIso, question: effectiveQuestion, factsPayload: factRow.payload, hasEditStep: Boolean(body?.editStep) });
+        if (analytics) return analytics;
+        const proactive = tryHandleProactiveRadarFastpath({ workspaceId: w.id, question: effectiveQuestion, factsPayload: factRow.payload, clockIso: nowIso });
+        if (proactive) return proactive;
+        const multiPlan = tryHandleMultiStepPlanFastpath({ workspaceId: w.id, question: effectiveQuestion, factsPayload: factRow.payload });
+        if (multiPlan) return multiPlan;
+        const advisor = await tryHandleFinancialAdvisorFastpath({ tx, workspaceId: w.id, question: effectiveQuestion, factsPayload: factRow.payload, clockIso: nowIso });
+        if (advisor) return advisor;
+        return runAiAgentOrchestrator({
+          tx, workspaceId: w.id, actorId: actor.identity.id, clockIso: nowIso, question,
+          factsPayload: factRow.payload, sensitiveNames: [actor.identity.name, actor.identity.email],
+          retailSearchFetcher: fetch, conversationId: requestedConvId, history, selectedContext: body?.selectedContext,
+          editStep:
+            body?.editStep && Number.isFinite(Number(body.editStep.stepNo)) && typeof body.editStep.instruction === 'string'
+              ? {
+                  stepNo: Math.max(1, Math.min(10, Math.round(Number(body.editStep.stepNo)))),
+                  instruction: body.editStep.instruction.trim().slice(0, 600),
+                  ...(typeof body.editStep.baseTurnId === 'string' ? { baseTurnId: body.editStep.baseTurnId.slice(0, 80) } : {}),
+                  ...(typeof body.editStep.baseQuestion === 'string' ? { baseQuestion: body.editStep.baseQuestion.slice(0, 600) } : {}),
+                  ...(Array.isArray(body.editStep.priorSteps) ? { priorSteps: body.editStep.priorSteps.slice(0, 10) } : {}),
+                }
+              : undefined,
+        });
+      };
+      const result = await resolveResponse();
+      const conversationId = await persistAgentTurn(tx, { workspaceId: w.id, conversationId: requestedConvId, question, response: result, nowIso });
+      return { ...result, conversationId };
     });
   });
+  registerAiConversationRoutes(app, { config, pool, identity, endpointEnvelope, ownedWorkspaceIds });
   app.post('/v2/ai/tool-execute', async (http, res) => {
     if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
     const body = (http.body ?? {}) as { workspaceId?: string; toolName?: string; args?: Record<string, unknown>; idempotencyKey?: string; stepUpConfirmed?: boolean };
@@ -1404,6 +1383,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     });
     return result;
   });
+  registerAuthResendRoute(app, { pool, config, identity, mail });
   app.get('/v2/dev/latest-otp', async (_http, res) => {
     if (config.mode === 'production' || !config.local) return res.code(404).send({ available: false });
     try {

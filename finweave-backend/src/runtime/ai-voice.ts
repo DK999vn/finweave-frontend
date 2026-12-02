@@ -1,3 +1,4 @@
+import { postGeminiChat } from './gemini-chain.ts';
 import { getPrimaryModel } from './model-manifest.ts';
 
 const ALLOWED_AUDIO_MIMES = new Set(['audio/webm', 'audio/mp4', 'audio/ogg', 'audio/wav', 'audio/mpeg']);
@@ -180,60 +181,59 @@ export async function transcribeAudioWithGemini(params: {
     };
   }
 
-  const model = getPrimaryModel('voice');
-  const fetcher = params.fetcher ?? fetch;
+  const fallbackModel = getPrimaryModel('voice');
   try {
-    const res = await fetcher(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify({
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  text: 'Chép lại chính xác lời nói tiếng Việt trong đoạn audio này thành một câu yêu cầu tài chính/mua sắm ngắn gọn, đúng dấu tiếng Việt. Chỉ trả về đúng phần lời nói đã chép, không thêm giải thích.',
-                },
-                { inlineData: { mimeType: cleanMime, data: cleanB64 } },
-              ],
-            },
-          ],
-          generationConfig: { temperature: 0, maxOutputTokens: 256 },
-        }),
-        signal: AbortSignal.timeout(12000),
-      },
-    );
-    if (!res.ok) {
+    const hit = await postGeminiChat({
+      key,
+      kind: 'chat',
+      task: 'voice',
+      fetcher: params.fetcher,
+      attemptTimeoutMs: 12000,
+      deadline: Date.now() + 20000,
+      body: () => ({
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: 'Chép lại chính xác lời nói tiếng Việt trong đoạn audio này thành một câu yêu cầu tài chính/mua sắm ngắn gọn, đúng dấu tiếng Việt. Chỉ trả về đúng phần lời nói đã chép, không thêm giải thích.',
+              },
+              { inlineData: { mimeType: cleanMime, data: cleanB64 } },
+            ],
+          },
+        ],
+        generationConfig: { temperature: 0, maxOutputTokens: 256 },
+      }),
+    });
+    if (!hit) {
       return {
         available: false,
         transcript: '',
         rawTranscript: '',
-        engine: model,
-        reason: `GEMINI_HTTP_${res.status}`,
+        engine: fallbackModel,
+        reason: 'GEMINI_UNAVAILABLE',
       };
     }
-    const json: any = await res.json();
+    const json: any = await hit.res.json();
     const rawTranscript = String(json?.candidates?.[0]?.content?.parts?.[0]?.text ?? '')
       .replace(/^["'`]+|["'`]+$/g, '')
       .trim()
       .slice(0, 500);
     if (!rawTranscript) {
-      return { available: false, transcript: '', rawTranscript: '', engine: model, reason: 'EMPTY_TRANSCRIPT' };
+      return { available: false, transcript: '', rawTranscript: '', engine: hit.model, reason: 'EMPTY_TRANSCRIPT' };
     }
     return {
       available: true,
       rawTranscript,
       transcript: normalizeVietnameseMoneySpeech(rawTranscript),
-      engine: model,
+      engine: hit.model,
     };
   } catch {
     return {
       available: false,
       transcript: '',
       rawTranscript: '',
-      engine: model,
+      engine: fallbackModel,
       reason: 'TRANSCRIBE_REQUEST_FAILED',
     };
   }

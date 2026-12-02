@@ -28,7 +28,7 @@ export const ND356_PURPOSE_SPECS: readonly PurposeConsentSpec[] = [
     key: 'voice_recording',
     title: 'Giọng nói (nói thay vì gõ)',
     benefit: 'Nói chuyện với Trợ lý bằng tiếng Việt ba miền.',
-    risk: 'Giọng nói được trình duyệt (Google/Microsoft) hoặc Groq chuyển thành chữ; FinWeave không lưu đoạn thu âm.',
+    risk: 'Giọng nói được trình duyệt (Chrome/Edge) chuyển thành chữ; FinWeave không lưu đoạn thu âm.',
   },
   {
     key: 'ai_memory',

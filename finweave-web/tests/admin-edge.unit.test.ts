@@ -77,6 +77,20 @@ describe('Admin Portal Cloudflare Pages worker', () => {
     expect(await res.json()).toMatchObject({ healthy: false, code: 'UPSTREAM_OPS_NOT_CONFIGURED' });
   });
 
+  it('returns 503 UPSTREAM_UNAVAILABLE JSON on upstream 530 and 502 UPSTREAM_FETCH_ERROR on fetch failure', async () => {
+    const env = makeEnv();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('tunnel down', { status: 530 })));
+    const r530 = await adminPages.fetch(req('/health'), env);
+    expect(r530.status).toBe(503);
+    expect(r530.headers.get('Cache-Control')).toBe('private, no-store');
+    expect(await r530.json()).toMatchObject({ healthy: false, code: 'UPSTREAM_UNAVAILABLE' });
+
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('connect ECONNREFUSED'); }));
+    const rErr = await adminPages.fetch(req('/health'), env);
+    expect(rErr.status).toBe(502);
+    expect(await rErr.json()).toMatchObject({ healthy: false, code: 'UPSTREAM_FETCH_ERROR' });
+  });
+
   it('blocks non-admin /v2/*, mock artifacts, sitemap.xml and serves Disallow robots.txt', async () => {
     const env = makeEnv();
     for (const path of ['/v2/market/live', '/mockServiceWorker.js', '/__local/status', '/sitemap.xml']) {

@@ -1,5 +1,8 @@
 import { computeProactiveBriefing } from './ai-briefing';
 import { calcPmt } from './plan-aim-engine';
+import { classifyPurchaseTier, pickFeaturedProduct } from './shopping-helpers';
+
+export { classifyPurchaseTier, pickFeaturedProduct };
 
 export type PurchaseTier = 'tier1_retail' | 'tier2_lifestyle_travel' | 'tier3_major_asset';
 export type PriceSignalVerdict = 'great_deal_buy_now' | 'fair_price' | 'overpriced_wait';
@@ -38,6 +41,13 @@ export interface ShoppingProductOption {
   merchantName: string;
   priceVnd: number;
   sourceUrl: string;
+  imageUrl?: string;
+  originalPriceVnd?: number;
+  discountRatePct?: number;
+  ratingAverage?: number;
+  reviewCount?: number;
+  soldCount?: number;
+  brandName?: string;
   pros: string[];
   cons: string[];
   priceHistory90d: number[];
@@ -153,31 +163,23 @@ export function tierDisplayLabel(tier: PurchaseTier): string {
   return 'Tier 1 — Tiêu dùng & TMĐT (< 5 triệu)';
 }
 
-export function classifyPurchaseTier(priceVnd: number, query = ''): PurchaseTier {
-  const q = foldText(query);
-  if (
-    priceVnd >= 50_000_000 ||
-    /\b(?:o\s*to|xe\s*hoi|xe\s*may|vinfast|mazda|toyota|honda\s*cr|sh\s*350|lan\s*banh)\b/.test(q)
-  ) {
-    return 'tier3_major_asset';
-  }
-  if (
-    priceVnd >= 5_000_000 ||
-    /\b(?:ve\s*may\s*bay|du\s*lich|khach\s*san|laptop|macbook|iphone|ipad|dien\s*thoai|tai\s*nghe|may\s*anh|sony|bose|marshall)\b/.test(
-      q,
-    )
-  ) {
-    return 'tier2_lifestyle_travel';
-  }
-  return 'tier1_retail';
-}
-
 export function analyzePriceSignal(
   currentPriceVnd: number,
   priceHistory90d: readonly number[],
 ): PriceSignalAnalysis {
   const history = priceHistory90d.filter((x) => Number.isFinite(x) && x > 0);
-  const series = history.length > 0 ? [...history].sort((a, b) => a - b) : [currentPriceVnd];
+  if (history.length < 2) {
+    return {
+      verdict: 'fair_price',
+      label: 'Chưa có lịch sử giá',
+      currentPriceVnd,
+      median90dVnd: currentPriceVnd,
+      min90dVnd: currentPriceVnd,
+      deltaVsMedianPct: 0,
+      recommendation: 'Mới có giá hiện tại, chưa đủ dữ liệu 90 ngày để kết luận Sale xịn hay Sale ảo. Lưu Wishlist để FinWeave canh giá giúp bạn.',
+    };
+  }
+  const series = [...history].sort((a, b) => a - b);
   const min90dVnd = series[0];
   const midIdx = Math.floor(series.length / 2);
   const median90dVnd =
@@ -413,12 +415,17 @@ export function simulatePurchaseDecision(
       recommended: payNowRecommended,
       note:
         cashAfterPayNow >= 0
-          ? `Sau mua còn ${fmtVnd(cashAfterPayNow)} Safe-to-Spend (${bestPerk.providerName} tiết kiệm ${fmtVnd(bestPerk.estimatedSavingVnd)}).`
-          : `Thiếu ${fmtVnd(Math.abs(cashAfterPayNow))} Safe-to-Spend — sẽ ăn vào quỹ dự phòng/mục tiêu.`,
+          ? `Sau mua còn ${fmtVnd(cashAfterPayNow)} Tiêu được (${bestPerk.providerName} tiết kiệm ${fmtVnd(bestPerk.estimatedSavingVnd)}).`
+          : `Thiếu ${fmtVnd(Math.abs(cashAfterPayNow))} Tiêu được — sẽ ăn vào quỹ dự phòng/mục tiêu.`,
     },
     {
       id: 'installment_0pct',
-      label: tier === 'tier3_major_asset' ? `Vay / Trả góp ${months} tháng (${downPaymentPct}% trả trước)` : `Trả góp 0% (${months} tháng)`,
+      label:
+        tier === 'tier3_major_asset'
+          ? `Vay / Trả góp ${months} tháng (${downPaymentPct}% trả trước)`
+          : conversionFeePct > 0
+            ? `Trả góp 0% lãi · phí ${conversionFeePct}% (${months} tháng)`
+            : `Trả góp 0% (${months} tháng)`,
       upfrontVnd: upfrontInstallment,
       monthlyPaymentVnd: monthlyInstallmentVnd,
       months,
@@ -529,6 +536,14 @@ export function isShoppingDecisionQuery(question: string): boolean {
   if (!q) return false;
   if (/\b(?:them|ghi\s*nhan|xoa|huy|sua)\s+(?:giao\s*dich|ngan\s*sach)\b/.test(q)) return false;
   if (/\b(?:mua\s*nha|quy\s*du\s*phong|tra\s*no|doc\s*lap\s*tai\s*chinh)\b/.test(q)) return false;
+  if (
+    /\b(?:de\s*danh|tiet\s*kiem|tich\s*luy|lap\s*quy|gop\s*quy|muc\s*tieu)\b/.test(q) &&
+    (/\btrong\s*\d+\s*(?:nam|thang)\b/.test(q) ||
+      /\b(?:du\s*lich|mua\s*nha|mua\s*xe|hoc|cuoi|nghi\s*huu)\b/.test(q) ||
+      !/\b(?:tim\s*giup|so\s*sanh\s*gia|dang\s*mua)\b/.test(q))
+  ) {
+    return false;
+  }
   if (/\b(?:lap\s*ke\s*hoach|tao\s*plan|tao\s*aim|lo\s*trinh|ke\s*hoach)\b/.test(q) && !/\b(?:tai\s*nghe|ve\s*may\s*bay|du\s*lich|dien\s*thoai|laptop|ao\s*khoac|giay|o\s*to)\b/.test(q)) {
     return false;
   }
@@ -550,6 +565,13 @@ interface RawCatalogSeed {
   merchantName: string;
   priceVnd: number;
   sourceUrl: string;
+  imageUrl?: string;
+  originalPriceVnd?: number;
+  discountRatePct?: number;
+  ratingAverage?: number;
+  reviewCount?: number;
+  soldCount?: number;
+  brandName?: string;
   pros: string[];
   cons: string[];
   priceHistory90d: number[];
@@ -728,7 +750,7 @@ export function buildCuratedShoppingCatalog(
             merchantName: 'Hoàng Hà Mobile',
             priceVnd: 18_490_000,
             sourceUrl: 'https://hoanghamobile.com/dien-thoai/iphone-15-128gb-chinh-hang-vn-a',
-            pros: ['USB-C, Dynamic Island, hiệu năng rất mượt', 'Dư ~3 triệu so với iPhone 16 để bảo toàn Safe-to-Spend'],
+            pros: ['USB-C, Dynamic Island, hiệu năng rất mượt', 'Dư ~3 triệu so với iPhone 16 để bảo toàn Tiêu được'],
             cons: ['Không hỗ trợ bộ Apple Intelligence bản mới nhất'],
             priceHistory90d: [19_990_000, 19_290_000, 18_490_000],
           },
@@ -764,7 +786,7 @@ export function buildCuratedShoppingCatalog(
         merchantName: 'Nguyễn Kim Official',
         priceVnd: 9_890_000,
         sourceUrl: 'https://www.nguyenkim.com/tu-lanh/',
-        pros: ['Làm lạnh đa chiều ổn định, bảo hành máy nén 10 năm', 'Mức giá dưới 10 triệu bảo vệ Safe-to-Spend tháng'],
+        pros: ['Làm lạnh đa chiều ổn định, bảo hành máy nén 10 năm', 'Mức giá dưới 10 triệu bảo vệ Tiêu được tháng'],
         cons: ['Ngăn rau dung tích ở mức trung bình'],
         priceHistory90d: [10_990_000, 10_490_000, 9_890_000],
       },
@@ -852,39 +874,42 @@ export function buildCuratedShoppingCatalog(
       ? budgetCapVnd
       : extractBudgetCapVnd(query) ?? 2_000_000;
     const encodedKw = encodeURIComponent(cleanedSubject);
+    const fmt = (n: number) => `${new Intl.NumberFormat('vi-VN').format(Math.round(n))} ₫`;
+    const estimateNote = 'Đây là khoảng giá tham khảo theo ngân sách bạn nêu, chưa phải một sản phẩm cụ thể — mở link để xem hàng thật.';
+    const tierPrice = (k: number) => Math.max(50_000, Math.round((anchorPrice * k) / 1000) * 1000);
     pool = [
       {
         id: 'dyn-balanced',
-        title: `${cleanedSubject} — Phiên bản Cân bằng Chính hãng`,
+        title: `${cleanedSubject} · tầm ${fmt(tierPrice(0.9))}`,
         category: 'Mua sắm',
-        merchantName: 'Tiki Trading / Mall Chính hãng',
-        priceVnd: Math.max(50_000, Math.round(anchorPrice * 0.9)),
+        merchantName: 'Tìm trên Tiki',
+        priceVnd: tierPrice(0.9),
         sourceUrl: `https://tiki.vn/search?q=${encodedKw}`,
-        pros: ['Cân bằng hiệu năng & chi phí, áp được mã giảm MoMo', 'Đang thấp hơn mức trần ngân sách ~10%'],
-        cons: ['Cần kiểm tra đánh giá người mua thực tế trước khi chốt'],
-        priceHistory90d: [Math.round(anchorPrice * 1.05), Math.round(anchorPrice * 0.98), Math.max(50_000, Math.round(anchorPrice * 0.9))],
+        pros: ['Thấp hơn trần ngân sách khoảng 10%'],
+        cons: [estimateNote],
+        priceHistory90d: [tierPrice(0.9)],
       },
       {
         id: 'dyn-value',
-        title: `${cleanedSubject} — Phiên bản Tiết kiệm (Value)`,
+        title: `${cleanedSubject} · tầm ${fmt(tierPrice(0.65))}`,
         category: 'Mua sắm',
-        merchantName: 'Shopee Mall Chính hãng',
-        priceVnd: Math.max(50_000, Math.round(anchorPrice * 0.65)),
+        merchantName: 'Tìm trên Shopee',
+        priceVnd: tierPrice(0.65),
         sourceUrl: `https://shopee.vn/search?keyword=${encodedKw}`,
-        pros: ['Tiết kiệm ~35% so với ngân sách tối đa, giữ an toàn Safe-to-Spend', 'Gần như không làm chậm tiến độ mục tiêu Plan & Aim'],
-        cons: ['Ít tính năng phụ nâng cao hơn bản cao cấp'],
-        priceHistory90d: [Math.round(anchorPrice * 0.78), Math.round(anchorPrice * 0.72), Math.max(50_000, Math.round(anchorPrice * 0.65))],
+        pros: ['Tiết kiệm khoảng 35% so với ngân sách, giữ an toàn Tiêu được'],
+        cons: [estimateNote],
+        priceHistory90d: [tierPrice(0.65)],
       },
       {
         id: 'dyn-pro',
-        title: `${cleanedSubject} — Phiên bản Cao cấp (Pro)`,
+        title: `${cleanedSubject} · tầm ${fmt(tierPrice(1.15))}`,
         category: 'Mua sắm',
-        merchantName: 'Đại lý Ủy quyền Chính hãng',
-        priceVnd: Math.max(50_000, Math.round(anchorPrice * 1.15)),
+        merchantName: 'Tìm trên Google Shopping',
+        priceVnd: tierPrice(1.15),
         sourceUrl: `https://www.google.com/search?tbm=shop&q=${encodedKw}`,
-        pros: ['Thông số & bảo hành chính hãng dài nhất phân khúc'],
-        cons: ['Giá nhỉnh hơn ngân sách ~15% — nên cân nhắc trả góp 0% không phí hoặc đợi sale'],
-        priceHistory90d: [Math.round(anchorPrice * 1.05), Math.round(anchorPrice * 1.08), Math.max(50_000, Math.round(anchorPrice * 1.15))],
+        pros: ['Phân khúc cao hơn, thường bảo hành dài hơn'],
+        cons: ['Vượt ngân sách khoảng 15%', estimateNote],
+        priceHistory90d: [tierPrice(1.15)],
       },
     ];
   }

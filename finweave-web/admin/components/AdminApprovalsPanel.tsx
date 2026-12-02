@@ -168,7 +168,7 @@ export function AdminApprovalsPanel({ operatorEmail }: { isBackendMode: boolean;
             aria-label="Quản trị viên hiện tại"
             value={currentOperator}
             onChange={(e) => setCurrentOperator(e.target.value)}
-            style={{ width: 200 }}
+            style={{ width: 'min(200px, 100%)', maxWidth: '100%' }}
           />
         </label>
       </div>
@@ -184,7 +184,7 @@ export function AdminApprovalsPanel({ operatorEmail }: { isBackendMode: boolean;
         </label>
         <label className="stack small" style={{ gap: 4 }}>
           Đối tượng
-          <input value={targetId} onChange={(e) => setTargetId(e.target.value)} style={{ width: 170 }} />
+          <input value={targetId} onChange={(e) => setTargetId(e.target.value)} style={{ width: 'min(170px, 100%)', maxWidth: '100%' }} />
         </label>
         <label className="stack small" style={{ gap: 4 }}>
           Lý do thực hiện
@@ -236,7 +236,7 @@ export function AdminApprovalsPanel({ operatorEmail }: { isBackendMode: boolean;
           value={auditReason}
           onChange={(e) => setAuditReason(e.target.value)}
           placeholder="Nhập lý do thao tác để xem trước và niêm phong..."
-          style={{ minWidth: 280 }}
+          style={{ flex: '1 1 200px', minWidth: 0, maxWidth: '100%' }}
         />
         <Button variant="ghost" onClick={() => setPreviewReady(auditReason.trim().length >= 3)}>
           <Eye size={14} /> Xem trước

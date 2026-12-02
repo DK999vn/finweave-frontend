@@ -1,22 +1,8 @@
 import type { Tx } from './uow.ts';
 import type { AiAgentResponse } from './ai-function-calling.ts';
 import { safeSubquery } from './uow.ts';
-import { buildTenProductCards, rankAndAttachOptions, type CatalogProductItem } from './shopping-catalog.ts';
-import { applyAffiliateLayer, evaluatePrePurchaseWarnings, isAffiliateFlagEnabled, rankProductsNeutrally } from './shopping-governance.ts';
-
-function computeSafeToSpendSnapshot(spendableBalances: readonly bigint[]): {
-  safeToSpend: bigint;
-  safeToSpendToday: bigint;
-  tier3Free: bigint;
-} {
-  const daysLeft = 30n;
-  const essentialPerDay = 150_000n;
-  const spendable = spendableBalances.reduce((s, v) => s + v, 0n);
-  const safeToSpend = spendable;
-  const q = safeToSpend / daysLeft;
-  const safeToSpendToday = safeToSpend % daysLeft !== 0n && safeToSpend < 0n ? q - 1n : q;
-  return { safeToSpend, safeToSpendToday, tier3Free: safeToSpend - essentialPerDay * daysLeft };
-}
+import { computeProactiveBriefing } from './ai-briefing.ts';
+import type { CatalogProductItem } from './shopping-catalog.ts';
 
 export interface ShoppingClarificationQuestion {
   id: 'budget' | 'purpose' | 'priority' | 'timing';
@@ -80,7 +66,7 @@ export function buildShoppingClarification(
   }
   const hasBudget = /\d+\s*(?:k|tr|trieu|cu|nghin|ngan|dong|₫|đ)\b/u.test(f) || /\bduoi\s+\d+/u.test(f);
   const hasPurpose = /\b(?:van phong|hoc tap|choi game|gaming|chay bo|chong on|the thao|di lam|chup anh|nha bep)\b/u.test(f);
-  const hasTiming = /\b(?:ngay|hom nay|tuan nay|thang sau|doi sale|chua gap|khong gap)\b/u.test(f);
+  const hasTiming = /\b(?:ngay|hom nay|tuan nay|thang sau|doi sale|chua gap|khong gap|bay gio|luc nay|hien tai)\b/u.test(f);
 
   const questions: ShoppingClarificationQuestion[] = [];
   if (!hasBudget) {
@@ -147,34 +133,16 @@ export async function loadShoppingFinancialContext(
     };
   }
 
-  const accounts: any[] = Array.isArray(factsPayload?.accounts) ? factsPayload.accounts : [];
-  const spendableBalances: bigint[] = [];
-  for (const a of accounts) {
-    const p = a?.payload ?? a;
-    if (p?.archived) continue;
-    if (!['cash', 'bank', 'wallet'].includes(String(p?.kind ?? 'bank'))) continue;
-    let bal = BigInt(String(p?.opening?.value ?? p?.openingBalance?.value ?? p?.opening ?? '0').replace(/[^\d-]/g, '') || '0');
-    for (const ev of Array.isArray(factsPayload?.events) ? factsPayload.events : []) {
-      const ep = ev?.payload ?? ev;
-      if (ep?.posting !== 'posted' || ep?.reversalOf) continue;
-      const amt = BigInt(String(ep?.amount?.value ?? ep?.amount ?? '0').replace(/[^\d]/g, '') || '0');
-      if (ep?.accountId === a.id || ep?.account === a.id) {
-        if (ep?.kind === 'income' || ep?.kind === 'refund') bal += amt;
-        else if (ep?.kind === 'expense' || ep?.kind === 'transfer') bal -= amt;
-      }
-      if ((ep?.toAccountId === a.id || ep?.to === a.id) && ep?.kind === 'transfer') bal += amt;
-    }
-    if (bal > 0n) spendableBalances.push(bal);
-  }
-  const sts = computeSafeToSpendSnapshot(spendableBalances);
+  const briefing = computeProactiveBriefing(factsPayload ?? {}, todayIso);
+  const freeCash = BigInt(Math.round(Number(briefing.freeMoneyVnd ?? 0)));
   return {
     consentGranted: true,
     consentNote: 'Đã áp dụng bối cảnh sổ cái theo đồng ý "Cá nhân hóa tư vấn".',
     todayIso,
-    freeCashVnd: sts.tier3Free,
-    safeToSpendVnd: sts.safeToSpend,
-    safeToSpendTodayVnd: sts.safeToSpendToday,
-    monthlySurplusVnd: sts.tier3Free > 0n ? sts.tier3Free / 2n : 0n,
+    freeCashVnd: freeCash,
+    safeToSpendVnd: BigInt(Math.round(Number(briefing.safeToSpendVnd ?? 0))),
+    safeToSpendTodayVnd: BigInt(Math.round(Number(briefing.safeToSpendTodayVnd ?? 0))),
+    monthlySurplusVnd: freeCash > 0n ? freeCash / 2n : 0n,
     categoryBudgetRemainingVnd: null,
     activeGoalCount: Array.isArray(factsPayload?.goals) ? factsPayload.goals.length : 0,
     wishlistCount: Array.isArray(factsPayload?.wishlist) ? factsPayload.wishlist.length : 0,
@@ -191,86 +159,33 @@ export async function tryHandleShoppingAdvisor(params: {
   hasEditStep?: boolean;
 }): Promise<ShoppingAdvisorResponse | null> {
   if (params.hasEditStep || !looksLikeShoppingAdvisorQuery(params.question)) return null;
-  const clar = buildShoppingClarification(params.question, params.clarificationTurn ?? 1);
-  const ctx = await loadShoppingFinancialContext(params.tx, params.workspaceId, params.clockIso, params.factsPayload);
-
-  if (clar.needsClarification) {
-    return {
-      mode: 'shopping_decision',
-      turnId: `shop-clar-${Date.now()}`,
-      conclusion: 'Làm rõ nhanh nhu cầu mua sắm (tối đa 3 câu).',
-      narrative: `Để gợi ý 10 lựa chọn sát nhu cầu nhất, bạn chọn giúp vài tiêu chí bên dưới hoặc bấm "Bỏ qua, gợi ý luôn". ${ctx.consentGranted ? '' : ctx.consentNote}`.trim(),
-      model: 'shopping-advisor-v2',
-      piiRedaction: { redactedCount: 0, redactedTypes: [] },
-      outputVerified: true,
-      toolsUsed: ['shopping_clarify'],
-      toolCalls: [],
-      suggestedFollowUps: ['Bỏ qua, gợi ý luôn', ...clar.questions[0]!.choices.slice(0, 2)],
-      shoppingAdvisor: {
-        stage: 'clarification',
-        query: params.question,
-        clarificationTurn: params.clarificationTurn ?? 1,
-        questions: clar.questions,
-        canSkipToSuggestions: true,
-        context: {
-          consentGranted: ctx.consentGranted,
-          consentNote: ctx.consentNote,
-          freeCashVnd: ctx.freeCashVnd !== null ? Number(ctx.freeCashVnd) : null,
-          safeToSpendVnd: ctx.safeToSpendVnd !== null ? Number(ctx.safeToSpendVnd) : null,
-          safeToSpendTodayVnd: ctx.safeToSpendTodayVnd !== null ? Number(ctx.safeToSpendTodayVnd) : null,
-          monthlySurplusVnd: ctx.monthlySurplusVnd !== null ? Number(ctx.monthlySurplusVnd) : null,
-        },
-        items: [],
-        comparisonColumns: [],
-        disclaimer: 'FinWeave không bán hàng, không nhận tiền để xếp hạng sản phẩm.',
-      },
-    };
+  const f = fold(params.question);
+  const hasBudget = /\d+\s*(?:k|tr|trieu|cu|nghin|ngan|dong|₫|đ)\b/u.test(f) || /\bduoi\s+\d+/u.test(f);
+  if (hasBudget && /\b(?:co on|co nen|mua noi|du tien|bay gio|luc nay|hien tai)\b/.test(f)) {
+    return null;
   }
-
-  const rawItems = rankAndAttachOptions(buildTenProductCards(params.question, params.clockIso), {
-    consentGranted: ctx.consentGranted,
-    todayIso: ctx.todayIso,
-    freeCashVnd: ctx.freeCashVnd,
-    safeToSpendVnd: ctx.safeToSpendVnd,
-    monthlySurplusVnd: ctx.monthlySurplusVnd,
-  });
-  const safeVnd = ctx.safeToSpendVnd !== null ? Number(ctx.safeToSpendVnd) : null;
-  const catRemVnd = ctx.categoryBudgetRemainingVnd !== null ? Number(ctx.categoryBudgetRemainingVnd) : null;
-  const neutralOrder = rankProductsNeutrally(
-    rawItems.map((it) => ({ ...it, rating: parseFloat(it.ratingText) || 4.5 })),
-  ).map((r) => {
-    const pre = evaluatePrePurchaseWarnings({
-      priceVnd: r.item.referencePriceVnd,
-      safeToSpendVnd: safeVnd,
-      categoryRemainingBudgetVnd: catRemVnd,
-      todayIso: ctx.todayIso,
-    });
-    return {
-      ...r.item,
-      ...(pre.saleTag ? { badge: pre.saleTag } : {}),
-      ...(pre.shouldDefer && r.item.verdict === 'Nên mua' ? { verdict: 'Nên đợi' as const } : {}),
-      prePurchaseWarnings: pre.warnings,
-    };
-  });
-  const items = applyAffiliateLayer(neutralOrder, { affiliateEnabled: isAffiliateFlagEnabled() });
+  const clar = buildShoppingClarification(params.question, params.clarificationTurn ?? 1);
+  if (!clar.needsClarification) {
+    return null;
+  }
+  const ctx = await loadShoppingFinancialContext(params.tx, params.workspaceId, params.clockIso, params.factsPayload);
   return {
     mode: 'shopping_decision',
-    turnId: `shop-rec-${Date.now()}`,
-    conclusion: ctx.consentGranted
-      ? 'Đã tổng hợp 10 lựa chọn phù hợp kèm bảng so sánh.'
-      : '10 gợi ý tham khảo (chưa bật cá nhân hóa theo sổ).',
-    narrative: `${ctx.consentNote} Giá hiển thị là giá tham khảo kèm thời điểm tra cứu.`,
+    turnId: `shop-clar-${Date.now()}`,
+    conclusion: 'Làm rõ nhanh nhu cầu mua sắm (tối đa 3 câu).',
+    narrative: `Để gợi ý lựa chọn thực tế sát nhu cầu nhất, bạn chọn giúp vài tiêu chí bên dưới hoặc bấm "Bỏ qua, gợi ý luôn". ${ctx.consentGranted ? '' : ctx.consentNote}`.trim(),
     model: 'shopping-advisor-v2',
     piiRedaction: { redactedCount: 0, redactedTypes: [] },
     outputVerified: true,
-    toolsUsed: ['shopping_context_loader', 'shopping_catalog_10'],
+    toolsUsed: ['shopping_clarify'],
     toolCalls: [],
-    suggestedFollowUps: [],
+    suggestedFollowUps: ['Bỏ qua, gợi ý luôn', ...clar.questions[0]!.choices.slice(0, 2)],
     shoppingAdvisor: {
-      stage: 'recommendations',
+      stage: 'clarification',
       query: params.question,
       clarificationTurn: params.clarificationTurn ?? 1,
-      canSkipToSuggestions: false,
+      questions: clar.questions,
+      canSkipToSuggestions: true,
       context: {
         consentGranted: ctx.consentGranted,
         consentNote: ctx.consentNote,
@@ -279,9 +194,9 @@ export async function tryHandleShoppingAdvisor(params: {
         safeToSpendTodayVnd: ctx.safeToSpendTodayVnd !== null ? Number(ctx.safeToSpendTodayVnd) : null,
         monthlySurplusVnd: ctx.monthlySurplusVnd !== null ? Number(ctx.monthlySurplusVnd) : null,
       },
-      items,
-      comparisonColumns: ['Sản phẩm', 'Giá tham khảo', 'Nhà bán', 'Đánh giá', 'Độ phù hợp'],
-      disclaimer: 'FinWeave không bán hàng, không nhận tiền để xếp hạng. Mọi mức giá là giá tham khảo.',
+      items: [],
+      comparisonColumns: [],
+      disclaimer: 'FinWeave không bán hàng, không nhận tiền để xếp hạng sản phẩm.',
     },
   };
 }

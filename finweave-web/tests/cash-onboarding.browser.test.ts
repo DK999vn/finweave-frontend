@@ -7,7 +7,7 @@ test('cash count explains missing accounts, creates cash and records a real inco
  await page.locator('#field-scenario').selectOption('F-EMPTY');
  await confirmAction(page);
  await page.getByRole('link',{name:'Tài khoản & Tài sản',exact:true}).click();
- await page.getByRole('button',{name:'Kiểm đếm cash',exact:true}).click();
+ await page.getByRole('button',{name:'Kiểm đếm tiền mặt',exact:true}).click();
  await expect(page.getByRole('dialog')).toContainText('Chưa có tài khoản tiền mặt');
  await expect(page.getByRole('button',{name:'Xem tác động',exact:true})).toHaveCount(0);
  await page.getByRole('button',{name:'Tạo tài khoản tiền mặt',exact:true}).click();
@@ -20,7 +20,7 @@ test('cash count explains missing accounts, creates cash and records a real inco
  await page.locator('#qc-desc').fill('Nhặt được 500K');
  await page.getByRole('button',{name:'Lưu thu tiền mặt',exact:true}).click();
  await expect(page.getByRole('dialog')).toHaveCount(0);
- await page.getByRole('button',{name:'Kiểm đếm cash',exact:true}).click();
+ await page.getByRole('button',{name:'Kiểm đếm tiền mặt',exact:true}).click();
  await page.locator('#field-observed').fill('500000');
  await page.locator('#field-reason').fill('Đối chiếu tiền trong ví');
  await page.getByRole('button',{name:'Xem tác động',exact:true}).click();

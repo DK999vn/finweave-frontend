@@ -20,16 +20,26 @@ export const foldText = (s: string): string =>
     .replace(/[đĐ]/g, 'd')
     .toLowerCase();
 
-export const CATEGORY_OPTIONS = [
+export const EXPENSE_CATEGORY_OPTIONS = [
   'Ăn uống',
-  'Mua sắm',
+  'Cà phê',
   'Đi lại',
-  'Thu nhập',
-  'Phí',
+  'Nhà ở',
+  'Hóa đơn',
+  'Mua sắm',
+  'Sức khỏe',
+  'Giải trí',
+  'Giáo dục',
   'Dịch vụ số',
   'Gia đình & Bạn bè',
-  'Đầu tư',
+  'Phí',
   'Khác',
+] as const;
+
+export const CATEGORY_OPTIONS = [
+  ...EXPENSE_CATEGORY_OPTIONS,
+  'Thu nhập',
+  'Đầu tư',
   'Chưa phân loại',
 ] as const;
 
@@ -175,6 +185,31 @@ export function extractCounterparty(description: string): string {
   if (upperFold.includes('APPLE SERVICES')) return 'APPLE SERVICES';
   if (upperFold.includes('NAP TIEN DIEN THOAI')) return 'NAP TIEN DIEN THOAI';
 
+  // Retail receipt header (before "· N món" or payment suffix), plus known Vietnamese retail chains
+  const RETAIL_BRANDS: ReadonlyArray<readonly [RegExp, string]> = [
+    [/\b(?:fujimart|sieu thi fujimart)\b/, 'FUJIMART'],
+    [/\bwinmart\b/, 'WINMART'],
+    [/\b(?:coopmart|co\.?opmart)\b/, 'CO.OPMART'],
+    [/\baeon\b/, 'AEON'],
+    [/\blotte\s*mart\b/, 'LOTTE MART'],
+    [/\bbach\s*hoa\s*xanh\b/, 'BACH HOA XANH'],
+    [/\bcircle\s*k\b/, 'CIRCLE K'],
+    [/\bgs25\b/, 'GS25'],
+    [/\b7-?eleven\b/, '7-ELEVEN'],
+    [/\bpharmacity\b/, 'PHARMACITY'],
+    [/\blong\s*chau\b/, 'LONG CHAU'],
+    [/\bhighlands\b/, 'HIGHLANDS COFFEE'],
+    [/\bphuc\s*long\b/, 'PHUC LONG'],
+  ];
+  const headerClean = clean.split('·')[0].replace(/\s*\([^)]*\)\s*$/, '').trim();
+  const headerFold = foldText(headerClean);
+  for (const [pat, label] of RETAIL_BRANDS) {
+    if (pat.test(headerFold)) return label;
+  }
+  if (/·\s*\d+\s*m[oó]n\b/i.test(clean) && headerClean.length >= 3) {
+    return foldText(headerClean).toUpperCase().replace(/^SIEU THI\s+/, '').slice(0, 48);
+  }
+
   // TPBank pattern: "Toi: NGUYEN DUY LONG DAM TRUNG KIEN chuyen tien QR"
   const tpMatch = clean.match(
     /(?:T[ớo]i|Toi|Den|Đến)\s*:\s*(.+?)(?:\s+(?:chuyen\s*tien|chuyển\s*tiền|thanh\s*toan|thanh\s*toán|QR\b)|\s+[A-Z][a-z]+\s+[A-Z][a-z]+\s+[A-Z][a-z]+|$)/i,
@@ -205,8 +240,8 @@ export function extractCounterparty(description: string): string {
   const leadUpper = clean.match(/^([A-Z]{2,}(?:\s+[A-Z0-9]{2,}){1,6})(?=\s+(?:Chuyen|chuyen|Chuyển|thanh|QR|-))/);
   if (leadUpper) return leadUpper[1].trim();
 
-  // Generic uppercase sequence (3+ words)
-  const anyUpper = clean.match(/\b([A-Z]{2,}(?:\s+[A-Z]{2,}){1,5})\b/);
+  // Generic uppercase sequence (3+ words) in header only (stop before receipt item list)
+  const anyUpper = headerClean.match(/\b([A-Z]{2,}(?:\s+[A-Z]{2,}){1,5})\b/);
   if (anyUpper) return anyUpper[1].trim();
 
   return clean.split(/\s*[-–|]\s*/)[0].trim().slice(0, 48).toUpperCase();

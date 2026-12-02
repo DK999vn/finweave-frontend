@@ -258,6 +258,8 @@ jobs:
           run_install: false
       - name: Build user and admin portals
         working-directory: finweave-web
+        env:
+          VITE_TURNSTILE_SITE_KEY: ${{ vars.VITE_TURNSTILE_SITE_KEY || secrets.VITE_TURNSTILE_SITE_KEY }}
         run: |
           pnpm install --frozen-lockfile --ignore-scripts
           VITE_DATA_MODE=backend pnpm build

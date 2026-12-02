@@ -204,7 +204,7 @@ export function AdminApp() {
           <p>Không gian kiểm soát an toàn nguồn dữ liệu, tác vụ async, AI engine và giám sát viễn trắc.</p>
 
           <div className={`notice ${isBackend ? 'success' : 'info'}`}>
-            <ShieldCheck size={18} /> {isBackend ? 'MÁY CHỦ PRODUCTION THẬT: Đang kết nối trực tiếp Cổng Ops 4311 & Neon PostgreSQL. Yêu cầu mật khẩu quản trị và mã 2 lớp TOTP MFA.' : 'Phiên minh họa chỉ chứa metadata tổng hợp. Không dùng tài khoản hoặc dữ liệu tài chính cá nhân.'}
+            <ShieldCheck size={18} /> {isBackend ? 'MÁY CHỦ PRODUCTION THẬT: Đã kết nối máy chủ quản trị vận hành. Yêu cầu mật khẩu quản trị và mã 2 lớp TOTP MFA.' : 'Phiên xem trước chỉ chứa số liệu tổng hợp. Không chứa tài khoản hoặc dữ liệu cá nhân của người dùng.'}
           </div>
 
           {!isBackend && (
@@ -287,7 +287,7 @@ export function AdminApp() {
             </>
           )}
 
-          <p className="small muted">{isBackend ? 'Hệ thống Ops phân quyền đa người dùng với vai trò độc lập fw_neon_ops & fw_neon_ops_business.' : 'Xác thực và kiểm quyền máy chủ thật cần được kết nối trước khi phát hành.'}</p>
+          <p className="small muted">{isBackend ? 'Hệ thống quản trị phân quyền tách biệt vai trò vận hành và kiểm toán.' : 'Cổng quản trị dành cho vận hành hệ thống và phê duyệt thay đổi.'}</p>
         </div>
       </main>
     );

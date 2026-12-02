@@ -13,7 +13,7 @@ export async function confirmAction(page: Page) {
 export async function openFilters(page: Page) {
   const filter = page.locator('details.filter-card');
   if ((await filter.getAttribute('open')) === null) await filter.locator('summary').click();
-  await expect(page.getByLabel('Tìm mô tả / reference')).toBeVisible();
+  await expect(page.getByLabel('Tìm theo mô tả / mã tham chiếu')).toBeVisible();
 }
 export async function openSourceTools(page: Page, id='S-PRICE') {
   await page.getByRole('link',{name:'Nguồn dữ liệu',exact:true}).click();

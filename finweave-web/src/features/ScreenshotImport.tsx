@@ -751,7 +751,7 @@ export function ScreenshotImport() {
                       </div>
 
                       <p className="small muted">
-                        {r.bank || accounts.find((a) => a.id === scan.accountId)?.name || 'Tài khoản'} · TK {r.bankAccount || 'ẩn'} · {r.time || 'date-only'}
+                        {r.bank || accounts.find((a) => a.id === scan.accountId)?.name || 'Tài khoản'} · TK {r.bankAccount || 'ẩn'} · {r.time || 'Theo ngày'}
                         {cp ? ` · Đối tác: ${cp}` : ''}
                       </p>
                       {result&&<Badge tone={rowSaved?'':rowDuplicate?'warning':'unknown'}>{rowSaved?'Đã lưu':rowDuplicate?'Giao dịch trùng đã bỏ qua':'Chưa chọn lưu'}</Badge>}

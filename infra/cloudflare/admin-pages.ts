@@ -138,11 +138,29 @@ export default {
         return new Response(
           JSON.stringify({
             healthy: false,
-            code: 'UPSTREAM_OPS_UNREACHABLE',
+            code: 'UPSTREAM_FETCH_ERROR',
             message: 'Unable to reach FinWeave Ops Backend upstream.',
           }),
           {
             status: 502,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              ...ADMIN_SECURITY_HEADERS,
+              'Cache-Control': 'private, no-store',
+              ...cors,
+            },
+          },
+        );
+      }
+      if (upstreamRes.status === 530) {
+        return new Response(
+          JSON.stringify({
+            healthy: false,
+            code: 'UPSTREAM_UNAVAILABLE',
+            message: 'FinWeave Ops Backend upstream is temporarily unavailable (530).',
+          }),
+          {
+            status: 503,
             headers: {
               'Content-Type': 'application/json; charset=utf-8',
               ...ADMIN_SECURITY_HEADERS,

@@ -1,7 +1,7 @@
 // Nguồn sản phẩm thật dự phòng khi Google Search không dùng được (hết hạn mức 429): API tìm kiếm công khai của Tiki.
 // Chỉ gửi từ khóa sản phẩm đã làm sạch và khoảng giá; không gửi sổ cái, tên, số điện thoại hay email.
 // Ưu/nhược điểm lấy từ số liệu Tiki trả về (đánh giá, lượt bán, giảm giá), không để model tự viết.
-import type { GroundedProductSeed } from './shopping-decision.ts';
+import { cleanProductTitle, type GroundedProductSeed } from './shopping-decision.ts';
 
 const TIKI_SEARCH_URL = 'https://tiki.vn/api/v2/products';
 const MAX_RESULTS = 8;
@@ -20,7 +20,7 @@ const fold = (s: string) =>
 // So khớp có dấu (sau khi viết thường) để "từ" không nuốt mất "tủ", "giá" không nuốt "gia dụng".
 // Bản không dấu chỉ giữ những từ không trùng tên hàng (không có "ban" = bàn, "co" = cọ, "nen" = nến, "gia" = gia dụng).
 const LEAD_SKIP = new Set(
-  'tìm tim giúp giup giùm dùm hộ mình minh tôi toi em anh chị bạn cho xin hỏi gợi ý tư vấn so sánh có nên muốn muon cần mua định sắp đang hãy thử xem ơi ạ chọn một cái chiếc giá nào về'.split(' '),
+  'tìm tim giúp giup giùm dùm hộ mình minh tôi toi em anh chị bạn cho xin hỏi gợi ý tư vấn so sánh có nên muốn muon cần mua định sắp đang hãy thử xem ơi ạ chọn một cái chiếc giá nào về để dành de danh tiết kiệm tiet kiem tích lũy tich luy'.split(' '),
 );
 const STOP_AFTER = new Set(
   'khoảng khoang tầm dưới duoi trên tren từ tối đến tới giá ngân đáng tốt rẻ nào không khong có được để vì nhưng xem bây hay hoặc thì mà liệu nhé ạ đi ở tại loại mẫu tháng ví trả góp nên mua so hôm ngày'.split(' '),
@@ -67,18 +67,35 @@ interface TikiItem {
   id?: number;
   name?: string;
   price?: number;
+  original_price?: number;
   discount_rate?: number;
   rating_average?: number;
   review_count?: number;
   url_path?: string;
+  thumbnail_url?: string;
   quantity_sold?: { value?: number; text?: string };
   seller_name?: string;
   brand_name?: string;
   inventory_status?: string;
 }
 
+function safeTikiImageUrl(raw: unknown): string | undefined {
+  const str = String(raw ?? '').trim();
+  if (!str) return undefined;
+  try {
+    const u = new URL(str);
+    if (u.protocol !== 'https:') return undefined;
+    if (u.hostname === 'salt.tikicdn.com' || u.hostname === 'vcdn.tikicdn.com') {
+      return u.toString().slice(0, 400);
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
 function toSeed(p: TikiItem, budgetCapVnd: number | null): GroundedProductSeed | null {
-  const title = String(p.name ?? '').trim();
+  const title = cleanProductTitle(String(p.name ?? '').trim(), 84);
   const price = Math.round(Number(p.price));
   const rawPath = String(p.url_path ?? '');
   // Chỉ nhận đường dẫn tương đối của Tiki; "//host", "scheme:" hay "\" đều bị loại.
@@ -97,11 +114,14 @@ function toSeed(p: TikiItem, budgetCapVnd: number | null): GroundedProductSeed |
   const reviews = Number(p.review_count) || 0;
   const sold = Number(p.quantity_sold?.value) || 0;
   const discount = Number(p.discount_rate) || 0;
+  const origPrice = Math.round(Number(p.original_price) || 0);
+  const imageUrl = safeTikiImageUrl(p.thumbnail_url);
+  const brandName = p.brand_name && !/^(?:oem|no brand)$/i.test(p.brand_name) ? String(p.brand_name).slice(0, 60) : undefined;
   const pros: string[] = [];
   if (rating >= 4 && reviews >= 5) pros.push(`Đánh giá ${rating.toFixed(1)}★ từ ${reviews} lượt mua trên Tiki`);
   if (sold >= 50) pros.push(p.quantity_sold?.text ? `${p.quantity_sold.text} trên Tiki` : `Đã bán ${sold} trên Tiki`);
   if (discount >= 5) pros.push(`Đang giảm ${discount}% so với giá niêm yết`);
-  if (p.brand_name && !/^(?:oem|no brand)$/i.test(p.brand_name)) pros.push(`Thương hiệu ${p.brand_name}`);
+  if (brandName) pros.push(`Thương hiệu ${brandName}`);
   const cons: string[] = [];
   if (budgetCapVnd && price > budgetCapVnd) cons.push(`Vượt ngân sách bạn nêu khoảng ${Math.round(((price - budgetCapVnd) / budgetCapVnd) * 100)}%`);
   if (reviews === 0) cons.push('Chưa có đánh giá của người mua trên Tiki');
@@ -112,6 +132,13 @@ function toSeed(p: TikiItem, budgetCapVnd: number | null): GroundedProductSeed |
     priceVnd: price,
     merchantName: `Tiki${p.seller_name ? ` · ${String(p.seller_name).slice(0, 60)}` : ''}`,
     sourceUrl: url.toString(),
+    ...(imageUrl ? { imageUrl } : {}),
+    ...(origPrice > price ? { originalPriceVnd: origPrice } : {}),
+    ...(discount > 0 ? { discountRatePct: Math.round(discount) } : {}),
+    ...(rating > 0 ? { ratingAverage: Math.round(rating * 10) / 10 } : {}),
+    ...(reviews >= 0 ? { reviewCount: Math.round(reviews) } : {}),
+    ...(sold >= 0 ? { soldCount: Math.round(sold) } : {}),
+    ...(brandName ? { brandName } : {}),
     pros,
     cons,
   };
@@ -141,10 +168,12 @@ function rankItems(items: TikiItem[], keyword: string, budgetCapVnd: number | nu
       const exactModel = numberCodes.every((w) => name.includes(` ${w} `)) && mixedCodes.every((c) => compactName.includes(c));
       const match =
         isAccessory || !exactModel || !words.length ? 0 : words.filter((w) => name.includes(` ${w} `)).length / words.length;
+      const reviews = Number(p.review_count) || 0;
+      const reviewPenalty = reviews === 0 ? -0.9 : reviews < 5 ? -0.35 : 0;
       const trust =
-        (Number(p.rating_average) || 0) * Math.log10(1 + (Number(p.review_count) || 0)) +
+        (Number(p.rating_average) || 0) * Math.log10(1 + reviews) +
         Math.log10(1 + (Number(p.quantity_sold?.value) || 0));
-      return { p, match, score: match * 2 + trust * 0.5 + (1 - idx / Math.max(1, items.length)) };
+      return { p, match, score: match * 2 + trust * 0.5 + reviewPenalty + (1 - idx / Math.max(1, items.length)) };
     })
     .filter((x) => x.match >= (words.length <= 1 ? 1 : 0.6));
   let pool = scored;

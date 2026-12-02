@@ -20,7 +20,7 @@ import {PlanningPreview} from './PlanningResults';
 export type Field={key:string;label:string;type?:'text'|'money'|'quantity'|'date'|'select'|'textarea';options?:{value:string;label:string}[];optionsFor?:(v:Record<string,string>)=>{value:string;label:string}[];required?:boolean;hint?:string;initial?:string;when?:(v:Record<string,string>)=>boolean};
 export type ActionSpec={title:string;kind:string;fields:Field[];data?:Record<string,string>;description?:string;onDone?:(command?:Command)=>void};
 export function ActionForm({spec,onClose}:{spec:ActionSpec;onClose:()=>void}){
- const {store,perform,masked,refetch}=useApp();const {setAction}=useView();const {settings:forecastSettings}=useForecast();
+ const {store,perform,masked,refetch,period}=useApp();const {setAction}=useView();const {settings:forecastSettings}=useForecast();
  const busyLock=useRef(false),previewFocus=useRef<HTMLDivElement>(null);
  const [step,setStep]=useState<'form'|'preview'>('form'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[uncertain,setUncertain]=useState(false),[learnRule,setLearnRule]=useState(false);
  const [command,setCommand]=useState<Command>(),[proposal,setProposal]=useState<Store>(),[previewBase,setPreviewBase]=useState<Store>();
@@ -61,7 +61,7 @@ export function ActionForm({spec,onClose}:{spec:ActionSpec;onClose:()=>void}){
    }
    const c:Command={kind:spec.kind,data:normalized,key:spec.kind==='import'&&spec.data?.batch?spec.data.batch:crypto.randomUUID(),version:store.version};
    const proposed=simulatePlanningDraft(store,c);
-   const r=await previewAction(c,store);
+   const r=await previewAction(c,store,period);
    setCommand(c);setProposal(proposed);setPreviewBase(store);setResult(r);setStep('preview');
    requestAnimationFrame(()=>{previewFocus.current?.focus();previewFocus.current?.closest('.dialog-content')?.scrollTo({top:0});});
   }catch(e){
@@ -120,7 +120,7 @@ export function ActionForm({spec,onClose}:{spec:ActionSpec;onClose:()=>void}){
    <div className="dialog-footer"><Button type="button" disabled={busy} onClick={onClose}>Hủy</Button><Button variant="primary" disabled={busy} type="submit">{busy?'Đang tính…':planning?'Xem dự tính':'Xem tác động'}</Button></div>
   </form>:<div className="planning-review" ref={previewFocus} tabIndex={-1}>
    {planning&&previewBase&&proposal&&command?<><p className="planning-preview-label">Xem lại dự tính trước khi lưu.</p><PlanningPreview before={previewBase} after={proposal} command={command}/></>:<>
-    <Evidence>Preview theo snapshot v{result?.version}. Chưa ghi thay đổi.</Evidence>
+    <Evidence>Xem trước theo phiên bản dữ liệu v{result?.version}. Chưa ghi thay đổi.</Evidence>
     {result?.note&&<p role="status" className={/nghi trùng|cảnh báo/i.test(result.note)?'notice warning':'notice info'}>{result.note}</p>}
     <div className="table-wrap" style={{marginTop:16}}><table><caption className="sr-only">Tác động trước và sau xác nhận, VND</caption><thead><tr><th>Chỉ tiêu (VND)</th><th className="num">Trước</th><th className="num">Sau</th></tr></thead><tbody>{(['cash','assets','income','net'] as const).map((k,i)=><tr key={k}><td>{['Tiền hiện có','Tổng tài sản','Thu nhập','Chi tiêu'][i]}</td><td className="num"><MoneyValue value={result?.before[k]??null}/></td><td className="num"><MoneyValue value={result?.after[k]??null}/></td></tr>)}</tbody></table></div>
    </>}

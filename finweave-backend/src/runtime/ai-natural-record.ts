@@ -318,7 +318,14 @@ export function looksLikeNaturalRecordRequest(raw: string): boolean {
   const { effectiveText } = extractSelfCorrectedText(raw);
   const f = fold(effectiveText);
   if (!f || QUESTION_BLOCK_RE.test(f)) return false;
-  if (/\bchuyen\s*khoan\b.*\btu\b.*\bsang\b/.test(f)) return false;
+  if (
+    /^(?:xoa|huy|bo|hoan\s*tac|dao\s*but\s*toan|sua|doi|cap\s*nhat|chinh\s*sua|delete|remove|undo|revert)\b|\b(?:xoa|huy|hoan\s*tac)\s+(?:giao\s*dich|khoan|but\s*toan)\b/.test(
+      f,
+    )
+  ) {
+    return false;
+  }
+  if (/\bchuyen\b.*\btu\b.*\b(?:sang|toi|den|vao)\b/.test(f)) return false;
   return RECORD_SIGNAL_RE.test(f);
 }
 

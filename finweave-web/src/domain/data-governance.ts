@@ -44,7 +44,7 @@ export const CONSENT_PURPOSE_OPTIONS: ConsentPurposeOption[] = [
   {
     id: 'transaction_analysis',
     label: 'Phân tích dòng tiền & Sổ cái',
-    description: 'Tính Safe-to-Spend, Runway, hóa đơn định kỳ và cảnh báo tăng phí ẩn.',
+    description: 'Tính Tiêu được, Runway, hóa đơn định kỳ và cảnh báo tăng phí ẩn.',
   },
   {
     id: 'ocr_receipts',

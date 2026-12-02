@@ -268,12 +268,34 @@ function tryParseHistoryList(text:string,context?:{startDate:string;endDate:stri
  });
 }
 
-function repairReceiptDates(input:string):string {
- return input
+function extractReceiptYearHint(input: string, context?: { startDate: string; endDate: string }): string {
+ const counts = new Map<string, number>();
+ for (const m of input.matchAll(/\b\d{2}[/.\-]\d{2}[/.\-](20[23]\d)\b/g)) {
+  counts.set(m[1], (counts.get(m[1]) ?? 0) + 2);
+ }
+ for (const m of input.matchAll(/\b(?:ngay|ky\s*hieu|hd|gd|20\d{2})[^\n]{0,20}\b(20[23]\d)\b/gi)) {
+  counts.set(m[1], (counts.get(m[1]) ?? 0) + 1);
+ }
+ if (counts.size > 0) {
+  return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]![0];
+ }
+ if (context?.endDate && /^\d{4}-\d{2}-\d{2}$/.test(context.endDate)) return context.endDate.slice(0, 4);
+ return '';
+}
+
+function repairReceiptDates(input:string, yearHint = ''):string {
+ let out = input
   .replace(/\b(\d{2})\/(\d)\s+(\d)\/(\d{4})\b/g,'$1/$2$3/$4')
   .replace(/\b(\d{2})\/(\d)\s*[lIt]{1,2}[t\/]?(\d{4})\b/g,'$1/$21/$3')
   .replace(/\b(\d{2})\/(\d{2})[1lIt](\d{4})\b/g,'$1/$2/$3')
-  .replace(/\b(\d{2})[1lIt](\d{2})\/(\d{4})\b/g,'$1/$2/$3');
+  .replace(/\b(\d{2})[1lIt](\d{2})\/(\d{4})\b/g,'$1/$2/$3')
+  .replace(/\b(\d{2})[/.\-](\d{2})[/.\-](2[oO]\d{2})\b/g, (_m, d, mo, y) => `${d}/${mo}/${y.replace(/[oO]/g, '0')}`)
+  .replace(/\b(\d{2})[/.\-](\d{2})[/.\-](\d{2})\b/g, '$1/$2/20$3');
+ if (yearHint) {
+  out = out
+   .replace(/\b(\d{2})[/.\-](\d{2})[/.\-](?:2[0oO][23][a-zA-Z]|[23]\d{2}|\d{5})\b/g, `$1/$2/${yearHint}`);
+ }
+ return out;
 }
 
 const RETAIL_OCR_REPLACEMENTS: ReadonlyArray<readonly [RegExp, string]> = [
@@ -316,7 +338,8 @@ export function cleanRetailItemName(raw:string):string {
 }
 
 function tryParseRetailReceipt(text:string,context?:{startDate:string;endDate:string}):ScreenshotRow[]|null {
- const repaired=repairReceiptDates(text);
+ const yearHint=extractReceiptYearHint(text,context);
+ const repaired=repairReceiptDates(text,yearHint);
  const n=fold(repaired);
  const cues=[
   /\b(?:sieu\s*t(?:hi|ill|h1)|fujimart|winmart|coopmart|co\.opmart|aeon|bach\s*hoa\s*xanh|circle\s*k|gs25|highlands|phuc\s*long)\b/,
@@ -372,13 +395,19 @@ function tryParseRetailReceipt(text:string,context?:{startDate:string;endDate:st
  }
  const uniqueLabeled=[...new Set(labeledDates)],uniqueAll=[...new Set(allDates)];
  let date='';
- if(uniqueLabeled.length===1)date=uniqueLabeled[0];
- else if(context&&validDate(context.startDate)&&validDate(context.endDate)){
+ if(context&&validDate(context.startDate)&&validDate(context.endDate)){
+  const labeledInRange=uniqueLabeled.filter(d=>d>=context.startDate&&d<=context.endDate);
   const inRange=uniqueAll.filter(d=>d>=context.startDate&&d<=context.endDate);
-  if(inRange.length===1)date=inRange[0];
-  else if(uniqueLabeled.length)date=uniqueLabeled[0];
+  if(labeledInRange.length===1)date=labeledInRange[0];
+  else if(inRange.length===1)date=inRange[0];
+  else if(labeledInRange.length)date=labeledInRange[0];
   else if(inRange.length)date=inRange[0];
+  else if(yearHint){
+   const yearFixed=[...uniqueLabeled,...uniqueAll].map(d=>`${yearHint}${d.slice(4)}`).filter(d=>validDate(d)&&d>=context.startDate&&d<=context.endDate);
+   if(yearFixed.length)date=yearFixed[0];
+  }
  }
+ if(!date&&uniqueLabeled.length===1)date=uniqueLabeled[0];
  if(!date&&uniqueAll.length===1)date=uniqueAll[0];
  if(!date&&uniqueAll.length>1){
   const recent=uniqueAll.filter(d=>d>='2024-01-01');

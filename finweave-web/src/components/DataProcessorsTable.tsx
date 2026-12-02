@@ -13,7 +13,6 @@ export interface ProcessorRow {
 
 const FALLBACK_PROCESSORS: ProcessorRow[] = [
   { id: 'google_cloud_gemini', name: 'Google Cloud & Gemini API', dataSent: 'Câu hỏi đã che PII/tài khoản, ảnh hóa đơn khi đồng ý OCR', location: 'Hoa Kỳ / Singapore', retention: 'Không huấn luyện công khai', policyUrl: 'https://ai.google.dev/gemini-api/terms' },
-  { id: 'groq_whisper', name: 'Groq (Whisper)', dataSent: 'Đoạn thu âm giọng nói ngắn (16 kHz WAV)', location: 'Hoa Kỳ', retention: 'Không lưu (zero retention)', policyUrl: 'https://groq.com/privacy-policy/' },
   { id: 'browser_speech', name: 'Nhận dạng giọng nói của trình duyệt (Chrome/Edge)', dataSent: 'Giọng nói khi bạn bấm micro', location: 'Theo Google/Microsoft', retention: 'FinWeave không lưu đoạn thu âm', policyUrl: 'https://policies.google.com/privacy' },
   { id: 'neon_postgres', name: 'Neon PostgreSQL', dataSent: 'Sổ cái giao dịch, kế hoạch, mục tiêu, nhật ký mã hóa', location: 'Singapore', retention: 'Tới khi xóa tài khoản / 12 tháng cho hash', policyUrl: 'https://neon.tech/privacy-policy' },
   { id: 'cloudflare_edge', name: 'Cloudflare (Pages, R2, Turnstile)', dataSent: 'Lưu lượng web TLS, export R2 24h, tín hiệu chống bot', location: 'Toàn cầu / Singapore', retention: 'Export R2 tự xóa sau 24h', policyUrl: 'https://www.cloudflare.com/privacypolicy/' },
@@ -41,7 +40,7 @@ export function DataProcessorsTable() {
     <section id="processors" className="card stack" style={{ padding: 12, gap: 8 }} data-testid="data-processors-table">
       <div className="row" style={{ gap: 6 }}>
         <Globe size={16} />
-        <h2>Dữ liệu của tôi đi đâu? (8 bên xử lý dữ liệu)</h2>
+        <h2>Dữ liệu của tôi đi đâu? ({rows.length} bên xử lý dữ liệu)</h2>
       </div>
       <p className="small muted">Bảng tổng hợp sinh từ cấu hình adapter thực tế của FinWeave: dữ liệu gửi đi, nơi đặt máy chủ, thời hạn giữ và chính sách.</p>
       <div style={{ overflowX: 'auto' }}>

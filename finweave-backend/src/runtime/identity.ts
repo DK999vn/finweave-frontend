@@ -245,6 +245,15 @@ export class Identity {
       return {data:{reauthenticatedUntil:new Date(a.now+300000).toISOString()}};
     });
   }
+  async resendChallenge(tx:Tx,challengeId:string):Promise<Delivery|ApiError> {
+    if(!challengeId||typeof challengeId!=='string'||challengeId.length>128) return new ApiError('CHALLENGE_INVALID',401);
+    const c=await tx.one('SELECT * FROM fw_auth.challenges WHERE id=$1 FOR UPDATE',[challengeId]);
+    if(!c||c.consumed||!c.subject_id) return new ApiError('CHALLENGE_INVALID',401);
+    if(!['login_web','register_web','login_native','register_native'].includes(String(c.purpose))) return new ApiError('CHALLENGE_INVALID',401);
+    const identity=await tx.one('SELECT * FROM fw_auth.identities WHERE id=$1 FOR UPDATE',[c.subject_id]);
+    if(!identity||identity.epoch!==c.epoch||['blocked','erased'].includes(identity.state)) return new ApiError('CHALLENGE_INVALID',401);
+    return this.challenge(tx,identity,String(c.purpose),c.public_key??null);
+  }
 }
 export function cookieMap(header?:string) { const result:Record<string,string>={}; for(const pair of (header??'').split(';')) { const [key,...rest]=pair.trim().split('='); if(key&&key in result) fail('UNAUTHENTICATED',401); if(key) result[key]=rest.join('='); } return result; }
 // P0-04 (G-01, FR-AUTH-08): origin https dùng tiền tố __Host- (trình duyệt buộc Secure, Path=/, không Domain,

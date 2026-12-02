@@ -1,0 +1,28 @@
+name: FinWeave Uptime & AI Health Monitor
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  uptime-check:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check public backend /health and /v2/ai/health
+        env:
+          API_BASE_URL: ${{ vars.FINWEAVE_API_BASE_URL }}
+        run: |
+          if [ -z "$API_BASE_URL" ]; then
+            echo "FINWEAVE_API_BASE_URL repository variable is not set; skipping remote probe."
+            exit 0
+          fi
+          curl -fsS --max-time 10 "${API_BASE_URL%/}/health"
+          curl -fsS --max-time 10 "${API_BASE_URL%/}/v2/ai/health"

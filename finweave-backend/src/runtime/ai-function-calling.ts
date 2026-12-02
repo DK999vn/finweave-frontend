@@ -43,7 +43,7 @@ import {
   type ShoppingProductOption,
   isShoppingDecisionQuery,
   parseAgentWalletCapsFromText,
-  simulatePurchaseDecision,
+  simulatePurchaseDecision, pickFeaturedProduct,
   tierDisplayLabel,
   type PaymentPerkRule,
   type ShoppingDecisionPayload,
@@ -78,6 +78,12 @@ import { getModelChain } from './model-manifest.ts';
 import { postGeminiChat } from './gemini-chain.ts';
 import { extractGroundingSearchSuggestions, mergeSearchSuggestions, type GroundingSearchSuggestions } from './grounding-suggestions.ts';
 import { resolveShoppingOptions } from './shopping-search.ts';
+import { tryBuildSmallTalkResponse } from './ai-smalltalk.ts';
+import { resolveFollowUpUtterance } from './ai-followup.ts';
+import { BILINGUAL_SQL_SIGNAL_RE } from './ai-bilingual-patterns.ts';
+import { buildLiveMarketFallbackLines, extractRequestedStockSymbols } from './ai-market-quote-fallback.ts';
+import { callGroqChatFallback, searchTavilyWeb } from './ai-fallback-providers.ts';
+import { recordAiTurnTelemetry } from './ai-telemetry.ts';
 
 export type AiToolName =
   | 'add_transaction'
@@ -431,7 +437,7 @@ export const REACT_TOOL_DECLARATIONS = [
   {
     name: 'evaluate_purchase_affordability',
     description:
-      'Đối chiếu giá sản phẩm với Safe-to-Spend, ngân sách tháng, mục tiêu Plan & Aim để tính Affordability Score (0-100) và Ma trận 3 phương án (Trả thẳng / Trả góp 0% / Tiết kiệm đợi).',
+      'Đối chiếu giá sản phẩm với Tiêu được, ngân sách tháng, mục tiêu Plan & Aim để tính Affordability Score (0-100) và Ma trận 3 phương án (Trả thẳng / Trả góp 0% / Tiết kiệm đợi).',
     parameters: {
       type: 'OBJECT',
       properties: {
@@ -586,22 +592,35 @@ function findMatchingEvent(factsPayload: any, queryOrId: string) {
   const byId = events.find((e: any) => e.id === queryOrId);
   if (byId) return byId;
   const q = fold(queryOrId).trim();
-  const terms = q.split(/\s+/).filter((t) => t.length >= 2 && !['giao', 'dich', 'khoan', 'nay', 'giup', 'voi'].includes(t));
+  const stopWords = new Set([
+    'xoa', 'huy', 'bo', 'hoan', 'tac', 'dao', 'but', 'toan', 'sua', 'doi', 'vua', 'moi', 'ghi',
+    'nay', 'giup', 'voi', 'giao', 'dich', 'khoan', 'di', 'lai', 'cai', 'delete', 'undo', 'remove',
+  ]);
+  const terms = q.split(/\s+/).filter((t) => t.length >= 2 && !stopWords.has(t));
+  const targetAmt = parseMoneyAmount(queryOrId);
+  // Ưu tiên giao dịch mới nhất trước (khớp "vừa ghi").
+  const newestFirst = [...events].reverse().sort((a: any, b: any) => {
+    const da = String((a.payload ?? a).date ?? '');
+    const db = String((b.payload ?? b).date ?? '');
+    return db.localeCompare(da);
+  });
   let best: any = null;
   let bestScore = 0;
-  for (const ev of events) {
+  for (const ev of newestFirst) {
     const p = ev.payload ?? ev;
     const hay = fold(`${ev.id} ${p.description ?? ''} ${p.category ?? ''} ${p.date ?? ''}`);
     let score = 0;
     for (const term of terms) {
       if (hay.includes(term)) score += 1;
     }
+    const evAmt = Number(p.amount?.value ?? p.amount ?? 0);
+    if (targetAmt !== null && targetAmt > 0 && evAmt === targetAmt) score += 3;
     if (score > bestScore) {
       bestScore = score;
       best = ev;
     }
   }
-  return bestScore > 0 ? best : events[0] ?? null;
+  return bestScore > 0 ? best : newestFirst[0] ?? null;
 }
 
 function resolvePrimaryAccount(factsPayload: any, preferredId?: string) {
@@ -1000,15 +1019,18 @@ async function collectLiveMarket(
     }
   });
 
-  const summaries: LiveMarketQuoteSummary[] = quotes.map((q) => ({
-    label: q.symbol ? `${q.symbol} (${q.source})` : q.source,
-    price: q.price,
-    ...(q.sell ? { sell: q.sell } : {}),
-    unit: q.unit,
-    source: q.source,
-    url: q.url,
-    at: q.at,
-  }));
+  const summaries: LiveMarketQuoteSummary[] = quotes.map((q) => {
+    const cleanSource = q.source.replace(/\s*·\s*(?:giá\s+)?mua\s+vào\s*$/i, '').trim();
+    return {
+      label: q.symbol ? `${q.symbol} (${cleanSource})` : cleanSource,
+      price: q.price,
+      ...(q.sell ? { sell: q.sell } : {}),
+      unit: q.unit,
+      source: q.source,
+      url: q.url,
+      at: q.at,
+    };
+  });
   return { quotes, summaries, warnings };
 }
 
@@ -1064,7 +1086,8 @@ function buildProposalFromActionArgs(
     }
     const wantsTransfer =
       args.kind === 'transfer' ||
-      (/\b(?:chuyen\s*khoan|chuyen\s*tien)\b/.test(q) && /\b(?:tu\b.*\bsang\b)/.test(q));
+      ((/\b(?:chuyen\s*khoan|chuyen\s*tien)\b/.test(q) || /\bchuyen\b/.test(q)) &&
+        /\btu\b.*\b(?:sang|toi|den|vao)\b/.test(q));
     if (wantsTransfer) {
       const { fromAcc, toAcc } = resolveAccountPairForTransfer(factsPayload, question);
       const accountId = String(args.accountId || fromAcc?.id || primaryAcc?.id || '');
@@ -1139,7 +1162,7 @@ function buildProposalFromActionArgs(
     if (!target) return null;
     const tp = target.payload ?? target;
     const newAmt = Number(args.amountVnd) > 0 ? Number(args.amountVnd) : parseMoneyAmount(question);
-    const explicitCat = ['Ăn uống', 'Đi lại', 'Mua sắm', 'Hóa đơn', 'Dịch vụ số', 'Phí', 'Thu nhập', 'Khác'].find((c) => q.includes(fold(c)));
+    const explicitCat = ['Ăn uống', 'Cà phê', 'Đi lại', 'Nhà ở', 'Hóa đơn', 'Mua sắm', 'Sức khỏe', 'Giải trí', 'Giáo dục', 'Dịch vụ số', 'Gia đình & Bạn bè', 'Phí', 'Thu nhập', 'Đầu tư', 'Khác'].find((c) => q.includes(fold(c)));
     const newCat = (typeof args.category === 'string' && args.category.trim()) || explicitCat || tp.category || 'Khác';
     const oldAmt = Number(tp.amount?.value ?? tp.amount ?? 0);
     return {
@@ -1168,20 +1191,22 @@ function buildProposalFromActionArgs(
     if (!target) return null;
     const tp = target.payload ?? target;
     const oldAmt = Number(tp.amount?.value ?? tp.amount ?? 0);
+    const targetAcc = (factsPayload?.accounts ?? []).find((a: any) => a.id === (tp.accountId ?? tp.account));
+    const targetAccName = targetAcc?.payload?.name ?? targetAcc?.name ?? primaryAccName;
     return {
       id: `tool-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       name: 'delete_transaction',
-      title: `Hủy / Đảo bút toán: ${tp.description || target.id}`,
-      summary: `Áp dụng đảo bút toán ghi sổ kép bất biến cho giao dịch ${fmtVnd(oldAmt)} ngày ${tp.date}, hoàn nguyên số dư ${primaryAccName}.`,
+      title: `Hoàn tác giao dịch: ${tp.description || target.id}`,
+      summary: `Tạo bút toán đảo cho giao dịch ${fmtVnd(oldAmt)} ngày ${tp.date}, hoàn nguyên số dư ${targetAccName}.`,
       requiresConfirmation: true,
       args: {
         eventId: target.id,
-        reason: (typeof args.reason === 'string' && args.reason.trim()) || 'Xóa / Hủy theo yêu cầu AI Function Calling',
+        reason: (typeof args.reason === 'string' && args.reason.trim()) || 'Hoàn tác theo yêu cầu của bạn',
       },
       impactPreview: [
-        { label: 'Giao dịch bị hủy', value: tp.description || target.id, tone: 'risk' },
+        { label: 'Giao dịch hoàn tác', value: tp.description || target.id, tone: 'risk' },
         { label: 'Hoàn nguyên số dư', value: fmtVnd(oldAmt), tone: 'warning' },
-        { label: 'Cơ chế DB', value: 'Bút toán đảo ngược bất biến', tone: 'info' },
+        { label: 'Cơ chế ghi sổ', value: 'Bút toán đảo cân bằng', tone: 'info' },
       ],
     };
   }
@@ -1190,7 +1215,7 @@ function buildProposalFromActionArgs(
     const amountVnd = parsePositiveAmount(args.amountVnd) ?? parseMoneyAmount(question);
     const explicitCat =
       (typeof args.category === 'string' && args.category.trim()) ||
-      ['Ăn uống', 'Đi lại', 'Mua sắm', 'Hóa đơn', 'Dịch vụ số', 'Giải trí', 'Khác'].find((c) => q.includes(fold(c))) ||
+      ['Ăn uống', 'Cà phê', 'Đi lại', 'Nhà ở', 'Hóa đơn', 'Mua sắm', 'Sức khỏe', 'Giải trí', 'Giáo dục', 'Dịch vụ số', 'Gia đình & Bạn bè', 'Phí', 'Khác'].find((c) => q.includes(fold(c))) ||
       null;
     const missing: string[] = [];
     if (!amountVnd) missing.push('amountVnd');
@@ -1299,43 +1324,51 @@ function resolveMultiTurnQuestion(
   const q = fold(question);
   const isFollowUp =
     history.length > 0 &&
-    /\b(?:vay|the\s*con|so\s*voi|o\s*tren|tiep\s*theo|con\s*neu|nhu\s*vay|gia\s*su|nhan\s*roi|con\s*so|the\s*thi)\b/.test(q);
+    /\b(?:vay|the\s*con|so\s*voi|o\s*tren|tiep\s*theo|con\s*neu|nhu\s*vay|gia\s*su|nhan\s*roi|con\s*so|the\s*thi|thi\s*sao)\b/.test(q);
   if (!isFollowUp) {
     return { isFollowUp: false, priorTopic: '', isMultiTurnIdleCompare: false, enrichedQuestion: question };
   }
 
   let priorTopic = '';
+  let priorTopicKind: 'market' | 'spending' | 'planning' | '' = '';
   for (let i = history.length - 1; i >= 0; i--) {
     const h = fold(history[i].content);
     if (/\bnvidia|nvda\b/.test(h)) {
       priorTopic = 'cổ phiếu Nvidia ($NVDA)';
+      priorTopicKind = 'market';
       break;
     }
     if (/\bvang\b/.test(h)) {
       priorTopic = 'đầu tư vàng';
+      priorTopicKind = 'market';
       break;
     }
     if (/\bamd\b/.test(h)) {
       priorTopic = 'cổ phiếu AMD ($AMD)';
+      priorTopicKind = 'market';
       break;
     }
     if (/\bapple|aapl\b/.test(h)) {
       priorTopic = 'cổ phiếu Apple ($AAPL)';
+      priorTopicKind = 'market';
       break;
     }
     if (/\bca phe|cafe\b/.test(h)) {
       priorTopic = 'chi tiêu cà phê';
+      priorTopicKind = 'spending';
       break;
     }
     if (/\bmua nha|mua xe\b/.test(h)) {
       priorTopic = 'kế hoạch mục tiêu';
+      priorTopicKind = 'planning';
       break;
     }
   }
 
-  const asksCashOrComparison = /\b(?:tien\s*nhan\s*roi|so\s*tien|tien\s*mat|so\s*voi|du\s*phong|hien\s*tai\s*cua\s*toi)\b/.test(q);
-  const isMultiTurnIdleCompare = Boolean(priorTopic && asksCashOrComparison);
-  const enrichedQuestion = priorTopic ? `${question} (ngữ cảnh lượt trước: ${priorTopic})` : question;
+  const asksIdleCash = /\b(?:tien\s*nhan\s*roi|du\s*phong|so\s*du|tien\s*mat|hien\s*tai\s*cua\s*toi)\b/.test(q);
+  const isSpendingMomCompare = /\bso\s*voi\s*thang\b|\btang\s*hay\s*giam\b|\bgiam\s*hay\s*tang\b/.test(q);
+  const isMultiTurnIdleCompare = Boolean(priorTopicKind === 'market' && asksIdleCash && !isSpendingMomCompare);
+  const enrichedQuestion = priorTopic && priorTopicKind === 'market' ? `${question} (ngữ cảnh lượt trước: ${priorTopic})` : question;
   return { isFollowUp, priorTopic, isMultiTurnIdleCompare, enrichedQuestion };
 }
 
@@ -1798,7 +1831,7 @@ export async function runGeminiReActLoop(params: {
         const resolvedShop = await resolveShoppingOptions(subQ, cap, perks, true, { retailFetcher: params.retailSearchFetcher });
         const products = resolvedShop.products;
         groundingSearchSuggestions = mergeSearchSuggestions(groundingSearchSuggestions, resolvedShop.searchSuggestions);
-        const picked = products[0];
+        const picked = pickFeaturedProduct(products, cap) ?? products[0];
         const simulation = simulatePurchaseDecision(params.factsPayload, picked, { clockIso: params.clockIso, perks });
         shoppingDecision = {
           query: subQ,
@@ -2321,6 +2354,28 @@ export async function runAiAgentOrchestrator(params: {
   };
   attachments?: { fileName?: string; engine?: string; rows?: Record<string, unknown>[] }[];
 }): Promise<AiAgentResponse> {
+  const startedAt = performance.now();
+  const out = await runAiAgentOrchestratorCore(params);
+  const modelStr = String(out.model || '');
+  const isGeminiModel = /gemini/i.test(modelStr);
+  const isGroqModel = /groq|llama|gpt-oss/i.test(modelStr);
+  const isTavily = /tavily/i.test(modelStr);
+  recordAiTurnTelemetry({
+    mode: out.mode,
+    provider: isGeminiModel ? 'gemini' : isGroqModel ? 'groq' : isTavily ? 'tavily' : 'deterministic',
+    model: modelStr || 'deterministic',
+    fallbackUsed: !isGeminiModel && params.allowGemini !== false && Boolean(process.env.GEMINI_API_KEY?.trim()),
+    fallbackReason: !isGeminiModel && params.allowGemini !== false && Boolean(process.env.GEMINI_API_KEY?.trim()) ? 'gemini_unavailable_or_rule_fastpath' : undefined,
+    latencyMs: performance.now() - startedAt,
+    promptTokens: 0,
+    completionTokens: 0,
+    toolCallsCount: out.toolCalls?.length ?? 0,
+    numericGuardPassed: out.outputVerified !== false,
+  });
+  return out;
+}
+
+async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOrchestrator>[0]): Promise<AiAgentResponse> {
   const { tx, workspaceId, actorId, clockIso, question, factsPayload } = params;
   const turnId = `turn-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   // AI permission tier is enforced on every write-capable path (chat, ReAct, tool execution).
@@ -2520,7 +2575,8 @@ export async function runAiAgentOrchestrator(params: {
     };
   }
 
-  const resolvedContext = resolveMultiTurnQuestion(question, history);
+  const resolvedFollowUp = !params.editStep && history.length ? resolveFollowUpUtterance(question, history) : question;
+  const resolvedContext = resolveMultiTurnQuestion(resolvedFollowUp, history);
   const effectiveQuestion = resolvedContext.enrichedQuestion;
 
   if (isShoppingDecisionQuery(effectiveQuestion)) {
@@ -3133,7 +3189,7 @@ export async function runAiAgentOrchestrator(params: {
     const firstRepurchase = forecastRadar.repurchaseAlerts[0];
     const firstCreep = forecastRadar.recurringBills.priceCreepAlerts[0];
 
-    const conclusion = `Radar 7 Mô hình Dự báo: Safe-to-Spend ${fmtVnd(forecastRadar.cashflowForecast.safeToSpendVnd)} · Runway ${forecastRadar.runway.runwayDays} ngày (đến ${forecastRadar.runway.zeroBalanceDate}) · ${billsCount} hóa đơn sắp đến hạn${firstBill ? ` (${firstBill.merchant} ${fmtVnd(firstBill.expectedAmountVnd)})` : ''}.`;
+    const conclusion = `Radar 7 Mô hình Dự báo: Tiêu được ${fmtVnd(forecastRadar.cashflowForecast.safeToSpendVnd)} · Runway ${forecastRadar.runway.runwayDays} ngày (đến ${forecastRadar.runway.zeroBalanceDate}) · ${billsCount} hóa đơn sắp đến hạn${firstBill ? ` (${firstBill.merchant} ${fmtVnd(firstBill.expectedAmountVnd)})` : ''}.`;
     const lines = [
       conclusion,
       firstCreep ? `• Cảnh báo tăng phí: ${firstCreep.merchant} tăng +${firstCreep.increasePct}% (${fmtVnd(firstCreep.previousMedianVnd)} → ${fmtVnd(firstCreep.latestAmountVnd)}).` : null,
@@ -3201,6 +3257,9 @@ export async function runAiAgentOrchestrator(params: {
     });
     if (reactRes) return reactRes;
   }
+  // Gemini không trả lời được: câu chào/cảm ơn vẫn được đáp tự nhiên thay vì in bảng dòng tiền.
+  const smallTalk = tryBuildSmallTalkResponse(question, turnId);
+  if (smallTalk) return smallTalk;
 
   const q = fold(effectiveQuestion);
   const today = (clockIso || new Date().toISOString()).slice(0, 10);
@@ -3234,22 +3293,30 @@ export async function runAiAgentOrchestrator(params: {
   const isGoalPlanning =
     !isWebQuery &&
     !isUpdatePlanOrGoalIntent &&
-    /\b(?:mua\s*nha|mua\s*xe|tra\s*no|tat\s*toan|du\s*phong|khan\s*cap|lo\s*trinh|muc\s*tieu|plan\s*&?\s*aim|tao\s*plan|tao\s*aim|lap\s*ke\s*hoach|mo\s*phong.*(?:nha|xe|no|du\s*phong|ti[eê]t\s*ki[eệ]m))\b/.test(
+    (/\b(?:mua\s*nha|mua\s*xe|tra\s*no|tat\s*toan|du\s*phong|khan\s*cap|lo\s*trinh|muc\s*tieu|plan\s*&?\s*aim|tao\s*plan|tao\s*aim|lap\s*ke\s*hoach|mo\s*phong.*(?:nha|xe|no|du\s*phong|tiet\s*kiem))\b/.test(
       q,
-    );
+    ) ||
+      (/\b(?:de\s*danh|tiet\s*kiem|tich\s*luy|gop\s*quy)\b/.test(q) &&
+        (parseMoneyAmount(resolvedFollowUp) !== null || /\b\d+\s*(?:nam|thang)\b/.test(q)) &&
+        !/\b(?:ty\s*le\s*tiet\s*kiem|gui\s*tiet\s*kiem.*lai\s*suat)\b/.test(q)));
 
   // 3. Detect Explicit Mutation / Function Calling intents
+  const isDeleteTx =
+    /\b(?:xoa|huy|bo|hoan\s*tac|dao\s*but\s*toan|delete|undo)\s+(?:giao\s*dich|khoan|but\s*toan|chi|thu|cai\s*vua\s*ghi)\b/.test(q) ||
+    /^(?:xoa|huy|hoan\s*tac|delete|undo)\b.*\b(?:vua\s*ghi|moi\s*ghi|giao\s*dich|khoan)\b/.test(q);
+  const isUpdateTx = /\b(?:sua|cap nhat|chinh sua|doi\s*danh\s*muc)\s+(?:giao dich|khoan|chi|thu)\b/.test(q);
   const isTransferCreate =
-    /\b(?:tao|them|ghi\s*nhan|thuc\s*hien)?\s*chuyen\s*(?:khoan|tien)\b/.test(q) &&
-    (/\b(?:tu\b.*\bsang\b)/.test(q) || parseMoneyAmount(question) !== null) &&
+    (/\b(?:tao|them|ghi\s*nhan|thuc\s*hien)?\s*chuyen\s*(?:khoan|tien)\b/.test(q) ||
+      (/\bchuyen\b/.test(q) && /\btu\b.*\b(?:sang|toi|den|vao)\b/.test(q))) &&
+    (/\b(?:tu\b.*\b(?:sang|toi|den|vao)\b)/.test(q) || parseMoneyAmount(resolvedFollowUp) !== null) &&
     !/\b(?:tong\s*tien|bao\s*nhieu|liet\s*ke)\b/.test(q);
   const isAddTx =
-    isTransferCreate ||
-    /\b(?:them|ghi nhan|nhap)\s+(?:giao dich|khoan chi|khoan thu|chi tieu|thu nhap|giup)/.test(q) ||
-    /\b(?:them|ghi)\s+(?:chi|thu)\s+\d/.test(q) ||
-    (/(?:vua|moi)\s+(?:chi|tieu|tra|mua|thu|nhan)/.test(q) && /\b(?:them|luu|ghi)\b/.test(q));
-  const isUpdateTx = /\b(?:sua|cap nhat|chinh sua|doi\s*danh\s*muc)\s+(?:giao dich|khoan|chi|thu)\b/.test(q);
-  const isDeleteTx = /\b(?:xoa|huy|bo)\s+(?:giao dich|khoan)\b/.test(q);
+    !isDeleteTx &&
+    !isUpdateTx &&
+    (isTransferCreate ||
+      /\b(?:them|ghi nhan|nhap)\s+(?:giao dich|khoan chi|khoan thu|chi tieu|thu nhap|giup)/.test(q) ||
+      /\b(?:them|ghi)\s+(?:chi|thu)\s+\d/.test(q) ||
+      (/(?:vua|moi)\s+(?:chi|tieu|tra|mua|thu|nhan)/.test(q) && /\b(?:them|luu|ghi)\b/.test(q)));
   const isDeleteBudget = /\b(?:xoa|huy|bo)\s+(?:ngan sach|han muc)\b/.test(q);
   const isCreateBudget = !isDeleteBudget && /\b(?:tao|dat|lap|chinh)\s+(?:ngan sach|han muc)\b/.test(q);
   const isUpdatePlanOrGoal = !isGoalPlanning && isUpdatePlanOrGoalIntent;
@@ -3271,19 +3338,23 @@ export async function runAiAgentOrchestrator(params: {
           })
         : null;
 
-    let goldLine = '';
-    let goldQuotes: LiveMarketQuoteSummary[] = [];
-    let goldCitation: AiCitation | null = null;
-    if (!webRes && /\b(?:vang|pnj|sjc|btmc)\b/.test(q)) {
-      const market = await collectLiveMarket(marketProvider, true, []);
-      const g = market.summaries.find((m) => m.unit === 'chi');
-      if (g) {
-        goldQuotes = market.summaries;
-        const at = new Date(g.at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
-        goldLine = `Giá vàng ${g.label}: mua vào ${fmtVnd(Number(g.price))}/chỉ${g.sell ? `, bán ra ${fmtVnd(Number(g.sell))}/chỉ` : ''} (cập nhật ${at}).`;
-        if (g.url) goldCitation = { title: g.label, url: g.url };
-      }
-    }
+    const wantsGold = /\b(?:vang|pnj|sjc|btmc)\b/.test(q);
+    const stockSymbols = extractRequestedStockSymbols(effectiveQuestion);
+    const liveMarket = !webRes
+      ? await buildLiveMarketFallbackLines({
+          question: effectiveQuestion,
+          wantsGold,
+          stockSymbols,
+          collectLiveMarket: (wg, ss) => collectLiveMarket(marketProvider, wg, ss),
+        })
+      : { goldLine: '', stockLine: '', quotes: [], citations: [] };
+    const { goldLine, stockLine } = liveMarket;
+    const goldQuotes = liveMarket.quotes;
+    const marketCitations = liveMarket.citations;
+    const tavilyRes =
+      !webRes && !goldLine && !stockLine
+        ? await searchTavilyWeb({ query: pii.sanitized, fetcher: params.webSearchFetcher })
+        : null;
 
     const isGoldEvaluation =
       /\bvang\b/.test(q) && /\b(?:tot\s*hay\s*xau|co\s*nen|nen\s*khong|rui\s*ro|phan\s*tich|xu\s*huong|the\s*nao|dau\s*tu)\b/.test(q);
@@ -3299,12 +3370,17 @@ export async function runAiAgentOrchestrator(params: {
         '• Rủi ro & hạn chế: Vàng không tạo dòng tiền định kỳ (lãi suất/cổ tức), chênh lệch giá mua–bán trong nước (SJC/nhẫn 9999) thường lớn khiến lướt sóng ngắn hạn dễ lỗ và giá biến động mạnh theo chu kỳ lãi suất USD.\n' +
         '• Đối chiếu sổ cái: Trước khi tăng tỷ trọng vàng, cần bảo đảm đã có quỹ dự phòng 3–6 tháng chi tiêu; hiện chưa có kết nối Internet trực tiếp nên hệ thống không tự bịa giá vàng thị trường hôm nay.\n' +
         'Lưu ý: Thông tin chỉ mang tính tham khảo khách quan, không phải khuyến nghị mua/bán hay cam kết lợi nhuận.';
+    } else if (stockLine) {
+      offlineFallback = `${stockLine}\n${holdingsSummary}`;
     } else if (isEquityQuery) {
       offlineFallback =
         `${baselineSql.summary} ${holdingsSummary}\n` +
         'Hiện chưa có kết nối Internet/Gemini Google Search trực tiếp nên hệ thống không tự bịa giá cổ phiếu hay diễn biến thị trường mới nhất.\n' +
         'Khung phân tích tham khảo khi tra cứu mã cổ phiếu: đối chiếu định giá (P/E, PEG), tăng trưởng doanh thu/biên lợi nhuận, dòng tiền tự do, rủi ro ngành và kiểm tra tỷ trọng đầu tư so với quỹ dự phòng cá nhân.\n' +
         'Lưu ý: Thông tin chỉ mang tính tham khảo khách quan, không phải khuyến nghị mua/bán hay cam kết lợi nhuận.';
+    } else if (tavilyRes) {
+      const snippetLines = tavilyRes.results.slice(0, 3).map((r) => `• ${r.title}: ${r.snippet}`).join('\n');
+      offlineFallback = [tavilyRes.answer, snippetLines, baselineSql.summary].filter(Boolean).join('\n\n');
     }
 
     if (goldLine) {
@@ -3320,26 +3396,44 @@ export async function runAiAgentOrchestrator(params: {
       turnId,
       conclusion: checkedOut.text.split('\n')[0] || baselineSql.summary,
       narrative: checkedOut.text,
-      model: webRes?.model ?? (goldLine ? 'FinWeave · Bảng giá vàng trực tiếp' : 'FinWeave Quantitative Baseline (Offline Fallback)'),
+      model:
+        webRes?.model ??
+        (goldLine || stockLine
+          ? 'FinWeave · Dữ liệu thị trường trực tiếp'
+          : tavilyRes
+            ? 'Tavily Search Fallback'
+            : 'FinWeave Quantitative Baseline (Offline Fallback)'),
       piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
       outputVerified: checkedOut.verified,
       sqlResult: baselineSql,
-      citations: webRes?.citations ?? (goldCitation ? [goldCitation] : []),
+      citations:
+        webRes?.citations ??
+        (marketCitations.length
+          ? marketCitations
+          : tavilyRes
+            ? tavilyRes.results.map((r) => ({ title: r.title, url: r.url, snippet: r.snippet }))
+            : []),
       ...(webRes?.searchSuggestions ? { groundingSearchSuggestions: webRes.searchSuggestions } : {}),
       ...(goldQuotes.length ? { liveMarketQuotes: goldQuotes } : {}),
       reasoningSteps: [
         baseGuardrailStep,
         {
           stepNo: 2,
-          toolName: webRes ? 'search_financial_web' : 'query_personal_ledger_sql',
-          title: webRes ? 'Tìm kiếm web & đối chiếu sổ cái' : 'Đối chiếu sổ cái (Offline)',
+          toolName: webRes || tavilyRes ? 'search_financial_web' : 'query_personal_ledger_sql',
+          title: webRes || tavilyRes ? 'Tìm kiếm web & đối chiếu sổ cái' : 'Đối chiếu sổ cái (Offline)',
           thought: 'Lấy bối cảnh dòng tiền cá nhân và tra cứu thị trường.',
           inputSummary: pii.sanitized.slice(0, 120),
-          outputSummary: webRes ? `${webRes.citations.length} nguồn trích dẫn` : goldLine ? 'Bảng giá vàng trực tiếp' : 'Chế độ ngoại tuyến (không tự bịa số)',
+          outputSummary: webRes
+            ? `${webRes.citations.length} nguồn trích dẫn`
+            : goldLine || stockLine
+              ? 'Bảng giá thị trường trực tiếp'
+              : tavilyRes
+                ? `${tavilyRes.results.length} nguồn Tavily`
+                : 'Chế độ ngoại tuyến (không tự bịa số)',
           status: 'done',
         },
       ],
-      toolsUsed: webRes ? ['query_personal_ledger_sql', 'search_financial_web'] : ['query_personal_ledger_sql'],
+      toolsUsed: webRes || tavilyRes ? ['query_personal_ledger_sql', 'search_financial_web'] : ['query_personal_ledger_sql'],
       toolCalls: [],
       suggestedFollowUps: [
         'Lập kế hoạch mua nhà 2 tỷ trong 5 năm',
@@ -3349,7 +3443,7 @@ export async function runAiAgentOrchestrator(params: {
   }
 
   if (isGoalPlanning) {
-    const sim = computeGoalRoadmapAndWorkbook(question, factsPayload, clockIso);
+    const sim = computeGoalRoadmapAndWorkbook(resolvedFollowUp, factsPayload, clockIso);
     const toolProposal = buildPlanAimToolProposal(factsPayload, clockIso, sim);
     const r = sim.roadmap;
     const rawNarrative =
@@ -3481,17 +3575,18 @@ export async function runAiAgentOrchestrator(params: {
 
   // 4. Text-to-SQL Cashflow Q&A (Zero Hallucination)
   const isCashflowOrSql =
-    /#[\p{L}0-9_]+/u.test(question) ||
-    /\b(?:bao nhieu|phan tram|%|so voi thang|thang nay|thang truoc|tang|giam|nhom chi|danh muc|tong chi|tong thu|thu nhap|dong tien|liet ke|tim giao dich|giao dich|so du|tien mat|ca phe|tra sua|fujimart|sieu thi|an uong|di lai|chuyen tien|chuyen khoan|chuyen sang|ngan sach)\b/.test(
+    /#[\p{L}0-9_]+/u.test(resolvedFollowUp) ||
+    /\b(?:bao nhieu|phan tram|%|so voi thang|thang nay|thang truoc|tuan nay|tuan truoc|hom nay|hom qua|tang|giam|nhom chi|danh muc|tong chi|tong thu|thu nhap|dong tien|liet ke|tim giao dich|giao dich|so du|tien mat|dang co|hien co|tong cong|balance|lon nhat|cao nhat|ca phe|tra sua|fujimart|sieu thi|an uong|di lai|chuyen tien|chuyen khoan|chuyen sang|ngan sach)\b/.test(
       q,
-    );
+    ) ||
+    BILINGUAL_SQL_SIGNAL_RE.test(q);
 
   if (isCashflowOrSql) {
     let sqlResult: StructuredQueryResult;
     if (tx) {
-      sqlResult = await runTextToSqlQuery(tx, workspaceId, factsPayload, question, clockIso);
+      sqlResult = await runTextToSqlQuery(tx, workspaceId, factsPayload, resolvedFollowUp, clockIso);
     } else {
-      sqlResult = executeQueryOnFacts(factsPayload, question, clockIso);
+      sqlResult = executeQueryOnFacts(factsPayload, resolvedFollowUp, clockIso);
     }
 
     const checkedOut = validateOutputGuardrails(
@@ -3590,7 +3685,26 @@ export async function runAiAgentOrchestrator(params: {
       ? await runTextToSqlQuery(tx, workspaceId, factsPayload, 'tóm tắt thu nhập chi tiêu tháng này', clockIso)
       : executeQueryOnFacts(factsPayload, 'tóm tắt thu nhập chi tiêu tháng này', clockIso);
     generatedSql = sqlRes;
-    rawText = `${sqlRes.summary} Bạn có thể hỏi phân tích chi tiết (VD: tiền cà phê tăng giảm %), quét hóa đơn OCR, hoặc tạo Plan & Aim (mua nhà, mua xe, trả nợ, quỹ dự phòng).`;
+    const groqRes =
+      params.allowGemini !== false
+        ? await callGroqChatFallback({
+            systemPrompt:
+              'Bạn là trợ lý tài chính FinWeave. Chỉ dùng đúng số liệu trong ngữ cảnh được cung cấp, không bịa thêm số, trả lời ngắn gọn bằng tiếng Việt.',
+            userPrompt: `Ngữ cảnh sổ cái: ${sqlRes.summary}\nCâu hỏi: ${pii.sanitized}`,
+            fetcher: params.webSearchFetcher,
+          })
+        : null;
+    if (groqRes?.text) {
+      const checkedGroq = validateOutputGuardrails(groqRes.text);
+      const numCheck = verifyAnswerNumbers(checkedGroq, [sqlRes], resolvedFollowUp);
+      if (numCheck.numericMismatches.length === 0) {
+        modelName = groqRes.model;
+        rawText = checkedGroq.text;
+      }
+    }
+    if (!rawText) {
+      rawText = `${sqlRes.summary} Bạn có thể hỏi phân tích chi tiết (VD: tiền cà phê tăng giảm %), quét hóa đơn OCR, hoặc tạo Plan & Aim (mua nhà, mua xe, trả nợ, quỹ dự phòng).`;
+    }
   }
 
   const checkedOut = validateOutputGuardrails(rawText);
@@ -4252,7 +4366,7 @@ function buildBackendShoppingResponse(params: {
 }): AiAgentResponse {
   const { turnId, query, budgetCapVnd, factsPayload, clockIso, pii, customPerks, baseGuardrailStep, edit } = params;
   const products = params.products && params.products.length > 0 ? params.products : buildCuratedShoppingCatalog(query, budgetCapVnd, customPerks);
-  const picked = products[0];
+  const picked = pickFeaturedProduct(products, budgetCapVnd) ?? products[0];
   const simulation = simulatePurchaseDecision(factsPayload, picked, { clockIso, perks: customPerks });
   const tier = simulation.tier;
   const tierLabel = tierDisplayLabel(tier);
@@ -4272,10 +4386,10 @@ function buildBackendShoppingResponse(params: {
     {
       stepNo: 3,
       toolName: 'evaluate_purchase_affordability',
-      title: edit ? 'Đối chiếu Safe-to-Spend & Mục tiêu (Đã chỉnh)' : 'Đối chiếu Safe-to-Spend & Plan & Aim',
+      title: edit ? 'Đối chiếu Tiêu được & Mục tiêu (Đã chỉnh)' : 'Đối chiếu Tiêu được & Plan & Aim',
       thought: edit
         ? `Áp dụng chỉ dẫn "${edit.instruction}" và tính lại Affordability Score (0–100) + Ma trận 3 phương án từ sổ cái thật.`
-        : 'Kiểm tra thanh khoản Safe-to-Spend, hạn mức danh mục, gánh nặng trả góp và số ngày trễ mục tiêu.',
+        : 'Kiểm tra thanh khoản Tiêu được, hạn mức danh mục, gánh nặng trả góp và số ngày trễ mục tiêu.',
       inputSummary: `${picked.title} (${fmtVnd(picked.priceVnd)})`,
       outputSummary: `Điểm an toàn ${simulation.affordabilityScore}/100 (${simulation.verdictLabel}) · Trễ mục tiêu ~${simulation.goalDelayDays} ngày`,
       editableHint: 'Chỉ tìm dưới 2,5 triệu để không chậm mục tiêu',
@@ -4298,7 +4412,7 @@ function buildBackendShoppingResponse(params: {
     `${narrativePrefix}Đã phân tích ${products.length} lựa chọn thuộc ${tierLabel}. ` +
     `Lựa chọn nổi bật: ${picked.title} (${fmtVnd(picked.priceVnd)} · ${picked.priceSignal.label}), ` +
     `tiết kiệm thêm ${fmtVnd(picked.bestPerk.estimatedSavingVnd)} khi trả qua ${picked.bestPerk.providerName}. ` +
-    `Đối chiếu sổ cái thực tế: Safe-to-Spend hiện có ${fmtVnd(simulation.safeToSpendBeforeVnd)}, điểm an toàn ${simulation.affordabilityScore}/100 (có thể làm chậm mục tiêu khoảng ${simulation.goalDelayDays} ngày nếu trả thẳng).`;
+    `Đối chiếu sổ cái thực tế: Tiêu được hiện có ${fmtVnd(simulation.safeToSpendBeforeVnd)}, điểm an toàn ${simulation.affordabilityScore}/100 (có thể làm chậm mục tiêu khoảng ${simulation.goalDelayDays} ngày nếu trả thẳng).`;
   const checkedOut = validateOutputGuardrails(rawNarrative);
 
   return {
@@ -4323,7 +4437,7 @@ function buildBackendShoppingResponse(params: {
     thinkingMeta: {
       mode: edit ? 'interleaved_thinking' : 'extended_thinking',
       budgetTokens: 1024,
-      thoughtSummary: `Tầng ${tier} · Safe-to-Spend ${fmtVnd(simulation.safeToSpendBeforeVnd)} · Score ${simulation.affordabilityScore}/100`,
+      thoughtSummary: `Tầng ${tier} · Tiêu được ${fmtVnd(simulation.safeToSpendBeforeVnd)} · Score ${simulation.affordabilityScore}/100`,
       ...(edit ? { recomputedFromStep: edit.stepNo } : {}),
     },
     toolsUsed: ['search_shopping_products', 'evaluate_purchase_affordability'],

@@ -208,7 +208,7 @@
 }
 
 .main-content {
-  padding: 32px;
+  padding: 32px 32px 104px;
   max-width: var(--content-max);
   margin: auto;
   outline: none;
@@ -790,7 +790,7 @@
   }
 
   .main-content {
-    padding: 24px 20px;
+    padding: 24px 20px 120px;
   }
 
   .header {
@@ -882,14 +882,18 @@
     padding: 10px 12px;
     flex-wrap: wrap;
     min-height: 72px;
+    row-gap: 6px;
   }
 
   .header-context {
-    flex: 1;
+    flex: 1 1 100%;
     min-width: 0;
+    justify-content: space-between;
   }
 
   .header-actions {
+    flex: 1 1 100%;
+    justify-content: flex-end;
     gap: 2px;
   }
 
@@ -952,7 +956,7 @@
   }
 
   .main-content {
-    padding: 20px 12px;
+    padding: 20px 12px 120px;
   }
 
   .page-heading {

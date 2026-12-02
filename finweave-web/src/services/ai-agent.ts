@@ -19,6 +19,7 @@ import {
   extractBudgetCapVnd,
   isShoppingDecisionQuery,
   simulatePurchaseDecision,
+  pickFeaturedProduct,
   tierDisplayLabel,
   type ShoppingDecisionPayload,
   type ShoppingProductOption,
@@ -172,6 +173,7 @@ export interface AiStepEditRequest {
 }
 
 export interface AiAgentResponse extends Partial<StageAExtensionFields>, Partial<ShoppingBridgeFields> {
+  conversationId?: string;
   mode:
     | 'guardrail_blocked'
     | 'text_to_sql'
@@ -2073,7 +2075,7 @@ function buildShoppingResponseFe(params: {
 }): AiAgentResponse {
   const { turnId, query, budgetCapVnd, store, clockIso, pii, edit } = params;
   const products = buildCuratedShoppingCatalog(query, budgetCapVnd);
-  const picked = products[0];
+  const picked = pickFeaturedProduct(products, budgetCapVnd) ?? products[0];
   const simulation = simulatePurchaseDecision(store, picked, { clockIso });
   const tier = simulation.tier;
   const tierLabel = tierDisplayLabel(tier);
@@ -2103,10 +2105,10 @@ function buildShoppingResponseFe(params: {
     {
       stepNo: 3,
       toolName: 'evaluate_purchase_affordability',
-      title: edit ? 'Đối chiếu Safe-to-Spend & Mục tiêu (Đã chỉnh)' : 'Đối chiếu Safe-to-Spend & Plan & Aim',
+      title: edit ? 'Đối chiếu Tiêu được & Mục tiêu (Đã chỉnh)' : 'Đối chiếu Tiêu được & Plan & Aim',
       thought: edit
         ? `Áp dụng chỉ dẫn "${edit.instruction}" và tính lại Affordability Score (0–100) + Ma trận 3 phương án từ sổ cái thật.`
-        : 'Kiểm tra thanh khoản Safe-to-Spend, hạn mức danh mục, gánh nặng trả góp và số ngày trễ mục tiêu.',
+        : 'Kiểm tra thanh khoản Tiêu được, hạn mức danh mục, gánh nặng trả góp và số ngày trễ mục tiêu.',
       inputSummary: `${picked.title} (${fmtVnd(picked.priceVnd)})`,
       outputSummary: `Điểm an toàn ${simulation.affordabilityScore}/100 (${simulation.verdictLabel}) · Trễ mục tiêu ~${simulation.goalDelayDays} ngày`,
       editableHint: 'Chỉ tìm dưới 2,5 triệu để không chậm mục tiêu',
@@ -2132,7 +2134,7 @@ function buildShoppingResponseFe(params: {
       `${narrativePrefix}Đã phân tích ${products.length} lựa chọn thuộc ${tierLabel}. ` +
       `Lựa chọn nổi bật: ${picked.title} (${fmtVnd(picked.priceVnd)} · ${picked.priceSignal.label}), ` +
       `tiết kiệm thêm ${fmtVnd(picked.bestPerk.estimatedSavingVnd)} qua ${picked.bestPerk.providerName}. ` +
-      `Safe-to-Spend hiện có ${fmtVnd(simulation.safeToSpendBeforeVnd)}, điểm an toàn ${simulation.affordabilityScore}/100 (có thể làm chậm mục tiêu ~${simulation.goalDelayDays} ngày nếu trả thẳng).`,
+      `Tiêu được hiện có ${fmtVnd(simulation.safeToSpendBeforeVnd)}, điểm an toàn ${simulation.affordabilityScore}/100 (có thể làm chậm mục tiêu ~${simulation.goalDelayDays} ngày nếu trả thẳng).`,
     model: edit ? 'FinWeave Interactive Shopping CoT' : 'FinWeave Shopping Copilot (3 Tiers)',
     piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
     outputVerified: true,
@@ -2150,7 +2152,7 @@ function buildShoppingResponseFe(params: {
     thinkingMeta: {
       mode: edit ? 'interleaved_thinking' : 'extended_thinking',
       budgetTokens: 1024,
-      thoughtSummary: `Tầng ${tier} · Safe-to-Spend ${fmtVnd(simulation.safeToSpendBeforeVnd)} · Score ${simulation.affordabilityScore}/100`,
+      thoughtSummary: `Tầng ${tier} · Tiêu được ${fmtVnd(simulation.safeToSpendBeforeVnd)} · Score ${simulation.affordabilityScore}/100`,
       ...(edit ? { recomputedFromStep: edit.stepNo } : {}),
     },
     toolsUsed: ['search_shopping_products', 'evaluate_purchase_affordability'],
@@ -2438,7 +2440,7 @@ function buildForecastRadarResponseFe(params: {
   const firstBill = forecastRadar.recurringBills.upcoming30d[0];
   const firstCreep = forecastRadar.recurringBills.priceCreepAlerts[0];
   const firstRepurchase = forecastRadar.repurchaseAlerts[0];
-  const conclusion = `Radar 7 Mô hình Dự báo: Safe-to-Spend ${fmtVnd(forecastRadar.cashflowForecast.safeToSpendVnd)} · Runway ${forecastRadar.runway.runwayDays} ngày (${forecastRadar.runway.zeroBalanceDate}) · ${forecastRadar.recurringBills.upcoming30d.length} hóa đơn sắp đến hạn.`;
+  const conclusion = `Radar 7 Mô hình Dự báo: Tiêu được ${fmtVnd(forecastRadar.cashflowForecast.safeToSpendVnd)} · Runway ${forecastRadar.runway.runwayDays} ngày (${forecastRadar.runway.zeroBalanceDate}) · ${forecastRadar.recurringBills.upcoming30d.length} hóa đơn sắp đến hạn.`;
   const narrative = [
     conclusion,
     firstBill ? `• Hóa đơn tới hạn: ${firstBill.merchant} ~${fmtVnd(firstBill.expectedAmountVnd)} (còn ${firstBill.daysUntilDue} ngày).` : null,

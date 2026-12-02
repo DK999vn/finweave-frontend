@@ -13,33 +13,27 @@ import {
   ChevronDown,
   ChevronUp,
   Database,
-  ExternalLink,
   EyeOff,
   FileSpreadsheet,
   Fingerprint,
-  Globe,
-  Heart,
   Lock,
   QrCode,
   Shield,
   ShieldAlert,
   ShieldCheck,
-  ShoppingBag,
-  SlidersHorizontal,
   Sparkles,
-  Tag,
   TrendingUp,
   Wrench,
 } from 'lucide-react';
 import { fmtVnd } from '../domain/plan-aim-engine';
-import { parseSearchSuggestionLinks } from '../domain/grounding-suggestions';
-import { simulatePurchaseDecision, tierDisplayLabel, type ShoppingProductOption } from '../domain/shopping-decision';
 import type { PaymentIntentCardPayload } from '../domain/agent-wallet';
 import type { Store } from '../domain/model';
 import { CATEGORY_OPTIONS } from '../domain/tag-rules';
 import type { AiAgentResponse, ReasoningStep, ToolCallProposal } from '../services/ai-agent';
 import { dataMode } from '../services/api';
 import { verifyStepUpPasskey } from '../services/passkey';
+import { AiWebCitationsCard } from './AiWebCitationsCard';
+import { AiShoppingDecisionCard } from './AiShoppingDecisionCard';
 import { Badge, Button } from './ui';
 import { SafeToSpendImpact } from '../features/SafeToSpendImpact';
 import './ai-cards.css';
@@ -259,11 +253,17 @@ export function AiPiiAndGuardrailBanner({
       )}
 
       {response.mode === 'guardrail_blocked' && response.guardrail && (
-        <div className="ai-guardrail-card" role="alert">
+        <div className="ai-guardrail-card" role="alert" data-guardrail-code={response.guardrail.code}>
           <div className="ai-guardrail-head">
             <ShieldAlert size={18} />
             <span>{response.guardrail.title}</span>
-            <Badge tone="warning">{response.guardrail.code}</Badge>
+            <Badge tone="warning">
+              {({
+                RISKY_INVESTMENT_BLOCKED: 'Giới hạn tư vấn đầu tư',
+                ACCESS_CONTROL_BLOCKED: 'Giới hạn quyền truy cập',
+                SQL_WRITE_BLOCKED: 'Chỉ cho phép truy vấn đọc',
+              } as Record<string, string>)[response.guardrail.code] ?? 'Giới hạn an toàn'}
+            </Badge>
           </div>
           <p className="small" style={{ margin: 0 }}>
             {response.guardrail.message}
@@ -492,10 +492,10 @@ export function AiToolCallCard({
       <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
         <div className="row" style={{ gap: 8 }}>
           <Wrench size={16} color="#d97706" />
-          <strong>Function Calling: {proposal.title}</strong>
+          <strong>Đề xuất thao tác: {proposal.title}</strong>
         </div>
         <Badge tone={executed ? '' : 'warning'}>
-          {executed ? 'Đã thực thi vào CSDL' : `Hàm: ${proposal.name}`}
+          {executed ? 'Đã lưu vào sổ' : 'Chờ bạn xác nhận'}
         </Badge>
       </div>
 
@@ -568,7 +568,12 @@ export function AiToolCallCard({
                   value={String(args.category ?? 'Khác')}
                   onChange={(e) => setArgs({ ...args, category: e.target.value })}
                 >
-                  {CATEGORY_OPTIONS.map((c) => (
+                  {[
+                    ...new Set([
+                      ...CATEGORY_OPTIONS,
+                      ...(typeof args.category === 'string' && args.category ? [args.category] : []),
+                    ]),
+                  ].map((c) => (
                     <option key={c} value={c}>
                       {c}
                     </option>
@@ -616,383 +621,7 @@ export function AiToolCallCard({
   );
 }
 
-export function GroundingSearchSuggestionsSection({ response }: { response: AiAgentResponse }) {
-  const suggestions = response.groundingSearchSuggestions;
-  const links = parseSearchSuggestionLinks(suggestions);
-  if (!links.length) return null;
-
-  const retrievedLabel = (() => {
-    const raw = suggestions?.retrievedAt;
-    if (!raw) return '';
-    const ts = Date.parse(raw);
-    if (!Number.isFinite(ts)) return '';
-    return new Date(ts).toLocaleString('vi-VN', {
-      timeZone: 'Asia/Ho_Chi_Minh',
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  })();
-
-  return (
-    <div
-      className="ai-search-suggestions"
-      data-testid="grounding-search-suggestions"
-      aria-label="Google Search Suggestions"
-    >
-      <div className="row between" style={{ gap: 8, flexWrap: 'wrap' }}>
-        <span className="meta muted">Gợi ý tìm kiếm từ Google (Search Suggestions):</span>
-        {retrievedLabel ? <span className="meta muted">Tra cứu lúc {retrievedLabel}</span> : null}
-      </div>
-      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-        {links.map((item) => (
-          <a
-            key={item.url}
-            href={item.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="ai-suggestion-chip"
-            data-testid="grounding-suggestion-chip"
-          >
-            <Globe size={12} />
-            <span>{item.label}</span>
-            <ExternalLink size={11} />
-          </a>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-export function AiWebCitationsCard({ response }: { response: AiAgentResponse }) {
-  const citations = response.citations ?? [];
-  const suggestionLinks = parseSearchSuggestionLinks(response.groundingSearchSuggestions);
-  if (!citations.length && !suggestionLinks.length && response.mode !== 'web_search') return null;
-
-  return (
-    <div className="ai-sql-card ai-citations-card">
-      <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
-        <div className="row" style={{ gap: 8 }}>
-          <Globe size={17} color="#0284c7" />
-          <strong>Tra cứu thị trường &amp; Nguồn tham chiếu (Mới nhất)</strong>
-        </div>
-        <Badge>{response.model}</Badge>
-      </div>
-      <p className="small" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>
-        {response.narrative}
-      </p>
-      {citations.length > 0 ? (
-        <div className="stack" style={{ gap: 6 }}>
-          <span className="meta muted">Nguồn trích dẫn kiểm chứng:</span>
-          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-            {citations.map((c) =>
-              c.sourceType === 'knowledge_base' ? (
-                <div key={c.url} className="ai-rag-kb-pill">
-                  <Badge tone="planned">[Tri thức FinWeave]</Badge>
-                  <span>{c.title.replace(/^\[Tri thức FinWeave\]\s*/, '')}</span>
-                  {c.effectiveDate ? <span className="meta muted">({c.effectiveDate})</span> : null}
-                </div>
-              ) : (
-                <a
-                  key={c.url}
-                  href={c.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="ai-citation-link"
-                >
-                  <Badge>[Web URL]</Badge>
-                  <span>{c.title}</span>
-                  <ExternalLink size={12} />
-                </a>
-              ),
-            )}
-          </div>
-        </div>
-      ) : (
-        <p className="meta muted" style={{ margin: 0 }}>
-          Chưa có kết nối Web Search trực tiếp lúc này; các chỉ số cá nhân vẫn được đọc chuẩn xác từ sổ cái.
-        </p>
-      )}
-      <GroundingSearchSuggestionsSection response={response} />
-    </div>
-  );
-}
-
-export function AiShoppingDecisionCard({
-  response,
-  store,
-  masked = false,
-  onSaveWishlist,
-  onOpenPlanAim,
-  onPrepareCheckout,
-}: {
-  response: AiAgentResponse;
-  store?: Store | null;
-  masked?: boolean;
-  onSaveWishlist?: (item: ShoppingProductOption, targetPriceVnd: number) => Promise<void> | void;
-  onOpenPlanAim?: (item: ShoppingProductOption) => void;
-  onPrepareCheckout?: (item: ShoppingProductOption) => void;
-}) {
-  const payload = response.shoppingDecision;
-  const [selectedId, setSelectedId] = useState(payload?.selectedProductId || payload?.products[0]?.id || '');
-  const [months, setMonths] = useState(payload?.simulation.installmentMonths || 6);
-  const [downPaymentPct, setDownPaymentPct] = useState(payload?.simulation.downPaymentPct || 30);
-  const [savingId, setSavingId] = useState('');
-  const [savedIds, setSavedIds] = useState<Record<string, boolean>>({});
-
-  if (!payload || !payload.products.length) return null;
-
-  const selected = payload.products.find((p) => p.id === selectedId) ?? payload.products[0];
-  const isInitialState =
-    selected.id === payload.selectedProductId &&
-    months === payload.simulation.installmentMonths &&
-    downPaymentPct === payload.simulation.downPaymentPct;
-
-  const sim =
-    store && !isInitialState
-      ? simulatePurchaseDecision(
-        store,
-        {
-          title: selected.title,
-          priceVnd: selected.priceVnd,
-          category: selected.category,
-          query: payload.query,
-        },
-        {
-          clockIso: store.clock,
-          installmentMonths: months,
-          downPaymentPct,
-          perks:
-            selected.bestPerk.estimatedSavingVnd > 0
-              ? [
-                {
-                  id: `perk-${selected.id}`,
-                  providerName: selected.bestPerk.providerName,
-                  title: selected.bestPerk.title,
-                  categoryScope: 'all',
-                  cashbackRate: selected.bestPerk.estimatedSavingVnd / Math.max(1, selected.priceVnd),
-                  maxDiscountVnd: selected.bestPerk.estimatedSavingVnd,
-                  minSpendVnd: 0,
-                },
-              ]
-              : undefined,
-        },
-      )
-      : payload.simulation;
-
-  const fmt = (n: number) => (masked ? '•••••• ₫' : fmtVnd(n));
-  const maxMonths = selected.tier === 'tier3_major_asset' ? 60 : 24;
-  const verdictTone =
-    sim.verdictTone === 'positive' ? 'planned' : sim.verdictTone === 'warning' ? 'warning' : 'error';
-
-  const handleSave = async () => {
-    if (masked || savingId || !onSaveWishlist) return;
-    const targetVnd = Math.min(selected.priceVnd, Math.round(selected.priceSignal.min90dVnd * 0.98));
-    setSavingId(selected.id);
-    try {
-      await onSaveWishlist(selected, targetVnd);
-      setSavedIds((prev) => ({ ...prev, [selected.id]: true }));
-    } finally {
-      setSavingId('');
-    }
-  };
-
-  return (
-    <section className="ai-shopping-card" aria-label="Shopping Copilot & Ma trận quyết định mua">
-      <div className="ai-shopping-header">
-        <span className="row" style={{ gap: 6 }}>
-          <ShoppingBag size={16} />
-          <strong>Shopping Copilot · {tierDisplayLabel(payload.tier)}</strong>
-        </span>
-        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-          {payload.budgetCapVnd ? <Badge>Ngân sách lọc ≤ {fmt(payload.budgetCapVnd)}</Badge> : null}
-          <Badge tone={verdictTone}>
-            Affordability Score: {sim.affordabilityScore}/100 · {sim.verdictLabel}
-          </Badge>
-        </div>
-      </div>
-
-      <div className="ai-shopping-products" role="list" aria-label="Các lựa chọn sản phẩm">
-        {payload.products.slice(0, 10).map((item) => { /* FR-SHOP-03: tối đa 10 thẻ */
-          const isSelected = item.id === selected.id;
-          const signalTone =
-            item.priceSignal.verdict === 'great_deal_buy_now'
-              ? 'planned'
-              : item.priceSignal.verdict === 'overpriced_wait'
-                ? 'error'
-                : 'warning';
-          return (
-            <div
-              key={item.id}
-              role="listitem"
-              className={`ai-shopping-product ${isSelected ? 'selected' : ''}`}
-            >
-              <button
-                type="button"
-                disabled={masked}
-                onClick={() => {
-                  setSelectedId(item.id);
-                  if (item.tier === 'tier3_major_asset' && months < 12) setMonths(48);
-                  if (item.tier !== 'tier3_major_asset' && months > 24) setMonths(6);
-                }}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  padding: 0,
-                  margin: 0,
-                  textAlign: 'left',
-                  font: 'inherit',
-                  color: 'inherit',
-                  cursor: masked ? 'not-allowed' : 'pointer',
-                  display: 'grid',
-                  gap: 4,
-                }}
-              >
-                <div className="row between" style={{ gap: 6, alignItems: 'flex-start' }}>
-                  <strong>{item.title}</strong>
-                  {isSelected ? <CheckCircle2 size={15} /> : null}
-                </div>
-                <span className="meta muted">{item.merchantName}</span>
-                <strong>{fmt(item.priceVnd)}</strong>
-              </button>
-              <Badge tone={signalTone}>{item.priceSignal.label}</Badge>
-              <span className="small muted">
-                + {item.pros.slice(0, 2).join(' · ')}
-              </span>
-              {item.cons[0] ? <span className="small muted">- {item.cons[0]}</span> : null}
-              <span className="small" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                <Tag size={12} /> {item.bestPerk.providerName}: -{fmt(item.bestPerk.estimatedSavingVnd)}
-              </span>
-              <a
-                href={item.sourceUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="meta"
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
-              >
-                Xem nguồn <ExternalLink size={12} />
-              </a>
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="ai-shopping-score-box">
-        <div>
-          <div className="small muted">Tác động Tiêu được &amp; Mục tiêu</div>
-          <strong>
-            {fmt(sim.safeToSpendBeforeVnd)} → {fmt(sim.safeToSpendAfterVnd)}
-          </strong>
-        </div>
-        <div className="small">
-          Trễ mục tiêu: <strong>{sim.goalDelayDays} ngày</strong> · Ưu đãi tốt nhất:{' '}
-          <strong>{sim.bestPerk.providerName}</strong> (còn <strong>{fmt(sim.netPriceVnd)}</strong>)
-        </div>
-      </div>
-
-      <div className="ai-shopping-sliders">
-        <label className="ai-shopping-slider-item">
-          <span className="row" style={{ gap: 6 }}>
-            <SlidersHorizontal size={14} /> Số tháng trả góp: <strong>{months} tháng</strong>
-          </span>
-          <input
-            type="range"
-            min={3}
-            max={maxMonths}
-            step={3}
-            aria-label="Số tháng trả góp"
-            value={Math.min(maxMonths, months)}
-            disabled={masked}
-            onChange={(e) => setMonths(Number(e.target.value))}
-          />
-        </label>
-        {selected.tier === 'tier3_major_asset' && (
-          <label className="ai-shopping-slider-item">
-            <span>
-              Tỷ lệ trả trước: <strong>{downPaymentPct}%</strong>
-            </span>
-            <input
-              type="range"
-              min={20}
-              max={60}
-              step={5}
-              aria-label="Tỷ lệ trả trước"
-              value={downPaymentPct}
-              disabled={masked}
-              onChange={(e) => setDownPaymentPct(Number(e.target.value))}
-            />
-          </label>
-        )}
-      </div>
-
-      {sim.tco && (
-        <div className="ai-shopping-tco">
-          <strong>TCO & DTI Tài sản lớn</strong>
-          <span className="small">
-            Giá lăn bánh ước tính: <strong>{fmt(sim.tco.rollingPriceVnd)}</strong> · Chi phí nuôi/tháng:{' '}
-            <strong>{fmt(sim.tco.estimatedMonthlyTcoVnd)}</strong> · Góp ngân hàng:{' '}
-            <strong>{fmt(sim.tco.monthlyLoanPaymentVnd)}/tháng</strong>
-          </span>
-          <span className="small">
-            DTI dự kiến: <strong>{sim.tco.projectedDtiPct}%</strong> (
-            {sim.tco.dtiSafe ? 'Ngưỡng an toàn ≤ 40%' : 'Cảnh báo vượt 40% thu nhập'})
-          </span>
-        </div>
-      )}
-
-      <div className="ai-shopping-matrix" aria-label="Ma trận 3 phương án thanh toán">
-        {sim.options.map((opt) => (
-          <div key={opt.id} className={`ai-shopping-option ${opt.recommended ? 'recommended' : ''}`}>
-            <div className="row between" style={{ gap: 6 }}>
-              <strong>{opt.label}</strong>
-              {opt.recommended ? <Badge tone="planned">Khuyên dùng</Badge> : null}
-            </div>
-            <span className="small">Trả trước: {fmt(opt.upfrontVnd)}</span>
-            <span className="small">
-              Mỗi tháng: <strong>{fmt(opt.monthlyPaymentVnd)}</strong> ({opt.months} tháng)
-            </span>
-            <span className="small">Tổng chi: {fmt(opt.totalCostVnd)} · APR thực: {opt.effectiveAprPct}%</span>
-            <span className="small">Trễ mục tiêu: {opt.goalDelayDays} ngày</span>
-            <span className="meta muted">{opt.note}</span>
-          </div>
-        ))}
-      </div>
-
-      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-        <Button
-          variant="primary"
-          disabled={masked || savingId === selected.id}
-          onClick={() => void handleSave()}
-        >
-          <Heart size={14} />{' '}
-          {savedIds[selected.id]
-            ? 'Đã lưu Wishlist'
-            : savingId === selected.id
-              ? 'Đang lưu...'
-              : 'Lưu Wishlist & Canh giá'}
-        </Button>
-        {onOpenPlanAim && (
-          <Button disabled={masked} onClick={() => onOpenPlanAim(selected)}>
-            Đưa vào Plan & Aim <ArrowRight size={14} />
-          </Button>
-        )}
-        {onPrepareCheckout && (
-          <Button disabled={masked} onClick={() => onPrepareCheckout(selected)}>
-            Tạo lệnh thanh toán VietQR
-          </Button>
-        )}
-      </div>
-
-      <GroundingSearchSuggestionsSection response={response} />
-
-      <p className="meta muted" style={{ margin: 0 }}>
-        {sim.disclaimer}
-      </p>
-    </section>
-  );
-}
+export { AiShoppingDecisionCard, AiWebCitationsCard };
 
 export function AiRagEvidenceCard({ response, masked = false }: { response: AiAgentResponse; masked?: boolean }) {
   const rag = response.ragEvidence;

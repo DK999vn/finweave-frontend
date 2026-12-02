@@ -13,7 +13,8 @@ describe('Sprint M2 Shopping Copilot, 3-Tier Affordability & Wishlist', () => {
   it('classifies all 3 tiers, detects Sale-Ao vs Mua ngay & simulates Tier 1/2/3 from F-MOMO-DEMO', () => {
     const store = fixture('F-MOMO-DEMO');
     expect(classifyPurchaseTier(890_000, 'Mua chuột gaming 890k')).toBe('tier1_retail');
-    expect(classifyPurchaseTier(4_200_000, 'Tai nghe chống ồn Sony')).toBe('tier2_lifestyle_travel');
+    expect(classifyPurchaseTier(4_200_000, 'Tai nghe chống ồn Sony')).toBe('tier1_retail');
+    expect(classifyPurchaseTier(6_200_000, 'Tai nghe chống ồn Sony')).toBe('tier2_lifestyle_travel');
     expect(classifyPurchaseTier(740_000_000, 'Mua ô tô Mazda CX-5')).toBe('tier3_major_asset');
 
     expect(analyzePriceSignal(3_690_000, [4_390_000, 4_290_000, 4_190_000, 4_250_000]).verdict).toBe('great_deal_buy_now');
