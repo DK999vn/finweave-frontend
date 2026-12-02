@@ -102,7 +102,7 @@ Fastify, node-postgres, Ajv, @node-rs/argon2, canonicalize, Nodemailer, React, V
 | Thông tin thị trường | Kết quả tìm kiếm web (Google Search, Tavily), có ghi nguồn |
 | Sản phẩm mua sắm | Google Search, API tìm kiếm công khai của Tiki, danh mục soạn sẵn |
 | Sandbox | Dữ liệu tổng hợp, không phải của người thật |
-| Ảnh mẫu OCR (`finweave-web/public/samples/`) | Ảnh do thành viên đội chụp; số tài khoản, số điện thoại và tên người khác đã được thay bằng giá trị giả |
+| Ảnh mẫu OCR (`finweave-web/public/samples/`) | Ảnh do thành viên đội chụp; trong hai ảnh ngân hàng và ví, số tài khoản, số điện thoại và tên người khác đã được thay bằng giá trị giả |
 | Kho kiến thức (`finweave-backend/knowledge-base/`) | Tài liệu đội soạn, ghi nguồn tham chiếu ở đầu mỗi tệp |
 | Dữ liệu người dùng | Người dùng tự nhập hoặc tải lên; xuất và xóa được |
 
