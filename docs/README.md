@@ -33,5 +33,6 @@ Code, test hoặc Docker đang đọc các đường dẫn này:
 - `operations/runbooks/**`
 - `planning/modules/*.md`: có test đối chiếu với SRS.
 - `contracts/v1/{logical.openapi.json,examples.json}`, `execution/traceability.md`: test Vitest của web (bản hợp đồng v1 cũ) còn đọc.
+- `contracts/local-{assistant,business,finance,ops}/**`: các bộ test backend `test:assistant`, `test:business`, `test:finance`, `test:ops` (CI Verify) đọc.
 
 `Dockerfile.backend` chỉ copy đúng 7 file trong `docs/`; thêm file runtime mới đọc thì phải mở thêm trong `.dockerignore`.
