@@ -37,10 +37,8 @@ export function calcInstallmentEffectiveAprLocal(priceVnd: number, months: numbe
 }
 
 export function calcVnPersonalIncomeTaxLocal(grossIncomeVnd: number, dependentsCount = 0) {
-  const taxableVnd = Math.max(0, Math.round(grossIncomeVnd) - 11_000_000 - Math.max(0, Math.round(dependentsCount)) * 4_400_000);
-  const brackets: [number, number][] = [
-    [5_000_000, 0.05], [10_000_000, 0.1], [18_000_000, 0.15], [32_000_000, 0.2], [52_000_000, 0.25], [80_000_000, 0.3], [Number.POSITIVE_INFINITY, 0.35],
-  ];
+  const taxableVnd = Math.max(0, Math.round(grossIncomeVnd) - 15_500_000 - Math.max(0, Math.round(dependentsCount)) * 6_200_000);
+  const brackets: [number, number][] = [[10_000_000, 0.05], [30_000_000, 0.1], [60_000_000, 0.2], [100_000_000, 0.3], [Number.POSITIVE_INFINITY, 0.35]];
   let prev = 0;
   let tax = 0;
   for (const [cap, rate] of brackets) {
@@ -149,10 +147,10 @@ export function tryBuildMockFinancialAdvisorResponse(question: string, store: St
       mode: 'qa_general',
       turnId: `adv-pit-${Date.now()}`,
       conclusion: `Thuế TNCN tạm tính: ${t.taxVnd.toLocaleString('vi-VN')} ₫/tháng.`,
-      narrative: `Biểu lũy tiến 7 bậc (Nghị quyết 954/2020/UBTVQH14, hiệu lực từ 2020-07-01; cập nhật tra cứu ngày ${clockIso.slice(0, 10)}):\n- Thu nhập tính thuế: ${t.taxableVnd.toLocaleString('vi-VN')} ₫ → **Thuế: ${t.taxVnd.toLocaleString('vi-VN')} ₫**\n\n*${ADVICE_DISCLAIMER}*`,
+      narrative: `Biểu lũy tiến 5 bậc (Luật Thuế TNCN sửa đổi 2025 & Nghị quyết 110/2025/UBTVQH15, áp dụng từ kỳ tính thuế 2026; cập nhật tra cứu ngày ${clockIso.slice(0, 10)}):\n- Thu nhập tính thuế: ${t.taxableVnd.toLocaleString('vi-VN')} ₫ → **Thuế: ${t.taxVnd.toLocaleString('vi-VN')} ₫**\n\n*${ADVICE_DISCLAIMER}*`,
       model: 'finweave-advisor-local',
       piiRedaction: { redactedCount: 0, redactedTypes: [] },
-      citations: [{ title: 'Nghị quyết 954/2020/UBTVQH14', url: 'https://thuvienphapluat.vn', sourceType: 'knowledge_base', effectiveDate: '2020-07-01', snippet: 'Giảm trừ bản thân 11 triệu & người phụ thuộc 4,4 triệu.' }],
+      citations: [{ title: 'Nghị quyết 110/2025/UBTVQH15', url: 'https://thuvienphapluat.vn', sourceType: 'knowledge_base', effectiveDate: '2026-01-01', snippet: 'Giảm trừ bản thân 15,5 triệu & người phụ thuộc 6,2 triệu.' }],
       outputVerified: true,
       toolCalls: [],
       suggestedFollowUps: ['Giải thích quy tắc 50/30/20'],
