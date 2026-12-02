@@ -61,6 +61,5 @@ Thiết kế chi tiết theo chủ đề (mỗi file là bản đã chốt v1.1 
 
 ## Không nên gửi
 
-- [../README.md](../README.md): mô tả kiến trúc cũ. Còn ghi Gemini 1.5 Pro, Cloudflare D1, Grafana Cloud, Resend và "90 bảng", không còn khớp code hiện tại.
 - `docs/course/`: báo cáo phân tích môn học (28/10), không phải tài liệu sản phẩm.
 - `docs/planning/momo-contest-masterplan.md` là kế hoạch dự thi, không phải đặc tả; nếu lệch với SRS thì SRS đúng.

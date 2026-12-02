@@ -616,7 +616,7 @@ export function ScreenshotImport() {
               <div>
                 <strong>{dragOver ? 'Thả ảnh biên lai vào đây để bắt đầu quét' : 'Kéo thả ảnh lịch sử giao dịch hoặc chọn tệp từ thiết bị'}</strong>
                 <p className="small muted">
-                  Hỗ trợ PNG, JPG, WEBP · Nhận diện đa dòng TPBank / ZaloPay / VCB / MB &amp; tự khớp quy tắc đối tác (VD: NGUYEN DUY LONG).
+                  Hỗ trợ PNG, JPG, WEBP · Nhận diện đa dòng TPBank / ZaloPay / VCB / MB &amp; tự khớp quy tắc đối tác (VD: BAN MAU MOT).
                 </p>
               </div>
             </div>
@@ -838,7 +838,7 @@ export function ScreenshotImport() {
                           <input
                             id={'ss-tag-' + n}
                             maxLength={32}
-                            placeholder="VD: Cafe bạn Long"
+                            placeholder="VD: Cafe với bạn"
                             value={r.customTag || ''}
                             onChange={(e) => update(r.index, 'customTag', e.target.value)}
                           />
@@ -935,7 +935,7 @@ export function ScreenshotImport() {
                   <label htmlFor="rule-pattern">Tên đối tác / Từ khóa OCR</label>
                   <input
                     id="rule-pattern"
-                    placeholder="VD: NGUYEN DUY LONG"
+                    placeholder="VD: BAN MAU MOT"
                     value={newPattern}
                     onChange={(e) => setNewPattern(e.target.value)}
                   />

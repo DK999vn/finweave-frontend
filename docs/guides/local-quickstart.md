@@ -8,7 +8,7 @@ FinWeave hỗ trợ 2 môi trường vận hành:
    - Core User Backend: Cổng `4310` kết nối qua Cloudflare Tunnel Zero-Trust.
    - Operations Admin Backend: Cổng `4311` (`FW_PROFILE=ops`, `FW_MODE=production`).
    - Cổng Quản trị Admin: **`http://127.0.0.1:4183`** (`VITE_ADMIN_DATA_MODE=backend`).
-   - Cơ sở dữ liệu: **Neon Cloud PostgreSQL 16** (`ep-small-flower-az0xpj4v.c-3.ap-southeast-1.aws.neon.tech`).
+   - Cơ sở dữ liệu: **Neon Cloud PostgreSQL 16** (host Neon cấu hình trong `.env`).
 2. **Bản Local Thử nghiệm**: Chạy trên máy Windows cục bộ với Fastify + PostgreSQL.
 
 ## Mở ứng dụng Production & Quản trị Thật
@@ -18,10 +18,10 @@ FinWeave hỗ trợ 2 môi trường vận hành:
    - Ops Backend (4311): Chạy với secret `docker-ops-secret.json` (kết nối Neon DB với vai trò phân quyền `fw_neon_ops` & `fw_neon_ops_business`).
    - Admin Vite (4183): Khởi chạy tại `finweave-web` bằng lệnh `node node_modules/vite/bin/vite.js --config vite.admin.config.ts`.
 2. Mở trình duyệt:
-   - **Giao diện người dùng**: Truy cập `https://finweave.pages.dev` (hoặc `http://127.0.0.1:5173` khi test local). Đăng nhập bằng `real.owner@example.com` / `StrongPass!2026`. Mã OTP kiểm tra trong `.local/mail/latest-otp.json`.
+   - **Giao diện người dùng**: Truy cập `https://finweave.pages.dev` (hoặc `http://127.0.0.1:5173` khi test local). Đăng nhập bằng tài khoản bạn tự đăng ký. Mã OTP kiểm tra trong `.local/mail/latest-otp.json`.
    - **Cổng Quản trị Vận hành**: Truy cập `http://127.0.0.1:4183`. Đăng nhập bằng tài khoản quản trị:
-     - **Email**: `admin@finweave.test`
-     - **Mật khẩu**: `AdminPass!2026RealOps`
+     - **Email**: email quản trị đã cấp khi khởi tạo
+     - **Mật khẩu**: lưu trong `.local/admin-credentials.json`, không ghi vào tài liệu
      - **Mã MFA**: Chạy `node tools/get-mfa.mjs` trong terminal để sinh mã 6 số TOTP RFC 6238 thời gian thực (đổi sau mỗi 30s). Huy hiệu góc sidebar hiển thị màu xanh: **`Máy chủ Production`**.
 
 ## Nhập giao dịch bằng ảnh
@@ -54,7 +54,7 @@ Kết nối thiết bị yêu cầu đồng ý xử lý dữ liệu, mật khẩ
 
 ## Quản trị, Giám sát & Khôi phục Thảm họa (Production Stack)
 
-- **Cổng Quản trị Vận hành**: Truy cập `http://127.0.0.1:4183/`. Hệ thống kết nối trực tiếp với backend Ops (cổng 4311) và Neon PostgreSQL. Sử dụng email `admin@finweave.test` / `AdminPass!2026RealOps`, mã TOTP MFA lấy qua `node tools/get-mfa.mjs`.
+- **Cổng Quản trị Vận hành**: Truy cập `http://127.0.0.1:4183/`. Hệ thống kết nối trực tiếp với backend Ops (cổng 4311) và Neon PostgreSQL. Dùng email và mật khẩu quản trị lưu trong `.local/`, mã TOTP MFA lấy qua `node tools/get-mfa.mjs`.
 - **Kiểm tra Dữ liệu Cơ sở dữ liệu Thực tế**: Chạy `node tools/demo-query-db.mjs` để truy vấn trực tiếp từ cụm Neon Cloud PostgreSQL 16 các bảng `fw_auth.identities`, `fw_finance.workspaces`, `fw_finance.accounts`, và `fw_assistant.messages`.
 - **Giám sát Viễn trắc Đám mây (Grafana Cloud)**: Truy cập `https://honestmeadow1524.grafana.net/explore`, chọn nguồn dữ liệu Loki và nhập `{service_name="finweave"}` để xem luồng log đẩy trực tiếp từ server lên region Singapore (`prod-ap-southeast-1`).
 - **Sao lưu & Diễn tập Khôi phục Tự động (Disaster Recovery)**: Chạy `node tools/setup-step6-backup.mjs`. Kịch bản thực hiện xuất 90 bảng từ Neon DB, nén GZIP, mã hóa AES-256-GCM, sinh tệp SHA-256 Manifest, chạy Restore Verification Drill và replicate ra ngoài máy chủ lên **Cloudflare D1 (`finweave-d1`)**.

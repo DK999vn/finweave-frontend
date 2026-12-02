@@ -8,6 +8,7 @@ $taskVersion = [version]((& node --version).TrimStart('v'))
 if ($taskVersion.Major -ne 24 -or $taskVersion -lt [version]'24.19.0') { throw 'Use Node.js 24.19+ in the 24.x release line.' }
 if ((& pnpm --version).Trim() -ne '11.25.0') { throw 'Use pnpm 11.25.0 to install the committed lockfiles.' }
 foreach ($taskProject in @('finweave-backend','finweave-web','sites/finweave-demo')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $taskRoot $taskProject))) { continue }
     Push-Location -LiteralPath (Join-Path $taskRoot $taskProject)
     try {
         & pnpm install --frozen-lockfile --ignore-scripts --store-dir .local/pnpm-store --config.enable-global-virtual-store=false
