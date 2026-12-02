@@ -65,7 +65,12 @@ foreach ($p in $Profiles) {
     try { $ok = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 "http://127.0.0.1:$($ports[$p])/health").StatusCode -eq 200 } catch { }
   }
   if ($ok) { Write-Host "[FinWeave] $p /health OK" -ForegroundColor Green }
-  else { Write-Warning "$p chua san sang sau 60 giay. Xem $LogDir\$p.err.log" }
+  else {
+    Write-Warning "$p chua san sang sau 60 giay. Log: $LogDir\$p.err.log"
+    # Backend chi ghi ma loi (safeCode/cause), khong ghi chuoi ket noi hay khoa, nen in ra man hinh duoc.
+    $errLog = Join-Path $LogDir "$p.err.log"
+    if (Test-Path -LiteralPath $errLog) { Get-Content -LiteralPath $errLog -Tail 3 | ForEach-Object { Write-Host "  $_" -ForegroundColor Yellow } }
+  }
 }
 
 if ($WithTunnel) {

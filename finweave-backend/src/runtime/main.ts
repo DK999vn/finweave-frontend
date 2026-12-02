@@ -15,9 +15,11 @@ import type { InlineWorkerRunners } from './internal-tick.ts';
 import { writeStdoutJson } from './logger.ts';
 import { prepareSecretFile } from './mounted-config.ts';
 // Last-resort crash boundary: Node's default error inspection can print pg clients,
-// connection URLs or dependency messages. Supervisor sees only an opaque code.
-process.on('uncaughtException',()=>{console.error('{"safeCode":"PROCESS_CRASH"}');process.exit(1);});
-process.on('unhandledRejection',()=>{console.error('{"safeCode":"PROCESS_FAILURE"}');process.exit(1);});
+// connection URLs or dependency messages. Supervisor sees only an opaque code,
+// plus a cause code when it is a stable identifier (pg SQLSTATE, Node errno, our own UPPER_CASE codes).
+const crashCause=(e:unknown)=>{const c=(e as {code?:unknown})?.code,m=e instanceof Error?e.message:'';return typeof c==='string'&&/^[A-Z0-9_]{2,40}$/.test(c)?c:/^[A-Z0-9_]{3,64}$/.test(m)?m:'UNKNOWN';};
+process.on('uncaughtException',(e)=>{console.error(JSON.stringify({safeCode:'PROCESS_CRASH',cause:crashCause(e)}));process.exit(1);});
+process.on('unhandledRejection',(e)=>{console.error(JSON.stringify({safeCode:'PROCESS_FAILURE',cause:crashCause(e)}));process.exit(1);});
 // Lỗi cấu hình là mã ổn định (VD DATA_ENCRYPTION_KEY_REQUIRED): in đúng mã rồi dừng (78 = EX_CONFIG).
 // Lỗi khác có thể chứa đường dẫn hay giá trị, nên chỉ in mã chung.
 // P1-09: secret gắn dạng symlink hoặc trong thư mục chỉ đọc (Cloud Run) thì chép sang /tmp 0400 trước khi đọc cấu hình.
