@@ -34,9 +34,13 @@ export function evaluateAiOutputContentPolicy(text: string, isInvestmentTopic = 
   violations: string[];
   sanitizedText: string;
 } {
+  const withoutNegatedDisclaimer = text.replace(
+    /không\s+(?:phải\s+|có\s+)?(?:khuyến\s+nghị[^.\n]{0,40}hay\s+|hứa\s+hẹn\s+|đưa\s+ra\s+)?cam\s+kết\s+lợi\s+nhuận/giu,
+    '',
+  );
   const violations: string[] = [];
   for (const rule of BANNED_CONTENT_PHRASES) {
-    if (rule.pattern.test(text)) violations.push(rule.category);
+    if (rule.pattern.test(withoutNegatedDisclaimer)) violations.push(rule.category);
   }
   if (violations.length > 0) {
     return {

@@ -2,6 +2,7 @@
 // Chỉ gửi từ khóa sản phẩm đã làm sạch và khoảng giá; không gửi sổ cái, tên, số điện thoại hay email.
 // Ưu/nhược điểm lấy từ số liệu Tiki trả về (đánh giá, lượt bán, giảm giá), không để model tự viết.
 import { cleanProductTitle, type GroundedProductSeed } from './shopping-decision.ts';
+import { extractShoppingBudget, scoreHeadphoneIntentFit } from './shopping-helpers.ts';
 
 const TIKI_SEARCH_URL = 'https://tiki.vn/api/v2/products';
 const MAX_RESULTS = 8;
@@ -151,7 +152,13 @@ const ACCESSORY_PHRASES = [
   'cu sac', 'cap sac', 'sac du phong', 'tui dung', 'tui chong', 'dem tai', 'nut tai', 'hop dung', 'danh cho', 'tuong thich',
 ];
 
-function rankItems(items: TikiItem[], keyword: string, budgetCapVnd: number | null): GroundedProductSeed[] {
+function rankItems(
+  items: TikiItem[],
+  keyword: string,
+  budgetCapVnd: number | null,
+  budgetMode: 'around' | 'max' = 'max',
+  rawQuery = keyword,
+): GroundedProductSeed[] {
   const kwFolded = ` ${fold(keyword).replace(/[^a-z0-9]+/g, ' ').trim()} `;
   const words = kwFolded.trim().split(/\s+/).filter((w) => w.length >= 2 || /\d/.test(w));
   // Số đời máy phải khớp đúng: "iPhone 16" không lấy 17; mã "WH-1000XM5" không lấy "WF-1000XM5".
@@ -160,7 +167,8 @@ function rankItems(items: TikiItem[], keyword: string, budgetCapVnd: number | nu
   const mixedCodes = rawCodes.filter((t) => !/^\d+$/.test(t));
   const scored = items
     .map((p, idx) => {
-      const name = ` ${fold(String(p.name ?? '')).replace(/[^a-z0-9]+/g, ' ')} `;
+      const rawTitle = String(p.name ?? '');
+      const name = ` ${fold(rawTitle).replace(/[^a-z0-9]+/g, ' ')} `;
       const compactName = name.replace(/\s+/g, '');
       const isAccessory =
         (name.startsWith(' op ') || ACCESSORY_PHRASES.some((ph) => name.includes(` ${ph} `))) &&
@@ -170,10 +178,27 @@ function rankItems(items: TikiItem[], keyword: string, budgetCapVnd: number | nu
         isAccessory || !exactModel || !words.length ? 0 : words.filter((w) => name.includes(` ${w} `)).length / words.length;
       const reviews = Number(p.review_count) || 0;
       const reviewPenalty = reviews === 0 ? -0.9 : reviews < 5 ? -0.35 : 0;
-      const trust =
-        (Number(p.rating_average) || 0) * Math.log10(1 + reviews) +
-        Math.log10(1 + (Number(p.quantity_sold?.value) || 0));
-      return { p, match, score: match * 2 + trust * 0.5 + reviewPenalty + (1 - idx / Math.max(1, items.length)) };
+      const trust = Math.min(
+        2.5,
+        (Number(p.rating_average) || 0) * Math.log10(1 + reviews) * 0.25 +
+          Math.log10(1 + (Number(p.quantity_sold?.value) || 0)) * 0.2,
+      );
+      const intentFit = scoreHeadphoneIntentFit(rawTitle, rawQuery);
+      const priceVnd = Number(p.price) || 0;
+      let budgetFit = 0;
+      if (budgetCapVnd && budgetCapVnd > 0 && priceVnd > 0) {
+        const ratio = priceVnd / budgetCapVnd;
+        if (budgetMode === 'around') {
+          budgetFit = ratio >= 0.7 && ratio <= 1.12 ? 2.2 - Math.abs(1 - ratio) : ratio < 0.6 ? -2.5 : 0.4;
+        } else if (ratio >= 0.5 && ratio <= 1.0) {
+          budgetFit = 0.6;
+        }
+      }
+      return {
+        p,
+        match,
+        score: match * 2 + intentFit + budgetFit + trust + reviewPenalty + (1 - idx / Math.max(1, items.length)) * 0.6,
+      };
     })
     .filter((x) => x.match >= (words.length <= 1 ? 1 : 0.6));
   let pool = scored;
@@ -216,15 +241,25 @@ export async function searchTikiProducts(
 ): Promise<RetailSearchResult | null> {
   const keyword = extractShoppingKeyword(query);
   if (!keyword) return null;
-  const cacheKey = `${fold(keyword)}|${budgetCapVnd ?? ''}`;
+  const parsedBudget = extractShoppingBudget(query);
+  const budgetMode = parsedBudget?.mode ?? 'max';
+  const cacheKey = `${fold(keyword)}|${budgetCapVnd ?? ''}|${budgetMode}`;
   const hit = cache.get(cacheKey);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.result;
   const timeoutMs = opts.timeoutMs ?? 6000;
   try {
-    const range: [number, number] | null = budgetCapVnd ? [Math.round(budgetCapVnd * 0.3), Math.round(budgetCapVnd * 1.05)] : null;
-    let products = rankItems(await fetchTiki(opts.fetcher, keyword, range, timeoutMs), keyword, budgetCapVnd);
-    if (products.length < 2 && range) {
-      products = rankItems(await fetchTiki(opts.fetcher, keyword, null, timeoutMs), keyword, budgetCapVnd);
+    const primaryRange: [number, number] | null = budgetCapVnd
+      ? budgetMode === 'around'
+        ? [Math.round(budgetCapVnd * 0.65), Math.round(budgetCapVnd * 1.15)]
+        : [Math.round(budgetCapVnd * 0.3), Math.round(budgetCapVnd * 1.05)]
+      : null;
+    let products = rankItems(await fetchTiki(opts.fetcher, keyword, primaryRange, timeoutMs), keyword, budgetCapVnd, budgetMode, query);
+    if (products.length < 2 && primaryRange && budgetMode === 'around') {
+      const widerRange: [number, number] = [Math.round(budgetCapVnd! * 0.4), Math.round(budgetCapVnd! * 1.2)];
+      products = rankItems(await fetchTiki(opts.fetcher, keyword, widerRange, timeoutMs), keyword, budgetCapVnd, budgetMode, query);
+    }
+    if (products.length < 2 && primaryRange) {
+      products = rankItems(await fetchTiki(opts.fetcher, keyword, null, timeoutMs), keyword, budgetCapVnd, budgetMode, query);
     }
     if (products.length < 2) return null;
     const result = { keyword, products };

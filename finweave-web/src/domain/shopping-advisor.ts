@@ -42,6 +42,7 @@ export function tryBuildMockShoppingAdvisorResponse(
   clockIso: string,
 ): AiAgentResponse | null {
   const f = fold(question);
+  if (/\b(?:lai\s*suat\s*thuc|apr|phi\s*chuyen\s*doi)\b/.test(f)) return null;
   if (!SHOP_RE.test(f)) return null;
 
   const hasBudget = /\d+\s*(?:k|tr|trieu|cu|nghin|ngan)\b/u.test(f) || /\bduoi\s+\d+/u.test(f);

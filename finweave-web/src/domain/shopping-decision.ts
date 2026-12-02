@@ -534,6 +534,7 @@ export function extractBudgetCapVnd(text: string, opts: { strict?: boolean } = {
 export function isShoppingDecisionQuery(question: string): boolean {
   const q = foldText(question);
   if (!q) return false;
+  if (/\b(?:lai\s*suat\s*thuc|apr|phi\s*chuyen\s*doi|phi\s*quet\s*the)\b/.test(q) && /\b(?:la\s*bao\s*nhieu|bao\s*nhieu|cong\s*thuc|tinh|giai\s*thich|nen\s*chon\s*nao)\b/.test(q)) return false;
   if (/\b(?:them|ghi\s*nhan|xoa|huy|sua)\s+(?:giao\s*dich|ngan\s*sach)\b/.test(q)) return false;
   if (/\b(?:mua\s*nha|quy\s*du\s*phong|tra\s*no|doc\s*lap\s*tai\s*chinh)\b/.test(q)) return false;
   if (

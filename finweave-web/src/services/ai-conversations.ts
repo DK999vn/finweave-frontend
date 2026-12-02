@@ -1,4 +1,5 @@
 import { activeWorkspace } from './real-transport';
+import { readCsrfCookie } from './csrf';
 import type { AiAgentResponse } from './ai-agent';
 
 const apiBase = () => (import.meta as { env?: Record<string, string> }).env?.VITE_API_URL ?? '';
@@ -53,23 +54,27 @@ export async function renameAgentConversation(
   title: string,
   wsId = activeWorkspace() || '',
 ): Promise<void> {
-  await fetch(`${apiBase()}/v2/ai/conversations/${encodeURIComponent(convId)}`, {
+  const csrf = readCsrfCookie('user');
+  const r = await fetch(`${apiBase()}/v2/ai/conversations/${encodeURIComponent(convId)}`, {
     method: 'PATCH',
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(csrf ? { 'X-FW-CSRF': csrf } : {}) },
     body: JSON.stringify({ workspaceId: wsId, title }),
   });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
 }
 
 export async function deleteAgentConversation(
   convId: string,
   wsId = activeWorkspace() || '',
 ): Promise<void> {
+  const csrf = readCsrfCookie('user');
   const qs = wsId ? `?workspaceId=${encodeURIComponent(wsId)}` : '';
-  await fetch(`${apiBase()}/v2/ai/conversations/${encodeURIComponent(convId)}${qs}`, {
+  const r = await fetch(`${apiBase()}/v2/ai/conversations/${encodeURIComponent(convId)}${qs}`, {
     method: 'DELETE',
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(csrf ? { 'X-FW-CSRF': csrf } : {}) },
     body: JSON.stringify({ workspaceId: wsId }),
   });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
 }

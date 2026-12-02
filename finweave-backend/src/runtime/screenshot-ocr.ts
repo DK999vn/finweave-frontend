@@ -49,7 +49,7 @@ async function recognizeWithGeminiVision(bytes:Buffer):Promise<OcrResult|null> {
    deadline:Date.now()+22000,
    body:()=>({
     contents:[{parts:[
-     {text:'Trích xuất nguyên văn toàn bộ chữ trên ảnh này (có thể là ảnh chụp màn hình ngân hàng/ví điện tử hoặc hóa đơn siêu thị/cửa hàng có thể bị xoay ngang). Nếu là hóa đơn bán lẻ, hãy ghi rõ tên siêu thị/cửa hàng, Ngày hóa đơn (DD/MM/YYYY), Giờ (HH:MM), Tổng cộng: <số tiền> VND, phương thức thanh toán, Số GD và danh sách mặt hàng. Nếu là lịch sử giao dịch, giữ mỗi giao dịch trên các dòng rõ ràng với dấu +/- số tiền VND, ngày giờ, tài khoản và nội dung. Không thêm giải thích.'},
+     {text:'Trích xuất nguyên văn toàn bộ chữ trên ảnh này (có thể là ảnh chụp màn hình ngân hàng/ví điện tử hoặc hóa đơn siêu thị/cửa hàng có thể bị xoay ngang). Nếu là hóa đơn bán lẻ, hãy ghi rõ:\nTên siêu thị/cửa hàng\nNgày hóa đơn: DD/MM/YYYY · Giờ: HH:MM\nTổng cộng: <số tiền> VND · Thanh toán: <phương thức> · Số GD: <mã>\nSau đó liệt kê TỪNG mặt hàng theo đúng định dạng mỗi món một dòng: `- <Mã SKU nếu có> | <Tên món hàng> | <Số lượng> | <Đơn giá VND> | <Thành tiền VND>` (đảm bảo tổng Thành tiền các món khớp Tổng cộng). Nếu là lịch sử giao dịch ngân hàng/ví, giữ mỗi giao dịch trên các dòng rõ ràng với dấu +/- số tiền VND, ngày giờ, tài khoản và nội dung. Không thêm giải thích.'},
      {inlineData:{mimeType,data:bytes.toString('base64')}},
     ]}],
     generationConfig:{temperature:0.1,maxOutputTokens:2048},

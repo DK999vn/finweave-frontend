@@ -45,10 +45,18 @@ export interface ExtractedNumber {
   raw: string;
 }
 
-/** Tách số tiền (quy về VND) và phần trăm trong một đoạn văn. */
+/** Tách số tiền (quy về VND) và phần trăm trong một đoạn văn, kể cả hai đầu khoảng như "4,5–5,5%". */
 export function extractNumbers(text: string): ExtractedNumber[] {
   const out: ExtractedNumber[] = [];
-  for (const m of String(text ?? '').matchAll(AMOUNT_RE)) {
+  const src = String(text ?? '');
+  for (const r of src.matchAll(/(\d+(?:[.,]\d+)?)\s*[-–~]\s*(\d+(?:[.,]\d+)?)\s*(tỷ|tỉ|ty|triệu|trieu|tr|nghìn|ngàn|nghin|ngan|k|%)(?![\p{L}\d])/giu)) {
+    const lo = parseLocaleNumber(r[1]);
+    if (Number.isFinite(lo)) {
+      if (r[3] === '%') out.push({ kind: 'percent', value: lo, raw: `${r[1]}%` });
+      else out.push({ kind: 'vnd', value: Math.round(lo * multiplierFor(r[3])), raw: `${r[1]} ${r[3]}` });
+    }
+  }
+  for (const m of src.matchAll(AMOUNT_RE)) {
     const base = parseLocaleNumber(m[1]);
     if (!Number.isFinite(base)) continue;
     if (m[2] === '%') {
@@ -120,23 +128,33 @@ export function verifyAnswerNumbers(
   checked: OutputGuardrailResult,
   toolPayloads: unknown[],
   question = '',
+  opts?: { webGroundedOnly?: boolean; hasCitations?: boolean },
 ): NumericCheckResult {
   if (!toolPayloads.length) return { ...checked, numericMismatches: [] };
-  const pool = [...collectToolNumbers(toolPayloads), ...extractNumbers(question).map((n) => n.value)];
+  if (opts?.webGroundedOnly && opts?.hasCitations) return { ...checked, numericMismatches: [] };
+  const activePayloads = toolPayloads.filter((p: any) => !(p && typeof p === 'object' && p.available === false && Object.keys(p).length <= 4));
+  if (!activePayloads.length) return { ...checked, numericMismatches: [] };
+  const rawPool = [...collectToolNumbers(activePayloads), ...extractNumbers(question).map((n) => n.value)];
+  // Hỗ trợ quy đổi vàng 1 lượng = 10 chỉ và ngược lại trong kiểm số.
+  const goldScaled = rawPool.flatMap((v) => (v >= 5_000_000 && v <= 200_000_000 ? [v * 10, Math.round(v / 10)] : []));
+  const pool = [...rawPool, ...goldScaled];
   const mismatches: string[] = [];
+  let emittedMismatchNotice = false;
   const sentences = splitSentences(checked.text).map((sentence) => {
     const bad = extractNumbers(sentence).filter(
       (n) => (n.kind === 'percent' || n.value >= MIN_CHECKED_VND) && !matchesAny(n, pool),
     );
     if (!bad.length) return sentence;
     mismatches.push(...bad.map((b) => b.raw));
+    if (emittedMismatchNotice) return '';
+    emittedMismatchNotice = true;
     const lead = sentence.match(/^\s*/)?.[0] ?? '';
     const trail = sentence.slice(lead.length).match(/\s*$/)?.[0] ?? '';
     return lead + NUMERIC_MISMATCH_TEMPLATE + trail;
   });
   if (!mismatches.length) return { ...checked, numericMismatches: [] };
   return {
-    text: sentences.join(''),
+    text: sentences.join('').replace(/\n{3,}/g, '\n\n').trim(),
     verified: false,
     violations: [...checked.violations, 'NUMERIC_MISMATCH'],
     numericMismatches: mismatches,

@@ -9,6 +9,7 @@ import { Worker } from '../src/runtime/worker.ts';
 
 export async function runOpsTests(admin:Pool,configs:Record<Profile,Config>) {
  const authPool=new Pool({connectionString:configs.ops.databaseUrl,max:4}),businessPool=new Pool({connectionString:configs.ops.opsBusinessDatabaseUrl,max:2}),userPool=new Pool({connectionString:configs.user.databaseUrl,max:2}),workerPool=new Pool({connectionString:configs.ingestion.databaseUrl,max:2});
+ [authPool,businessPool,userPool,workerPool].forEach((p)=>p.on('error',()=>{}));
  const app=await buildApp(configs.ops,authPool,{async send(){throw Error('OPS_MAIL_FORBIDDEN');}}),user=await buildApp(configs.user,userPool,{async send(){}});
  app.addHook('onError',async(_req,_res,e)=>{if(!(e as any).status)console.error(e.message);});
  const groups:string[]=[];const pass=(name:string)=>{groups.push(name);console.log('PASS '+name);};

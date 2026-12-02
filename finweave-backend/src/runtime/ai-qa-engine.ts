@@ -131,7 +131,10 @@ export function parseRelativePeriodVn(question: string, clockIso: string): Perio
     const end = addDaysIso(today, -sinceMon - 1);
     return { label: 'tuần trước', start: addDaysIso(end, -6), end };
   }
-  if (/\b(?:thang truoc|last month)\b/.test(f)) {
+  if (
+    /\b(?:thang truoc|last month)\b/.test(f) &&
+    !/\b(?:thang nay|this month|so voi|so sanh|tang hay giam|tang bao nhieu|giam bao nhieu|compare|vs)\b/.test(f)
+  ) {
     const py = m === 1 ? y - 1 : y;
     const pm = m === 1 ? 12 : m - 1;
     return {
@@ -444,7 +447,12 @@ export async function answerPersonalLedgerQuestion(params: {
     };
   }
 
-  const fallback = `Tổng ${scopeDesc} trong ${period.label} là ${fmtVnd(finalSum)} (${finalCount} giao dịch).`;
+  const isEn = !/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(params.question) &&
+    /\b(?:how much|did i|do i|my spend|my spending|this month|last month|this week|food|coffee|transport)\b/i.test(params.question);
+  const enScope = matchedCat === 'Ăn uống' ? 'Food & Dining' : matchedCat === 'Cà phê' ? 'Coffee' : matchedCat === 'Đi lại' ? 'Transport' : matchedCat ?? (isIncomeAsk ? 'Income' : 'Spending');
+  const fallback = isEn
+    ? `Your ${enScope.toLowerCase()} total for ${period.start.slice(0, 7)} is ${fmtVnd(finalSum)} across ${finalCount} transaction${finalCount === 1 ? '' : 's'}.`
+    : `Tổng ${scopeDesc} trong ${period.label} là ${fmtVnd(finalSum)} (${finalCount} giao dịch).`;
   const ev = selectEvidenceCard({
     intent: 'personal_data',
     usedTextToSql: true,
@@ -500,7 +508,7 @@ export async function answerPersonalLedgerQuestion(params: {
 }
 
 const SKIP_QA_FASTPATH_RE =
-  /\b(?:du bao|chay tui|nhac mua lai|vi uy quyen|han muc|ngan sach|budget|thanh toan|lap ke hoach|ke hoach|muc tieu|plan|shopping|mua noi|tai nghe|laptop|iphone|so sanh voi|mom|phan tram|sua buoc|them giao dich|ghi giao dich|xoa|huy|chuyen khoan|khoan chi lon nhat|largest expense)\b/u;
+  /\b(?:du bao|chay tui|nhac mua lai|sap den han|den han|tang phi|dinh ky|phi an|price creep|vi uy quyen|han muc|ngan sach|budget|thanh toan|lap ke hoach|ke hoach|muc tieu|plan|shopping|mua noi|tai nghe|laptop|iphone|so sanh voi|mom|phan tram|sua buoc|them giao dich|ghi giao dich|xoa|huy|chuyen khoan|khoan chi.*(?:lon nhat|cao nhat|nhieu nhat|dat nhat)|largest|biggest|highest)\b/u;
 
 export async function tryHandleLedgerQa(params: {
   tx?: Tx | null;

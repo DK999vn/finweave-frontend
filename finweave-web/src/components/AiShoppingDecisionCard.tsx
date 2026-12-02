@@ -39,7 +39,8 @@ export function AiShoppingDecisionCard({
 }) {
   const payload = response.shoppingDecision;
   const featured = payload?.products.length
-    ? pickFeaturedProduct(payload.products, payload.budgetCapVnd)
+    ? (payload.products.find((p) => p.id === payload.selectedProductId) ??
+       pickFeaturedProduct(payload.products, payload.budgetCapVnd, { query: payload.query }))
     : undefined;
   const [selectedId, setSelectedId] = useState(
     payload?.selectedProductId || featured?.id || payload?.products[0]?.id || '',

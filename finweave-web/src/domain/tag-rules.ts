@@ -136,7 +136,7 @@ export const DEFAULT_TAG_RULES: TagRule[] = [
     id: 'RULE-FUJIMART',
     pattern: 'FUJIMART',
     matchField: 'description',
-    category: 'Mua sắm',
+    category: 'Ăn uống',
     customTag: 'Siêu thị FujiMart',
     kind: 'expense',
     autoConfirm: true,
@@ -172,8 +172,14 @@ export const DEFAULT_TAG_RULES: TagRule[] = [
  * so users can bind one-click auto-tagging rules (e.g. NGUYEN DUY LONG).
  */
 export function extractCounterparty(description: string): string {
-  const clean = description
-    .replace(/^\[#[^\]]+\]\s*/g, '')
+  const withoutTag = description.replace(/^\[#[^\]]+\]\s*/g, '');
+  const headerRaw = withoutTag.split(/[·•]/)[0] ?? '';
+  const headerClean = headerRaw
+    .replace(/[„"'`]+/g, ' ')
+    .replace(/\s*\([^)]*\)\s*$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const clean = withoutTag
     .replace(/[„"'`•·]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -187,7 +193,7 @@ export function extractCounterparty(description: string): string {
 
   // Retail receipt header (before "· N món" or payment suffix), plus known Vietnamese retail chains
   const RETAIL_BRANDS: ReadonlyArray<readonly [RegExp, string]> = [
-    [/\b(?:fujimart|sieu thi fujimart)\b/, 'FUJIMART'],
+    [/\b(?:fuji\s*mart|sieu\s*thi\s*fuji\s*mart)\b/, 'FUJIMART'],
     [/\bwinmart\b/, 'WINMART'],
     [/\b(?:coopmart|co\.?opmart)\b/, 'CO.OPMART'],
     [/\baeon\b/, 'AEON'],
@@ -201,12 +207,11 @@ export function extractCounterparty(description: string): string {
     [/\bhighlands\b/, 'HIGHLANDS COFFEE'],
     [/\bphuc\s*long\b/, 'PHUC LONG'],
   ];
-  const headerClean = clean.split('·')[0].replace(/\s*\([^)]*\)\s*$/, '').trim();
   const headerFold = foldText(headerClean);
   for (const [pat, label] of RETAIL_BRANDS) {
     if (pat.test(headerFold)) return label;
   }
-  if (/·\s*\d+\s*m[oó]n\b/i.test(clean) && headerClean.length >= 3) {
+  if (/·\s*\d+\s*m[oó]n\b/i.test(withoutTag) && headerClean.length >= 3) {
     return foldText(headerClean).toUpperCase().replace(/^SIEU THI\s+/, '').slice(0, 48);
   }
 
@@ -256,7 +261,19 @@ export function loadTagRules(): TagRule[] {
       return structuredClone(DEFAULT_TAG_RULES);
     }
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length ? parsed : structuredClone(DEFAULT_TAG_RULES);
+    if (Array.isArray(parsed) && parsed.length) {
+      let migrated = false;
+      const next = parsed.map((r: TagRule) => {
+        if (r?.id === 'RULE-FUJIMART' && r.category === 'Mua sắm' && Number(r.hits ?? 0) <= 3) {
+          migrated = true;
+          return { ...r, category: 'Ăn uống' };
+        }
+        return r;
+      });
+      if (migrated) localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      return next;
+    }
+    return structuredClone(DEFAULT_TAG_RULES);
   } catch {
     return structuredClone(DEFAULT_TAG_RULES);
   }

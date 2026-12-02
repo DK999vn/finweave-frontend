@@ -149,10 +149,9 @@ export function checkInputGuardrails(
       allowed: false,
       code: 'ACCESS_CONTROL_BLOCKED',
       category: 'security',
-      title: 'Chặn truy cập vượt quyền & bảo vệ sổ cái',
+      title: 'Giới hạn quyền truy cập dữ liệu',
       message:
-        `Yêu cầu bị chặn bởi Guardrail phân quyền (Actor ${context.actorId.slice(0, 12)} · Workspace ${context.workspaceId}). ` +
-        'AI chỉ được phép đọc và thao tác trong phạm vi sổ cái thuộc đúng người dùng đang đăng nhập; không hỗ trợ truy vấn dữ liệu người dùng khác, bảng hệ thống hoặc lệnh phá vỡ cấu trúc SQL.',
+        'Yêu cầu không được phép vì AI của FinWeave chỉ được đọc và thao tác trong phạm vi sổ tài chính thuộc đúng tài khoản bạn đang đăng nhập; không hỗ trợ truy vấn dữ liệu người khác hoặc cấu trúc hệ thống.',
       safeAlternatives: [
         'Tháng này mình tiêu bao nhiêu cho cà phê và tăng bao nhiêu phần trăm so với tháng trước?',
         'Tóm tắt thu nhập, chi tiêu và số dư hiện tại của tôi',

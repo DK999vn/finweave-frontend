@@ -10,6 +10,7 @@ import {unitOfWork} from '../src/runtime/uow.ts';
 import {ToolGateway} from '../src/runtime/tool-gateway.ts';
 export async function runAssistantTests(admin:Pool,configs:Record<Profile,Config>,measurements:any[]=[]){
  const pool=new Pool({connectionString:configs.user.databaseUrl,max:6}),agent=new Pool({connectionString:configs.agent.databaseUrl,max:3}),mails:any[]=[],app=await buildApp(configs.user,pool,{async send(m){mails.push(m);}}),results:string[]=[];
+ pool.on('error',()=>{});agent.on('error',()=>{});
  app.addHook('onError',async(_q,_r,e)=>{console.error('Assistant diagnostic:',e.message);});
  let auth:any={},workspace:string|null=null,version=0;const registry:Record<string,number>={};
  const path=(op:string)=>Object.entries(contract.paths).find(([,p]:any)=>p.post?.operationId===op)![0];

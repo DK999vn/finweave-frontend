@@ -359,7 +359,9 @@ export function computeFinancialBaseline(store: Store, period: Period) {
 
   const monthlyIncomeAvg = baseline.monthlyIncome;
   const monthlyExpenseAvg = Math.max(500000, baseline.monthlyExpense);
-  const savingsRate = periodIncome > 0 ? ((periodIncome - periodExpense) / periodIncome) * 100 : 0;
+  const incomeForRate = isCurrentIncompletePeriod && periodIncome < monthlyIncomeAvg * 0.5 ? monthlyIncomeAvg : periodIncome;
+  const expenseForRate = isCurrentIncompletePeriod && periodIncome < monthlyIncomeAvg * 0.5 ? monthlyExpenseAvg : periodExpense;
+  const savingsRate = incomeForRate > 0 ? ((incomeForRate - expenseForRate) / incomeForRate) * 100 : 0;
   const runwayMonths = monthlyExpenseAvg > 0 ? periodCash / monthlyExpenseAvg : 0;
   const uncategorized = snap.events.filter((e) => eligible(e) && e.category === 'Chưa phân loại' && e.kind === 'expense');
   const openReviews = store.reviews.filter((r) => r.status === 'open').length;
@@ -367,6 +369,8 @@ export function computeFinancialBaseline(store: Store, period: Period) {
 
   return {
     snap,
+    isCurrentIncompletePeriod,
+    dayOfMonth,
     periodIncome,
     periodExpense,
     periodCash,
@@ -391,20 +395,24 @@ export function generateSmartInsights(
   const insights: SmartInsight[] = [];
 
   // 1. Cashflow & Savings Rate
-  const netFlow = base.periodIncome - base.periodExpense;
+  const useBaselineForFlow = base.isCurrentIncompletePeriod && base.periodIncome < base.monthlyIncomeAvg * 0.5;
+  const netFlow = useBaselineForFlow
+    ? base.monthlyIncomeAvg - base.monthlyExpenseAvg
+    : base.periodIncome - base.periodExpense;
   insights.push({
     id: 'INS-SAVINGS',
-    title: netFlow >= 0 ? 'Dòng tiền ròng dương trong kỳ' : 'Cảnh báo chi vượt thu trong kỳ',
+    title: netFlow >= 0 ? 'Dòng tiền ròng dương theo kỳ' : 'Cảnh báo chi vượt thu trong kỳ',
     severity: base.savingsRate >= 25 ? 'positive' : netFlow >= 0 ? 'info' : 'risk',
-    metricLabel: 'Tỷ lệ tiết kiệm',
+    metricLabel: useBaselineForFlow ? 'Tỷ lệ tích lũy (TB tháng)' : 'Tỷ lệ tiết kiệm',
     metricValue: `${base.savingsRate.toFixed(1)}%`,
-    summary:
-      base.periodIncome > 0
+    summary: useBaselineForFlow
+      ? `Đầu tháng mới (ngày ${base.dayOfMonth}) đã chi ${money(String(base.periodExpense))}${base.periodIncome > 0 ? `, thu ${money(String(base.periodIncome))}` : ' (chưa tới kỳ lương tháng này)'}. Bình quân các tháng trước: thu ~${money(String(base.monthlyIncomeAvg))}/tháng · chi ~${money(String(base.monthlyExpenseAvg))}/tháng.`
+      : base.periodIncome > 0
         ? `Thu nhập ${money(String(base.periodIncome))} · Chi tiêu ${money(String(base.periodExpense))} → Dòng tiền ròng ${money(String(netFlow))}.`
         : `Tổng chi tiêu trong kỳ là ${money(String(base.periodExpense))} (chưa phát sinh khoản thu trong bộ lọc hiện tại).`,
     actionHint:
       base.savingsRate >= 30
-        ? 'Mức tích lũy tốt (>= 30%). Cân nhắc giữ đủ quỹ dự phòng 3–6 tháng chi tiêu và trích định kỳ cho mục tiêu dài hạn của bạn.'
+        ? 'Mức tích lũy tốt (>= 30%). Duy trì quỹ dự phòng 3–6 tháng chi tiêu và trích định kỳ cho mục tiêu dài hạn của bạn.'
         : 'Đặt ngưỡng tự động trích 20% ngay khi nhận lương sang ví riêng.',
   });
 
@@ -454,8 +462,8 @@ export function generateSmartInsights(
       : `Vàng & cổ phiếu hiện chiếm ${investPct.toFixed(1)}% tổng tài sản đã định giá.`,
     actionHint:
       investPct < 15
-        ? 'Khi đã đủ 3–6 tháng dự phòng, cân nhắc DCA định kỳ vào Vàng 9999 hoặc VN30 thay vì để toàn bộ tiền nhàn rỗi.'
-        : 'Theo dõi chênh lệch giá trong nước / thế giới trước khi tăng thêm tỷ trọng.',
+        ? 'Khi đã có đủ quỹ dự phòng 3–6 tháng, bạn có thể theo dõi thêm cơ cấu tài sản theo khẩu vị rủi ro cá nhân. Thông tin tham khảo, không phải tư vấn đầu tư.'
+        : 'Thông tin tham khảo, không phải tư vấn đầu tư; chú ý thanh khoản và mức độ rủi ro trước khi thay đổi tỷ trọng.',
   });
 
   // 5. Data Hygiene (Uncategorized or Reviews)
@@ -485,7 +493,10 @@ export function evaluatePurchaseDecision(
   const monthlyBurden = Math.round(amount / months);
   const cashAfterUpfront = base.periodCash - (input.mode === 'one_off' ? amount : monthlyBurden);
   const newRunway = base.monthlyExpenseAvg > 0 ? cashAfterUpfront / base.monthlyExpenseAvg : 0;
-  const freeMonthly = base.periodIncome - base.periodExpense;
+  const freeMonthly =
+    base.isCurrentIncompletePeriod && base.periodIncome < base.monthlyIncomeAvg * 0.5
+      ? base.monthlyIncomeAvg - base.monthlyExpenseAvg
+      : base.periodIncome - base.periodExpense;
   const goalUnfunded = base.goals.reduce((s, g) => s + Number(g.remaining || '0'), 0);
 
   let score = 82;

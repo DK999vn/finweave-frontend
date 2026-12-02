@@ -51,6 +51,7 @@ test('M7 real PostgreSQL: AI SQL role, read-only, kill-switch, webhook, sandbox 
   process.env.FW_BANK_WEBHOOK_SECRET = 'm7-webhook-secret-0123456789';
   const cluster = await startCluster('m7-security-' + Date.now());
   const pool = new Pool({ connectionString: cluster.configs.user.databaseUrl, max: 6 });
+  pool.on('error', () => {});
   const app = await buildApp(cluster.configs.user, pool, { async send() {} });
   const origin = cluster.configs.user.origin;
   try {
@@ -103,6 +104,7 @@ test('M7 real PostgreSQL: AI SQL role, read-only, kill-switch, webhook, sandbox 
 
     // 6. AI SQL runs as fw_ai_sql: safe views work, everything else is denied.
     const userPool = new Pool({ connectionString: cluster.configs.user.databaseUrl, max: 1 });
+    userPool.on('error', () => {});
     try {
       const owner = await cluster.admin.query(`SELECT subject_id FROM fw_finance.workspaces WHERE id = $1`, [a.body.workspaceId]);
       await unitOfWork(userPool, async (tx) => {

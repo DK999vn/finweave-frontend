@@ -1,12 +1,12 @@
 import type {Detail} from './view';
 import {originContext} from '../services/assistant-context';
 import type {AssistantOrigin} from '../services/assistant-context';
-import {createContext,useContext,useEffect,useRef,useState} from 'react';
+import {createContext,useContext,useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import type {ReactNode} from 'react';
 import {useInfiniteQuery,useQueryClient} from '@tanstack/react-query';
 import {useApp} from './context';
 import {services,queryOptions,ApiError,dataMode} from '../services/api';
-import {activeWorkspace} from '../services/real-transport';
+import {activeWorkspace,subscribeWorkspace} from '../services/real-transport';
 import {capturedAIContext,aiMutation,aiErrorMessages} from '../services/assistant';
 import type {AiAgentResponse} from '../services/ai-agent';
 import {deleteAgentConversation,listAgentConversations,loadAgentConversationMessages,renameAgentConversation} from '../services/ai-conversations';
@@ -24,8 +24,8 @@ function writeSessionLocalTurns(wsKey:string,turns:LocalTurnEntry[]){if(isBacken
 function legacyMessage(m:DTO<'Message'>):ChatMessage {const c=m.context;const url=new URL(c.route,'http://local');const period={start:c.query.period.start,end:c.query.period.endExclusive,label:c.query.period.start+' → '+c.query.period.endExclusive,scope:c.query.accountIds};const toolNames={reports:'getSpendingReport',portfolio:'getPortfolio',plans:'getPlanForecast',goals:'getGoalProgress',simulation:'getSimulation',insights:'getInsights'};return {id:m.id,prompt:m.text,text:m.result?.text||'',context:JSON.stringify({nav:url.pathname,filters:url.search,period,selected:c.selected?c.selected.type+':'+c.selected.id:null}),nav:url.pathname,url:url.search,time:c.capturedAt,version:c.workspaceVersion,...(m.result?{result:{mode:m.result.mode,id:m.result.id,tool:toolNames[m.result.tool],metrics:m.result.metrics.map(metric=>({label:metric.label||'Chỉ tiêu',value:metric.value?.value??null,classification:metric.classification})),evidence:m.result.evidenceIds,answer:m.result.answer}}:{}),...((m.state==='failed'||m.state==='cancelled')?{error:aiErrorMessages[m.errorCode||'']||'Đã hủy phản hồi. Không có kết quả mới.'}:{})};}
 const ChatContext=createContext<any>(null);
 export function ChatProvider({children}:{children:ReactNode}) {
- const {store,period,location,generation}=useApp();const client=useQueryClient();const wsKey=(isBackendMode?activeWorkspace():null)||'W-DEMO';
- const [active,setActive]=useState<string|null>(()=>isBackendMode?readSessionActiveConv(wsKey):null),[pending,setPending]=useState<ChatMessage|null>(null),[draft,setDraft]=useState(''),[panel,setPanel]=useState(false),[localErrors,setLocalErrors]=useState<ChatMessage[]>([]),[localTurns,setLocalTurns]=useState<LocalTurnEntry[]>(()=>readSessionLocalTurns(wsKey)),[agentAttachments,setAgentAttachments]=useState<Record<string,AiAgentResponse>>({});const[editingDraftId,setEditingDraftId]=useState<string|null>(null);const[cancelError,setCancelError]=useState('');const[completedResponseId,setCompletedResponseId]=useState<string|null>(null);const cancelRequested=useRef(false);const attempts=useRef(new Map<string,{id?:string;context?:DTO<'AIContext'>;createOptions:ReturnType<typeof aiMutation>;sendOptions:ReturnType<typeof aiMutation>}>());const epoch=useRef(0),busy=useRef(false),serverPending=useRef<DTO<'Message'>|null>(null);
+ const {store,period,location,generation}=useApp();const client=useQueryClient();const realWs=useSyncExternalStore(subscribeWorkspace,activeWorkspace,()=>null);const wsKey=isBackendMode?(realWs??''):'W-DEMO';
+ const [active,setActive]=useState<string|null>(()=>isBackendMode&&wsKey?readSessionActiveConv(wsKey):null),[pending,setPending]=useState<ChatMessage|null>(null),[draft,setDraft]=useState(''),[panel,setPanel]=useState(false),[localErrors,setLocalErrors]=useState<ChatMessage[]>([]),[localTurns,setLocalTurns]=useState<LocalTurnEntry[]>(()=>readSessionLocalTurns(wsKey)),[agentAttachments,setAgentAttachments]=useState<Record<string,AiAgentResponse>>({});const[editingDraftId,setEditingDraftId]=useState<string|null>(null);const[cancelError,setCancelError]=useState('');const[completedResponseId,setCompletedResponseId]=useState<string|null>(null);const cancelRequested=useRef(false);const manualResetRef=useRef(false);const attempts=useRef(new Map<string,{id?:string;context?:DTO<'AIContext'>;createOptions:ReturnType<typeof aiMutation>;sendOptions:ReturnType<typeof aiMutation>}>());const epoch=useRef(0),busy=useRef(false),serverPending=useRef<DTO<'Message'>|null>(null);
  const previousOrigin=useRef<AssistantOrigin|null>(null);const [pinnedOrigin,setPinnedOrigin]=useState<AssistantOrigin|null>(null);
  useEffect(()=>{if(!location.pathname.startsWith('/ai'))previousOrigin.current={route:location.pathname+location.search,period:structuredClone(period)};},[location.pathname,location.search,period.start,period.end,period.scope.join(',')]);
  const baseOrigin=pinnedOrigin??(!location.pathname.startsWith('/ai')?{route:location.pathname+location.search,period}:previousOrigin.current??{route:'/dashboard'+location.search,period});
@@ -33,7 +33,7 @@ export function ChatProvider({children}:{children:ReactNode}) {
  const context=originContext(origin);
  const query=useInfiniteQuery({
   queryKey:['fw','1.1.0',wsKey,'conversation',active],
-  enabled:!!active&&(isBackendMode||!!store),
+  enabled:!!active&&!!store&&(!isBackendMode||Boolean(wsKey)),
   initialPageParam:null as string|null,
   queryFn:async({signal,pageParam})=>{
    if(isBackendMode){
@@ -49,7 +49,7 @@ export function ChatProvider({children}:{children:ReactNode}) {
  });
  const conversations=useInfiniteQuery({
   queryKey:['fw','1.1.0',wsKey,'conversations'],
-  enabled:!!store&&(panel||/^\/ai(?:\/|$)/i.test(location.pathname)),
+  enabled:!!store&&(!isBackendMode||Boolean(wsKey))&&(panel||/^\/ai(?:\/|$)/i.test(location.pathname)),
   initialPageParam:null as string|null,
   queryFn:async({signal,pageParam})=>{
    if(isBackendMode){
@@ -60,8 +60,9 @@ export function ChatProvider({children}:{children:ReactNode}) {
   },
   getNextPageParam:last=>last.nextCursor,
  });
- useEffect(()=>{if(store&&location.pathname==='/ai/history')void conversations.refetch();},[location.pathname,Boolean(store),wsKey]);
- useEffect(()=>{if(isBackendMode){const restored=readSessionActiveConv(wsKey);setActive(restored);setLocalTurns([]);}else{setActive(null);setLocalTurns(readSessionLocalTurns(wsKey));}},[wsKey]);
+ useEffect(()=>{if(store&&wsKey&&location.pathname==='/ai/history')void conversations.refetch();},[location.pathname,Boolean(store),wsKey]);
+ useEffect(()=>{if(isBackendMode){const restored=wsKey?readSessionActiveConv(wsKey):null;setActive(restored);setLocalTurns([]);}else{setActive(null);setLocalTurns(readSessionLocalTurns(wsKey));}},[wsKey]);
+ useEffect(()=>{if(!isBackendMode||!store||!wsKey||active||manualResetRef.current||isAutomated||busy.current||localTurns.length>0)return;const latest=conversations.data?.pages?.[0]?.items?.[0]?.id;if(latest){setActive(latest);writeSessionActiveConv(wsKey,latest);}},[wsKey,Boolean(store),active,localTurns.length,conversations.data]);
  useEffect(()=>{setPinnedOrigin(null);previousOrigin.current=null;epoch.current++;cancelRequested.current=false;setCancelError('');attempts.current.clear();busy.current=false;serverPending.current=null;if(!isBackendMode){setActive(null);setLocalTurns([]);}setEditingDraftId(null);setPending(null);setDraft('');setPanel(false);setLocalErrors([]);setAgentAttachments({});setCompletedResponseId(null);},[generation]);useEffect(()=>()=>{epoch.current++;},[]);
  const clearSelection=()=>{const url=new URL(origin.route,'http://local');url.searchParams.delete('selected');setPinnedOrigin({route:url.pathname+url.search,period:structuredClone(period)});};
  const finishLocalCancel=()=>{cancelRequested.current=false;busy.current=false;serverPending.current=null;setPending(null);setCancelError('');};
@@ -75,15 +76,15 @@ export function ChatProvider({children}:{children:ReactNode}) {
  const ensureConversation=async(title:string)=>{if(active)return active;if(busy.current)throw Error('Trợ lý đang trả lời. Vui lòng chờ.');const token=epoch.current;const id=(await services.createConversation({title:title.slice(0,80)},aiMutation(store?.version||0))).data.id;if(token!==epoch.current)throw Error('Phiên hội thoại đã thay đổi.');setActive(id);await client.invalidateQueries({queryKey:['fw','1.1.0',wsKey,'conversations']});return id;};
  const attachAgent=(messageId:string,response:AiAgentResponse)=>{if(!messageId)return;setAgentAttachments(prev=>({...prev,[messageId]:response}));};
  const serverMsgs=(query.data?.pages.flatMap(page=>page.items)||[]).map(m=>{const agent=agentAttachments[m.id];return agent?{...m,agent}:m;});
- const addLocalTurn=(prompt:string,response:AiAgentResponse)=>{if(!store)return;const id='AGENT_'+crypto.randomUUID();const afterId=serverMsgs.at(-1)?.id??null;const msg:ChatMessage={id,prompt:prompt.trim().slice(0,500),text:response.narrative,context,nav:new URL(origin.route,'http://local').pathname,url:new URL(origin.route,'http://local').search,time:store.clock,version:store.version,agent:response};setLocalTurns(prev=>{const next=[...prev,{afterId,message:msg}];writeSessionLocalTurns(wsKey,next);return next;});setAgentAttachments(prev=>({...prev,[id]:response}));if(isBackendMode&&response.conversationId){setActive(response.conversationId);writeSessionActiveConv(wsKey,response.conversationId);void client.invalidateQueries({queryKey:['fw','1.1.0',wsKey,'conversations']});}return id;};
+ const addLocalTurn=(prompt:string,response:AiAgentResponse)=>{if(!store)return;manualResetRef.current=false;const id='AGENT_'+crypto.randomUUID();const afterId=serverMsgs.at(-1)?.id??null;const msg:ChatMessage={id,prompt:prompt.trim().slice(0,500),text:response.narrative,context,nav:new URL(origin.route,'http://local').pathname,url:new URL(origin.route,'http://local').search,time:store.clock,version:store.version,agent:response};setLocalTurns(prev=>{const next=[...prev,{afterId,message:msg}];writeSessionLocalTurns(wsKey,next);return next;});setAgentAttachments(prev=>({...prev,[id]:response}));if(isBackendMode&&response.conversationId){setActive(response.conversationId);writeSessionActiveConv(wsKey,response.conversationId);void client.invalidateQueries({queryKey:['fw','1.1.0',wsKey,'conversations']});void client.invalidateQueries({queryKey:['fw','1.1.0',wsKey,'conversation',response.conversationId]});}return id;};
  const mergedServerWithLocal:ChatMessage[]=[];
  const normPrompt=(s:string)=>s.trim().slice(0,500);
  const visibleLocalTurns=isBackendMode&&serverMsgs.length>0?localTurns.filter(lt=>!serverMsgs.some(s=>normPrompt(s.prompt)===normPrompt(lt.message.prompt)&&(s.agent?.turnId===lt.message.agent?.turnId||s.text===lt.message.text))):localTurns;
  const appendedNullTurns=visibleLocalTurns.filter(t=>!t.afterId||!serverMsgs.some(s=>s.id===t.afterId));
  for(const s of serverMsgs){mergedServerWithLocal.push(s);for(const lt of visibleLocalTurns)if(lt.afterId===s.id)mergedServerWithLocal.push({...lt.message,agent:agentAttachments[lt.message.id]??lt.message.agent});}
  for(const lt of appendedNullTurns)mergedServerWithLocal.push({...lt.message,agent:agentAttachments[lt.message.id]??lt.message.agent});
- const newConversation=()=>{if(busy.current)return;setActive(null);writeSessionActiveConv(wsKey,null);writeSessionLocalTurns(wsKey,[]);setEditingDraftId(null);setDraft('');setLocalErrors([]);setLocalTurns([]);setAgentAttachments({});};
- const selectConversation=(id:string)=>{if(busy.current)return;setActive(id);writeSessionActiveConv(wsKey,id);setEditingDraftId(null);setLocalErrors([]);setLocalTurns([]);setAgentAttachments({});};
+ const newConversation=()=>{if(busy.current)return;manualResetRef.current=true;setActive(null);if(wsKey){writeSessionActiveConv(wsKey,null);writeSessionLocalTurns(wsKey,[]);}setEditingDraftId(null);setDraft('');setLocalErrors([]);setLocalTurns([]);setAgentAttachments({});};
+ const selectConversation=(id:string)=>{if(busy.current)return;manualResetRef.current=false;setActive(id);if(wsKey)writeSessionActiveConv(wsKey,id);setEditingDraftId(null);setLocalErrors([]);setLocalTurns([]);setAgentAttachments({});};
  const renameConversation=async(id:string,title:string)=>{if(isBackendMode){await renameAgentConversation(id,title,wsKey);await client.invalidateQueries({queryKey:['fw','1.1.0',wsKey,'conversations']});}};
  const deleteConversation=async(id:string)=>{if(isBackendMode){await deleteAgentConversation(id,wsKey);if(active===id){setActive(null);writeSessionActiveConv(wsKey,null);setLocalTurns([]);}await client.invalidateQueries({queryKey:['fw','1.1.0',wsKey,'conversations']});}};
  const messages=[...mergedServerWithLocal,...localErrors.map(m=>agentAttachments[m.id]?{...m,agent:agentAttachments[m.id]}:m)];const ask=(prompt:string,selected?:Detail)=>{const captured=structuredClone(origin);if(selected){const url=new URL(captured.route,'http://local');url.searchParams.set('selected',selected.type+':'+selected.id);captured.route=url.pathname+url.search;}setPinnedOrigin(captured);setPanel(true);setDraft(prompt);};

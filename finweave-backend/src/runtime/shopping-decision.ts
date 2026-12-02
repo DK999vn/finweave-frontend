@@ -558,6 +558,7 @@ export function isShoppingDecisionQuery(question: string): boolean {
   const q = foldText(question);
   if (!q) return false;
   if (/\b(?:them|ghi\s*nhan|xoa|huy|sua)\s+(?:giao\s*dich|ngan\s*sach)\b/.test(q)) return false;
+  if (/\b(?:lai\s*(?:suat\s*)?thuc|phi\s*chuyen\s*doi|apr|ear|irr)\b/.test(q)) return false;
   if (/\b(?:mua\s*nha|quy\s*du\s*phong|tra\s*no|doc\s*lap\s*tai\s*chinh)\b/.test(q)) return false;
   if (
     /\b(?:de\s*danh|tiet\s*kiem|tich\s*luy|lap\s*quy|gop\s*quy|muc\s*tieu)\b/.test(q) &&

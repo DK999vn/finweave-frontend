@@ -4,6 +4,7 @@ import {
   evalAccountBalancesOnFacts,
   extractTopicFilterBilingual as extractTopicFilter,
   formatAccountBalancesResult,
+  formatIncompleteMonthNote,
   formatLargestExpenseResult,
   resolveSqlPeriodBounds,
   type ResolvedSqlPeriod,
@@ -182,7 +183,8 @@ export function validateSafeLedgerSql(sql: string): SafeSqlValidation {
 }
 
 function monthBounds(clockIso: string) {
-  const curMonth = clockIso.slice(0, 7);
+  const ms = Date.parse(clockIso || '');
+  const curMonth = new Date((Number.isFinite(ms) ? ms : Date.now()) + 7 * 3600000).toISOString().slice(0, 7);
   const [y, m] = curMonth.split('-').map(Number);
   const curStart = `${curMonth}-01`;
   const nextMonthDate = new Date(Date.UTC(y, m, 1));
@@ -219,7 +221,7 @@ export function compileStructuredQuery(question: string, clockIso: string): {
   if (isBalanceQuery) {
     const sql = `SELECT account_id, account_name, account_kind, balance_vnd::text AS balance_vnd
 FROM account_balances
-ORDER BY balance_vnd DESC, account_name ASC`;
+ORDER BY account_balances.balance_vnd DESC, account_balances.account_name ASC`;
     return { intent: 'account_balances', sql, params: [], topic, bounds, periodBounds, explicitMonth };
   }
 
@@ -278,7 +280,7 @@ WHERE b.month = $2`;
   }
 
   const isLargestExpense =
-    /\b(?:khoan\s*chi|giao\s*dich)\b.*\b(?:lon\s*nhat|cao\s*nhat|nhieu\s*nhat|dat\s*nhat)\b|\b(?:largest|biggest|highest)\s*(?:expense|transaction|spend)\b/.test(
+    /\b(?:khoan\s*chi|giao\s*dich|chi\s*tieu)\b.*\b(?:lon\s*nhat|cao\s*nhat|nhieu\s*nhat|dat\s*nhat)\b|\b(?:chi|tieu)\s*(?:gi|dau)?\s*(?:nhieu\s*nhat|lon\s*nhat|dat\s*nhat)\b|\b(?:largest|biggest|highest)\s*(?:expense|transaction|spend)\b/.test(
       q,
     );
   if (isLargestExpense) {
@@ -292,7 +294,7 @@ WHERE b.month = $2`;
 FROM ledger_transactions
 WHERE kind = 'expense'
   AND date >= $2::date AND date < $3::date
-ORDER BY amount_vnd DESC, date DESC
+ORDER BY ledger_transactions.amount_vnd DESC, ledger_transactions.date DESC
 LIMIT 5`;
     return {
       intent: 'largest_expense',
@@ -556,6 +558,7 @@ export function formatSqlQuerySummary(
   records: GenericRecordEvent[],
   executionMs: number,
   factsOrStore?: any,
+  clockIso = '',
 ): StructuredQueryResult {
   const { intent, sql, params, topic, bounds, periodBounds, targetAccountFilter, explicitMonth } = compiled;
   const matchesTopic = (r: GenericRecordEvent) => {
@@ -719,12 +722,13 @@ export function formatSqlQuerySummary(
       .sort((a, b) => b.date.localeCompare(a.date))
       .slice(0, 15);
 
-    const summary =
+    const baseSummary =
       prev > 0
         ? `Tháng ${bounds.curMonth} bạn đã chi ${fmtVnd(cur)} (${curCount} giao dịch) cho ${topic.label}, ${delta >= 0 ? 'tăng' : 'giảm'} ${Math.abs((delta / prev) * 100).toFixed(1)}% (${delta >= 0 ? '+' : '-'}${fmtVnd(Math.abs(delta))}) so với tháng ${bounds.prevMonth} (${fmtVnd(prev)}, ${prevCount} giao dịch).`
         : cur > 0
           ? `Tháng ${bounds.curMonth} bạn đã chi ${fmtVnd(cur)} (${curCount} giao dịch) cho ${topic.label}. Tháng ${bounds.prevMonth} chưa ghi nhận khoản chi nào thuộc nhóm này.`
           : `Trong tháng ${bounds.curMonth} và tháng ${bounds.prevMonth} chưa có giao dịch chi cho ${topic.label}.`;
+    const summary = `${baseSummary}${clockIso ? formatIncompleteMonthNote(bounds.curMonth, clockIso) : ''}`;
 
     return {
       intent,
@@ -971,7 +975,7 @@ export function executeQueryOnFacts(factsOrStore: any, question: string, clockIs
       },
     ];
   }
-  return formatSqlQuerySummary(compiled, rows, records, Math.max(1, Math.round(performance.now() - started)), factsOrStore);
+  return formatSqlQuerySummary(compiled, rows, records, Math.max(1, Math.round(performance.now() - started)), factsOrStore, clockIso);
 }
 
 export async function runTextToSqlQuery(
@@ -984,5 +988,5 @@ export async function runTextToSqlQuery(
   const compiled = compileStructuredQuery(question, clockIso);
   const records = normalizeFactsRecords(factsPayload);
   const { rows, executionMs } = await executeScopedLedgerSql(tx, workspaceId, compiled.sql, compiled.params);
-  return formatSqlQuerySummary(compiled, rows, records, executionMs, factsPayload);
+  return formatSqlQuerySummary(compiled, rows, records, executionMs, factsPayload, clockIso);
 }

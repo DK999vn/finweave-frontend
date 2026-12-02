@@ -561,7 +561,7 @@ export function AiToolCallCard({
                 />
               </label>
             )}
-            {'category' in args && (
+            {'category' in args && args.kind !== 'transfer' && (
               <label>
                 Danh mục
                 <select

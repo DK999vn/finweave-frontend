@@ -24,6 +24,12 @@ import {
   upsertTagRule,
   type TagRule,
 } from '../domain/tag-rules';
+import {
+  saveSplitLineItems,
+  parseReceiptLineItems,
+  type ParsedReceiptLineItem,
+} from '../domain/receipt-split';
+import { ReceiptLineItemsPanel } from '../components/ReceiptLineItemsPanel';
 import './screenshot-import.css';
 
 gsap.registerPlugin(useGSAP);
@@ -95,6 +101,8 @@ export function ScreenshotImport() {
   const [ocrStatus, setOcrStatus] = useState<{ available: boolean; engines: string[] } | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [scanStep, setScanStep] = useState(0);
+  const [splitItems, setSplitItems] = useState<ParsedReceiptLineItem[]>([]);
+  const [splitMode, setSplitMode] = useState(false);
 
   const fileInput = useRef<HTMLInputElement>(null);
   const cameraInput = useRef<HTMLInputElement>(null);
@@ -192,6 +200,8 @@ export function ScreenshotImport() {
     setError('');
     setBusy(false);
     setActivity('idle');
+    setSplitItems([]);
+    setSplitMode(false);
   }, [generation]);
 
   useEffect(() => {
@@ -221,6 +231,8 @@ export function ScreenshotImport() {
     setConfirmSimilar(false);
     setRuleNotice('');
     setActivity('idle');
+    setSplitItems([]);
+    setSplitMode(false);
   };
 
   const refresh = () => client.invalidateQueries({ queryKey: ['fw'] });
@@ -360,9 +372,15 @@ export function ScreenshotImport() {
       const latestRules = loadTagRules();
       setRules(latestRules);
       const enriched = enrichRowsWithRules(value.rows, latestRules);
+      const parsedItems =
+        enriched.length === 1
+          ? parseReceiptLineItems(value.rawText, Number(enriched[0]?.amount ?? 0))
+          : [];
       setScan(value);
       setRows(enriched);
       setSelected(enriched.map((r) => r.index));
+      setSplitItems(parsedItems);
+      setSplitMode(false);
       if (auto && enriched.every((r) => !r.warnings.length && r.kind !== 'unknown')) {
         setActivity('saving');
         await persist(value, enriched, 'auto', c.signal);
@@ -413,7 +431,26 @@ export function ScreenshotImport() {
     const c = new AbortController();
     controller.current = c;
     try {
-      await persist(scan, rows.filter((r) => selected.includes(r.index)), 'reviewed', c.signal);
+      if (splitMode && splitItems.length >= 2 && rows[0]) {
+        const primary = rows[0];
+        const savedSplit = await saveSplitLineItems({
+          items: splitItems,
+          merchantLabel: primary.description.split(/[·•]/)[0]?.trim() || 'Hóa đơn bán lẻ',
+          customTag: primary.customTag,
+          accountId: scan.accountId || account || accounts[0]?.id || 'bank',
+          date: primary.date || today,
+          reference: primary.reference,
+          initialVersion: store.version,
+          formatDescription: formatDescriptionWithTag,
+          perform,
+        });
+        if (!alive.current) return;
+        setResult({ scanId: scan.id, saved: savedSplit, duplicates: [] });
+        setToast(`Đã tách và lưu ${savedSplit.length} giao dịch theo từng món.`);
+        await refresh().catch(() => {});
+      } else {
+        await persist(scan, rows.filter((r) => selected.includes(r.index)), 'reviewed', c.signal);
+      }
     } catch (e) {
       if (alive.current && ticket.current===currentTicket) await recover(e);
     } finally {
@@ -825,6 +862,19 @@ export function ScreenshotImport() {
                   );
                 })}
 
+                {splitItems.length >= 2 && rows[0] && (
+                  <ReceiptLineItemsPanel
+                    items={splitItems}
+                    totalVnd={Number(rows[0].amount || 0)}
+                    splitMode={splitMode}
+                    disabled={busy || !!result || uncertain}
+                    onToggleSplitMode={setSplitMode}
+                    onChangeItemCategory={(lineNo, category) =>
+                      setSplitItems((prev) => prev.map((it) => (it.lineNo === lineNo ? { ...it, category } : it)))
+                    }
+                  />
+                )}
+
                 {(activity==='saving'||error||result)&&(
                   <div ref={feedbackRef} tabIndex={-1} className={error?'notice error':'notice screenshot-success'} role={error?'alert':'status'} aria-live="polite">
                     {activity==='saving'&&<span>Đang lưu {selected.length} giao dịch vào sổ cái…</span>}
@@ -867,7 +917,7 @@ export function ScreenshotImport() {
                           .some((r) => r.kind === 'unknown' || !r.amount || !r.date || !r.description || r.warnings.some((w) => w.startsWith('BLOCKED:')))
                       }
                     >
-                      {activity==='saving' ? `Đang lưu ${selected.length} giao dịch…` : uncertain ? 'Thử lại yêu cầu lưu' : `Xác nhận và lưu ${selected.length} giao dịch`}
+                      {activity==='saving' ? `Đang lưu ${splitMode && splitItems.length >= 2 ? splitItems.length : selected.length} giao dịch…` : uncertain ? 'Thử lại yêu cầu lưu' : splitMode && splitItems.length >= 2 ? `Xác nhận và tách lưu ${splitItems.length} món` : `Xác nhận và lưu ${selected.length} giao dịch`}
                     </Button>
                   </>
                 )}

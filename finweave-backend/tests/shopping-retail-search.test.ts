@@ -81,9 +81,21 @@ test('searchTikiProducts sends the budget as a price range and never sends phone
   assert(res);
   const url = new URL(seen[0]);
   assert.equal(url.searchParams.get('q'), 'máy lọc không khí');
-  assert.equal(url.searchParams.get('price'), '1200000,4200000');
+  assert.equal(url.searchParams.get('price'), '2600000,4600000');
   assert(!seen[0].includes('0912345678'));
   assert(res.products.find((p) => p.priceVnd === 4_150_000)?.cons?.[0].startsWith('Vượt ngân sách'));
+
+  const seenMax: string[] = [];
+  await searchTikiProducts('tìm máy lọc không khí dưới 4 triệu', 4_000_000, {
+    fetcher: tikiFetcher(
+      [
+        tikiItem({ name: 'Máy lọc không khí Xiaomi 4', price: 3_590_000, url_path: 'a-p1.html' }),
+        tikiItem({ name: 'Máy lọc không khí Sharp FP-J40', price: 3_890_000, url_path: 'b-p2.html' }),
+      ],
+      seenMax,
+    ),
+  });
+  assert.equal(new URL(seenMax[0]).searchParams.get('price'), '1200000,4200000');
 });
 
 test('resolveShoppingOptions falls back Google Search -> Tiki -> curated catalog', async () => {

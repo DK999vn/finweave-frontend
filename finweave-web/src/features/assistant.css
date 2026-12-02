@@ -40,3 +40,17 @@
 .assistant-ux:not(.compact) .suggestions{justify-content:center}
 .assistant-ux:not(.compact) .suggestions button{color:var(--color-ink);border-color:#e6e6e6;background:#fff}
 .assistant-ux:not(.compact)>.meta.muted:last-child{text-align:center;font-size:12px}
+.md-root{min-width:0;overflow-wrap:anywhere}
+.md-root>:first-child{margin-top:0}
+.md-root>:last-child{margin-bottom:0}
+.md-para{margin:0 0 8px}
+.md-heading{margin:12px 0 6px;font-size:1.05em;font-weight:700}
+.md-subheading{margin:10px 0 4px;font-size:1em;font-weight:600}
+.md-list{margin:4px 0 10px;padding-left:20px;display:flex;flex-direction:column;gap:4px}
+.md-code{padding:1px 5px;border-radius:6px;background:var(--color-surface-alt);border:1px solid var(--color-border);font-size:0.9em}
+.md-link{color:var(--color-primary);text-decoration:underline}
+.md-table-wrap{overflow-x:auto;margin:8px 0}
+.md-table{width:100%;border-collapse:collapse;font-size:13.5px}
+.md-table th,.md-table td{padding:6px 10px;border:1px solid var(--color-border);text-align:left}
+.md-table th{background:var(--color-surface-alt);font-weight:600}
+.assistant-weekly-recap{padding:14px 16px;gap:10px;border-radius:16px}

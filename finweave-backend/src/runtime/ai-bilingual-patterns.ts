@@ -106,7 +106,7 @@ export function resolveSqlPeriodBounds(question: string, clockIso: string): Reso
   }
 
   const isComparison = /\b(?:so voi|tang bao nhieu|giam bao nhieu|tang hay giam|phan tram|%|thay doi|so sanh|chenh lech|compare|vs)\b/.test(f);
-  if (!isComparison && /\b(?:thang truoc|last month)\b/.test(f)) {
+  if (!isComparison && !/\b(?:thang nay|this month)\b/.test(f) && /\b(?:thang truoc|last month)\b/.test(f)) {
     const py = mon === 1 ? year - 1 : year;
     const pm = mon === 1 ? 12 : mon - 1;
     const month = `${py}-${String(pm).padStart(2, '0')}`;
@@ -279,4 +279,22 @@ export function evalAccountBalancesOnFacts(factsOrStore: any, records: Array<{ i
       balance_vnd: String(balMap.get(a.id) ?? 0n),
     }))
     .sort((a: any, b: any) => Number(b.balance_vnd) - Number(a.balance_vnd));
+}
+
+export function isEnglishQuery(question: string): boolean {
+  const s = String(question ?? '').trim();
+  if (!s) return false;
+  if (/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(s)) return false;
+  return /\b(?:how much|what is|what are|did i|do i|my spend|my spending|my balance|this month|last month|this week|compare|largest|biggest)\b/i.test(s);
+}
+
+export function formatIncompleteMonthNote(curMonth: string, clockIso: string, english = false): string {
+  const ms = Date.parse(clockIso || '');
+  const vnNow = new Date((Number.isFinite(ms) ? ms : Date.now()) + 7 * 3600000);
+  const vnMonth = vnNow.toISOString().slice(0, 7);
+  const vnDay = vnNow.getUTCDate();
+  if (curMonth !== vnMonth || vnDay >= 25) return '';
+  return english
+    ? ` (Note: ${curMonth} is only ${vnDay} day${vnDay === 1 ? '' : 's'} in — full-month total is still incomplete.)`
+    : ` (Lưu ý: tháng ${curMonth} mới qua ${vnDay} ngày nên số liệu chưa đủ cả tháng.)`;
 }

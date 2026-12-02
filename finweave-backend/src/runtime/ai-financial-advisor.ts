@@ -258,10 +258,14 @@ export async function tryHandleFinancialAdvisorFastpath(params: {
     }
   }
 
-  // FR-ADV-02: Deterministic calculations
+  // FR-ADV-02: Trả góp 0% + lãi thực dùng bộ Knowledge RAG (installment-apr-trap) chuẩn công thức + trích dẫn
+  if (/(lai thuc|phi chuyen doi)/.test(f) && /tra gop/.test(f)) {
+    return null;
+  }
   const amt = parseAmount(params.question);
-  const pctM = params.question.match(/(\d+(?:[.,]\d+)?)\s*%/);
-  const pct = pctM ? Number(pctM[1].replace(',', '.')) : null;
+  const feePctM = params.question.match(/(?:ph[ií][^%\d]{0,20})(\d+(?:[.,]\d+)?)\s*%/i);
+  const allPct = [...params.question.matchAll(/(\d+(?:[.,]\d+)?)\s*%/g)].map((m) => Number(m[1].replace(',', '.')));
+  const pct = feePctM ? Number(feePctM[1].replace(',', '.')) : (allPct.find((n) => n > 0 && n <= 30) ?? allPct[0] ?? null);
   const monM = params.question.match(/(\d+)\s*(?:thang|tháng)/iu);
   const months = monM ? Number(monM[1]) : null;
 

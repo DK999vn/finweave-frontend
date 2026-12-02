@@ -7,6 +7,7 @@ import {buildApp} from '../src/runtime/app.ts';
 import {contract,revision,validator} from '../src/runtime/contracts.ts';
 import {token} from '../src/runtime/crypto.ts';
 const cluster=await startCluster('screenshots-test-'+Date.now()),pool=new Pool({connectionString:cluster.configs.user.databaseUrl,max:4});
+pool.on('error',()=>{});
 const notice=(amount='-10,000',ref='TEST-001',number='1234567890')=>`BIDV xin thong bao toi Quy khach\nThoi gian giao dich: 14:58 03/11/2026\nTai khoan thanh toan: ${number}\nSo tien GD: ${amount} VND\nSo du cuoi: 999,000 VND\nNoi dung giao dich: Giao dich thu nghiem\nMa giao dich: ${ref}`;
 let text=notice()+'\n'+notice('+10,000','TEST-002'),ocrCalls=0,auth:any,workspace:string|null=null,version=0;
 let failNextMail=true,conversationCalls=0;const modelPackets:any[]=[];

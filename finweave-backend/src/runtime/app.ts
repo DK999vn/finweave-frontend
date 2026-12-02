@@ -210,7 +210,9 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
   const sweepIntervalMs = ports.inlineWorkers?.opportunisticSweepIntervalMs ?? DEFAULT_OPPORTUNISTIC_SWEEP_INTERVAL_MS;
   let cachedOpsMeta: { at: number; data: any } | null = null;
   const runtimeStateDir = process.env.FW_SECRET_FILE ? dirname(process.env.FW_SECRET_FILE) : tmpdir();
-  const dummy = await hashPassword('Synthetic dummy password only!'), identity = new Identity(config, dummy);
+  const dummy = await hashPassword('Synthetic dummy password only!'),
+    sandboxDummyPassword = await hashPassword(token() + 'Aa1!'),
+    identity = new Identity(config, dummy);
   const endpointEnvelope = (mutation: boolean): Envelope => ({ contractVersion: '2.0.0', requestId: 'endpoint-auth', operationId: 'getSession', workspaceId: null, input: {}, mutation: mutation ? { idempotencyKey: 'endpoint-auth', expectedWorkspaceVersion: null, expectedObjectVersions: {}, previewToken: null } : null });
   app.options('*', async (req, res) => {
     if (req.headers.origin === config.origin) {
@@ -1318,12 +1320,10 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       const suffix = randomUUID().replace(/-/g, '').slice(0, 16);
       const subjectId = 'sbx-' + suffix;
       const demoEmail = `judge-${suffix}@sandbox.finweave.demo`;
-      await tx.query(
-        `INSERT INTO fw_auth.identities(id, email, name, password, state, epoch) VALUES ($1,$2,$3,$4,'active',0)`,
-        [subjectId, demoEmail, 'Giám khảo MoMo', await hashPassword(token() + 'Aa1!')],
+      const ident = await tx.one(
+        `INSERT INTO fw_auth.identities(id, email, name, password, state, epoch) VALUES ($1,$2,$3,$4,'active',0) RETURNING *`,
+        [subjectId, demoEmail, 'Giám khảo MoMo', sandboxDummyPassword],
       );
-      const ident = await tx.one(`SELECT * FROM fw_auth.identities WHERE id=$1 FOR UPDATE`, [subjectId]);
-      await tx.context(subjectId, null);
       const wsId = 'ws-sbx-' + suffix;
       await seedSandboxWorkspace(tx, {
         subjectId,
@@ -1333,7 +1333,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
         recovery,
         scenario,
       });
-      await updateDataConsents(tx, wsId, subjectId, consents);
+      await updateDataConsents(tx, wsId, subjectId, consents, { isNewWorkspace: true });
       const delivery = await identity.issue(tx, ident, recovery, null, {
         idleMs: SANDBOX_IDLE_TTL_MS,
         absoluteMs: SANDBOX_ABSOLUTE_TTL_MS,

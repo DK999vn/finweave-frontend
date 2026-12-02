@@ -15,6 +15,7 @@ import { writeFile,mkdir } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 export async function runRuntimeTests(admin:Pool,configs:Record<Profile,Config>) {
   const pool=new Pool({connectionString:configs.user.databaseUrl,max:8}),opsPool=new Pool({connectionString:configs.ops.databaseUrl,max:4}),workerPool=new Pool({connectionString:configs.ingestion.databaseUrl,max:2});
+  [pool,opsPool,workerPool].forEach((p)=>p.on('error',()=>{}));
   const mails:any[]=[];const app=await buildApp(configs.user,pool,{async send(m){mails.push(m);}}),ops=await buildApp(configs.ops,opsPool,{async send(){throw Error('OPS_MAIL_FORBIDDEN');}});
   app.addHook('onError',async(_req,_res,error)=>{if(!(error as any).status)console.error('Runtime diagnostic:',error.message);});
   let checks=0;const groups:string[]=[];

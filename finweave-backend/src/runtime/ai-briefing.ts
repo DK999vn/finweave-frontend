@@ -249,9 +249,16 @@ export function computeProactiveBriefing(
   const upcomingBills30d: UpcomingBillItem[] = [];
   const priceCreepAlerts: PriceCreepAlert[] = [];
 
+  const foldBriefing = (s: string) =>
+    s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase();
+  const BILL_OR_SUB_RE =
+    /\b(?:hoa\s*don|nha\s*o|dich\s*vu\s*so|tien\s*dien|tien\s*nuoc|tien\s*nha|thue\s*nha|thue\s*can\s*ho|evn|dien\s*luc|vnpt|fpt|viettel|internet|wifi|netflix|spotify|icloud|youtube|google\s*one|apple|bao\s*hiem|tra\s*gop|hoc\s*phi|phi\s*quan\s*ly|gui\s*xe)\b/i;
   for (const [merchant, group] of byMerchant.entries()) {
     const list = group.items;
     if (list.length < 2) continue;
+    const latest = list[list.length - 1];
+    const sampleFold = foldBriefing(`${latest.category} ${latest.description} ${merchant}`);
+    if (!BILL_OR_SUB_RE.test(sampleFold)) continue;
     const intervals: number[] = [];
     for (let i = 1; i < list.length; i++) {
       const gap = diffDaysIso(list[i - 1].date, list[i].date);

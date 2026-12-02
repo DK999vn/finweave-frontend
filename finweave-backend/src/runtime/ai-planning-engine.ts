@@ -890,9 +890,24 @@ export function computeGoalRoadmapAndWorkbook(
   const monthlyExpenseActualVnd = hypoExpense && hypoExpense >= 500_000 ? hypoExpense : snap.monthlyExpense;
   const actualMonthlySurplusVnd = monthlyIncomeActualVnd - monthlyExpenseActualVnd;
 
-  // Debt starts from 0 already paid; Savings/Reserve use current liquid cash
+  // Debt starts from 0 already paid; Savings/Reserve only pre-credit savings explicitly declared in the question or overrides.
+  const declaredSavingsMatch = question.match(
+    /(?:đã có|đang có|hiện có|có sẵn|vốn có|tích sẵn)\s+(\d+(?:[.,]\d+)?)\s*(tỷ|tỉ|triệu|tr|k|nghìn|ngàn|₫|đ|vnd)\b/iu,
+  );
+  const declaredSavingsVnd = declaredSavingsMatch
+    ? Math.round(
+        Number(declaredSavingsMatch[1].replace(',', '.')) *
+          (/^t[ỷỉ]$/i.test(declaredSavingsMatch[2])
+            ? 1_000_000_000
+            : /^(?:triệu|tr)$/i.test(declaredSavingsMatch[2])
+              ? 1_000_000
+              : /^(?:k|nghìn|ngàn)$/i.test(declaredSavingsMatch[2])
+                ? 1_000
+                : 1),
+      )
+    : 0;
   const currentSavingsVnd =
-    overrides?.currentSavingsVnd ?? (goalType === 'debt' ? 0 : Math.min(targetVnd * 0.4, snap.totalCash));
+    overrides?.currentSavingsVnd ?? (goalType === 'debt' ? 0 : Math.min(targetVnd, Math.max(0, declaredSavingsVnd)));
   const remainingNeededVnd = Math.max(0, targetVnd - currentSavingsVnd);
 
   // Conservative benchmark APR: 6% saving deposit / 9.5% loan interest
@@ -926,17 +941,19 @@ export function computeGoalRoadmapAndWorkbook(
   dueDateObj.setUTCMonth(dueDateObj.getUTCMonth() + horizonMonths);
   const dueDate = dueDateObj.toISOString().slice(0, 10);
 
-  // Milestones at 25%, 50%, 75%, 100%
+  // Milestones at 25%, 50%, 75%, 100% of total target (aligned with cumulative amount & %)
   const milestones: GoalMilestone[] = [0.25, 0.5, 0.75, 1].map((pct) => {
     const mIdx = Math.max(1, Math.round(horizonMonths * pct));
     const d = new Date(startDate);
     d.setUTCMonth(d.getUTCMonth() + mIdx);
+    const cumulativeSavedVnd = Math.round(currentSavingsVnd + (targetVnd - currentSavingsVnd) * pct);
+    const actualPct = Math.min(100, Math.round((cumulativeSavedVnd / Math.max(1, targetVnd)) * 100));
     return {
-      label: pct === 1 ? 'Hoàn thành mục tiêu (100%)' : `Cột mốc ${Math.round(pct * 100)}%`,
+      label: pct === 1 ? 'Hoàn thành mục tiêu (100%)' : `Tháng ${mIdx} · ${actualPct}% mục tiêu`,
       monthIndex: mIdx,
       date: d.toISOString().slice(0, 10),
-      cumulativeSavedVnd: Math.round(currentSavingsVnd + (targetVnd - currentSavingsVnd) * pct),
-      targetPct: Math.round(pct * 100),
+      cumulativeSavedVnd,
+      targetPct: actualPct,
     };
   });
 
@@ -998,7 +1015,7 @@ export function computeGoalRoadmapAndWorkbook(
   const recommendations = feasible
     ? [
         `Dòng tiền thặng dư hiện tại (${fmtVnd(actualMonthlySurplusVnd)}/tháng) đủ đáp ứng mức góp ${fmtVnd(requiredMonthlySavingVnd)}/tháng.`,
-        `Thiết lập chuyển tự động vào ngày nhận lương hàng tháng và theo dõi biến động trên Bảng tính Plan & Aim.`,
+        `Chủ động đặt lịch chuyển khoản định kỳ trên ứng dụng ngân hàng vào ngày nhận lương hàng tháng và theo dõi tiến độ trên Bảng tính Plan & Aim.`,
       ]
     : [
         `Còn thiếu ${fmtVnd(shortfallPerMonthVnd)}/tháng so với mức tích lũy tối thiểu (${fmtVnd(requiredMonthlySavingVnd)}/tháng).`,

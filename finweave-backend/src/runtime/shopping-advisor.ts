@@ -53,7 +53,9 @@ const SHOPPING_QUERY_RE =
   /\b(?:mua tai nghe|tim tai nghe|mua laptop|tim laptop|mua dien thoai|mua iphone|tim mua|tu van mua|co nen mua|chon mua|so sanh gia|nen mua .* khong|bo qua, goi y luon|goi y luon)\b/u;
 
 export function looksLikeShoppingAdvisorQuery(question: string): boolean {
-  return SHOPPING_QUERY_RE.test(fold(question));
+  const f = fold(question);
+  if (/\b(?:lai\s*(?:suat\s*)?thuc|phi\s*chuyen\s*doi|apr|ear|irr)\b/.test(f)) return false;
+  return SHOPPING_QUERY_RE.test(f);
 }
 
 export function buildShoppingClarification(
