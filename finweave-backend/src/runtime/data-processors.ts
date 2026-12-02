@@ -83,6 +83,24 @@ export const DATA_PROCESSORS_REGISTRY: readonly DataProcessorEntry[] = [
     retention: 'Theo chính sách bảo mật của Tiki, không gắn với tài khoản FinWeave',
     policyUrl: 'https://tiki.vn/bao-mat-thong-tin-ca-nhan',
   },
+  {
+    id: 'groq_chat_fallback',
+    adapterKey: 'ai-fallback-groq',
+    name: 'Groq (trả lời dự phòng khi Gemini lỗi)',
+    dataSent: 'Câu hỏi đã che định danh cá nhân và tóm tắt số liệu sổ cái liên quan (tổng thu, chi trong kỳ); chỉ gửi khi Gemini không trả lời được',
+    location: 'Hoa Kỳ',
+    retention: 'Theo chính sách bảo mật của Groq',
+    policyUrl: 'https://groq.com/privacy-policy/',
+  },
+  {
+    id: 'tavily_web_search',
+    adapterKey: 'ai-fallback-tavily',
+    name: 'Tavily (tìm web dự phòng khi Google Search lỗi)',
+    dataSent: 'Câu hỏi tra cứu thông tin công khai đã che định danh cá nhân; không gửi số liệu sổ cái',
+    location: 'Hoa Kỳ',
+    retention: 'Theo chính sách bảo mật của Tavily',
+    policyUrl: 'https://www.tavily.com/privacy',
+  },
 ];
 
 export function registerDataProcessorRoutes(app: FastifyInstance): void {

@@ -262,7 +262,7 @@ export function AiPiiAndGuardrailBanner({
                 RISKY_INVESTMENT_BLOCKED: 'Giới hạn tư vấn đầu tư',
                 ACCESS_CONTROL_BLOCKED: 'Giới hạn quyền truy cập',
                 SQL_WRITE_BLOCKED: 'Chỉ cho phép truy vấn đọc',
-              } as Record<string, string>)[response.guardrail.code] ?? 'Giới hạn an toàn'}
+              } as Record<string, string>)[response.guardrail.code ?? ''] ?? 'Giới hạn an toàn'}
             </Badge>
           </div>
           <p className="small" style={{ margin: 0 }}>

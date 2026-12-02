@@ -50,21 +50,25 @@ export function getGeminiCircuitStates(now = Date.now()): Array<{
   return out;
 }
 
+// Lượt thăm dò HALF_OPEN treo quá lâu (tiến trình bị ngắt giữa chừng) thì coi như đã xong để không khóa vĩnh viễn.
+const HALF_OPEN_PROBE_STALE_MS = 60_000;
+
+/** Chỉ đọc: model này có được thử không. Không đổi trạng thái, vì vòng lặp có thể dừng trước khi tới lượt model này. */
 function canAttempt(key: string, now: number): boolean {
   const entry = circuits.get(key);
   if (!entry || entry.state === 'CLOSED') return true;
-  if (entry.state === 'OPEN') {
-    if (entry.openUntil <= now) {
-      entry.state = 'HALF_OPEN';
-      entry.halfOpenInFlight = true;
-      return true;
-    }
-    return false;
-  }
+  if (entry.state === 'OPEN') return entry.openUntil <= now;
   // HALF_OPEN: chỉ cho phép 1 lượt thăm dò tại một thời điểm.
-  if (entry.halfOpenInFlight) return false;
+  return !entry.halfOpenInFlight || now - entry.openUntil > HALF_OPEN_PROBE_STALE_MS;
+}
+
+/** Gọi ngay trước khi gửi yêu cầu: OPEN đã hết hạn chuyển sang HALF_OPEN và đánh dấu đang thăm dò. */
+function beginAttempt(key: string, now: number): void {
+  const entry = circuits.get(key);
+  if (!entry || entry.state === 'CLOSED') return;
+  entry.state = 'HALF_OPEN';
   entry.halfOpenInFlight = true;
-  return true;
+  entry.openUntil = now; // mốc bắt đầu thăm dò, dùng để phát hiện lượt treo
 }
 
 function recordSuccess(key: string, scope: string, model: string): void {
@@ -126,6 +130,7 @@ export async function postGeminiChat(opts: {
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const rem = opts.deadline - Date.now();
       if (rem < 1200) break;
+      if (live && attempt === 0) beginAttempt(circuitKey, Date.now());
       try {
         const res = await doFetch(GEMINI_URL(model), {
           method: 'POST',

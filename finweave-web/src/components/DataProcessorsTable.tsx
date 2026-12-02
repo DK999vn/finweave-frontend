@@ -20,6 +20,8 @@ const FALLBACK_PROCESSORS: ProcessorRow[] = [
   { id: 'hibp_pwned', name: 'Have I Been Pwned (k-anonymity)', dataSent: '5 ký tự đầu SHA-1 mật khẩu (không gửi mật khẩu thật)', location: 'Úc / CDN', retention: 'Không lưu truy vấn cá nhân', policyUrl: 'https://haveibeenpwned.com/Privacy' },
   { id: 'google_search', name: 'Google Search Grounding', dataSent: 'Từ khóa tra cứu công khai (đã xóa mọi số liệu cá nhân)', location: 'Toàn cầu', retention: 'Theo truy vấn công khai', policyUrl: 'https://policies.google.com/privacy' },
   { id: 'tiki_product_search', name: 'Tiki (tìm sản phẩm khi tư vấn mua sắm)', dataSent: 'Chỉ từ khóa tên hàng và khoảng giá (không gửi dữ liệu cá nhân)', location: 'Việt Nam', retention: 'Theo chính sách của Tiki', policyUrl: 'https://tiki.vn/bao-mat-thong-tin-ca-nhan' },
+  { id: 'groq_chat_fallback', name: 'Groq (trả lời dự phòng khi Gemini lỗi)', dataSent: 'Câu hỏi đã che định danh và tóm tắt số liệu sổ cái liên quan', location: 'Hoa Kỳ', retention: 'Theo chính sách của Groq', policyUrl: 'https://groq.com/privacy-policy/' },
+  { id: 'tavily_web_search', name: 'Tavily (tìm web dự phòng khi Google Search lỗi)', dataSent: 'Câu hỏi tra cứu công khai đã che định danh, không gửi số liệu sổ', location: 'Hoa Kỳ', retention: 'Theo chính sách của Tavily', policyUrl: 'https://www.tavily.com/privacy' },
 ];
 
 export function DataProcessorsTable() {

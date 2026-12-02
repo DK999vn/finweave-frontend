@@ -32,11 +32,13 @@ export interface AiTelemetrySummary {
   recentFallbacks: Array<{ ts: string; mode: string; provider: string; model: string; reason: string; latencyMs: number }>;
 }
 
-// Đơn giá tham khảo theo 1M token (USD) — chỉ dùng để theo dõi ước lượng nội bộ, không phải hóa đơn.
+// Đơn giá tham khảo theo 1M token (USD), gói trả phí — chỉ dùng để theo dõi ước lượng nội bộ, không phải hóa đơn.
+// Nguồn: tài liệu thiết kế AI, mục 4.1 (kiểm 29/11/2026). gemini-3.8-flash tăng lên 1,50 / 7,50 từ 01/01/2027.
+// gemini-3.6-flash chưa có giá trong tài liệu: tạm dùng giá 3.8-flash để ước tính không bị thấp hơn thực tế.
 const MODEL_PRICE_PER_1M: Record<string, { inUsd: number; outUsd: number }> = {
-  'gemini-3.5-flash-lite': { inUsd: 0.1, outUsd: 0.4 },
-  'gemini-3.6-flash': { inUsd: 0.15, outUsd: 0.6 },
-  'gemini-3.8-flash': { inUsd: 0.3, outUsd: 2.5 },
+  'gemini-3.5-flash-lite': { inUsd: 0.3, outUsd: 2.5 },
+  'gemini-3.6-flash': { inUsd: 0.75, outUsd: 3.75 },
+  'gemini-3.8-flash': { inUsd: 0.75, outUsd: 3.75 },
   'llama-3.3-70b-versatile': { inUsd: 0.0, outUsd: 0.0 },
   'openai/gpt-oss-120b': { inUsd: 0.0, outUsd: 0.0 },
 };
