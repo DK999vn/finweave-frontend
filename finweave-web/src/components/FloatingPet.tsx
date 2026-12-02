@@ -10,7 +10,9 @@ const positionKey='fw:mascot-position';
 function defaultPosition():Position{return {right:20,bottom:innerWidth<760?88:24};}
 function clampPosition(position:Position):Position{
  const minimumBottom=innerWidth<760?88:12;
- return {right:Math.max(12,Math.min(position.right,innerWidth-136)),bottom:Math.max(minimumBottom,Math.min(position.bottom,Math.max(minimumBottom,innerHeight-176)))};
+ const widthReserve=innerWidth<760?84:108;
+ const topReserve=innerWidth<760?156:168;
+ return {right:Math.max(12,Math.min(position.right,innerWidth-widthReserve)),bottom:Math.max(minimumBottom,Math.min(position.bottom,Math.max(minimumBottom,innerHeight-topReserve)))};
 }
 function restorePosition():Position{try{const value=JSON.parse(sessionStorage.getItem(positionKey)||'null');if(Number.isFinite(value?.right)&&Number.isFinite(value?.bottom))return clampPosition(value);}catch{/* Use the default corner for an invalid preference. */}return defaultPosition();}
 
@@ -39,7 +41,7 @@ export function FloatingPet({hidden=false}:{hidden?:boolean}){
    <button onClick={()=>{setPosition(defaultPosition());setMenu(false);}}><RotateCcw size={16}/>Đưa về góc màn hình</button>
    {reduced&&<p>Đang dùng ảnh tĩnh theo cài đặt giảm chuyển động.</p>}
   </div>}
-  <button className="pet-character" aria-label="Trò chuyện với Thần tài" title="Bấm để hỏi · Kéo để di chuyển · Phím mũi tên để đổi vị trí" onPointerEnter={hover} onFocus={hover} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={()=>{drag.current=null;setDragging(false);}} onKeyDown={keyboard} onClick={()=>{if(suppressClick.current){suppressClick.current=false;return;}chat.setPanel(true);}}><Mascot state={mood.state} size={112} animated={mood.motion} cycle={mood.cycle} onEnd={()=>mood.finish(mood.cycle)}/></button>
+  <button className="pet-character" aria-label="Trò chuyện với Thần tài" title="Bấm để hỏi · Kéo để di chuyển · Phím mũi tên để đổi vị trí" onPointerEnter={hover} onFocus={hover} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={()=>{drag.current=null;setDragging(false);}} onKeyDown={keyboard} onClick={()=>{if(suppressClick.current){suppressClick.current=false;return;}chat.setPanel(true);}}><Mascot state={mood.state} size={84} animated={mood.motion} cycle={mood.cycle} onEnd={()=>mood.finish(mood.cycle)}/></button>
   <span className="pet-caption">{mood.state==='thinking'?'Đang suy nghĩ…':mood.state==='celebrate'?'Tuyệt vời!':mood.state==='wave'?'Chào bạn nhé!':'Hỏi Thần tài nhé'}</span>
  </aside>;
 }

@@ -36,7 +36,8 @@ function sampleShoppingFacts() {
 
 test('M2 Unit: 3-tier classification, Sale-Ao price signal & payment perk selection', () => {
   assert.equal(classifyPurchaseTier(850_000, 'Mua bàn phím cơ 850k'), 'tier1_retail');
-  assert.equal(classifyPurchaseTier(4_200_000, 'Tai nghe chống ồn Sony'), 'tier2_lifestyle_travel');
+  assert.equal(classifyPurchaseTier(4_200_000, 'Tai nghe chống ồn Sony'), 'tier1_retail');
+  assert.equal(classifyPurchaseTier(6_200_000, 'Tai nghe chống ồn Sony'), 'tier2_lifestyle_travel');
   assert.equal(classifyPurchaseTier(720_000_000, 'Mua xe ô tô Mazda CX-5'), 'tier3_major_asset');
 
   const goodDeal = analyzePriceSignal(3_890_000, [4_490_000, 4_550_000, 4_400_000, 4_350_000, 3_950_000]);
@@ -61,7 +62,7 @@ test('M2 Unit: simulatePurchaseDecision covers Tier 1, Tier 2 matrix + APR, Tier
 
   const t2 = simulatePurchaseDecision(
     facts,
-    { title: 'Tai nghe Sony WH-1000XM5', priceVnd: 4_300_000, category: 'Công nghệ' },
+    { title: 'Tai nghe Sony WH-1000XM5', priceVnd: 5_800_000, category: 'Công nghệ' },
     { clockIso, installmentMonths: 12, conversionFeePct: 3.5 },
   );
   assert.equal(t2.tier, 'tier2_lifestyle_travel');

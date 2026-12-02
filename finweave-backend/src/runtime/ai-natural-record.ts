@@ -309,7 +309,10 @@ export function splitNaturalRecordClauses(raw: string): string[] {
 }
 
 const QUESTION_BLOCK_RE =
-  /(?:bao nhieu|\b(?:co on khong|co nen|nen mua|tu van|lap ke hoach|ke hoach|so sanh|du bao|chay tui|so du|hien co|tieu duoc hom nay|kha nang chi tra|tai sao|the nao|giai thich|chi bao nhieu|vi uy quyen|sap den han|han muc|mua noi|dang mua|san pham|sua buoc|tim giup)\b|\?\s*$)/u;
+  /(?:bao nhieu|\b(?:co on khong|co nen|nen mua|tu van|lap ke hoach|ke hoach|so sanh|so voi|tang hay giam|giam hay tang|lon nhat|cao nhat|nhieu nhat|du bao|chay tui|so du|hien co|tieu duoc hom nay|kha nang chi tra|tai sao|the nao|giai thich|chi bao nhieu|vi uy quyen|sap den han|han muc|mua noi|dang mua|san pham|sua buoc|tim giup)\b|\?\s*$)/u;
+
+const OUT_OF_SCOPE_CREATIVE_RE =
+  /\b(?:viet|lam|sang tac|ke|hat|ve|dich)\b.{0,24}\b(?:bai tho|tho|truyen|bai hat|nhac|tieu thuyet|lap trinh|kich ban)\b/i;
 
 const RECORD_SIGNAL_RE =
   /\b(?:ghi|them|nhap|tao giao dich|an |uong|ca phe|cafe|pho|com|bun|mi|hu tieu|banh|tra sua|nhau|mua|do xang|grab|gojek|be\b|taxi|xe om|bat xe|gui xe|shopee|lazada|tiki|dong tien|tra tien|thanh toan|tien dien|tien nuoc|internet|wifi|thue nha|thue tro|kham |nha khoa|benh vien|thuoc|vitamin|xem phim|hoc phi|nhan luong|luong|thuong|ban |thu nhap|khoan thu|chi |tieu |sang nay|trua nay|chieu nay|toi nay|hom qua|hom kia)\b/u;
@@ -317,23 +320,35 @@ const RECORD_SIGNAL_RE =
 export function looksLikeNaturalRecordRequest(raw: string): boolean {
   const { effectiveText } = extractSelfCorrectedText(raw);
   const f = fold(effectiveText);
-  if (!f || QUESTION_BLOCK_RE.test(f)) return false;
-  if (/\bchuyen\s*khoan\b.*\btu\b.*\bsang\b/.test(f)) return false;
-  return RECORD_SIGNAL_RE.test(f);
+  if (!f || QUESTION_BLOCK_RE.test(f) || OUT_OF_SCOPE_CREATIVE_RE.test(f)) return false;
+  // Tránh nhận nhầm từ đồng âm khi bỏ dấu: "mùa" (≠ mua), "bạn/bàn/bản" (≠ bán), "chỉ/chị" (≠ chi), "an toàn" (≠ ăn).
+  const safeLower = effectiveText
+    .toLowerCase()
+    .replace(/\b(?:mùa|bạn|bàn|bản|chỉ|chị|an\s+toàn)\b/gu, ' ');
+  const fSafe = fold(safeLower);
+  if (
+    /^(?:xoa|huy|bo|hoan\s*tac|dao\s*but\s*toan|sua|doi|cap\s*nhat|chinh\s*sua|delete|remove|undo|revert)\b|\b(?:xoa|huy|hoan\s*tac)\s+(?:giao\s*dich|khoan|but\s*toan)\b/.test(
+      f,
+    )
+  ) {
+    return false;
+  }
+  if (/\bchuyen\b.*\btu\b.*\b(?:sang|toi|den|vao)\b/.test(f)) return false;
+  return RECORD_SIGNAL_RE.test(fSafe);
 }
 
 const INCOME_RE = /\b(?:luong|nhan luong|thuong|thu nhap|khoan thu|tien thu|ban hang|ban do|duoc tang|hoan tien)\b/u;
 
 const CATEGORY_KEYWORDS: ReadonlyArray<[RegExp, string]> = [
   [/\b(?:luong|nhan luong|thuong|thu nhap|khoan thu|tien thu|ban hang)\b/u, 'Thu nhập'],
-  [/\b(?:an |uong|pho|com|bun|mi|hu tieu|banh|ca phe|cafe|coffee|tra sua|nhau|quan an|nha hang|highlands|phuc long|starbucks|lotte|kfc|jollibee)\b/u, 'Ăn uống'],
+  [/\b(?:an |uong|pho|com|bun|mi|hu tieu|banh|ca phe|cafe|coffee|tra sua|nhau|quan an|nha hang|highlands|phuc long|starbucks|lotte|kfc|jollibee|fujimart|sieu thi|winmart|coopmart|bach hoa xanh)\b/u, 'Ăn uống'],
   [/\b(?:xang|do xang|grab|be\b|gojek|taxi|xe om|gui xe|ve xe|tau|may bay|xanh sm|di lai|sua xe)\b/u, 'Đi lại'],
   [/\b(?:dien|nuoc|internet|wifi|tien mang|evn|vnpt|fpt|viettel|hoa don|cuoc|nap the|thue nha|thue tro|tien phong)\b/u, 'Hóa đơn'],
   [/\b(?:nha o|chung cu)\b/u, 'Nhà ở'],
   [/\b(?:thuoc|kham\b|kham benh|kham rang|bac si|benh vien|nha khoa|suc khoe|vitamin|gym)\b/u, 'Sức khỏe'],
   [/\b(?:hoc phi|sach|khoa hoc|giao duc|thi)\b/u, 'Giáo dục'],
   [/\b(?:xem phim|cgv|netflix|spotify|game|giai tri|du lich|karaoke)\b/u, 'Giải trí'],
-  [/\b(?:mua|ao|quan|giay|tai nghe|laptop|dien thoai|sieu thi|fujimart|winmart|coopmart|shopee|lazada|tiki|mua sam)\b/u, 'Mua sắm'],
+  [/\b(?:mua|ao|quan|giay|tai nghe|laptop|dien thoai|shopee|lazada|tiki|mua sam)\b/u, 'Mua sắm'],
 ];
 
 const HISTORY_STOPWORDS = new Set([

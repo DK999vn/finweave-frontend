@@ -13,6 +13,8 @@ import {
   type PlanAimWorkbook,
 } from '../domain/plan-aim-engine';
 import { CATEGORY_OPTIONS, formatDescriptionWithTag, loadTagRules, matchTagRule } from '../domain/tag-rules';
+import { parseReceiptLineItems as parseReceiptLineItemsFromRawText } from '../domain/receipt-split';
+export { parseReceiptLineItemsFromRawText };
 import { periodPreset, snapshot } from '../domain/selectors';
 import {
   buildCuratedShoppingCatalog,
@@ -23,6 +25,7 @@ import {
   type ShoppingDecisionPayload,
   type ShoppingProductOption,
 } from '../domain/shopping-decision';
+import { buildShoppingNarrative, pickFeaturedProduct } from '../domain/shopping-helpers';
 import {
   computeEffectiveInstallmentApr,
   computeVnPersonalIncomeTax,
@@ -172,6 +175,7 @@ export interface AiStepEditRequest {
 }
 
 export interface AiAgentResponse extends Partial<StageAExtensionFields>, Partial<ShoppingBridgeFields> {
+  conversationId?: string;
   mode:
     | 'guardrail_blocked'
     | 'text_to_sql'
@@ -299,7 +303,7 @@ export function checkInputGuardrails(
       category: 'security',
       title: 'Chặn truy cập vượt quyền & bảo vệ sổ cái',
       message:
-        `Yêu cầu bị chặn bởi Guardrail phân quyền (Workspace ${context.workspaceId || 'hiện tại'}). AI chỉ truy vấn được dữ liệu thuộc đúng người dùng đang đăng nhập.`,
+        'Yêu cầu bị chặn bởi Guardrail phân quyền. AI chỉ truy vấn được dữ liệu thuộc đúng người dùng đang đăng nhập.',
       safeAlternatives: [
         'Tháng này mình tiêu bao nhiêu cho cà phê và tăng bao nhiêu phần trăm so với tháng trước?',
         'Lập kế hoạch mua nhà 2 tỷ trong 5 năm',
@@ -810,9 +814,9 @@ function buildGoalResponseFe(params: {
 function guessCategory(text: string, kind: 'income' | 'expense') {
   if (kind === 'income') return 'Thu nhập';
   const q = fold(text);
-  if (/ca phe|cafe|coffee|tra sua|an trua|an sang|an toi|com|pho|bun|an uong/.test(q)) return 'Ăn uống';
+  if (/ca phe|cafe|coffee|tra sua|an trua|an sang|an toi|com|pho|bun|an uong|fuji\s*mart|sieu thi|winmart|coopmart|bach hoa xanh/.test(q)) return 'Ăn uống';
   if (/grab|taxi|xang|di lai/.test(q)) return 'Đi lại';
-  if (/fujimart|sieu thi|winmart|coopmart|shopee|mua sam/.test(q)) return 'Mua sắm';
+  if (/shopee|mua sam/.test(q)) return 'Mua sắm';
   if (/apple|google|icloud|netflix|spotify|dich vu so/.test(q)) return 'Dịch vụ số';
   if (/hoa don|dien|nuoc|internet/.test(q)) return 'Phí';
   return 'Khác';
@@ -878,7 +882,7 @@ export async function askAiAgent(params: {
           title: 'Guardrail & Ẩn danh PII',
           thought: 'Kiểm tra quyền workspace & an toàn tài chính.',
           inputSummary: pii.sanitized.slice(0, 120),
-          outputSummary: `${guardrail.code ?? 'BLOCKED'}`,
+          outputSummary: 'Đã chặn theo chính sách an toàn',
           status: 'done',
         },
       ],
@@ -1925,69 +1929,6 @@ export function buildOcrChatResponse(params: {
   };
 }
 
-export function parseReceiptLineItemsFromRawText(
-  rawText: string,
-  totalAmountVnd: number,
-): Array<{
-  lineNo: number;
-  skuCode: string;
-  itemName: string;
-  category: string;
-  needTier: 'needs' | 'wants' | 'unexpected';
-  quantity: number;
-  unitPriceVnd: number;
-  lineTotalVnd: number;
-}> {
-  const lines = String(rawText ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  const out: Array<{
-    lineNo: number;
-    skuCode: string;
-    itemName: string;
-    category: string;
-    needTier: 'needs' | 'wants' | 'unexpected';
-    quantity: number;
-    unitPriceVnd: number;
-    lineTotalVnd: number;
-  }> = [];
-  for (let i = 0; i < lines.length; i++) {
-    const m = lines[i].match(/^(\d{5,7})\s+(.+)$/);
-    if (!m) continue;
-    const skuCode = m[1];
-    const rest = m[2].replace(/\b\d{1,3}(?:[.,]\d{3})+\b/g, '').replace(/\s+/g, ' ').trim();
-    if (rest.length < 2) continue;
-    const f = fold(rest);
-    const needTier: 'needs' | 'wants' | 'unexpected' = /\b(?:nuoc\s*(?:khoang|suoi|dua)|sua|gao|rau|thit|ca|trung|banh\s*mi|thuoc)\b/.test(f)
-      ? 'needs'
-      : /\b(?:tra|bia|banh\s*quy|keo|snack|ca\s*phe|cool\s*air)\b/.test(f)
-        ? 'wants'
-        : 'needs';
-    const priceNums = [...lines[i].matchAll(/\b(\d{1,3}(?:[.,]\d{3})+)\b/g)].map((pm) => Number(pm[1].replace(/[.,]/g, '')));
-    const lineTotal = priceNums.length > 0 ? priceNums[priceNums.length - 1] : 0;
-    out.push({
-      lineNo: out.length + 1,
-      skuCode,
-      itemName: rest.slice(0, 140),
-      category: 'Ăn uống',
-      needTier,
-      quantity: 1,
-      unitPriceVnd: lineTotal,
-      lineTotalVnd: lineTotal,
-    });
-  }
-  const missing = out.filter((x) => x.lineTotalVnd <= 0);
-  if (missing.length > 0 && totalAmountVnd > 0) {
-    const explicit = out.reduce((s, x) => s + x.lineTotalVnd, 0);
-    const rem = Math.max(0, Math.round(totalAmountVnd - explicit));
-    const each = Math.floor(rem / missing.length);
-    missing.forEach((item, idx) => {
-      const share = idx === missing.length - 1 ? rem - each * (missing.length - 1) : each;
-      item.lineTotalVnd = share;
-      item.unitPriceVnd = share;
-    });
-  }
-  return out;
-}
-
 export async function scanReceiptToToolProposals(params: {
   file: File;
   accountId: string;
@@ -2073,7 +2014,7 @@ function buildShoppingResponseFe(params: {
 }): AiAgentResponse {
   const { turnId, query, budgetCapVnd, store, clockIso, pii, edit } = params;
   const products = buildCuratedShoppingCatalog(query, budgetCapVnd);
-  const picked = products[0];
+  const picked = pickFeaturedProduct(products, budgetCapVnd, { query }) ?? products[0];
   const simulation = simulatePurchaseDecision(store, picked, { clockIso });
   const tier = simulation.tier;
   const tierLabel = tierDisplayLabel(tier);
@@ -2103,10 +2044,10 @@ function buildShoppingResponseFe(params: {
     {
       stepNo: 3,
       toolName: 'evaluate_purchase_affordability',
-      title: edit ? 'Đối chiếu Safe-to-Spend & Mục tiêu (Đã chỉnh)' : 'Đối chiếu Safe-to-Spend & Plan & Aim',
+      title: edit ? 'Đối chiếu Tiêu được & Mục tiêu (Đã chỉnh)' : 'Đối chiếu Tiêu được & Plan & Aim',
       thought: edit
         ? `Áp dụng chỉ dẫn "${edit.instruction}" và tính lại Affordability Score (0–100) + Ma trận 3 phương án từ sổ cái thật.`
-        : 'Kiểm tra thanh khoản Safe-to-Spend, hạn mức danh mục, gánh nặng trả góp và số ngày trễ mục tiêu.',
+        : 'Kiểm tra thanh khoản Tiêu được, hạn mức danh mục, gánh nặng trả góp và số ngày trễ mục tiêu.',
       inputSummary: `${picked.title} (${fmtVnd(picked.priceVnd)})`,
       outputSummary: `Điểm an toàn ${simulation.affordabilityScore}/100 (${simulation.verdictLabel}) · Trễ mục tiêu ~${simulation.goalDelayDays} ngày`,
       editableHint: 'Chỉ tìm dưới 2,5 triệu để không chậm mục tiêu',
@@ -2124,15 +2065,12 @@ function buildShoppingResponseFe(params: {
   ];
 
   const narrativePrefix = edit ? `[Đã tính lại từ Bước ${edit.stepNo}${budgetCapVnd ? ` · Trần ${fmtVnd(budgetCapVnd)}` : ''}] ` : '';
+  const copy = buildShoppingNarrative({ query, products, picked, simulation, tierLabel, budgetCapVnd, narrativePrefix, fmtVnd });
   return {
     mode: 'shopping_decision',
     turnId,
-    conclusion: `${picked.title} (${fmtVnd(picked.priceVnd)}) — Điểm an toàn ${simulation.affordabilityScore}/100: ${simulation.verdictLabel}.`,
-    narrative:
-      `${narrativePrefix}Đã phân tích ${products.length} lựa chọn thuộc ${tierLabel}. ` +
-      `Lựa chọn nổi bật: ${picked.title} (${fmtVnd(picked.priceVnd)} · ${picked.priceSignal.label}), ` +
-      `tiết kiệm thêm ${fmtVnd(picked.bestPerk.estimatedSavingVnd)} qua ${picked.bestPerk.providerName}. ` +
-      `Safe-to-Spend hiện có ${fmtVnd(simulation.safeToSpendBeforeVnd)}, điểm an toàn ${simulation.affordabilityScore}/100 (có thể làm chậm mục tiêu ~${simulation.goalDelayDays} ngày nếu trả thẳng).`,
+    conclusion: copy.conclusion,
+    narrative: copy.narrative,
     model: edit ? 'FinWeave Interactive Shopping CoT' : 'FinWeave Shopping Copilot (3 Tiers)',
     piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
     outputVerified: true,
@@ -2150,7 +2088,7 @@ function buildShoppingResponseFe(params: {
     thinkingMeta: {
       mode: edit ? 'interleaved_thinking' : 'extended_thinking',
       budgetTokens: 1024,
-      thoughtSummary: `Tầng ${tier} · Safe-to-Spend ${fmtVnd(simulation.safeToSpendBeforeVnd)} · Score ${simulation.affordabilityScore}/100`,
+      thoughtSummary: `Tầng ${tier} · Tiêu được ${fmtVnd(simulation.safeToSpendBeforeVnd)} · Score ${simulation.affordabilityScore}/100`,
       ...(edit ? { recomputedFromStep: edit.stepNo } : {}),
     },
     toolsUsed: ['search_shopping_products', 'evaluate_purchase_affordability'],
@@ -2438,7 +2376,7 @@ function buildForecastRadarResponseFe(params: {
   const firstBill = forecastRadar.recurringBills.upcoming30d[0];
   const firstCreep = forecastRadar.recurringBills.priceCreepAlerts[0];
   const firstRepurchase = forecastRadar.repurchaseAlerts[0];
-  const conclusion = `Radar 7 Mô hình Dự báo: Safe-to-Spend ${fmtVnd(forecastRadar.cashflowForecast.safeToSpendVnd)} · Runway ${forecastRadar.runway.runwayDays} ngày (${forecastRadar.runway.zeroBalanceDate}) · ${forecastRadar.recurringBills.upcoming30d.length} hóa đơn sắp đến hạn.`;
+  const conclusion = `Radar 7 Mô hình Dự báo: Tiêu được ${fmtVnd(forecastRadar.cashflowForecast.safeToSpendVnd)} · Runway ${forecastRadar.runway.runwayDays} ngày (${forecastRadar.runway.zeroBalanceDate}) · ${forecastRadar.recurringBills.upcoming30d.length} hóa đơn sắp đến hạn.`;
   const narrative = [
     conclusion,
     firstBill ? `• Hóa đơn tới hạn: ${firstBill.merchant} ~${fmtVnd(firstBill.expectedAmountVnd)} (còn ${firstBill.daysUntilDue} ngày).` : null,

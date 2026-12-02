@@ -9,9 +9,14 @@ import { paydayDay, readPayday } from '../services/payday';
 /** M04-T06: thay số "Tiêu được hôm nay nếu mua" bằng số tính ở web (mua hôm nay trừ thẳng, glossary §3). */
 function withLocalTodayAfter(summary: string, store: Store | undefined, priceVnd: number): string {
   if (!store) return summary;
-  const after = safeToSpendImpact(store, { kind: 'expense', amountVnd: Math.round(priceVnd), category: 'Mua sắm' }, paydayDay(readPayday()))?.after.safeToSpendToday;
-  if (after === undefined) return summary;
-  return summary.replace(/Tiêu được hôm nay nếu mua: [^·]*/, () => 'Tiêu được hôm nay nếu mua: ' + money(after.toString()) + '/ngày ');
+  const impact = safeToSpendImpact(store, { kind: 'expense', amountVnd: Math.round(priceVnd), category: 'Mua sắm' }, paydayDay(readPayday()));
+  if (!impact) return summary;
+  const { safeToSpendToday: afterToday, safeToSpend: afterPeriod } = impact.after;
+  const note =
+    afterToday < 0n && afterPeriod >= 0n
+      ? `Tiêu được cả kỳ còn nếu mua: ${money(afterPeriod.toString())} (vượt định mức hôm nay) `
+      : `Định mức hôm nay nếu mua: ${money(afterToday.toString())}/ngày `;
+  return summary.replace(/Tiêu được hôm nay nếu mua: [^·]*/, () => note);
 }
 
 const fmtVnd = (n: number | null, masked: boolean) => {
@@ -51,7 +56,7 @@ export function ShoppingAdvisorCard({
       {advisor.context.consentGranted && (
         <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
           <span className="small">Tiền rảnh: <strong>{fmtVnd(local ? Number(local.tier3Free) : advisor.context.freeCashVnd, masked)}</strong></span>
-          <span className="small">Tiêu được: <strong>{fmtVnd(local ? Number(local.safeToSpend) : advisor.context.safeToSpendVnd, masked)}</strong></span>
+          <span className="small">Tiêu được (cả kỳ tới): <strong>{fmtVnd(local ? Number(local.safeToSpend) : advisor.context.safeToSpendVnd, masked)}</strong></span>
         </div>
       )}
 

@@ -29,6 +29,7 @@ test('P1-03 static: no idle setInterval timers in main.ts or app.ts', async () =
 test('P1-03 PostgreSQL: /health skips DB, /ready checks DB, /internal/tick auth+idempotency, read-time OTP expiry, and request-inline worker', async () => {
   const cluster = await startCluster('p1-03-tick-' + Date.now());
   const userPool = new Pool({ connectionString: cluster.configs.user.databaseUrl, max: 4 });
+  userPool.on('error', () => {});
   let dbQueryCount = 0;
   const countingPool = new Proxy(userPool, {
     get(target, prop, receiver) {

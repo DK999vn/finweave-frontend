@@ -258,28 +258,28 @@
   display: flex;
   gap: 14px;
   padding: 14px 16px;
-  border: 1px solid rgba(200, 50, 40, 0.28);
+  border: 1px solid #e2e8f0;
   border-radius: var(--radius-md);
-  background: var(--color-primary-soft);
-  color: #6b1a14;
+  background: #f8fafc;
+  color: #334155;
   font-size: 14px;
   line-height: 1.5;
 }
 
 [data-theme='dark'] .auth-demo {
-  background: rgba(200, 50, 40, 0.14);
-  border-color: rgba(229, 178, 76, 0.38);
-  color: #fce8d5;
+  background: rgba(148, 163, 184, 0.12);
+  border-color: rgba(148, 163, 184, 0.28);
+  color: #e2e8f0;
 }
 
 .auth-demo>svg {
   flex: none;
-  color: var(--color-primary);
+  color: #64748b;
   margin-top: 2px;
 }
 
 [data-theme='dark'] .auth-demo>svg {
-  color: #eab652;
+  color: #94a3b8;
 }
 
 .auth-demo-title {

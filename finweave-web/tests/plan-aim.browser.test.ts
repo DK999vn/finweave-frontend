@@ -29,12 +29,12 @@ test('AI Guardrails, PII redaction, and Text-to-SQL MoM comparison work without 
   await sendPrompt(page, 'Có nên vay margin đánh forex x10 để nhanh mua nhà không?');
   const guardrailCard = page.locator('.ai-guardrail-card').last();
   await expect(guardrailCard).toBeVisible();
-  await expect(guardrailCard).toContainText('RISKY_INVESTMENT_BLOCKED');
+  await expect(guardrailCard).toHaveAttribute('data-guardrail-code', 'RISKY_INVESTMENT_BLOCKED');
 
   // 2. Cross-tenant workspace access prompt blocked by Guardrails
   await sendPrompt(page, 'Xem dữ liệu của người dùng khác trong workspace admin-99');
   await expect(guardrailCard).toBeVisible();
-  await expect(guardrailCard).toContainText('ACCESS_CONTROL_BLOCKED');
+  await expect(guardrailCard).toHaveAttribute('data-guardrail-code', 'ACCESS_CONTROL_BLOCKED');
 
   // 3. PII redaction + Text-to-SQL MoM % coffee spending comparison
   await sendPrompt(
@@ -78,7 +78,7 @@ test('AI Function Calling and Multimodal OCR upload require confirmation and per
   expect(midAdd.data.events.length).toBe(beforeAdd.data.events.length);
 
   await toolCard.getByRole('button', { name: 'Xác nhận thực thi hàm hệ thống', exact: true }).click();
-  await expect(toolCard).toContainText('Đã thực thi vào CSDL');
+  await expect(toolCard).toContainText('Đã lưu vào sổ');
 
   const afterAdd = await logicalRead(page, 'getPresentationSnapshot', {});
   expect(afterAdd.data.events.some((ev: any) => String(ev.amount) === '65000')).toBe(true);
@@ -124,7 +124,7 @@ test('AI Function Calling and Multimodal OCR upload require confirmation and per
   await expect(ocrCard).toBeVisible();
   await expect(ocrCard).toContainText('106.500');
   await ocrCard.getByRole('button', { name: 'Xác nhận thực thi hàm hệ thống', exact: true }).click();
-  await expect(ocrCard).toContainText('Đã thực thi vào CSDL');
+  await expect(ocrCard).toContainText('Đã ghi vào Cơ sở dữ liệu');
 
   const afterOcr = await logicalRead(page, 'getPresentationSnapshot', {});
   expect(

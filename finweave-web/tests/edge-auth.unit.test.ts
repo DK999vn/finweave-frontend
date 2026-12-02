@@ -126,4 +126,18 @@ describe('gateway gắn header cho mọi đường lên backend', () => {
     await adminPages.fetch(new Request('https://finweave-admin.pages.dev/health'), env);
     expect(seen[0]!.headers.get('X-FW-Edge-Auth')).toBe(SECRET);
   });
+
+  it('worker-gateway: chuyển upstream 530 thành 503 UPSTREAM_UNAVAILABLE và lỗi fetch thành 502', async () => {
+    const env: Env = { APP_ENV: 'production', ALLOWED_ORIGIN: 'https://finweave.pages.dev', UPSTREAM_BACKEND_URL: RUN_URL, EDGE_SHARED_SECRET: SECRET };
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('origin error', { status: 530 })));
+    const r530 = await gateway.fetch(new Request('https://finweave.pages.dev/v2/session'), env);
+    expect(r530.status).toBe(503);
+    expect(r530.headers.get('Cache-Control')).toBe('no-store');
+    expect(await r530.json()).toMatchObject({ healthy: false, code: 'UPSTREAM_UNAVAILABLE' });
+
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('network down'); }));
+    const rErr = await gateway.fetch(new Request('https://finweave.pages.dev/v2/session'), env);
+    expect(rErr.status).toBe(502);
+    expect(await rErr.json()).toMatchObject({ healthy: false, code: 'UPSTREAM_FETCH_ERROR' });
+  });
 });

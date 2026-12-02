@@ -14,7 +14,7 @@ const commitRequests=new Map<string,{operation:OperationId;input:any;options:Ret
 export const businessClockView=(timestamp:string)=>new Date(Date.parse(timestamp)+7*3600000).toISOString().replace('Z','+07:00');
 export const readPresentation=async(signal?:AbortSignal)=>{const reply=await services.getPresentationSnapshot({},queryOptions(signal));if(reply.data.snapshotVersion!==reply.data.data.version||reply.workspaceVersion!==reply.data.snapshotVersion)throw Error('Response snapshot không nhất quán.');if(dataMode==='backend'&&activeVersion()!==null&&reply.workspaceVersion<activeVersion()!)throw new ApiError('Phản hồi snapshot cũ đã bị loại. Đọc lại dữ liệu hiện tại.','STALE_RESPONSE',409,true);return dataMode==='backend'?{...reply.data.data,clock:businessClockView(reply.data.data.clock)} as Store:reply.data.data as Store;};
 const values=(r:DTO<'Report'>)=>({cash:r.cash.value?.value??null,assets:r.assets.value?.value??null,income:r.income.value?.value??null,gross:r.grossExpense.value?.value??null,refund:r.refunds.value?.value??null,net:r.netExpense.value?.value??null});
-export async function previewAction(c:Command,s:Store) {
+export async function previewAction(c:Command,s:Store,viewContext?:{start:string;end:string;scope:string[]}) {
  if(syntheticCommand(c)){const r=await services.getOverview({context:{period:{start:s.clock.slice(0,7)+'-01',endExclusive:'2026-12-01',timezone:'Asia/Ho_Chi_Minh'},accountIds:s.accounts.map(a=>a.id),snapshotVersion:s.version}},queryOptions());return {version:s.version,before:values(r.data),after:values(r.data),note:'Synthetic settings/scenario control; không ghi tiền qua preview.'};}
  if(c.kind==='import'&&c.data.retryJobId){const store=await readPresentation();return {version:store.version,before:{cash:null,assets:null,income:'0',gross:'0',refund:'0',net:'0'},after:{cash:null,assets:null,income:'0',gross:'0',refund:'0',net:'0'},note:'Retry cùng job/key: không ghi lại tiền.'};}
 
@@ -29,7 +29,8 @@ export async function previewAction(c:Command,s:Store) {
   const link=forecast.data.items.flatMap((row:any)=>row.links).find((l:any)=>l.id===transaction.data.planLinkId);if(!link)throw new ApiError('Không còn liên kết kế hoạch trong snapshot.','NOT_FOUND',404);
   input={id:link.id,reason:input.reason};objects={...objects,[link.id]:link.version};
  }
- const result=await services.previewMutation({operationId:operation,input,expectedWorkspaceVersion:c.version,expectedObjectVersions:objects},queryOptions());pendingPreviews.set(c.key,{operation,input,token:result.data.previewToken,objects});return {version:result.data.workspaceVersion,before:values(result.data.before),after:values(result.data.after),note:result.data.warnings.join(' · ')};
+ const previewContext = viewContext ? { period: { start: viewContext.start, endExclusive: viewContext.end, timezone: 'Asia/Ho_Chi_Minh' as const }, accountIds: viewContext.scope, snapshotVersion: c.version } : undefined;
+ const result=await services.previewMutation({operationId:operation,input,expectedWorkspaceVersion:c.version,expectedObjectVersions:objects,...(previewContext?{context:previewContext}:{})},queryOptions());pendingPreviews.set(c.key,{operation,input,token:result.data.previewToken,objects});return {version:result.data.workspaceVersion,before:values(result.data.before),after:values(result.data.after),note:result.data.warnings.join(' · ')};
 }
 export async function executeAction(c:Command,s:Store) {
  if(syntheticCommand(c)){const input=c.kind==='reset'?{action:'reset',scenario:c.data.scenario||'F-BASE'}:c.kind==='fault'?{action:'fault',mode:c.data.mode}:c.kind==='advance'?{action:'advance',date:c.data.date}:{action:'sourceScenario',sourceId:c.data.id,outcome:c.data.action};return syntheticControl(input);}

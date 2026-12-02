@@ -238,6 +238,7 @@ test('FR-REC-03 real PostgreSQL: preview does not write DB, Read-Only blocks pro
   process.env.FW_ENABLE_DEMO_SANDBOX = '1';
   const cluster = await startCluster('m05-t01-rec-' + Date.now());
   const pool = new Pool({ connectionString: cluster.configs.user.databaseUrl, max: 6 });
+  pool.on('error', () => {});
   const app = await buildApp(cluster.configs.user, pool, { async send() {} });
   const origin = cluster.configs.user.origin;
 

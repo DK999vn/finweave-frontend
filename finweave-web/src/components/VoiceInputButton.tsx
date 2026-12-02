@@ -162,7 +162,7 @@ export function VoiceInputButton({
     if (!hasVoicePrivacyConsent()) {
       const where = useBrowserEngine
         ? 'Giọng nói được trình duyệt của bạn (Chrome hoặc Edge) chuyển thành chữ qua dịch vụ của Google hoặc Microsoft.'
-        : 'Đoạn thu âm được gửi tới Groq (Mỹ) để chép thành chữ.';
+        : 'Đoạn thu âm được gửi tới máy chủ nhận dạng giọng nói để chép thành chữ và không lưu lại.';
       const agreed =
         typeof window !== 'undefined' && typeof window.confirm === 'function'
           ? window.confirm(`Trước khi bật micro:\n• ${where}\n• FinWeave không lưu đoạn thu âm.\n\nBạn đồng ý mục đích "Giọng nói" để tiếp tục?`)

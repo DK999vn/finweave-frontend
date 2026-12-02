@@ -1,6 +1,6 @@
 import type { Tx } from './uow.ts';
 import type { AiAgentResponse } from './ai-function-calling.ts';
-import { executeScopedLedgerSql } from './ai-text-to-sql.ts';
+import { executeScopedLedgerSql, extractTopicFilter } from './ai-text-to-sql.ts';
 import { parseRelativePeriodVn, selectEvidenceCard, verifyNarrativeNumbers, type EvidenceCardPayload } from './ai-qa-engine.ts';
 
 export interface AnalyticsBarPoint {
@@ -130,7 +130,7 @@ async function loadExpenseRows(
 }
 
 const ANALYTICS_TRIGGER_RE =
-  /\b(?:so sanh|phan bo|co cau|bieu do|xu huong|theo danh muc|theo tai khoan|theo cua hang|top \d+|nhom chi nao|chi tieu.*thang truoc|tang bao nhieu|giam bao nhieu|tien di dau)\b|#[a-z0-9_-]+/u;
+  /\b(?:so sanh|phan bo|co cau|bieu do|xu huong|theo danh muc|theo tai khoan|theo cua hang|top \d+|nhom chi nao|chi tieu.*thang truoc|tang bao nhieu|giam bao nhieu|tang hay giam|giam hay tang|tien di dau)\b|#[a-z0-9_-]+/u;
 
 export async function tryHandleChatAnalytics(params: {
   tx?: Tx | null;
@@ -145,24 +145,46 @@ export async function tryHandleChatAnalytics(params: {
   if (!ANALYTICS_TRIGGER_RE.test(f)) return null;
   if (/\b(?:du bao|chay tui|mua noi|tai nghe|laptop|iphone|vi uy quyen|lap ke hoach|muc tieu)\b/u.test(f)) return null;
 
-  const period = parseRelativePeriodVn(params.question, params.clockIso);
-  const prev = prevPeriod(period.start, period.end);
+  const monthMatches = [...f.matchAll(/\bthang\s*(1[0-2]|0?[1-9])(?:\s*[/-]\s*(\d{4}))?\b/g)];
+  let period = parseRelativePeriodVn(params.question, params.clockIso);
+  let prev = prevPeriod(period.start, period.end);
+  if (monthMatches.length >= 2) {
+    const p1 = parseRelativePeriodVn(monthMatches[0][0], params.clockIso);
+    const p2 = parseRelativePeriodVn(monthMatches[1][0], params.clockIso);
+    if (p1.start >= p2.start) {
+      period = p1;
+      prev = p2;
+    } else {
+      period = p2;
+      prev = p1;
+    }
+  }
   const curRows = await loadExpenseRows(params.tx, params.workspaceId, params.factsPayload, period.start, period.end);
   const prevRows = await loadExpenseRows(params.tx, params.workspaceId, params.factsPayload, prev.start, prev.end);
 
   const byTag = /#([a-z0-9_-]+)/i.exec(params.question);
+  const topic = extractTopicFilter(params.question);
   const byAccount = /\b(?:theo tai khoan|tai khoan nao|vi nao)\b/u.test(f);
   const byMerchant = /\b(?:theo cua hang|cua hang nao|quan nao|merchant)\b/u.test(f);
-  const isTrend = /\b(?:xu huong|theo ngay|theo tuan|bieu do duong|tang bao nhieu|giam bao nhieu|so sanh)\b/u.test(f);
+  const isTrend = /\b(?:xu huong|theo ngay|theo tuan|bieu do duong|tang bao nhieu|giam bao nhieu|tang hay giam|giam hay tang|so sanh)\b/u.test(f);
 
-  const filteredCur = byTag ? curRows.filter((r) => fold(r.description).includes(`#${fold(byTag[1]!)}`)) : curRows;
-  const filteredPrev = byTag ? prevRows.filter((r) => fold(r.description).includes(`#${fold(byTag[1]!)}`)) : prevRows;
+  const matchesTopic = (r: CleanTxRow) => {
+    if (topic.isAllExpense) return true;
+    const hay = fold(`${r.description} ${r.category}`);
+    return topic.patterns.some((p) => hay.includes(fold(p)));
+  };
+  const filteredCur = curRows.filter(
+    (r) => (!byTag || fold(r.description).includes(`#${fold(byTag[1]!)}`)) && matchesTopic(r),
+  );
+  const filteredPrev = prevRows.filter(
+    (r) => (!byTag || fold(r.description).includes(`#${fold(byTag[1]!)}`)) && matchesTopic(r),
+  );
 
   const groupMap = (rows: CleanTxRow[]) => {
     const m = new Map<string, bigint>();
     for (const r of rows) {
-      const key = isTrend
-        ? r.date.slice(0, 7)
+      const key = !topic.isAllExpense
+        ? topic.label
         : byAccount
           ? r.accountName
           : byMerchant
@@ -178,7 +200,11 @@ export async function tryHandleChatAnalytics(params: {
   const totalCur = filteredCur.reduce((s, r) => s + r.amount, 0n);
   const totalPrev = filteredPrev.reduce((s, r) => s + r.amount, 0n);
 
-  const sortedKeys = [...curGroups.entries()].sort((a, b) => (b[1] > a[1] ? 1 : b[1] < a[1] ? -1 : 0)).slice(0, 8);
+  const allKeys = new Set([...curGroups.keys(), ...prevGroups.keys()]);
+  const sortedKeys = [...allKeys]
+    .map((label) => [label, curGroups.get(label) ?? 0n] as const)
+    .sort((a, b) => (b[1] > a[1] ? 1 : b[1] < a[1] ? -1 : 0))
+    .slice(0, 8);
   const series: AnalyticsBarPoint[] = sortedKeys.map(([label, amt]) => {
     const pAmt = prevGroups.get(label) ?? 0n;
     const shareTenths = totalCur > 0n ? Number((amt * 1000n) / totalCur) / 10 : 0;
@@ -192,11 +218,12 @@ export async function tryHandleChatAnalytics(params: {
   });
 
   const deltaText = pctChangeText(totalCur, totalPrev);
-  const title = isTrend ? `So sánh chi tiêu ${period.label} và ${prev.label}` : `Phân bổ chi tiêu ${period.label}`;
+  const topicSuffix = !topic.isAllExpense ? ` (${topic.label})` : '';
+  const title = isTrend ? `So sánh chi tiêu${topicSuffix} ${period.label} và ${prev.label}` : `Phân bổ chi tiêu${topicSuffix} ${period.label}`;
   const summaryLine =
-    filteredCur.length === 0
-      ? `Trong ${period.label}, chưa có giao dịch chi sinh hoạt nào khớp (đã loại trừ chuyển khoản nội bộ và mua đầu tư).`
-      : `Tổng chi sinh hoạt ${period.label} là ${fmtVnd(totalCur)} (${filteredCur.length} giao dịch), ${totalPrev > 0n ? `thay đổi ${deltaText} so với ${prev.label} (${fmtVnd(totalPrev)})` : `chưa có số liệu ${prev.label} để so sánh`}.`;
+    filteredCur.length === 0 && filteredPrev.length === 0
+      ? `Trong ${period.label} và ${prev.label}, chưa có giao dịch chi${topicSuffix} nào khớp (đã loại trừ chuyển khoản nội bộ và mua đầu tư).`
+      : `Chi tiêu${topicSuffix} ${period.label} là ${fmtVnd(totalCur)} (${filteredCur.length} giao dịch), ${totalPrev > 0n ? `thay đổi ${deltaText} so với ${prev.label} (${fmtVnd(totalPrev)})` : `chưa có số liệu ${prev.label} để so sánh`}.`;
 
   const checked = verifyNarrativeNumbers(
     summaryLine,

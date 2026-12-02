@@ -83,7 +83,7 @@ export const operations = {
  getAssistantMessage:operation('query',byId,S.Message,[]),
  cancelAssistantMessage:operation('mutation',byId,S.Message,['conversations','messages']),
  getEvidence:operation('query',byId,S.Evidence,[]),
- previewMutation:operation('query',obj({operationId:S.Id,input:z.unknown(),expectedWorkspaceVersion:S.Version,expectedObjectVersions:z.record(S.Id,S.Version)}),S.MutationPreview,[]),
+ previewMutation:operation('query',obj({operationId:S.Id,input:z.unknown(),expectedWorkspaceVersion:S.Version,expectedObjectVersions:z.record(S.Id,S.Version),context:S.QueryContext.optional()}),S.MutationPreview,[]),
 } as const;
 export type OperationId = keyof typeof operations;
 export type Input<K extends OperationId> = z.infer<(typeof operations)[K]['input']>;

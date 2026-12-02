@@ -4,13 +4,13 @@
   "sourceOfTruth": "docs/agent/ai-design.md#4",
   "tasks": {
     "chat": {
-      "primary": "gemini-3.8-flash",
-      "fallbacks": ["gemini-3.6-flash", "gemini-3.5-flash-lite"],
+      "primary": "gemini-3.5-flash-lite",
+      "fallbacks": ["gemini-3.8-flash", "gemini-3.6-flash"],
       "thinkingLevel": "low"
     },
     "planning": {
-      "primary": "gemini-3.8-flash",
-      "fallbacks": ["gemini-3.6-flash"],
+      "primary": "gemini-3.5-flash-lite",
+      "fallbacks": ["gemini-3.8-flash", "gemini-3.6-flash"],
       "thinkingLevel": "medium"
     },
     "lightweight": {

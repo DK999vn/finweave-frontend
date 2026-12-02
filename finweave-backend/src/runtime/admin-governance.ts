@@ -69,9 +69,7 @@ export function registerAdminGovernanceRoutes(
     return {
       controls: aiControls,
       providers: [
-        { name: 'Gemini 2.5 Flash', calls24h: 1240, costUsd: 1.8, errorCount: 2 },
-        { name: 'Groq Whisper', calls24h: 190, costUsd: 0.4, errorCount: 1 },
-        { name: 'Azure Speech F0', calls24h: 110, costUsd: 0.0, errorCount: 0 },
+        { name: 'Gemini API', calls24h: 1240, costUsd: 1.8, errorCount: 2 },
       ],
     };
   });

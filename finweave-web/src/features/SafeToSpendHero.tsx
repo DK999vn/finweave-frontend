@@ -45,7 +45,7 @@ export function SafeToSpendHero() {
     <section className="card safe-hero stack" data-testid="safe-to-spend" data-tone={view.tone} data-rolling={view.rolling} data-days-left={view.daysLeft} data-period-end={view.periodEnd} aria-labelledby="safe-today-label">
       <h2 id="safe-today-label" className="sr-only">Tiêu được hôm nay</h2>
       <div className="safe-hero-top">
-        <Tile testId="safe-today" label="Tiêu được hôm nay" value={view.safeToSpendToday} big negative={view.safeToSpendToday < 0n} expanded={open} onToggle={toggle} />
+        <Tile testId="safe-today" label="Định mức hôm nay (bình quân ngày)" value={view.safeToSpendToday} big negative={view.safeToSpend < 0n} expanded={open} onToggle={toggle} />
         <button
           type="button"
           className="safe-toggle-btn"
@@ -58,8 +58,14 @@ export function SafeToSpendHero() {
         </button>
       </div>
       <p className="small" data-testid="safe-period">
-        {view.rolling ? `30 ngày tới (chưa biết ngày nhận tiền)` : `đến ngày nhận tiền ${until} (còn ${view.daysLeft} ngày)`}
+        {view.rolling ? `Tiêu được 30 ngày tới` : `Tiêu được đến ${until} (còn ${view.daysLeft} ngày)`}: <strong><MoneyValue value={str(view.safeToSpend)} /></strong>
+        {view.rolling ? ' (chưa biết ngày nhận tiền)' : ''}
       </p>
+      {view.safeToSpendToday < 0n && view.safeToSpend >= 0n && (
+        <p className="small muted" role="status">
+          Hôm nay bạn đã chi <MoneyValue value={str(view.spentToday)} /> vượt định mức bình quân mỗi ngày, nhưng tổng Tiêu được cả kỳ tới {until} vẫn còn <MoneyValue value={str(view.safeToSpend)} />.
+        </p>
+      )}
       {view.tone === 'red' && (
         <p className="notice error" role="status" data-testid="safe-warning">
           Thiếu <MoneyValue value={str(view.shortfall)} /> để trả các khoản phải trả tới ngày {until}.

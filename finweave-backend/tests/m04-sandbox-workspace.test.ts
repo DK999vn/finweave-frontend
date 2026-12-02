@@ -194,6 +194,26 @@ test('FR-DEMO-01 & FR-DEMO-02 real PostgreSQL: POST /v2/demo/sandbox creates iso
     assert.equal(createdTxA.res.statusCode, 200, JSON.stringify(createdTxA.body));
 
     // Session B cannot read Session A's workspace or accounts, and Session B's workspace does not see A's transaction
+    const aiLargestRes = await app.inject({
+      method: 'POST',
+      url: '/v2/ai/agent',
+      headers: {
+        cookie: jarA.cookie,
+        origin: config.origin,
+        'x-fw-csrf': jarA.csrf,
+        'content-type': 'application/json',
+      },
+      payload: {
+        workspaceId: bodyA.workspaceId,
+        question: 'Khoản chi lớn nhất tháng trước là gì?',
+      },
+    });
+    assert.equal(aiLargestRes.statusCode, 200, aiLargestRes.body);
+    const aiLargestBody: any = aiLargestRes.json();
+    assert.equal(aiLargestBody.mode, 'text_to_sql');
+    assert.match(aiLargestBody.conclusion, /6\.500\.000/);
+    assert.ok(!aiLargestBody.conclusion.includes('92.000'), `Expected 6.5M rent instead of 92k Grab: ${aiLargestBody.conclusion}`);
+
     const crossWs = await call('getWorkspace', {}, jarB, bodyA.workspaceId);
     assert.equal(crossWs.res.statusCode, 404);
     const crossAccs = await call('listAccounts', { page: { pageSize: 20, cursor: null }, includeArchived: false }, jarB, bodyA.workspaceId);

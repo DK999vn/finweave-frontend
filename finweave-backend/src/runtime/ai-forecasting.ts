@@ -494,7 +494,7 @@ export function isForecastRadarQuery(question: string): boolean {
   ) {
     return false;
   }
-  return /\b(?:du bao|radar tai chinh|ngay chay tui|runway|cuoi thang.*du.*bao nhieu|nhac mua lai|sap het.*nuoc|hoa don sap den han|canh bao tang phi|mua le.*chi tieu)\b/.test(
+  return /\b(?:du bao|radar tai chinh|ngay chay tui|runway|cuoi thang.*du.*bao nhieu|nhac mua lai|sap het.*nuoc|hoa don.{0,24}(?:sap den han|den han|dinh ky|tang phi)|(?:bi |canh bao )?tang phi|price creep|phi an|upcoming bill|recurring bill|mua le.*chi tieu)\b/.test(
     f,
   );
 }

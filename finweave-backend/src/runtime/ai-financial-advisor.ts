@@ -3,6 +3,7 @@ import type { Pool } from 'pg';
 import { unwrapMoneyVnd } from './ai-briefing.ts';
 import { hasConsentPurpose } from './data-governance.ts';
 import { fail } from './errors.ts';
+import { isShoppingDecisionQuery } from './shopping-decision.ts';
 import { unitOfWork, type Tx } from './uow.ts';
 
 export const ADVICE_DISCLAIMER = 'Thông tin tham khảo, không phải tư vấn đầu tư.';
@@ -195,7 +196,7 @@ const CONCEPTS: Record<string, { title: string; explain: string; example: string
   'dti': { title: 'Tỷ lệ nợ trên thu nhập (DTI)', explain: 'DTI = Tổng tiền trả nợ hàng tháng / Thu nhập hàng tháng. Mức an toàn thường dưới 30–35%.', example: 'Thu nhập 20 triệu, trả góp 5 triệu/tháng → DTI = 25%.' },
   'quy du phong': { title: 'Quỹ dự phòng khẩn cấp', explain: 'Khoản tiền thanh khoản cao đủ trang trải 3–6 tháng chi thiết yếu khi thu nhập gián đoạn.', example: `Chi thiết yếu 10 triệu/tháng → quỹ 6 tháng = ${calcEmergencyFund(10_000_000, 6).outputs.targetFundVnd.toLocaleString('vi-VN')} ₫.` },
   '50/30/20': { title: 'Quy tắc 50/30/20', explain: 'Chia thu nhập sau thuế: 50% Nhu cầu thiết yếu, 30% Mong muốn linh hoạt, 20% Tiết kiệm & trả nợ.', example: 'Thu nhập 20 triệu → 10 triệu thiết yếu · 6 triệu linh hoạt · 4 triệu tích lũy.' },
-  'tieu duoc': { title: 'Tiêu được (Safe-to-Spend)', explain: 'Số tiền có thể tiêu ngay mà không xâm phạm hóa đơn sắp tới, mục tiêu và quỹ dự phòng.', example: 'Tiền khả dụng 15 triệu - hóa đơn tuần tới 3 triệu - giữ mục tiêu 2 triệu → Tiêu được 10 triệu.' },
+  'tieu duoc': { title: 'Tiêu được', explain: 'Số tiền có thể tiêu ngay mà không xâm phạm hóa đơn sắp tới, mục tiêu và quỹ dự phòng.', example: 'Tiền khả dụng 15 triệu - hóa đơn tuần tới 3 triệu - giữ mục tiêu 2 triệu → Tiêu được 10 triệu.' },
 };
 
 function parseAmount(text: string): number | null {
@@ -218,8 +219,13 @@ export async function tryHandleFinancialAdvisorFastpath(params: {
 }) {
   const f = fold(params.question);
 
-  // FR-ADV-05: Strict investment/stock/loan/margin/forex guard
-  const restricted = /(nen mua ma|mua co phieu nao|giu ma|ban co phieu|co phieu vcb|co phieu hpg|co phieu fpt|tu van margin|don bay|forex|ngoai hoi|cam ket loi nhuan|chac chan lai|nen vay ngan hang nao)/.test(f);
+  // FR-ADV-05: Strict investment/stock/loan/margin/forex guard (cho phép hỏi giá tham khảo khách quan, chỉ chặn tư vấn mua/bán/giữ)
+  const isFactualPriceQuery = /\b(?:gia|bao nhieu|hom nay|hien tai|cap nhat|bang gia)\b.*\b(?:co phieu|chung khoan|ma\s+[a-z]{3})\b/.test(f);
+  const restricted =
+    !isFactualPriceQuery &&
+    /(?:nen mua ma|co nen mua.*(?:ma|co phieu)|mua co phieu nao|giu ma|ban co phieu|(?:nen mua|mua|ban|giu|vao lenh|chot loi)\s+(?:ma\s+|co phieu\s+)(?:vcb|hpg|fpt|[a-z]{3})|tu van margin|don bay|forex|ngoai hoi|cam ket loi nhuan|chac chan lai|nen vay ngan hang nao)/.test(
+      f,
+    );
   if (restricted) {
     return {
       mode: 'guardrail_blocked' as const,
@@ -252,10 +258,14 @@ export async function tryHandleFinancialAdvisorFastpath(params: {
     }
   }
 
-  // FR-ADV-02: Deterministic calculations
+  // FR-ADV-02: Trả góp 0% + lãi thực dùng bộ Knowledge RAG (installment-apr-trap) chuẩn công thức + trích dẫn
+  if (/(lai thuc|phi chuyen doi)/.test(f) && /tra gop/.test(f)) {
+    return null;
+  }
   const amt = parseAmount(params.question);
-  const pctM = params.question.match(/(\d+(?:[.,]\d+)?)\s*%/);
-  const pct = pctM ? Number(pctM[1].replace(',', '.')) : null;
+  const feePctM = params.question.match(/(?:ph[ií][^%\d]{0,20})(\d+(?:[.,]\d+)?)\s*%/i);
+  const allPct = [...params.question.matchAll(/(\d+(?:[.,]\d+)?)\s*%/g)].map((m) => Number(m[1].replace(',', '.')));
+  const pct = feePctM ? Number(feePctM[1].replace(',', '.')) : (allPct.find((n) => n > 0 && n <= 30) ?? allPct[0] ?? null);
   const monM = params.question.match(/(\d+)\s*(?:thang|tháng)/iu);
   const months = monM ? Number(monM[1]) : null;
 
@@ -323,7 +333,7 @@ export async function tryHandleFinancialAdvisorFastpath(params: {
   }
 
   // FR-ADV-03: Multi-option advice (>= 2 options, consent-gated ledger access)
-  if (/(tu van|loi khuyen|nen lam gi voi tien|chia luong|phan bo tiet kiem|phuong an)/.test(f)) {
+  if (!isShoppingDecisionQuery(params.question) && /(tu van|loi khuyen|nen lam gi voi tien|chia luong|phan bo tiet kiem|phuong an)/.test(f)) {
     const baseConsent = params.tx ? await hasConsentPurpose(params.tx, params.workspaceId, 'transaction_analysis').catch(() => true) : true;
     const consented = params.consentOverride ?? (baseConsent && (personalizedConsentByWs.get(params.workspaceId) ?? true));
     const events = consented && Array.isArray(params.factsPayload.events) ? (params.factsPayload.events as Record<string, unknown>[]) : [];

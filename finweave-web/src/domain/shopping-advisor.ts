@@ -1,10 +1,9 @@
 import type { Store } from './model';
-import { safeToSpendFor, safeToSpendImpact } from './safe-to-spend';
+import { safeToSpendFor } from './safe-to-spend';
 import { paydayDay, readPayday } from '../services/payday';
 import { loadGovernanceState } from './data-governance';
 import type { AiAgentResponse } from '../services/ai-agent';
-import { buildTenProductCards, rankAndAttachOptions, type CatalogProductItem } from './shopping-catalog';
-import { applyAffiliateLayer, evaluatePrePurchaseWarnings, isAffiliateFlagEnabledLocal, rankProductsNeutrally } from './shopping-governance';
+import type { CatalogProductItem } from './shopping-catalog';
 
 export interface ShoppingClarificationQuestion {
   id: 'budget' | 'purpose' | 'priority' | 'timing';
@@ -43,6 +42,7 @@ export function tryBuildMockShoppingAdvisorResponse(
   clockIso: string,
 ): AiAgentResponse | null {
   const f = fold(question);
+  if (/\b(?:lai\s*suat\s*thuc|apr|phi\s*chuyen\s*doi)\b/.test(f)) return null;
   if (!SHOP_RE.test(f)) return null;
 
   const hasBudget = /\d+\s*(?:k|tr|trieu|cu|nghin|ngan)\b/u.test(f) || /\bduoi\s+\d+/u.test(f);
@@ -51,21 +51,20 @@ export function tryBuildMockShoppingAdvisorResponse(
 
   const gov = loadGovernanceState();
   const consentGranted = gov.consents.includes('personalized_advice' as any);
-  const today = (clockIso || store.clock).slice(0, 10);
+  const consentNoteBase = consentGranted
+    ? 'Đã gắn bối cảnh sổ cái theo đồng ý "Cá nhân hóa tư vấn".'
+    : 'Chưa bật đồng ý "Cá nhân hóa tư vấn" trong Quyền riêng tư, nên chưa chấm điểm khả năng chi trả theo sổ.';
 
   let safeCtx = {
     consentGranted,
-    consentNote: consentGranted
-      ? 'Đã gắn số liệu Tiêu được và Tiền rảnh từ sổ hiện tại.'
-      : 'Chưa bật đồng ý "Cá nhân hóa tư vấn" trong Quyền riêng tư, nên chưa chấm điểm khả năng chi trả theo sổ.',
+    consentNote: consentNoteBase,
     freeCashVnd: null as number | null,
     safeToSpendVnd: null as number | null,
     safeToSpendTodayVnd: null as number | null,
     monthlySurplusVnd: null as number | null,
   };
 
-  // M04-T06: "một nơi tính" (behavior.md §5.1) — dùng đúng hàm của Tổng quan và Tool Card, không tự dựng đầu vào riêng,
-  // để "Tiêu được hôm nay nếu mua" khớp với số người dùng thấy ở Tổng quan.
+  // M04-T06: dùng đúng hàm của Tổng quan để số liệu đồng nhất.
   const payday = paydayDay(readPayday());
   if (consentGranted) {
     const sts = safeToSpendFor(store, payday);
@@ -79,12 +78,6 @@ export function tryBuildMockShoppingAdvisorResponse(
     };
   }
 
-  const calcSafeToSpendTodayAfter = (priceVnd: bigint): bigint | null => {
-    if (!consentGranted) return null;
-    // Mua hôm nay = một khoản chi hôm nay → trừ thẳng vào "Tiêu được hôm nay" (glossary §3).
-    return safeToSpendImpact(store, { kind: 'expense', amountVnd: priceVnd.toString(), date: today, category: 'Mua sắm' }, payday)?.after.safeToSpendToday ?? null;
-  };
-
   const questions: ShoppingClarificationQuestion[] = [];
   if (!hasBudget) {
     questions.push({ id: 'budget', label: 'Ngân sách dự kiến của bạn?', choices: ['Dưới 2 triệu', '2–5 triệu', '5–15 triệu'] });
@@ -92,76 +85,30 @@ export function tryBuildMockShoppingAdvisorResponse(
   if (!hasPurpose) {
     questions.push({ id: 'purpose', label: 'Mục đích chính khi dùng?', choices: ['Đi làm / học tập', 'Giải trí / thể thao'] });
   }
-  if (questions.length >= 2 && !skip) {
-    return {
-      mode: 'shopping_decision',
-      turnId: `shop-mock-${Date.now()}`,
-      conclusion: 'Làm rõ nhanh nhu cầu mua sắm.',
-      narrative: `Bạn chọn giúp 1–2 tiêu chí bên dưới hoặc bấm "Bỏ qua, gợi ý luôn". ${safeCtx.consentGranted ? '' : safeCtx.consentNote}`.trim(),
-      model: 'shopping-advisor-v2',
-      piiRedaction: { redactedCount: 0, redactedTypes: [] },
-      outputVerified: true,
-      toolsUsed: ['shopping_clarify'],
-      toolCalls: [],
-      suggestedFollowUps: ['Bỏ qua, gợi ý luôn', ...questions[0]!.choices.slice(0, 2)],
-      shoppingAdvisor: {
-        stage: 'clarification',
-        query: question,
-        clarificationTurn: 1,
-        questions: questions.slice(0, 3),
-        canSkipToSuggestions: true,
-        context: safeCtx,
-        items: [],
-        comparisonColumns: [],
-        disclaimer: 'FinWeave không bán hàng, không nhận tiền để xếp hạng sản phẩm.',
-      },
-    };
+  if ((hasBudget && /\b(?:co on|co nen|mua noi|du tien|bay gio|luc nay|hien tai)\b/.test(f)) || skip || !(questions.length >= 2)) {
+    return null;
   }
-
-  const rawItems = rankAndAttachOptions(buildTenProductCards(question, clockIso), {
-    consentGranted: safeCtx.consentGranted,
-    todayIso: today,
-    freeCashVnd: safeCtx.freeCashVnd,
-    safeToSpendVnd: safeCtx.safeToSpendVnd,
-    monthlySurplusVnd: safeCtx.monthlySurplusVnd,
-    calcSafeToSpendTodayAfter,
-  });
-  const neutralOrder = rankProductsNeutrally(
-    rawItems.map((it) => ({ ...it, rating: parseFloat(it.ratingText) || 4.5 })),
-  ).map((r) => {
-    const pre = evaluatePrePurchaseWarnings({
-      priceVnd: r.item.referencePriceVnd,
-      safeToSpendVnd: safeCtx.safeToSpendVnd,
-      todayIso: today,
-    });
-    return {
-      ...r.item,
-      ...(pre.saleTag ? { badge: pre.saleTag } : {}),
-      ...(pre.shouldDefer && r.item.verdict === 'Nên mua' ? { verdict: 'Nên đợi' as const } : {}),
-      prePurchaseWarnings: pre.warnings,
-    };
-  });
-  const items = applyAffiliateLayer(neutralOrder, { affiliateEnabled: isAffiliateFlagEnabledLocal() });
   return {
     mode: 'shopping_decision',
-    turnId: `shop-mock-rec-${Date.now()}`,
-    conclusion: consentGranted ? 'Đã nạp 10 lựa chọn kèm bối cảnh tài chính.' : '10 gợi ý tham khảo (chưa bật cá nhân hóa).',
-    narrative: `${safeCtx.consentNote} Giá hiển thị là giá tham khảo kèm thời điểm tra cứu.`,
+    turnId: `shop-mock-${Date.now()}`,
+    conclusion: 'Làm rõ nhanh nhu cầu mua sắm.',
+    narrative: `Bạn chọn giúp 1–2 tiêu chí bên dưới hoặc bấm "Bỏ qua, gợi ý luôn". ${safeCtx.consentGranted ? '' : safeCtx.consentNote}`.trim(),
     model: 'shopping-advisor-v2',
     piiRedaction: { redactedCount: 0, redactedTypes: [] },
     outputVerified: true,
-    toolsUsed: ['shopping_context_loader', 'shopping_catalog_10'],
+    toolsUsed: ['shopping_clarify'],
     toolCalls: [],
-    suggestedFollowUps: [],
+    suggestedFollowUps: ['Bỏ qua, gợi ý luôn', ...questions[0]!.choices.slice(0, 2)],
     shoppingAdvisor: {
-      stage: 'recommendations',
+      stage: 'clarification',
       query: question,
       clarificationTurn: 1,
-      canSkipToSuggestions: false,
+      questions: questions.slice(0, 3),
+      canSkipToSuggestions: true,
       context: safeCtx,
-      items,
-      comparisonColumns: ['Sản phẩm', 'Giá tham khảo', 'Nhà bán', 'Đánh giá', 'Độ phù hợp'],
-      disclaimer: 'FinWeave không bán hàng, không nhận tiền để xếp hạng. Giá là giá tham khảo.',
+      items: [],
+      comparisonColumns: [],
+      disclaimer: 'FinWeave không bán hàng, không nhận tiền để xếp hạng sản phẩm.',
     },
   };
 }

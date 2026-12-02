@@ -89,14 +89,17 @@ export function parseModelManifest(raw: unknown): ModelManifest {
   };
 }
 
-/** Loads and caches `docs/agent/model-manifest.json`. */
-export function getModelManifest(manifestPath = resolve(root, 'docs/agent/model-manifest.json')): ModelManifest {
-  if (cachedManifest && manifestPath === resolve(root, 'docs/agent/model-manifest.json')) {
+/** Loads and caches `docs/agent/model-manifest.json` (or `FW_MODEL_MANIFEST` override). */
+export function getModelManifest(manifestPath?: string): ModelManifest {
+  const defaultPath = resolve(root, 'docs/agent/model-manifest.json');
+  const envOverride = process.env.FW_MODEL_MANIFEST?.trim();
+  const resolvedPath = manifestPath ?? (envOverride ? resolve(root, envOverride) : defaultPath);
+  if (cachedManifest && resolvedPath === defaultPath && !envOverride) {
     return cachedManifest;
   }
-  const raw = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  const raw = JSON.parse(readFileSync(resolvedPath, 'utf8'));
   const parsed = parseModelManifest(raw);
-  if (manifestPath === resolve(root, 'docs/agent/model-manifest.json')) {
+  if (resolvedPath === defaultPath && !envOverride) {
     cachedManifest = parsed;
   }
   return parsed;

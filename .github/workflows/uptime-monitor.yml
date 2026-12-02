@@ -1,0 +1,33 @@
+name: FinWeave Uptime & AI Health Monitor
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  uptime-check:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      # Chỉ gọi /health công khai (đi qua Pages tới backend). /v2/ai/health đòi phiên đăng nhập nên không dùng để giám sát.
+      # Job đỏ thì GitHub gửi email cho người sửa lịch chạy gần nhất.
+      - name: Check public /health of user and admin sites
+        env:
+          API_BASE_URL: ${{ vars.FINWEAVE_API_BASE_URL }}
+          ADMIN_BASE_URL: ${{ vars.FINWEAVE_ADMIN_BASE_URL }}
+        run: |
+          if [ -z "$API_BASE_URL" ]; then
+            echo "FINWEAVE_API_BASE_URL repository variable is not set; skipping remote probe."
+            exit 0
+          fi
+          curl -fsS --max-time 10 "${API_BASE_URL%/}/health"
+          if [ -n "$ADMIN_BASE_URL" ]; then
+            curl -fsS --max-time 10 "${ADMIN_BASE_URL%/}/health"
+          fi

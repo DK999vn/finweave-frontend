@@ -1031,15 +1031,17 @@ export function computeVnPersonalIncomeTax(grossMonthlyVnd: number, dependents: 
   };
 }
 
-export function extractInstallmentAprParams(question: string): { feePct: number; months: number } | null {
+export function extractInstallmentAprParams(question: string): { feePct: number; months: number; principalVnd?: number } | null {
   const f = fold(question);
   if (!/\b(?:tra gop|phi chuyen doi|lai thuc|lai suat thuc|apr)\b/.test(f)) return null;
+  const feeAfterKeyword = question.match(/(?:ph[ií]\s*(?:chuy[eể]n\s*đ[oổ]i|quẹt)?[^%\d]{0,20})(\d+(?:[.,]\d+)?)\s*%/i);
   const feeMatch = question.match(/(\d+(?:[.,]\d+)?)\s*%/g);
-  let feePct = 0;
-  if (feeMatch) {
+  let feePct = feeAfterKeyword ? Number(feeAfterKeyword[1].replace(',', '.')) : 0;
+  if (!(feePct > 0 && feePct <= 30) && feeMatch) {
+    feePct = 0;
     for (const token of feeMatch) {
       const num = Number(token.replace('%', '').replace(',', '.').trim());
-      if (num > 0 && num <= 20) {
+      if (num > 0 && num <= 30) {
         feePct = num;
         break;
       }
@@ -1047,7 +1049,17 @@ export function extractInstallmentAprParams(question: string): { feePct: number;
   }
   const monthsMatch = f.match(/(\d{1,2})\s*(?:thang|ky)/);
   const months = monthsMatch ? Number(monthsMatch[1]) : 6;
-  return feePct > 0 ? { feePct, months } : null;
+  const amtMatch = f.match(/(\d+(?:[.,]\d+)?)\s*(ty|ti|trieu|tr|cu)\b|(\d{1,3}(?:[.,]\d{3}){2,})\s*(?:d|vnd|dong)?\b/i);
+  let principalVnd: number | undefined;
+  if (amtMatch) {
+    if (amtMatch[3]) principalVnd = Number(amtMatch[3].replace(/[.,]/g, ''));
+    else {
+      const val = Number(amtMatch[1].replace(',', '.'));
+      const mul = amtMatch[2] === 'ty' || amtMatch[2] === 'ti' ? 1_000_000_000 : 1_000_000;
+      if (Number.isFinite(val) && val > 0) principalVnd = Math.round(val * mul);
+    }
+  }
+  return feePct > 0 ? { feePct, months, ...(principalVnd ? { principalVnd } : {}) } : null;
 }
 
 export function extractPersonalIncomeTaxParams(question: string): { grossMonthlyVnd: number; dependents: number } | null {

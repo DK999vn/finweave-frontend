@@ -47,7 +47,15 @@ export function AiActionHistoryCard({
                   )}
                 </span>
                 <span className="meta muted small">
-                  {item.operationId} · {new Date(item.createdAtIso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}
+                  {({
+                    assistant_add_transaction: 'Ghi giao dịch mới',
+                    assistant_update_transaction: 'Cập nhật giao dịch',
+                    assistant_delete_transaction: 'Hoàn tác giao dịch',
+                    assistant_create_budget: 'Tạo ngân sách tháng',
+                    assistant_create_plan: 'Tạo kế hoạch tài chính',
+                    assistant_create_goal: 'Tạo mục tiêu tích lũy',
+                  } as Record<string, string>)[item.operationId] ?? 'Thao tác Trợ lý'} ·{' '}
+                  {new Date(item.createdAtIso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}
                 </span>
                 {item.nonUndoableNotice && (
                   <span className="small" style={{ color: 'var(--color-warning)' }}>{item.nonUndoableNotice}</span>

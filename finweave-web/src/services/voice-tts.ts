@@ -12,8 +12,8 @@ let activeTtsAbort: AbortController | null = null;
 let activeSourceNode: AudioBufferSourceNode | null = null;
 
 export const VOICE_PRIVACY_LINES = [
-  'Đoạn thu âm tới Groq (Mỹ) để chép thành chữ, không lưu trên server.',
-  'Câu trả lời tới Microsoft Azure để đọc to, không lưu audio.',
+  'Đoạn thu âm chỉ dùng để chép thành chữ theo yêu cầu và không được lưu trên máy chủ.',
+  'Tính năng đọc to câu trả lời dùng bộ tổng hợp giọng nói cục bộ của trình duyệt.',
   'Giọng nói chỉ dùng chép lời, không nhận diện người nói. Xem chính sách tại /me/privacy.',
 ] as const;
 

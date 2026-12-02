@@ -133,7 +133,8 @@ function medianNumber(nums: number[]): number {
 function detectStrictHiddenFees(payload: Record<string, unknown>) {
   const events = Array.isArray(payload.events) ? (payload.events as Record<string, unknown>[]) : [];
   const groups = new Map<string, { label: string; items: { date: string; ms: number; amount: number }[] }>();
-  for (const ev of events) {
+  for (const rawEv of events) {
+    const ev = (rawEv as any)?.payload ?? rawEv;
     if (!ev || ev.kind !== 'expense' || ev.posting === 'reversed' || ev.reversal) continue;
     const desc = String(ev.description ?? ev.merchant ?? '').trim();
     const date = String(ev.date ?? '').slice(0, 10);
@@ -386,7 +387,7 @@ export function tryHandleProactiveRadarFastpath(params: {
     };
   }
   const asksProactive =
-    /(radar du bao|3 dieu can biet|ban tin tuan|tang phi an|canh bao chu dong|du bao dong tien|con du tieu)/.test(q);
+    /(radar du bao|3 dieu can biet|ban tin tuan|hoa don.{0,24}(?:sap den han|tang phi)|sap den han|bi tang phi|tang phi an|canh bao chu dong|du bao dong tien|con du tieu)/.test(q);
   if (!asksProactive) return null;
 
   const home = computeProactiveHomeSummary({

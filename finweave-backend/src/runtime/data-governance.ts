@@ -441,12 +441,13 @@ export async function updateDataConsents(
   workspaceId: string,
   actorId: string,
   purposes: ConsentPurpose[],
+  opts?: { isNewWorkspace?: boolean },
 ): Promise<{ consents: ConsentPurpose[]; updatedAt: string }> {
   // Chỉ nhận mục đích đã biết; xác nhận đủ 18 tuổi đã có thì giữ sang bản ghi mới (đổi lựa chọn không làm mất nó).
   const clean = [...new Set(purposes)].filter((p) => ALL_CONSENT_PURPOSES.has(p));
   const nowIso = new Date().toISOString();
   if (tx) {
-    if (!clean.includes(AGE_ATTESTATION)) {
+    if (!opts?.isNewWorkspace && !clean.includes(AGE_ATTESTATION)) {
       const prev = await safeSubquery(
         tx,
         'gov_consent_prev_age',
@@ -460,9 +461,11 @@ export async function updateDataConsents(
       );
       if (Array.isArray(prev?.purposes) && prev.purposes.includes(AGE_ATTESTATION)) clean.push(AGE_ATTESTATION);
     }
-    await tx.query(`UPDATE fw_ai.user_data_consents SET revoked_at = clock_timestamp() WHERE workspace_id = $1 AND revoked_at IS NULL`, [
-      workspaceId,
-    ]);
+    if (!opts?.isNewWorkspace) {
+      await tx.query(`UPDATE fw_ai.user_data_consents SET revoked_at = clock_timestamp() WHERE workspace_id = $1 AND revoked_at IS NULL`, [
+        workspaceId,
+      ]);
+    }
     await tx.query(
       `INSERT INTO fw_ai.user_data_consents(workspace_id, id, actor_id, consent_version, purposes)
        VALUES ($1,$2,$3,$4,$5::jsonb)`,

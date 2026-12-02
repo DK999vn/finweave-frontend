@@ -19,10 +19,12 @@ export const routeFor = (operation: string) => operationFor(operation).route;
 export const isMutation = (operation: string) => operationFor(operation).mutates;
 let workspaceId:string|null=null,version:number|null=null,epoch=0;
 const inflight=new Set<AbortController>();
+const workspaceListeners=new Set<()=>void>();
 let nativeCapabilities:Promise<any>|undefined;
 export const activeWorkspace=()=>workspaceId;
 export const activeVersion=()=>version;
-export function selectWorkspace(id:string|null){if(workspaceId!==id){invalidateTransport();workspaceId=id;version=null;}}
+export function subscribeWorkspace(listener:()=>void){workspaceListeners.add(listener);return()=>{workspaceListeners.delete(listener);};}
+export function selectWorkspace(id:string|null){if(workspaceId!==id){invalidateTransport();workspaceId=id;version=null;for(const fn of workspaceListeners)fn();}}
 export function invalidateTransport(){epoch++;for(const c of inflight)c.abort();inflight.clear();}
 export const requestOptions=(key:string=crypto.randomUUID(),expectedVersion:number|null=version,previewToken:string|null=null,objects:Record<string,number>={})=>({idempotencyKey:key,expectedWorkspaceVersion:expectedVersion,expectedObjectVersions:objects,previewToken});
 export interface RealOptions{requestId?:string;workspaceId?:string|null;mutation?:ReturnType<typeof requestOptions>|null;signal?:AbortSignal;profile?:'user'|'ops';}

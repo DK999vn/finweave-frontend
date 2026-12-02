@@ -30,6 +30,8 @@ export function AssistantHistoryDrawer({
   disabled,
   onSelect,
   onLoadMore,
+  onRename,
+  onDelete,
   onDeleteNotice,
 }: {
   conversations: ConversationRow[];
@@ -40,6 +42,8 @@ export function AssistantHistoryDrawer({
   disabled: boolean;
   onSelect: (id: string) => void;
   onLoadMore: () => void;
+  onRename?: (id: string, title: string) => void;
+  onDelete?: (id: string) => void;
   onDeleteNotice: (msg: string) => void;
 }) {
   const [search, setSearch] = useState('');
@@ -60,6 +64,7 @@ export function AssistantHistoryDrawer({
       : true;
     if (!ok) return;
     setDeletedIds((prev) => [...prev, c.id]);
+    onDelete?.(c.id);
     onDeleteNotice('Đã xóa hội thoại. Các khoản đã ghi trong sổ vẫn được giữ nguyên.');
   };
 
@@ -89,7 +94,11 @@ export function AssistantHistoryDrawer({
                   aria-label="Đổi tên hội thoại"
                   onClick={() => {
                     const next = typeof window !== 'undefined' && typeof window.prompt === 'function' ? window.prompt('Tiêu đề mới (≤ 40 ký tự):', c.displayTitle) : null;
-                    if (next && next.trim()) setRenames((prev) => ({ ...prev, [c.id]: next.trim().slice(0, 40) }));
+                    if (next && next.trim()) {
+                      const trimmed = next.trim().slice(0, 40);
+                      setRenames((prev) => ({ ...prev, [c.id]: trimmed }));
+                      onRename?.(c.id, trimmed);
+                    }
                   }}
                 >
                   <Edit3 size={13} />

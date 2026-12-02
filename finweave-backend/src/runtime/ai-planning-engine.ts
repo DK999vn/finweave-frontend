@@ -1,3 +1,5 @@
+import { computeMonthlyBaseline } from './monthly-baseline.ts';
+
 export type PlanAimSheetKey = 'goals' | 'fiveYear' | 'whatIf';
 
 export type PlanAimCellValue = string | number;
@@ -253,7 +255,9 @@ export function calcSinkingFundMonthly(
 }
 
 function summarizeLedgerSnapshot(factsOrStore: any, clockIso: string) {
-  const curMonth = (clockIso || new Date().toISOString()).slice(0, 7);
+  const vnToday = new Date((Date.parse(clockIso || '') || Date.now()) + 7 * 3600_000).toISOString().slice(0, 10);
+  const curMonth = vnToday.slice(0, 7);
+  const dayOfMonth = Number(vnToday.slice(8, 10)) || 15;
   const accounts = (factsOrStore?.accounts ?? []).filter(
     (a: any) => !(a.payload?.archived ?? a.archived),
   );
@@ -262,7 +266,7 @@ function summarizeLedgerSnapshot(factsOrStore: any, clockIso: string) {
 
   for (const a of accounts) {
     const id = a.id;
-    const opening = Number(a.payload?.openingBalance?.value ?? a.opening ?? 0);
+    const opening = Number(a.payload?.opening?.value ?? a.payload?.openingBalance?.value ?? a.opening ?? 0);
     balances.set(id, Number.isFinite(opening) ? opening : 0);
   }
 
@@ -270,6 +274,7 @@ function summarizeLedgerSnapshot(factsOrStore: any, clockIso: string) {
   let curExpense = 0;
   let curRefund = 0;
   const monthExpenseByCat = new Map<string, number>();
+  const priorMonthExpenseByCat = new Map<string, Map<string, number>>();
   const allMonthBuckets = new Map<string, { income: number; expense: number }>();
 
   for (const raw of events) {
@@ -298,7 +303,15 @@ function summarizeLedgerSnapshot(factsOrStore: any, clockIso: string) {
     if (mKey) {
       const bucket = allMonthBuckets.get(mKey) ?? { income: 0, expense: 0 };
       if (p.kind === 'income') bucket.income += amt;
-      if (p.kind === 'expense') bucket.expense += amt;
+      if (p.kind === 'expense') {
+        bucket.expense += amt;
+        if (mKey < curMonth) {
+          const catMap = priorMonthExpenseByCat.get(mKey) ?? new Map<string, number>();
+          const cat = String(p.category || 'Chưa phân loại');
+          catMap.set(cat, (catMap.get(cat) ?? 0) + amt);
+          priorMonthExpenseByCat.set(mKey, catMap);
+        }
+      }
       if (p.kind === 'refund') bucket.expense = Math.max(0, bucket.expense - amt);
       allMonthBuckets.set(mKey, bucket);
     }
@@ -318,22 +331,16 @@ function summarizeLedgerSnapshot(factsOrStore: any, clockIso: string) {
   for (const v of balances.values()) totalCash += v;
   totalCash = Math.max(0, totalCash);
 
-  // Fall back to latest recorded month averages if current month is empty
-  if (curIncome === 0 && curExpense === 0 && allMonthBuckets.size > 0) {
-    let incSum = 0;
-    let expSum = 0;
-    for (const b of allMonthBuckets.values()) {
-      incSum += b.income;
-      expSum += b.expense;
-    }
-    curIncome = Math.round(incSum / allMonthBuckets.size);
-    curExpense = Math.round(expSum / allMonthBuckets.size);
-  }
-
-  // Fallback baseline so simulations remain meaningful on brand-new workspaces
-  const netExpense = Math.max(0, curExpense - curRefund);
-  const monthlyIncome = curIncome > 0 ? curIncome : 25_000_000;
-  const monthlyExpense = netExpense > 0 ? netExpense : Math.round(monthlyIncome * 0.62);
+  const curNetExpense = Math.max(0, curExpense - curRefund);
+  const baseline = computeMonthlyBaseline({
+    allMonthBuckets,
+    curMonth,
+    curIncome,
+    curNetExpense,
+    dayOfMonth,
+  });
+  const monthlyIncome = baseline.monthlyIncome;
+  const monthlyExpense = baseline.monthlyExpense;
 
   const budgets = factsOrStore?.budgets ?? [];
   const curBudget = budgets.find((b: any) => (b.payload?.month ?? b.month) === curMonth);
@@ -346,7 +353,12 @@ function summarizeLedgerSnapshot(factsOrStore: any, clockIso: string) {
     amount: Number(c.amount ?? 0),
   }));
 
-  const categories = [...monthExpenseByCat.entries()]
+  const effectiveCatMap =
+    dayOfMonth < 15 && baseline.latestCompletedMonth && priorMonthExpenseByCat.get(baseline.latestCompletedMonth)?.size
+      ? priorMonthExpenseByCat.get(baseline.latestCompletedMonth)!
+      : monthExpenseByCat;
+
+  const categories = [...effectiveCatMap.entries()]
     .map(([category, actual]) => {
       const target = budgetCategories.find((b) => b.category === category)?.amount;
       return {
@@ -838,6 +850,17 @@ export function computeGoalRoadmapAndWorkbook(
     const mRes = monthsReserveMatch ? Number(monthsReserveMatch[1]) : 6;
     defaultTarget = Math.max(60_000_000, snap.monthlyExpense * mRes);
     defaultMonths = 12;
+  } else if (/\bdu\s*lich\b/.test(q)) {
+    goalType = 'custom';
+    const dest = question.match(/du\s*lịch\s+([^\n,;.?!]{2,24})/i)?.[1]?.trim();
+    defaultName = dest ? `Quỹ đi du lịch ${dest}` : 'Quỹ du lịch';
+    defaultTarget = 50_000_000;
+    defaultMonths = 12;
+  } else if (/\b(?:de\s*danh|tiet\s*kiem|tich\s*luy)\b/.test(q)) {
+    goalType = 'custom';
+    defaultName = 'Quỹ tiết kiệm theo mục tiêu';
+    defaultTarget = 50_000_000;
+    defaultMonths = 12;
   }
 
   // Extract hypothetical income override if user asks "giả sử thu nhập 40 triệu"
@@ -849,7 +872,7 @@ export function computeGoalRoadmapAndWorkbook(
     parseMoneyFromQuestion(question, /(?:chi\s*tiêu|giảm\s*chi|tiêu)\s*(?:xuống|còn|là|=)?\s*([^\n,;.]{3,28})/i);
   const goalPhraseTarget = parseMoneyFromQuestion(
     question,
-    /(?:mua\s*nhà|căn\s*hộ|mua\s*xe|ô\s*tô|trả\s*nợ|tất\s*toán|mục\s*tiêu|tiết\s*kiệm|cần|trị\s*giá)\s*(?:khoảng|tầm|cỡ)?\s*([^\n,;.]{3,28})/i,
+    /(?:mua\s*nhà|căn\s*hộ|mua\s*xe|ô\s*tô|trả\s*nợ|tất\s*toán|mục\s*tiêu|tiết\s*kiệm|để\s*dành|tích\s*lũy|cần|trị\s*giá)\s*(?:khoảng|tầm|cỡ)?\s*([^\n,;.]{3,28})/i,
   );
   const explicitTarget =
     overrides?.targetVnd ??
@@ -867,9 +890,24 @@ export function computeGoalRoadmapAndWorkbook(
   const monthlyExpenseActualVnd = hypoExpense && hypoExpense >= 500_000 ? hypoExpense : snap.monthlyExpense;
   const actualMonthlySurplusVnd = monthlyIncomeActualVnd - monthlyExpenseActualVnd;
 
-  // Debt starts from 0 already paid; Savings/Reserve use current liquid cash
+  // Debt starts from 0 already paid; Savings/Reserve only pre-credit savings explicitly declared in the question or overrides.
+  const declaredSavingsMatch = question.match(
+    /(?:đã có|đang có|hiện có|có sẵn|vốn có|tích sẵn)\s+(\d+(?:[.,]\d+)?)\s*(tỷ|tỉ|triệu|tr|k|nghìn|ngàn|₫|đ|vnd)\b/iu,
+  );
+  const declaredSavingsVnd = declaredSavingsMatch
+    ? Math.round(
+        Number(declaredSavingsMatch[1].replace(',', '.')) *
+          (/^t[ỷỉ]$/i.test(declaredSavingsMatch[2])
+            ? 1_000_000_000
+            : /^(?:triệu|tr)$/i.test(declaredSavingsMatch[2])
+              ? 1_000_000
+              : /^(?:k|nghìn|ngàn)$/i.test(declaredSavingsMatch[2])
+                ? 1_000
+                : 1),
+      )
+    : 0;
   const currentSavingsVnd =
-    overrides?.currentSavingsVnd ?? (goalType === 'debt' ? 0 : Math.min(targetVnd * 0.4, snap.totalCash));
+    overrides?.currentSavingsVnd ?? (goalType === 'debt' ? 0 : Math.min(targetVnd, Math.max(0, declaredSavingsVnd)));
   const remainingNeededVnd = Math.max(0, targetVnd - currentSavingsVnd);
 
   // Conservative benchmark APR: 6% saving deposit / 9.5% loan interest
@@ -903,17 +941,19 @@ export function computeGoalRoadmapAndWorkbook(
   dueDateObj.setUTCMonth(dueDateObj.getUTCMonth() + horizonMonths);
   const dueDate = dueDateObj.toISOString().slice(0, 10);
 
-  // Milestones at 25%, 50%, 75%, 100%
+  // Milestones at 25%, 50%, 75%, 100% of total target (aligned with cumulative amount & %)
   const milestones: GoalMilestone[] = [0.25, 0.5, 0.75, 1].map((pct) => {
     const mIdx = Math.max(1, Math.round(horizonMonths * pct));
     const d = new Date(startDate);
     d.setUTCMonth(d.getUTCMonth() + mIdx);
+    const cumulativeSavedVnd = Math.round(currentSavingsVnd + (targetVnd - currentSavingsVnd) * pct);
+    const actualPct = Math.min(100, Math.round((cumulativeSavedVnd / Math.max(1, targetVnd)) * 100));
     return {
-      label: pct === 1 ? 'Hoàn thành mục tiêu (100%)' : `Cột mốc ${Math.round(pct * 100)}%`,
+      label: pct === 1 ? 'Hoàn thành mục tiêu (100%)' : `Tháng ${mIdx} · ${actualPct}% mục tiêu`,
       monthIndex: mIdx,
       date: d.toISOString().slice(0, 10),
-      cumulativeSavedVnd: Math.round(currentSavingsVnd + (targetVnd - currentSavingsVnd) * pct),
-      targetPct: Math.round(pct * 100),
+      cumulativeSavedVnd,
+      targetPct: actualPct,
     };
   });
 
@@ -975,7 +1015,7 @@ export function computeGoalRoadmapAndWorkbook(
   const recommendations = feasible
     ? [
         `Dòng tiền thặng dư hiện tại (${fmtVnd(actualMonthlySurplusVnd)}/tháng) đủ đáp ứng mức góp ${fmtVnd(requiredMonthlySavingVnd)}/tháng.`,
-        `Thiết lập chuyển tự động vào ngày nhận lương hàng tháng và theo dõi biến động trên Bảng tính Plan & Aim.`,
+        `Chủ động đặt lịch chuyển khoản định kỳ trên ứng dụng ngân hàng vào ngày nhận lương hàng tháng và theo dõi tiến độ trên Bảng tính Plan & Aim.`,
       ]
     : [
         `Còn thiếu ${fmtVnd(shortfallPerMonthVnd)}/tháng so với mức tích lũy tối thiểu (${fmtVnd(requiredMonthlySavingVnd)}/tháng).`,

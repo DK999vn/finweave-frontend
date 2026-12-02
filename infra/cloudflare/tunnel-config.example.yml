@@ -1,0 +1,11 @@
+# Example Named Cloudflare Tunnel configuration (copy to tunnel-config.yml with your real tunnel UUID).
+# Never commit credentials JSON or private tunnel UUIDs.
+tunnel: REPLACE_WITH_NAMED_TUNNEL_UUID
+credentials-file: C:/Users/Lenovo/.cloudflared/REPLACE_WITH_NAMED_TUNNEL_UUID.json
+
+ingress:
+  - hostname: api.finweave.app
+    service: http://127.0.0.1:4310
+  - hostname: ops-api.finweave.app
+    service: http://127.0.0.1:4311
+  - service: http_status:404

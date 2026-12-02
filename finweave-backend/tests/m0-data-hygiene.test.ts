@@ -132,6 +132,7 @@ test('M0 Integration (PostgreSQL 16): 017_momo_ai_core migration, OCR line-items
   const label = 'm0-hygiene-' + Date.now();
   const cluster = await startCluster(label);
   const userPool = new Pool({ connectionString: cluster.configs.user.databaseUrl, max: 4 });
+  userPool.on('error', () => {});
   const mails: any[] = [];
   const fujimartOcrText = [
     'SIÊU THỊ FUJIMART',

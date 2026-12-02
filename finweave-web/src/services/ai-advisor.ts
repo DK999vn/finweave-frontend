@@ -1,5 +1,6 @@
 import { readCsrfCookie } from './csrf';
 import type { Period, Store } from '../domain/model';
+import { computeMonthlyBaseline } from '../domain/monthly-baseline';
 import { D, day, eligible, goalSummary, money, snapshot, sum } from '../domain/selectors';
 import { extractCounterparty, extractTagFromDescription } from '../domain/tag-rules';
 import type { LiveMarketSnapshot } from './live-market';
@@ -326,20 +327,41 @@ function topCounterpartySpend(store: Store, period: Period) {
 
 export function computeFinancialBaseline(store: Store, period: Period) {
   const snap = snapshot(store, period);
-  const allPosted = store.events.filter((e) => eligible(e) && !e.reversal && e.date <= day(store.clock));
-  const monthsWithData = Math.max(1, new Set(allPosted.map((e) => e.date.slice(0, 7))).size);
+  const today = day(store.clock);
+  const curMonth = today.slice(0, 7);
+  const dayOfMonth = Number(today.slice(8, 10)) || 15;
+  const allPosted = store.events.filter((e) => eligible(e) && !e.reversal && e.date <= today);
+  const allMonthBuckets = new Map<string, { income: number; expense: number }>();
+  for (const e of allPosted) {
+    if ((e.kind as string) === 'opening') continue;
+    const mk = e.date.slice(0, 7);
+    const b = allMonthBuckets.get(mk) ?? { income: 0, expense: 0 };
+    const v = Number(e.amount || '0');
+    if (e.kind === 'income') b.income += v;
+    else if (e.kind === 'expense') b.expense += v;
+    else if (e.kind === 'refund') b.expense = Math.max(0, b.expense - v);
+    allMonthBuckets.set(mk, b);
+  }
 
   const periodIncome = Number(snap.income || '0');
   const periodExpense = Number(snap.net || '0');
   const periodCash = Number(snap.cash || '0');
   const knownAssets = Number(snap.known || '0');
 
-  const allIncome = Number(sum(allPosted.filter((e) => e.kind === 'income').map((e) => e.amount)));
-  const allExpense = Number(sum(allPosted.filter((e) => e.kind === 'expense').map((e) => e.amount)));
+  const isCurrentIncompletePeriod = period.start.slice(0, 7) === curMonth && period.end >= today && dayOfMonth < 25;
+  const baseline = computeMonthlyBaseline({
+    allMonthBuckets,
+    curMonth,
+    curIncome: periodIncome,
+    curNetExpense: periodExpense,
+    dayOfMonth: isCurrentIncompletePeriod ? dayOfMonth : 28,
+  });
 
-  const monthlyIncomeAvg = periodIncome > 0 ? periodIncome : Math.round(allIncome / monthsWithData);
-  const monthlyExpenseAvg = Math.max(500000, periodExpense > 0 ? periodExpense : Math.round(allExpense / monthsWithData));
-  const savingsRate = periodIncome > 0 ? ((periodIncome - periodExpense) / periodIncome) * 100 : 0;
+  const monthlyIncomeAvg = baseline.monthlyIncome;
+  const monthlyExpenseAvg = Math.max(500000, baseline.monthlyExpense);
+  const incomeForRate = isCurrentIncompletePeriod && periodIncome < monthlyIncomeAvg * 0.5 ? monthlyIncomeAvg : periodIncome;
+  const expenseForRate = isCurrentIncompletePeriod && periodIncome < monthlyIncomeAvg * 0.5 ? monthlyExpenseAvg : periodExpense;
+  const savingsRate = incomeForRate > 0 ? ((incomeForRate - expenseForRate) / incomeForRate) * 100 : 0;
   const runwayMonths = monthlyExpenseAvg > 0 ? periodCash / monthlyExpenseAvg : 0;
   const uncategorized = snap.events.filter((e) => eligible(e) && e.category === 'Chưa phân loại' && e.kind === 'expense');
   const openReviews = store.reviews.filter((r) => r.status === 'open').length;
@@ -347,6 +369,8 @@ export function computeFinancialBaseline(store: Store, period: Period) {
 
   return {
     snap,
+    isCurrentIncompletePeriod,
+    dayOfMonth,
     periodIncome,
     periodExpense,
     periodCash,
@@ -371,20 +395,24 @@ export function generateSmartInsights(
   const insights: SmartInsight[] = [];
 
   // 1. Cashflow & Savings Rate
-  const netFlow = base.periodIncome - base.periodExpense;
+  const useBaselineForFlow = base.isCurrentIncompletePeriod && base.periodIncome < base.monthlyIncomeAvg * 0.5;
+  const netFlow = useBaselineForFlow
+    ? base.monthlyIncomeAvg - base.monthlyExpenseAvg
+    : base.periodIncome - base.periodExpense;
   insights.push({
     id: 'INS-SAVINGS',
-    title: netFlow >= 0 ? 'Dòng tiền ròng dương trong kỳ' : 'Cảnh báo chi vượt thu trong kỳ',
+    title: netFlow >= 0 ? 'Dòng tiền ròng dương theo kỳ' : 'Cảnh báo chi vượt thu trong kỳ',
     severity: base.savingsRate >= 25 ? 'positive' : netFlow >= 0 ? 'info' : 'risk',
-    metricLabel: 'Tỷ lệ tiết kiệm',
+    metricLabel: useBaselineForFlow ? 'Tỷ lệ tích lũy (TB tháng)' : 'Tỷ lệ tiết kiệm',
     metricValue: `${base.savingsRate.toFixed(1)}%`,
-    summary:
-      base.periodIncome > 0
+    summary: useBaselineForFlow
+      ? `Đầu tháng mới (ngày ${base.dayOfMonth}) đã chi ${money(String(base.periodExpense))}${base.periodIncome > 0 ? `, thu ${money(String(base.periodIncome))}` : ' (chưa tới kỳ lương tháng này)'}. Bình quân các tháng trước: thu ~${money(String(base.monthlyIncomeAvg))}/tháng · chi ~${money(String(base.monthlyExpenseAvg))}/tháng.`
+      : base.periodIncome > 0
         ? `Thu nhập ${money(String(base.periodIncome))} · Chi tiêu ${money(String(base.periodExpense))} → Dòng tiền ròng ${money(String(netFlow))}.`
         : `Tổng chi tiêu trong kỳ là ${money(String(base.periodExpense))} (chưa phát sinh khoản thu trong bộ lọc hiện tại).`,
     actionHint:
       base.savingsRate >= 30
-        ? 'Mức tích lũy tốt (>= 30%). Cân nhắc phân bổ phần thặng dư vào Vàng nhẫn hoặc cổ phiếu đầu ngành.'
+        ? 'Mức tích lũy tốt (>= 30%). Duy trì quỹ dự phòng 3–6 tháng chi tiêu và trích định kỳ cho mục tiêu dài hạn của bạn.'
         : 'Đặt ngưỡng tự động trích 20% ngay khi nhận lương sang ví riêng.',
   });
 
@@ -434,8 +462,8 @@ export function generateSmartInsights(
       : `Vàng & cổ phiếu hiện chiếm ${investPct.toFixed(1)}% tổng tài sản đã định giá.`,
     actionHint:
       investPct < 15
-        ? 'Khi đã đủ 3–6 tháng dự phòng, cân nhắc DCA định kỳ vào Vàng 9999 hoặc VN30 thay vì để toàn bộ tiền nhàn rỗi.'
-        : 'Theo dõi chênh lệch giá trong nước / thế giới trước khi tăng thêm tỷ trọng.',
+        ? 'Khi đã có đủ quỹ dự phòng 3–6 tháng, bạn có thể theo dõi thêm cơ cấu tài sản theo khẩu vị rủi ro cá nhân. Thông tin tham khảo, không phải tư vấn đầu tư.'
+        : 'Thông tin tham khảo, không phải tư vấn đầu tư; chú ý thanh khoản và mức độ rủi ro trước khi thay đổi tỷ trọng.',
   });
 
   // 5. Data Hygiene (Uncategorized or Reviews)
@@ -465,7 +493,10 @@ export function evaluatePurchaseDecision(
   const monthlyBurden = Math.round(amount / months);
   const cashAfterUpfront = base.periodCash - (input.mode === 'one_off' ? amount : monthlyBurden);
   const newRunway = base.monthlyExpenseAvg > 0 ? cashAfterUpfront / base.monthlyExpenseAvg : 0;
-  const freeMonthly = base.periodIncome - base.periodExpense;
+  const freeMonthly =
+    base.isCurrentIncompletePeriod && base.periodIncome < base.monthlyIncomeAvg * 0.5
+      ? base.monthlyIncomeAvg - base.monthlyExpenseAvg
+      : base.periodIncome - base.periodExpense;
   const goalUnfunded = base.goals.reduce((s, g) => s + Number(g.remaining || '0'), 0);
 
   let score = 82;
@@ -588,11 +619,11 @@ export function simulateIdleCashAllocation(
         rationale: 'Phòng hộ lạm phát & đa dạng hóa khỏi VND tiền mặt.',
       },
       {
-        label: 'Cổ phiếu VN30 tăng trưởng dài hạn',
+        label: 'Nhóm tài sản tăng trưởng dài hạn (tham khảo)',
         pct: weights.stock,
         amount: stockAmt,
-        assetHint: `Tham chiếu ~${fptShares.toLocaleString('vi-VN')} cp FPT @ ${money(String(fptPrice))}`,
-        rationale: 'Tạo tăng trưởng kép dài hạn bằng chiến lược mua tích sản định kỳ (DCA).',
+        assetHint: `Giá tham chiếu VN30 gần nhất: ${money(String(fptPrice))}/cp`,
+        rationale: 'Chỉ mang tính mô phỏng phân bổ lý thuyết; cần tự cân nhắc khẩu vị rủi ro trước khi giải ngân.',
       },
     ].filter((b) => b.pct > 0),
     note: needsEmergencyBoost

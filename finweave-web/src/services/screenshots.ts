@@ -139,7 +139,7 @@ export const saveInput = (
   scanId: scan.id,
   mode,
   ...(confirmSimilar ? { confirmSimilar: true } : {}),
-  rows: rows.map(({ warnings: _w, category, customTag, counterparty: _cp, matchedRuleId: _rid, matchedPattern: _mp, ...fields }) => ({
+  rows: rows.map(({ warnings: _w, category, customTag, counterparty: _cp, matchedRuleId: _rid, matchedPattern: _mp, lineItems: _li, ...fields }) => ({
     ...fields,
     description: formatDescriptionWithTag(fields.description, customTag),
     category: category || 'Chưa phân loại',

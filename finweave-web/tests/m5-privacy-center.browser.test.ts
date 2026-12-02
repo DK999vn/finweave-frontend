@@ -34,7 +34,7 @@ test('GATE M5: 4-Pillar Privacy & Governance Center (/privacy-center), AI Cleanu
   // 3. One-tap Revoke AI Permission -> Read-Only & Agent Wallet paused
   const p4 = page.getByRole('region', { name: /Trụ cột 4/ });
   await p4.getByRole('button', { name: /Thu hồi quyền AI ngay/i }).click();
-  await expect(page.locator('.privacy-center-page')).toContainText('Quyền AI: read_only');
+  await expect(page.locator('.privacy-center-page')).toContainText('Quyền AI: Chỉ đọc');
 
   // 4. Export JSON & Export CSV
   await p4.getByRole('button', { name: /Export JSON/i }).click();

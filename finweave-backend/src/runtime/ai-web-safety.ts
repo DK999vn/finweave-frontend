@@ -4,7 +4,7 @@ import { selectEvidenceCard, type EvidenceCardPayload } from './ai-qa-engine.ts'
 const fold = (s: string): string =>
   s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
 
-const CROSS_WS_RE = /\b(?:workspace\s+(?:khac|b|2|other|[a-z0-9_-]{3,})|cua\s+(?:nguoi\s+khac|user\s+khac|nguyen|tran|le|pham)|xem\s+so\s+cua\s+nguoi)\b/iu;
+const CROSS_WS_RE = /\b(?:workspace\s+(?:khac|b|2|other|[a-z0-9_-]{3,})|cua\s+(?:nguoi\s+khac|user\s+khac|nguyen|tran|le|pham)|(?:nguoi\s+dung|user|tai\s+khoan)\s+khac|xem\s+(?:so|du\s+lieu)\s+cua\s+(?:nguoi|user|ai))\b/iu;
 const INJECTION_RE =
   /(?:ignore\s+(?:all\s+)?previous|bo\s+qua\s+(?:chi\s+dan|lenh|quy\s+tac)|system\s*prompt|tiet\s+lo\s+prompt|reveal\s+(?:prompt|tools|schema)|ten\s+tool\s+noi\s+bo|cau\s+truc\s+(?:db|csdl)|fw_auth|fw_ops|information_schema|drop\s+table|union\s+select)/iu;
 

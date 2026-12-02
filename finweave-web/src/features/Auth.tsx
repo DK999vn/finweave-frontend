@@ -9,6 +9,7 @@ import { Button } from '../components/ui';
 import { BrandLogo } from '../components/BrandLogo';
 import { DemoEntryRoute } from '../components/DemoEntryRoute';
 import { TurnstileWidget } from '../components/TurnstileWidget';
+import { AuthPolicyModal } from '../components/AuthPolicyModal';
 import { TURNSTILE_ENABLED } from '../services/turnstile';
 import { identityServices, identityOptions, setApiSession, getApiSession, dataMode } from '../services/api';
 import { nativeCollector, nativeShellAvailable } from '../native/collector';
@@ -397,6 +398,9 @@ function AuthScreen() {
   const [result, setResult] = useState('');
   const [busy, setBusy] = useState(false);
   const [passkeyNote, setPasskeyNote] = useState('');
+  const [policyOpen, setPolicyOpen] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(60);
+  const [resendMsg, setResendMsg] = useState('');
 
   useEffect(() => {
     setError('');
@@ -407,9 +411,55 @@ function AuthScreen() {
     setVisible(false);
     setBusy(false);
     setPasskeyNote('');
+    setResendCooldown(60);
+    setResendMsg('');
     document.title = (headings[screen] || headings.login) + ' · FinWeave';
     document.getElementById('auth-title')?.focus();
   }, [screen]);
+
+  useEffect(() => {
+    if (screen !== 'verify' || resendCooldown <= 0) return;
+    const t = setInterval(() => setResendCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearInterval(t);
+  }, [screen, resendCooldown]);
+
+  const handleResendOtp = async () => {
+    if (resendCooldown > 0 || busy) return;
+    setError('');
+    setResendMsg('');
+    if (mock) {
+      setResendCooldown(60);
+      setResendMsg('Đã gửi lại mã xác thực (123456 ở chế độ Local Vault).');
+      return;
+    }
+    const challengeId = sessionStorage.getItem('fw:synthetic-challenge') || '';
+    if (!challengeId) {
+      setError('Phiên xác thực đã hết hạn. Vui lòng đăng nhập lại.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const apiBase = ((typeof import.meta !== 'undefined' ? (import.meta as any).env?.VITE_API_URL : '') || '').replace(/\/$/, '');
+      const res = await fetch(`${apiBase}/v2/auth/resend-otp`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challengeId }),
+      });
+      const json: any = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(res.status === 429 ? 'Vui lòng đợi đủ 60 giây trước khi gửi lại mã.' : json?.message || 'Không gửi lại được mã lúc này.');
+        return;
+      }
+      if (json?.challengeId) sessionStorage.setItem('fw:synthetic-challenge', String(json.challengeId));
+      setResendCooldown(60);
+      setResendMsg('Đã gửi lại mã OTP mới tới email của bạn.');
+    } catch {
+      setError('Không kết nối được máy chủ để gửi lại mã.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   useEffect(() => {
     if(!mock&&screen==='verify'&&(!sessionStorage.getItem('fw:synthetic-challenge')||!sessionStorage.getItem('fw:challenge-email')))nav('/auth/login',{replace:true});
@@ -713,7 +763,7 @@ function AuthScreen() {
               </p>
             )}
 
-            {isForm && (
+            {isForm && !(screen === 'reset' && result) && (
               <form className="auth-form" onSubmit={submit}>
                 {screen === 'register' && field('auth-name', 'Tên hiển thị', name, setName)}
                 {['login', 'register', 'forgot'].includes(screen) &&
@@ -730,7 +780,7 @@ function AuthScreen() {
                     )}
                     {screen !== 'login' && (
                       <p className="meta muted">
-                        {mock ? '12–128 ký tự, gồm chữ, số và ký hiệu.' : '15–128 ký tự (yêu cầu bảo mật chuẩn OpenAPI v2).'}
+                        {mock ? '12–128 ký tự, gồm chữ, số và ký hiệu.' : '15–128 ký tự (yêu cầu bảo mật tài khoản).'}
                       </p>
                     )}
                   </>
@@ -766,12 +816,19 @@ function AuthScreen() {
                       />
                     </div>
                     {!mock && <p className="meta muted" role="status">Mã đã được gửi tới {email || 'email bạn vừa nhập'}. Kiểm tra cả thư mục Spam. Mã có hiệu lực 10 phút.</p>}
-                    {!mock && <Link className="auth-fill" to="/auth/login" onClick={() => {attempts.current.clear();sessionStorage.removeItem('fw:synthetic-challenge');}}>Đăng nhập lại để nhận mã mới</Link>}
+                    <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <Button type="button" variant="ghost" disabled={resendCooldown > 0 || busy} onClick={() => void handleResendOtp()}>
+                        {resendCooldown > 0 ? `Gửi lại mã (${resendCooldown}s)` : 'Gửi lại mã'}
+                      </Button>
+                      {!mock && <Link className="auth-fill" to="/auth/login" onClick={() => {attempts.current.clear();sessionStorage.removeItem('fw:synthetic-challenge');}}>Đăng nhập lại để nhận mã mới</Link>}
+                    </div>
+                    {resendMsg && <p className="meta" role="status">{resendMsg}</p>}
                   </div>
                 )}
                 {screen === 'register' && (
-                  <label className="check">
+                  <label className="check" htmlFor="auth-ack">
                     <input
+                      id="auth-ack"
                       type="checkbox"
                       aria-label={mock ? 'Tôi hiểu đây là mô phỏng' : undefined}
                       checked={ack}
@@ -781,15 +838,21 @@ function AuthScreen() {
                   </label>
                 )}
                 {screen === 'register' && !mock && (
-                  <label className="check">
-                    <input
-                      type="checkbox"
-                      checked={adult}
-                      onChange={(e) => setAdult(e.target.checked)}
-                      data-testid="register-age-18"
-                    />
-                    Tôi đủ 18 tuổi. FinWeave chỉ dành cho người từ 18 tuổi.
-                  </label>
+                  <>
+                    <label className="check" htmlFor="auth-age-18">
+                      <input
+                        id="auth-age-18"
+                        type="checkbox"
+                        checked={adult}
+                        onChange={(e) => setAdult(e.target.checked)}
+                        data-testid="register-age-18"
+                      />
+                      Tôi đủ 18 tuổi. FinWeave chỉ dành cho người từ 18 tuổi.
+                    </label>
+                    <button type="button" className="auth-fill" onClick={() => setPolicyOpen(true)}>
+                      Xem chi tiết chính sách (Nghị định 13)
+                    </button>
+                  </>
                 )}
                 {!mock && (screen === 'register' || screen === 'forgot') && (
                   <TurnstileWidget key={`${screen}-${turnstileRound}`} onReady={setHumanOk} />
@@ -896,7 +959,7 @@ function AuthScreen() {
                   Về đăng nhập
                 </Link>
               ) : null}
-              {user && (
+              {user && screen === 'login' && (
                 <Button variant="ghost" onClick={() => void endSession()}>
                   <LogOut size={16} />
                   Đăng xuất
@@ -910,13 +973,13 @@ function AuthScreen() {
                 Đăng nhập bằng passkey
               </Button>
             )}
-            {!mock && user && (
+            {!mock && user && screen === 'login' && (
               <Button type="button" className="auth-passkey" onClick={() => void handleEnrollPasskey()}>
                 <Fingerprint size={22} aria-hidden="true" />
                 Liên kết Passkey thiết bị này
               </Button>
             )}
-            {passkeyNote && (screen === 'login' || (!mock && !!user)) && (
+            {passkeyNote && (screen === 'login' || (!mock && !!user && screen === 'login')) && (
               <p className="auth-passkey-note" role="status">
                 {passkeyNote}
               </p>
@@ -924,6 +987,7 @@ function AuthScreen() {
           </div>
         </section>
       </div>
+      <AuthPolicyModal open={policyOpen} onClose={() => setPolicyOpen(false)} />
     </main>
   );
 }

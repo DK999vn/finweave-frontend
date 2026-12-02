@@ -227,6 +227,7 @@ test('FR-QA-02 real PostgreSQL: workspace isolation (NOBYPASSRLS / fw_ai_sql) an
   process.env.FW_ENABLE_DEMO_SANDBOX = '1';
   const cluster = await startCluster('m05-t03-qa-' + Date.now());
   const pool = new Pool({ connectionString: cluster.configs.user.databaseUrl, max: 6 });
+  pool.on('error', () => {});
   const app = await buildApp(cluster.configs.user, pool, { async send() {} });
   const origin = cluster.configs.user.origin;
 

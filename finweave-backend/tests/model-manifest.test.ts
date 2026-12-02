@@ -30,14 +30,14 @@ async function collectTsFiles(dir: string): Promise<string[]> {
 
 test('P0-09 manifest pins stable Gemini models and bans preview/retired families', () => {
   const manifest = getModelManifest();
-  assert.equal(getPrimaryModel('chat'), 'gemini-3.8-flash');
-  assert.equal(getPrimaryModel('planning'), 'gemini-3.8-flash');
+  assert.equal(getPrimaryModel('chat'), 'gemini-3.5-flash-lite');
+  assert.equal(getPrimaryModel('planning'), 'gemini-3.5-flash-lite');
   assert.equal(getPrimaryModel('lightweight'), 'gemini-3.5-flash-lite');
   assert.equal(getPrimaryModel('ocr'), 'gemini-3.5-flash-lite');
   assert.equal(getPrimaryModel('textToSql'), 'gemini-3.5-flash-lite');
   assert.equal(getPrimaryModel('voice'), 'gemini-3.5-flash-lite');
   assert.equal(getPrimaryModel('embedding'), 'gemini-embedding-2');
-  assert.deepEqual(getModelChain('chat'), ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite']);
+  assert.deepEqual(getModelChain('chat'), ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash']);
 
   const all = listManifestModels(manifest);
   assert(all.length >= 5);

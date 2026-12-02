@@ -115,7 +115,17 @@ const REC_SIGNAL = /\b(?:ghi|them|nhap|tao giao dich|an |uong|ca phe|cafe|pho|co
 export function tryBuildMockNaturalRecordResponse(question: string, store: Store, clockIso: string): AiAgentResponse | null {
   const { effectiveText } = extractSelfCorrectedText(question);
   const f = fold(effectiveText);
-  if (!f || Q_BLOCK.test(f) || !REC_SIGNAL.test(f)) return null;
+  if (
+    !f ||
+    Q_BLOCK.test(f) ||
+    /^(?:xoa|huy|bo|hoan\s*tac|dao\s*but\s*toan|sua|doi|cap\s*nhat|chinh\s*sua|delete|remove|undo|revert)\b|\b(?:xoa|huy|hoan\s*tac)\s+(?:giao\s*dich|khoan|but\s*toan)\b/.test(
+      f,
+    ) ||
+    /\bchuyen\b.*\btu\b.*\b(?:sang|toi|den|vao)\b/.test(f) ||
+    !REC_SIGNAL.test(f)
+  ) {
+    return null;
+  }
 
   const amount = parseVietnameseMoneyVnd(question);
   const turnId = `turn-${Date.now()}`;

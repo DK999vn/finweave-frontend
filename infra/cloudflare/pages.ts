@@ -14,7 +14,7 @@ const reportPath = '/v2/staging-csp-report';
 const CSP_BASE = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
 // FR-AUTH-14: Turnstile chỉ chạy trong app (đăng ký, đăng nhập, mã xác nhận, dữ liệu mẫu), không tải trên landing.
 const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
-const CSP_APP = CSP_BASE.replace("script-src 'self'", `script-src 'self' ${TURNSTILE_ORIGIN}`) + `; frame-src ${TURNSTILE_ORIGIN}`;
+const CSP_APP = CSP_BASE.replace("script-src 'self'", `script-src 'self' ${TURNSTILE_ORIGIN}`).replace("img-src 'self'", "img-src 'self' https://salt.tikicdn.com https://vcdn.tikicdn.com") + `; frame-src ${TURNSTILE_ORIGIN}`;
 const STATIC_SECURITY_HEADERS: Record<string, string> = {
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
   'X-Content-Type-Options': 'nosniff',

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fail } from './errors.ts';
-import { getPrimaryModel } from './model-manifest.ts';
+import { postGeminiChat } from './gemini-chain.ts';
 import {parseScreenshot} from './screenshot-parser.ts';
 const run=promisify(execFile);let active=0;
 export interface OcrResult {text:string;language:string;engine:string;warnings?:string[]}
@@ -39,23 +39,24 @@ function detectImageMime(bytes:Buffer): 'image/png'|'image/jpeg' {
 async function recognizeWithGeminiVision(bytes:Buffer):Promise<OcrResult|null> {
  const key=process.env.GEMINI_API_KEY?.trim();
  if(!key)return null;
- const model=getPrimaryModel('ocr');
  const mimeType=detectImageMime(bytes);
  try{
-  const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{
-   method:'POST',
-   headers:{'Content-Type':'application/json','x-goog-api-key':key},
-   body:JSON.stringify({
+  const hit=await postGeminiChat({
+   key,
+   kind:'chat',
+   task:'ocr',
+   attemptTimeoutMs:12000,
+   deadline:Date.now()+22000,
+   body:()=>({
     contents:[{parts:[
-     {text:'Trích xuất nguyên văn toàn bộ chữ trên ảnh này (có thể là ảnh chụp màn hình ngân hàng/ví điện tử hoặc hóa đơn siêu thị/cửa hàng có thể bị xoay ngang). Nếu là hóa đơn bán lẻ, hãy ghi rõ tên siêu thị/cửa hàng, Ngày hóa đơn (DD/MM/YYYY), Giờ (HH:MM), Tổng cộng: <số tiền> VND, phương thức thanh toán, Số GD và danh sách mặt hàng. Nếu là lịch sử giao dịch, giữ mỗi giao dịch trên các dòng rõ ràng với dấu +/- số tiền VND, ngày giờ, tài khoản và nội dung. Không thêm giải thích.'},
+     {text:'Trích xuất nguyên văn toàn bộ chữ trên ảnh này (có thể là ảnh chụp màn hình ngân hàng/ví điện tử hoặc hóa đơn siêu thị/cửa hàng có thể bị xoay ngang). Nếu là hóa đơn bán lẻ, hãy ghi rõ:\nTên siêu thị/cửa hàng\nNgày hóa đơn: DD/MM/YYYY · Giờ: HH:MM\nTổng cộng: <số tiền> VND · Thanh toán: <phương thức> · Số GD: <mã>\nSau đó liệt kê TỪNG mặt hàng theo đúng định dạng mỗi món một dòng: `- <Mã SKU nếu có> | <Tên món hàng> | <Số lượng> | <Đơn giá VND> | <Thành tiền VND>` (đảm bảo tổng Thành tiền các món khớp Tổng cộng). Nếu là lịch sử giao dịch ngân hàng/ví, giữ mỗi giao dịch trên các dòng rõ ràng với dấu +/- số tiền VND, ngày giờ, tài khoản và nội dung. Không thêm giải thích.'},
      {inlineData:{mimeType,data:bytes.toString('base64')}},
     ]}],
     generationConfig:{temperature:0.1,maxOutputTokens:2048},
    }),
-   signal:AbortSignal.timeout(12000),
   });
-  if(!res.ok)return null;
-  const json:any=await res.json();
+  if(!hit)return null;
+  const json:any=await hit.res.json();
   const text=String(json?.candidates?.[0]?.content?.parts?.[0]?.text||'').trim().slice(0,30000);
   if(!text)return null;
   return {text,engine:'gemini-vision',language:'vi'};

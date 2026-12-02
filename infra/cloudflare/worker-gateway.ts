@@ -223,7 +223,35 @@ export default {
       redirect: 'manual',
       duplex: 'half',
     } as RequestInit & {duplex: string});
-    const upstreamRes = await fetch(proxyReq);
+    let upstreamRes: Response;
+    try {
+      upstreamRes = await fetch(proxyReq);
+    } catch {
+      return new Response(
+        JSON.stringify({
+          healthy: false,
+          code: 'UPSTREAM_FETCH_ERROR',
+          message: 'Không thể kết nối tới máy chủ FinWeave phía sau. Vui lòng thử lại sau ít phút.',
+        }),
+        {
+          status: 502,
+          headers: { 'Content-Type': 'application/json; charset=utf-8', ...SECURITY_HEADERS, ...corsHeaders(request, env) },
+        },
+      );
+    }
+    if (upstreamRes.status === 530) {
+      return new Response(
+        JSON.stringify({
+          healthy: false,
+          code: 'UPSTREAM_UNAVAILABLE',
+          message: 'Máy chủ xử lý tạm thời gián đoạn (530). Vui lòng thử lại sau ít phút.',
+        }),
+        {
+          status: 503,
+          headers: { 'Content-Type': 'application/json; charset=utf-8', ...SECURITY_HEADERS, ...corsHeaders(request, env) },
+        },
+      );
+    }
     const mergedHeaders = new Headers(upstreamRes.headers);
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) mergedHeaders.set(k, v);
     for (const [k, v] of Object.entries(corsHeaders(request, env))) mergedHeaders.set(k, v);

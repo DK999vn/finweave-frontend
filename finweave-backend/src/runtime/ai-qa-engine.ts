@@ -1,6 +1,7 @@
 import type { Tx } from './uow.ts';
 import type { AiAgentResponse, AiCitation, NeedInputResult } from './ai-function-calling.ts';
 import { executeScopedLedgerSql, type StructuredQueryResult } from './ai-text-to-sql.ts';
+import { BILINGUAL_QA_PERSONAL_RE } from './ai-bilingual-patterns.ts';
 
 export type QaIntentType =
   | 'personal_data'
@@ -62,7 +63,7 @@ const WEB_MARKET_RE =
 const KNOWLEDGE_RE =
   /\b(?:la gi|the nao la|khai niem|quy tac 50\/30\/20|6 chiec lo|apr la|lai kep|phan biet|cach tinh|nguyen tac|tai sao nen|khac nhau giua|lam sao de quan ly|loi khuyen chung)\b/u;
 const PERSONAL_RE =
-  /\b(?:cua toi|cua minh|minh da|toi da|so du|hien co|tieu duoc hom nay|ngan sach|muc tieu|tong chi|tong thu|an uong|ca phe|di lai|mua sam|hoa don|suc khoe|giao dich|ngay luong|ty le tiet kiem|chi bao nhieu|het bao nhieu|top danh muc|thang truoc|tuan nay|tuan truoc|tu tet|quy nay|nam nay|hom qua|gui \d+|tiet kiem \d+|khoan chi|thu nhap|dong tien thang|chi tieu thang)\b|#[a-z0-9_-]+/u;
+  /\b(?:cua toi|cua minh|minh da|toi da|so du|hien co|tieu duoc hom nay|ngan sach|muc tieu|tong chi|tong thu|an uong|ca phe|di lai|mua sam|hoa don|suc khoe|giao dich|ngay luong|ty le tiet kiem|chi bao nhieu|tieu bao nhieu|da tieu|da chi|het bao nhieu|top danh muc|thang truoc|tuan nay|tuan truoc|tu tet|quy nay|nam nay|hom qua|gui \d+|tiet kiem \d+|khoan chi|thu nhap|dong tien thang|chi tieu thang|how much|spend|spent|spending|food|coffee|this month|last month|this week|last week)\b|#[a-z0-9_-]+/u;
 
 export function classifyQaIntent(question: string): QaClassificationResult {
   const f = fold(question);
@@ -71,7 +72,7 @@ export function classifyQaIntent(question: string): QaClassificationResult {
   if (SHOPPING_RE.test(f)) intents.push('shopping');
   if (WEB_MARKET_RE.test(f)) intents.push('web_market');
   if (KNOWLEDGE_RE.test(f)) intents.push('financial_knowledge');
-  if (PERSONAL_RE.test(f) || (/\bthang nay\b/.test(f) && /\b(?:chi|thu|tieu|tien)\b/.test(f))) {
+  if (PERSONAL_RE.test(f) || BILINGUAL_QA_PERSONAL_RE.test(f) || (/\bthang nay\b/.test(f) && /\b(?:chi|thu|tieu|tien)\b/.test(f))) {
     intents.push('personal_data');
   }
 
@@ -115,22 +116,25 @@ export function parseRelativePeriodVn(question: string, clockIso: string): Perio
     const ms = `${String(yy).padStart(4, '0')}-${String(mm).padStart(2, '0')}`;
     return { label: `tháng ${mm}/${yy}`, start: `${ms}-01`, end: monthEndIso(yy, mm) };
   }
-  if (/\bhom qua\b/.test(f)) {
+  if (/\b(?:hom qua|yesterday)\b/.test(f)) {
     const d = addDaysIso(today, -1);
     return { label: 'hôm qua', start: d, end: d };
   }
-  if (/\bhom nay\b/.test(f)) return { label: 'hôm nay', start: today, end: today };
+  if (/\b(?:hom nay|today)\b/.test(f)) return { label: 'hôm nay', start: today, end: today };
   const dow = new Date(`${today}T00:00:00Z`).getUTCDay();
   const sinceMon = dow === 0 ? 6 : dow - 1;
-  if (/\btuan nay\b/.test(f)) {
+  if (/\b(?:tuan nay|this week)\b/.test(f)) {
     const start = addDaysIso(today, -sinceMon);
     return { label: 'tuần này', start, end: addDaysIso(start, 6) };
   }
-  if (/\btuan truoc\b/.test(f)) {
+  if (/\b(?:tuan truoc|last week)\b/.test(f)) {
     const end = addDaysIso(today, -sinceMon - 1);
     return { label: 'tuần trước', start: addDaysIso(end, -6), end };
   }
-  if (/\bthang truoc\b/.test(f)) {
+  if (
+    /\b(?:thang truoc|last month)\b/.test(f) &&
+    !/\b(?:thang nay|this month|so voi|so sanh|tang hay giam|tang bao nhieu|giam bao nhieu|compare|vs)\b/.test(f)
+  ) {
     const py = m === 1 ? y - 1 : y;
     const pm = m === 1 ? 12 : m - 1;
     return {
@@ -244,13 +248,13 @@ export function verifyNarrativeNumbers(
 }
 
 const CATEGORY_PATTERNS: ReadonlyArray<[RegExp, string]> = [
-  [/\b(?:an uong|an sang|an trua|an toi|do an|nha hang|ca phe|cafe|pho|com|tra sua)\b/u, 'Ăn uống'],
-  [/\b(?:di lai|xang|grab|taxi|xe om|gui xe|di chuyen)\b/u, 'Đi lại'],
-  [/\b(?:hoa don|tien dien|tien nuoc|internet|wifi|thue nha|tien phong)\b/u, 'Hóa đơn'],
-  [/\b(?:mua sam|quan ao|giay dep|shopee|lazada|tiki|sieu thi)\b/u, 'Mua sắm'],
-  [/\b(?:suc khoe|kham benh|thuoc|nha khoa|benh vien)\b/u, 'Sức khỏe'],
-  [/\b(?:giao duc|hoc phi|sach|khoa hoc)\b/u, 'Giáo dục'],
-  [/\b(?:giai tri|xem phim|du lich|game)\b/u, 'Giải trí'],
+  [/\b(?:an uong|an sang|an trua|an toi|do an|nha hang|ca phe|cafe|coffee|pho|com|tra sua|food|dining|meal|lunch|dinner|breakfast|restaurant)\b/u, 'Ăn uống'],
+  [/\b(?:di lai|xang|grab|taxi|xe om|gui xe|di chuyen|transport|transportation|commute|fuel|gas)\b/u, 'Đi lại'],
+  [/\b(?:hoa don|tien dien|tien nuoc|internet|wifi|thue nha|tien phong|bills?|utilities|electricity|rent)\b/u, 'Hóa đơn'],
+  [/\b(?:mua sam|quan ao|giay dep|shopee|lazada|tiki|sieu thi|shopping|groceries|supermarket)\b/u, 'Mua sắm'],
+  [/\b(?:suc khoe|kham benh|thuoc|nha khoa|benh vien|health|medical|pharmacy)\b/u, 'Sức khỏe'],
+  [/\b(?:giao duc|hoc phi|sach|khoa hoc|education)\b/u, 'Giáo dục'],
+  [/\b(?:giai tri|xem phim|du lich|game|entertainment|movies?|cinema)\b/u, 'Giải trí'],
 ];
 
 function detectMissingBaselineNeedInput(question: string, factsPayload: any): NeedInputResult | null {
@@ -443,7 +447,12 @@ export async function answerPersonalLedgerQuestion(params: {
     };
   }
 
-  const fallback = `Tổng ${scopeDesc} trong ${period.label} là ${fmtVnd(finalSum)} (${finalCount} giao dịch).`;
+  const isEn = !/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(params.question) &&
+    /\b(?:how much|did i|do i|my spend|my spending|this month|last month|this week|food|coffee|transport)\b/i.test(params.question);
+  const enScope = matchedCat === 'Ăn uống' ? 'Food & Dining' : matchedCat === 'Cà phê' ? 'Coffee' : matchedCat === 'Đi lại' ? 'Transport' : matchedCat ?? (isIncomeAsk ? 'Income' : 'Spending');
+  const fallback = isEn
+    ? `Your ${enScope.toLowerCase()} total for ${period.start.slice(0, 7)} is ${fmtVnd(finalSum)} across ${finalCount} transaction${finalCount === 1 ? '' : 's'}.`
+    : `Tổng ${scopeDesc} trong ${period.label} là ${fmtVnd(finalSum)} (${finalCount} giao dịch).`;
   const ev = selectEvidenceCard({
     intent: 'personal_data',
     usedTextToSql: true,
@@ -499,7 +508,7 @@ export async function answerPersonalLedgerQuestion(params: {
 }
 
 const SKIP_QA_FASTPATH_RE =
-  /\b(?:du bao|chay tui|nhac mua lai|vi uy quyen|han muc|thanh toan|lap ke hoach|ke hoach|muc tieu|plan|shopping|mua noi|tai nghe|laptop|iphone|so sanh voi|mom|phan tram|sua buoc|them giao dich|ghi giao dich|xoa|huy|chuyen khoan)\b/u;
+  /\b(?:du bao|chay tui|nhac mua lai|sap den han|den han|tang phi|dinh ky|phi an|price creep|vi uy quyen|han muc|ngan sach|budget|thanh toan|lap ke hoach|ke hoach|muc tieu|plan|shopping|mua noi|tai nghe|laptop|iphone|so sanh voi|mom|phan tram|sua buoc|them giao dich|ghi giao dich|xoa|huy|chuyen khoan|khoan chi.*(?:lon nhat|cao nhat|nhieu nhat|dat nhat)|largest|biggest|highest)\b/u;
 
 export async function tryHandleLedgerQa(params: {
   tx?: Tx | null;
@@ -514,7 +523,11 @@ export async function tryHandleLedgerQa(params: {
   if (SKIP_QA_FASTPATH_RE.test(f) || OUT_OF_SCOPE_RE.test(f)) return null;
   const cls = classifyQaIntent(params.question);
   if (cls.primary !== 'personal_data' || cls.intents.length > 1) return null;
-  if (!/\b(?:tong chi|tong thu|chi bao nhieu|het bao nhieu|chi tieu|an uong|di lai|hoa don|mua sam|ngay luong)\b|#[a-z0-9_-]+/u.test(f)) {
+  if (
+    !/\b(?:tong chi|tong thu|chi bao nhieu|tieu bao nhieu|da tieu|da chi|het bao nhieu|chi tieu|an uong|di lai|hoa don|mua sam|ngay luong|how much|spend|spent|spending)\b|#[a-z0-9_-]+/u.test(
+      f,
+    )
+  ) {
     return null;
   }
   return answerPersonalLedgerQuestion(params);

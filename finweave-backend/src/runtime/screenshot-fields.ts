@@ -268,12 +268,34 @@ function tryParseHistoryList(text:string,context?:{startDate:string;endDate:stri
  });
 }
 
-function repairReceiptDates(input:string):string {
- return input
+function extractReceiptYearHint(input: string, context?: { startDate: string; endDate: string }): string {
+ const counts = new Map<string, number>();
+ for (const m of input.matchAll(/\b\d{2}[/.\-]\d{2}[/.\-](20[23]\d)\b/g)) {
+  counts.set(m[1], (counts.get(m[1]) ?? 0) + 2);
+ }
+ for (const m of input.matchAll(/\b(?:ngay|ky\s*hieu|hd|gd|20\d{2})[^\n]{0,20}\b(20[23]\d)\b/gi)) {
+  counts.set(m[1], (counts.get(m[1]) ?? 0) + 1);
+ }
+ if (counts.size > 0) {
+  return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]![0];
+ }
+ if (context?.endDate && /^\d{4}-\d{2}-\d{2}$/.test(context.endDate)) return context.endDate.slice(0, 4);
+ return '';
+}
+
+function repairReceiptDates(input:string, yearHint = ''):string {
+ let out = input
   .replace(/\b(\d{2})\/(\d)\s+(\d)\/(\d{4})\b/g,'$1/$2$3/$4')
   .replace(/\b(\d{2})\/(\d)\s*[lIt]{1,2}[t\/]?(\d{4})\b/g,'$1/$21/$3')
   .replace(/\b(\d{2})\/(\d{2})[1lIt](\d{4})\b/g,'$1/$2/$3')
-  .replace(/\b(\d{2})[1lIt](\d{2})\/(\d{4})\b/g,'$1/$2/$3');
+  .replace(/\b(\d{2})[1lIt](\d{2})\/(\d{4})\b/g,'$1/$2/$3')
+  .replace(/\b(\d{2})[/.\-](\d{2})[/.\-](2[oO]\d{2})\b/g, (_m, d, mo, y) => `${d}/${mo}/${y.replace(/[oO]/g, '0')}`)
+  .replace(/\b(\d{2})[/.\-](\d{2})[/.\-](\d{2})\b/g, '$1/$2/20$3');
+ if (yearHint) {
+  out = out
+   .replace(/\b(\d{2})[/.\-](\d{2})[/.\-](?:2[0oO][23][a-zA-Z]|[23]\d{2}|\d{5})\b/g, `$1/$2/${yearHint}`);
+ }
+ return out;
 }
 
 const RETAIL_OCR_REPLACEMENTS: ReadonlyArray<readonly [RegExp, string]> = [
@@ -316,7 +338,8 @@ export function cleanRetailItemName(raw:string):string {
 }
 
 function tryParseRetailReceipt(text:string,context?:{startDate:string;endDate:string}):ScreenshotRow[]|null {
- const repaired=repairReceiptDates(text);
+ const yearHint=extractReceiptYearHint(text,context);
+ const repaired=repairReceiptDates(text,yearHint);
  const n=fold(repaired);
  const cues=[
   /\b(?:sieu\s*t(?:hi|ill|h1)|fujimart|winmart|coopmart|co\.opmart|aeon|bach\s*hoa\s*xanh|circle\s*k|gs25|highlands|phuc\s*long)\b/,
@@ -330,7 +353,7 @@ function tryParseRetailReceipt(text:string,context?:{startDate:string;endDate:st
 
  const lines=repaired.split('\n').map(l=>l.trim()).filter(Boolean);
  let merchant='Hóa đơn bán lẻ';
- if(/fujimart|sieu\s*t(?:hi|ill|h1)\s*fujimart/.test(n))merchant='Siêu thị FujiMart';
+ if(/fuji\s*mart|sieu\s*t(?:hi|ill|h1)\s*fuji\s*mart/.test(n))merchant='Siêu thị FujiMart';
  else if(/winmart/.test(n))merchant='Siêu thị WinMart';
  else if(/coopmart|co\.opmart/.test(n))merchant='Siêu thị Co.opmart';
  else if(/aeon/.test(n))merchant='Siêu thị AEON';
@@ -372,13 +395,19 @@ function tryParseRetailReceipt(text:string,context?:{startDate:string;endDate:st
  }
  const uniqueLabeled=[...new Set(labeledDates)],uniqueAll=[...new Set(allDates)];
  let date='';
- if(uniqueLabeled.length===1)date=uniqueLabeled[0];
- else if(context&&validDate(context.startDate)&&validDate(context.endDate)){
+ if(context&&validDate(context.startDate)&&validDate(context.endDate)){
+  const labeledInRange=uniqueLabeled.filter(d=>d>=context.startDate&&d<=context.endDate);
   const inRange=uniqueAll.filter(d=>d>=context.startDate&&d<=context.endDate);
-  if(inRange.length===1)date=inRange[0];
-  else if(uniqueLabeled.length)date=uniqueLabeled[0];
+  if(labeledInRange.length===1)date=labeledInRange[0];
+  else if(inRange.length===1)date=inRange[0];
+  else if(labeledInRange.length)date=labeledInRange[0];
   else if(inRange.length)date=inRange[0];
+  else if(yearHint){
+   const yearFixed=[...uniqueLabeled,...uniqueAll].map(d=>`${yearHint}${d.slice(4)}`).filter(d=>validDate(d)&&d>=context.startDate&&d<=context.endDate);
+   if(yearFixed.length)date=yearFixed[0];
+  }
  }
+ if(!date&&uniqueLabeled.length===1)date=uniqueLabeled[0];
  if(!date&&uniqueAll.length===1)date=uniqueAll[0];
  if(!date&&uniqueAll.length>1){
   const recent=uniqueAll.filter(d=>d>='2024-01-01');
@@ -405,6 +434,11 @@ function tryParseRetailReceipt(text:string,context?:{startDate:string;endDate:st
   if(!m)continue;
   const cleaned=cleanRetailItemName(m[1]);
   if(cleaned.length>=3)itemNames.push(cleaned);
+ }
+ if(!itemNames.length){
+  for(const li of parseReceiptLineItems(text,amount?Number(amount):undefined)){
+   if(li.itemName)itemNames.push(li.itemName);
+  }
  }
 
  const descParts=[merchant+(tender?` (${tender})`:'')];
@@ -479,102 +513,105 @@ export interface ParsedReceiptLineItem {
 
 function classifyReceiptLineItem(itemName:string):{category:string;needTier:'needs'|'wants'|'unexpected'} {
  const f=fold(itemName);
- if(/\b(?:nuoc rua chen|sunlight|giay ve sinh|khan giay|bot giat|nuoc giat|omo|comfort|xa phong|hop nhua|ban chai|tui rac|choi|moc ao)\b/.test(f)){
+ if(/\b(?:nuoc rua chen|sunlight|giay ve sinh|khan giay|bot giat|nuoc giat|omo|comfort|xa phong|hop nhua|ban chai|tui rac|choi|moc ao|bong lau)\b/.test(f)){
   return {category:'Mua sắm',needTier:'needs'};
  }
- if(/\b(?:thuoc|khau trang|dau goi|sua tam|kem danh rang|vitamin|bong bang|sat khuan)\b/.test(f)){
+ if(/\b(?:thuoc|khau trang|dau goi|sua tam|kem danh rang|vitamin|bong bang|sat khuan|nuoc suc mieng)\b/.test(f)){
   return {category:'Sức khỏe',needTier:'needs'};
  }
- if(/\b(?:tra\s*thai|tra\s*bi\s*dao|tra\s*sua|banh\s*quy|socola|keo|cool\s*air|snack|ca\s*phe|coffee|nuoc\s*ngot|sting|coca|pepsi)\b/.test(f)){
+ if(/\b(?:tra\s*thai|tra\s*bi\s*dao|tra\s*sua|banh\s*quy|socola|keo|cool\s*air|snack|ca\s*phe|coffee|nuoc\s*ngot|sting|coca|pepsi|bia|kem)\b/.test(f)){
   return {category:'Ăn uống',needTier:'wants'};
  }
  return {category:'Ăn uống',needTier:'needs'};
 }
 
+const METADATA_LINE_RE=/^(?:ngay|gio|tong\s*cong|tong\s*thanh\s*toan|tong\s*tien|tien\s*khach|tien\s*thoi|thanh\s*toan|phuong\s*thuc|so\s*gd|so\s*hd|ky\s*hieu|thu\s*ngan|sieu\s*thi|cua\s*hang|dia\s*chi|hotline|mst|ma\s*sku|ten\s*hang)\b/;
+const parseMoneyToken=(raw:string):number=>{
+ const m=raw.match(/(\d{1,3}(?:[.,]\d{3})+|\d{4,9})/);
+ return m?Number(m[1].replace(/[.,]/g,'')):0;
+};
+
 /**
- * Extracts structured SKU line items with per-item category & Need/Want tier
+ * Extracts structured SKU/bullet/pipe line items with per-item category & Need/Want tier
  * from retail/supermarket OCR text without altering ScreenshotRow contract shape.
  */
 export function parseReceiptLineItems(rawText:string,totalAmountVnd?:number):ParsedReceiptLineItem[] {
- const repaired=repairReceiptDates(normalize(rawText)).replace(/\r/g,'').trim();
- if(!repaired)return [];
- const n=fold(repaired);
+ const rawLines=repairReceiptDates(String(rawText??'')).replace(/\r/g,'').split('\n').map(l=>l.trim()).filter(Boolean);
+ if(!rawLines.length)return [];
+ const n=fold(rawLines.join('\n'));
  const cues=[
-  /\b(?:sieu\s*t(?:hi|ill|h1)|fujimart|winmart|coopmart|co\.opmart|aeon|bach\s*hoa\s*xanh|circle\s*k|gs25|highlands|phuc\s*long)\b/,
+  /\b(?:sieu\s*t(?:hi|ill|h1)|fuji\s*mart|winmart|coopmart|co\.opmart|aeon|bach\s*hoa\s*xanh|circle\s*k|gs25|highlands|phuc\s*long)\b/,
   /\b(?:phieu\s*tinh\s*tien|hoa\s*don(?:\s*gtgt|\s*ban\s*le)?|bien\s*lai)\b/,
   /\b(?:t[68do0]ng\s*c[+oea][^\n]{0,6}ng|tong\s*thanh\s*toan|tong\s*tien)\b/,
  ];
- const lines=repaired.split('\n').map(l=>l.trim()).filter(Boolean);
- const skuMatches:number[]=[];
- for(let i=0;i<lines.length;i++){
-  if(/^\d{5,7}\s+.+$/.test(lines[i]))skuMatches.push(i);
- }
- if(skuMatches.length===0)return [];
- if(cues.filter(re=>re.test(n)).length<1&&skuMatches.length<2)return [];
-
  const drafts:{lineNo:number;skuCode:string;itemName:string;normalizedItem:string;category:string;needTier:'needs'|'wants'|'unexpected';quantity:number;unitPriceVnd:number;lineTotalVnd:number;hasExplicitPrice:boolean}[]=[];
- for(let idx=0;idx<skuMatches.length;idx++){
-  const lineIdx=skuMatches[idx];
-  const line=lines[lineIdx];
-  const m=line.match(/^(\d{5,7})\s+(.+)$/);
-  if(!m)continue;
-  const skuCode=m[1];
-  const rest=m[2];
+
+ for(let i=0;i<rawLines.length;i++){
+  const line=rawLines[i];
+  // 1) Pipe-separated Gemini Vision row: `- SKU | Tên | SL | Đơn giá | Thành tiền` or `Tên | Thành tiền`
+  if(line.includes('|')){
+   const cols=line.replace(/^[-*•]\s*/,'').split('|').map(c=>c.trim()).filter(Boolean);
+   if(cols.length>=2&&!/^(?:ma\s*sku|sku|ten\s*hang|ten\s*mon|stt)\b/i.test(fold(cols[0]))){
+    const hasSku=/^\d{4,8}$/.test(cols[0]);
+    const skuCode=hasSku?cols[0]:`GEM-${drafts.length+1}`;
+    const rawName=hasSku?(cols[1]??''):cols[0];
+    const itemName=cleanRetailItemName(rawName);
+    if(itemName.length>=2&&!METADATA_LINE_RE.test(fold(itemName))){
+     const nums=cols.slice(hasSku?2:1).map(c=>{
+      const money=parseMoneyToken(c);
+      if(money>=500)return {kind:'money' as const,val:money};
+      const qm=c.replace(/^(?:sl|so\s*luong)\s*[:=]?\s*/i,'').match(/^(\d+(?:[.,]\d+)?)\b/);
+      if(qm){const q=Number(qm[1].replace(',','.'));if(q>0&&q<=999)return {kind:'qty' as const,val:q};}
+      return null;
+     }).filter((x):x is NonNullable<typeof x>=>Boolean(x));
+     const monies=nums.filter(x=>x.kind==='money').map(x=>x.val);
+     const qtys=nums.filter(x=>x.kind==='qty').map(x=>x.val);
+     const quantity=qtys[0]??1;
+     const lineTotalVnd=monies.length>=1?monies[monies.length-1]:0;
+     const unitPriceVnd=monies.length>=2?monies[0]:Math.round(lineTotalVnd/Math.max(1,quantity));
+     const {category,needTier}=classifyReceiptLineItem(itemName);
+     drafts.push({lineNo:drafts.length+1,skuCode,itemName,normalizedItem:fold(itemName).replace(/[^a-z0-9+]+/g,' ').trim(),category,needTier,quantity,unitPriceVnd,lineTotalVnd,hasExplicitPrice:lineTotalVnd>=500});
+     continue;
+    }
+   }
+  }
+  // 2) Standard 5-7 digit SKU row
+  const skuM=line.match(/^(\d{5,7})\s+(.+)$/);
+  // 3) Bullet / numbered Gemini Vision row (`- Lavie+Kiềm 5L x1 22.000` or `1. Bánh quy 24.000`)
+  const bulletM=!skuM?line.match(/^(?:[-*•]|(?:\d{1,2}[.)]))\s+(?:(\d{5,7})\s+)?(.+)$/):null;
+  if(!skuM&&!bulletM)continue;
+  const skuCode=skuM?skuM[1]:(bulletM?.[1]??`ITEM-${drafts.length+1}`);
+  const rest=skuM?skuM[2]:(bulletM?.[2]??'');
   const itemName=cleanRetailItemName(rest);
-  if(itemName.length<2)continue;
+  if(itemName.length<2||METADATA_LINE_RE.test(fold(itemName)))continue;
+  if(!skuM&&cues.filter(re=>re.test(n)).length<1)continue;
+
   const {category,needTier}=classifyReceiptLineItem(itemName);
   const normalizedItem=fold(itemName).replace(/[^a-z0-9+]+/g,' ').trim();
-
-  let quantity=1;
-  let unitPriceVnd=0;
-  let lineTotalVnd=0;
-  let hasExplicitPrice=false;
-
+  let quantity=1,unitPriceVnd=0,lineTotalVnd=0,hasExplicitPrice=false;
   const sameLinePrices=[...rest.matchAll(/\b(\d{1,3}(?:[.,]\d{3})+)\b/g)].map(pm=>Number(pm[1].replace(/[.,]/g,''))).filter(v=>Number.isFinite(v)&&v>=500);
   const qtyInline=rest.match(/\b(\d+(?:[.,]\d+)?)\s*(?:[xX*]|\s+(?:CHA|HOP|CH|H|G|KG|CAI|GOI)\b)/i);
-  if(qtyInline){
-   const q=Number(qtyInline[1].replace(',','.'));
-   if(Number.isFinite(q)&&q>0&&q<=999)quantity=q;
-  }
+  if(qtyInline){const q=Number(qtyInline[1].replace(',','.'));if(Number.isFinite(q)&&q>0&&q<=999)quantity=q;}
   if(sameLinePrices.length>=2){
-   unitPriceVnd=sameLinePrices[0];
-   lineTotalVnd=sameLinePrices[sameLinePrices.length-1];
-   hasExplicitPrice=true;
+   unitPriceVnd=sameLinePrices[0];lineTotalVnd=sameLinePrices[sameLinePrices.length-1];hasExplicitPrice=true;
   }else if(sameLinePrices.length===1){
-   lineTotalVnd=sameLinePrices[0];
-   unitPriceVnd=Math.round(lineTotalVnd/Math.max(1,quantity));
-   hasExplicitPrice=true;
+   lineTotalVnd=sameLinePrices[0];unitPriceVnd=Math.round(lineTotalVnd/Math.max(1,quantity));hasExplicitPrice=true;
   }else{
-   const nextLine=lines[lineIdx+1]??'';
+   const nextLine=rawLines[i+1]??'';
    if(nextLine&&!/^\d{5,7}\s+/.test(nextLine)&&!/t[68do0]ng/i.test(fold(nextLine))){
     const nextDetail=nextLine.match(/^\s*(?:(\d+(?:[.,]\d+)?)\s*[xX*]?\s+)?(\d{1,3}(?:[.,]\d{3})+)(?:\s+(\d{1,3}(?:[.,]\d{3})+))?\s*$/);
     if(nextDetail){
-     if(nextDetail[1]){
-      const q=Number(nextDetail[1].replace(',','.'));
-      if(Number.isFinite(q)&&q>0&&q<=999)quantity=q;
-     }
-     const p1=Number(nextDetail[2].replace(/[.,]/g,''));
-     const p2=nextDetail[3]?Number(nextDetail[3].replace(/[.,]/g,'')):0;
+     if(nextDetail[1]){const q=Number(nextDetail[1].replace(',','.'));if(Number.isFinite(q)&&q>0&&q<=999)quantity=q;}
+     const p1=Number(nextDetail[2].replace(/[.,]/g,'')),p2=nextDetail[3]?Number(nextDetail[3].replace(/[.,]/g,'')):0;
      if(p2>=500){unitPriceVnd=p1;lineTotalVnd=p2;hasExplicitPrice=true;}
      else if(p1>=500){unitPriceVnd=p1;lineTotalVnd=Math.round(p1*quantity);hasExplicitPrice=true;}
     }
    }
   }
-
-  drafts.push({
-   lineNo:drafts.length+1,
-   skuCode,
-   itemName,
-   normalizedItem,
-   category,
-   needTier,
-   quantity,
-   unitPriceVnd,
-   lineTotalVnd,
-   hasExplicitPrice,
-  });
+  drafts.push({lineNo:drafts.length+1,skuCode,itemName,normalizedItem,category,needTier,quantity,unitPriceVnd,lineTotalVnd,hasExplicitPrice});
  }
 
+ if(!drafts.length)return [];
  const total=Number(totalAmountVnd??0);
  const missing=drafts.filter(d=>!d.hasExplicitPrice);
  if(missing.length>0&&Number.isFinite(total)&&total>0){
@@ -588,10 +625,12 @@ export function parseReceiptLineItems(rawText:string,totalAmountVnd?:number):Par
    item.lineTotalVnd=share;
    item.unitPriceVnd=Math.round(share/Math.max(1,item.quantity));
   });
+ }else if(Number.isFinite(total)&&total>0&&drafts.length>0){
+  const diff=Math.round(total)-drafts.reduce((s,d)=>s+d.lineTotalVnd,0);
+  if(diff!==0&&Math.abs(diff)<=5000){
+   const last=drafts[drafts.length-1];
+   if(last.lineTotalVnd+diff>0)last.lineTotalVnd+=diff;
+  }
  }
-
- return drafts.map(({hasExplicitPrice,...rest})=>({
-  ...rest,
-  confidenceScore:hasExplicitPrice?0.92:0.72,
- }));
+ return drafts.map(({hasExplicitPrice,...rest})=>({...rest,confidenceScore:hasExplicitPrice?0.92:0.72}));
 }

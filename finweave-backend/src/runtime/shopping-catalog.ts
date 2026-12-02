@@ -115,7 +115,14 @@ export function buildTenProductCards(query: string, clockIso: string): CatalogPr
 
 export function rankAndAttachOptions(
   items: CatalogProductItem[],
-  ctx: { consentGranted: boolean; todayIso: string; freeCashVnd: bigint | null; safeToSpendVnd: bigint | null; monthlySurplusVnd: bigint | null },
+  ctx: {
+    consentGranted: boolean;
+    todayIso: string;
+    freeCashVnd: bigint | null;
+    safeToSpendVnd: bigint | null;
+    safeToSpendTodayVnd?: bigint | null;
+    monthlySurplusVnd: bigint | null;
+  },
 ): CatalogProductItem[] {
   const fmtVnd = (n: bigint | number) => `${new Intl.NumberFormat('vi-VN').format(typeof n === 'bigint' ? n : Math.round(n))} ₫`;
   const curMonth = ctx.todayIso.slice(0, 7);
@@ -165,7 +172,10 @@ export function rankAndAttachOptions(
     const surp = ctx.monthlySurplusVnd && ctx.monthlySurplusVnd > 0n ? Number(ctx.monthlySurplusVnd) : 1_000_000;
     const goalDelayDays = Math.max(0, Math.round((it.referencePriceVnd / surp) * 30));
     const afterSafe = ctx.safeToSpendVnd - p;
-    const afterToday = Number(afterSafe >= 0n ? afterSafe / 30n : (afterSafe - 29n) / 30n);
+    const afterToday =
+      ctx.safeToSpendTodayVnd !== undefined && ctx.safeToSpendTodayVnd !== null
+        ? Number(ctx.safeToSpendTodayVnd - p)
+        : Number(afterSafe >= 0n ? afterSafe / 30n : (afterSafe - 29n) / 30n);
     const verdict: 'Nên mua' | 'Nên đợi' | 'Cân nhắc kỹ' =
       afterSafe < 0n ? 'Cân nhắc kỹ' : goalDelayDays > 30 || it.referencePriceVnd > safeNum ? 'Nên đợi' : rawScore >= 65 ? 'Nên mua' : 'Nên đợi';
 
