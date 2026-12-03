@@ -119,7 +119,9 @@ export default {
     for (const [name, value] of Object.entries(STATIC_SECURITY_HEADERS)) headers.set(name, value);
     const isHtml = headers.get('Content-Type')?.startsWith('text/html') ?? false;
     const isLanding = path === '/' || path.startsWith('/landing');
-    const csp = isHtml && !isLanding ? CSP_APP : CSP_BASE;
+    // 304 (trình duyệt hỏi lại trang đã lưu) không có Content-Type, nhưng header của nó ghi đè header trong cache:
+    // phải gửi CSP của app, nếu không lần mở thứ hai trang bị CSP của landing và Turnstile bị chặn.
+    const csp = (isHtml || response.status === 304) && !isLanding ? CSP_APP : CSP_BASE;
     headers.set('Content-Security-Policy', csp);
     if (isStaging && isHtml) {
       headers.set('X-Robots-Tag', 'noindex');
