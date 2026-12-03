@@ -2,6 +2,7 @@ import type { Store } from './model';
 import { periodPreset, snapshot } from './selectors';
 import type { AiAgentResponse, ToolCallProposal } from '../services/ai-agent';
 import { detectStoreDuplicateAndAnomaly } from './record-checks';
+import { isUnclearOrGibberishInput } from './ai-smalltalk';
 
 const fold = (s: string): string =>
   s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
@@ -109,7 +110,10 @@ export function parseVietnameseMoneyVnd(raw: string): bigint | null {
   return null;
 }
 
-const Q_BLOCK = /(?:bao nhieu|\b(?:co on khong|co nen|nen mua|tu van|lap ke hoach|ke hoach|so sanh|du bao|chay tui|so du|hien co|tieu duoc hom nay|chi bao nhieu|vi uy quyen|sap den han|han muc|mua noi|dang mua|san pham|sua buoc|tim giup)\b|\?\s*$)/u;
+const Q_BLOCK =
+  /(?:bao nhieu|bao nhiu|bnhiu|\b(?:nhiu|may tien|het may|ton may|co on khong|co nen|nen mua|tu van|lap ke hoach|ke hoach|so sanh|du bao|chay tui|so du|hien co|tieu duoc hom nay|chi bao nhieu|vi uy quyen|sap den han|han muc|mua noi|dang mua|san pham|sua buoc|tim giup)\b|\?\s*$)/u;
+const ACCENTED_HOW_MUCH_RE = /\b(?:nhiêu|mấy\s*tiền|hết\s*mấy|tốn\s*mấy)\b/iu;
+const UNACCENTED_SPEND_Q_RE = /\b(?:tieu|chi|xai|ton|het)\s+(?:het\s+)?(?:bao\s*)?(?:nhieu|nhiu|bnhiu|bn|may)\b/u;
 const REC_SIGNAL = /\b(?:ghi|them|nhap|tao giao dich|an |uong|ca phe|cafe|pho|com|bun|mi|hu tieu|banh|tra sua|nhau|mua|do xang|grab|gojek|be\b|taxi|xe om|bat xe|gui xe|dong tien|tra tien|thanh toan|thue nha|thue tro|kham |nha khoa|benh vien|thuoc|nhan luong|luong|thuong|chi |tieu |sang nay|trua nay|chieu nay|toi nay|hom qua|hom kia)\b/u;
 
 export function tryBuildMockNaturalRecordResponse(question: string, store: Store, clockIso: string): AiAgentResponse | null {
@@ -118,6 +122,9 @@ export function tryBuildMockNaturalRecordResponse(question: string, store: Store
   if (
     !f ||
     Q_BLOCK.test(f) ||
+    ACCENTED_HOW_MUCH_RE.test(effectiveText) ||
+    isUnclearOrGibberishInput(effectiveText) ||
+    (UNACCENTED_SPEND_Q_RE.test(f) && parseVietnameseMoneyVnd(effectiveText) === null) ||
     /^(?:xoa|huy|bo|hoan\s*tac|dao\s*but\s*toan|sua|doi|cap\s*nhat|chinh\s*sua|delete|remove|undo|revert)\b|\b(?:xoa|huy|hoan\s*tac)\s+(?:giao\s*dich|khoan|but\s*toan)\b/.test(
       f,
     ) ||
