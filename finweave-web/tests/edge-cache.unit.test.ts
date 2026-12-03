@@ -82,6 +82,19 @@ describe('Pages staging cache policy', () => {
     expect(other.headers.get('Permissions-Policy')).toContain('microphone=(self)');
   });
 
+  it('keeps the app CSP on 304 revalidation so Turnstile still loads on a second visit', async () => {
+    const revalidated = { ...env, ASSETS: { fetch: async () => new Response(null, { status: 304 }) } };
+    for (const path of ['/sandbox', '/auth/register']) {
+      const response = await pages.fetch(request(path), revalidated);
+      expect(response.status).toBe(304);
+      expect(response.headers.get('Content-Security-Policy')).toContain('https://challenges.cloudflare.com');
+    }
+    for (const path of ['/', '/landing/']) {
+      const response = await pages.fetch(request(path), revalidated);
+      expect(response.headers.get('Content-Security-Policy')).not.toContain('https://challenges.cloudflare.com');
+    }
+  });
+
   it('keeps crawler metadata on staging out of the SPA fallback', async () => {
     const domain = 'https://finweave-staging.pages.dev';
     const robots = await pages.fetch(new Request(domain + '/robots.txt'), env);
