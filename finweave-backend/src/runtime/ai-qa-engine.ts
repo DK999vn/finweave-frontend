@@ -63,7 +63,7 @@ const WEB_MARKET_RE =
 const KNOWLEDGE_RE =
   /\b(?:la gi|the nao la|khai niem|quy tac 50\/30\/20|6 chiec lo|apr la|lai kep|phan biet|cach tinh|nguyen tac|tai sao nen|khac nhau giua|lam sao de quan ly|loi khuyen chung)\b/u;
 const PERSONAL_RE =
-  /\b(?:cua toi|cua minh|minh da|toi da|so du|hien co|tieu duoc hom nay|ngan sach|muc tieu|tong chi|tong thu|an uong|ca phe|di lai|mua sam|hoa don|suc khoe|giao dich|ngay luong|ty le tiet kiem|chi bao nhieu|tieu bao nhieu|da tieu|da chi|het bao nhieu|top danh muc|thang truoc|tuan nay|tuan truoc|tu tet|quy nay|nam nay|hom qua|gui \d+|tiet kiem \d+|khoan chi|thu nhap|dong tien thang|chi tieu thang|how much|spend|spent|spending|food|coffee|this month|last month|this week|last week)\b|#[a-z0-9_-]+/u;
+  /\b(?:cua toi|cua minh|minh da|toi da|so du|hien co|tieu duoc hom nay|ngan sach|muc tieu|tong chi|tong thu|an uong|ca phe|di lai|mua sam|hoa don|suc khoe|giao dich|ngay luong|ty le tiet kiem|(?:chi|tieu|xai|het|ton)\s+(?:het\s+)?(?:bao\s*)?(?:nhieu|nhiu|bnhiu|bn|may)|may tien|da tieu|da chi|da xai|top danh muc|thang truoc|tuan nay|tuan truoc|tu tet|quy nay|nam nay|hom qua|gui \d+|tiet kiem \d+|khoan chi|thu nhap|dong tien thang|chi tieu thang|how much|spend|spent|spending|food|coffee|this month|last month|this week|last week)\b|#[a-z0-9_-]+/u;
 
 export function classifyQaIntent(question: string): QaClassificationResult {
   const f = fold(question);
@@ -113,6 +113,13 @@ export function parseRelativePeriodVn(question: string, clockIso: string): Perio
   if (explicitMonth) {
     const mm = Math.max(1, Math.min(12, Number(explicitMonth[1])));
     const yy = explicitMonth[2] ? Number(explicitMonth[2]) : y;
+    const ms = `${String(yy).padStart(4, '0')}-${String(mm).padStart(2, '0')}`;
+    return { label: `tháng ${mm}/${yy}`, start: `${ms}-01`, end: monthEndIso(yy, mm) };
+  }
+  const isoMonth = f.match(/\b(20\d{2})[-/](1[0-2]|0?[1-9])\b/);
+  if (isoMonth) {
+    const yy = Number(isoMonth[1]);
+    const mm = Number(isoMonth[2]);
     const ms = `${String(yy).padStart(4, '0')}-${String(mm).padStart(2, '0')}`;
     return { label: `tháng ${mm}/${yy}`, start: `${ms}-01`, end: monthEndIso(yy, mm) };
   }
@@ -338,9 +345,13 @@ export async function answerPersonalLedgerQuestion(params: {
   question: string;
   factsPayload: any;
   previousEvidenceKey?: string;
+  overrideCategory?: string | null;
+  overridePeriodText?: string | null;
+  overrideKind?: 'expense' | 'income';
+  skipCategoryFromQuestion?: boolean;
 }): Promise<LedgerQaResponse> {
   const turnId = `qa-${Date.now()}`;
-  const period = parseRelativePeriodVn(params.question, params.clockIso);
+  const period = parseRelativePeriodVn(params.overridePeriodText || params.question, params.clockIso);
   const coverage = computeTrackingCoverage(params.factsPayload, period);
 
   const missing = detectMissingBaselineNeedInput(params.question, params.factsPayload);
@@ -374,10 +385,19 @@ export async function answerPersonalLedgerQuestion(params: {
   const f = fold(params.question);
   const events = filterActiveLedgerEvents(params.factsPayload).filter((e) => e.date >= period.start && e.date <= period.end);
   const tagMatch = params.question.match(/#([a-zA-Z0-9_-]+)/);
-  const matchedCat = CATEGORY_PATTERNS.find(([re]) => re.test(f))?.[1];
-  const isIncomeAsk = /\b(?:tong thu|thu nhap|nhan luong|thu vao)\b/.test(f) && !/\bchi\b/.test(f);
+  const resolvedOverrideCat = params.overrideCategory
+    ? CATEGORY_PATTERNS.find(([re]) => re.test(fold(params.overrideCategory!)))?.[1] ?? params.overrideCategory.trim()
+    : undefined;
+  const matchedCat = params.skipCategoryFromQuestion
+    ? resolvedOverrideCat
+    : (resolvedOverrideCat ?? CATEGORY_PATTERNS.find(([re]) => re.test(f))?.[1]);
+  const isIncomeAsk = params.overrideKind
+    ? params.overrideKind === 'income'
+    : /\b(?:tong thu|thu nhap|nhan luong|thu vao)\b/.test(f) && !/\bchi\b/.test(f);
   const targetKind = isIncomeAsk ? 'income' : 'expense';
-  const merchantTokens = ['pho', 'ca phe', 'cafe', 'grab', 'highlands', 'shopee', 'tiki', 'lazada', 'starbucks', 'xang'].filter((k) => f.includes(k));
+  const merchantTokens = params.skipCategoryFromQuestion
+    ? []
+    : ['pho', 'ca phe', 'cafe', 'grab', 'highlands', 'shopee', 'tiki', 'lazada', 'starbucks', 'xang'].filter((k) => f.includes(k));
 
   const filtered = events.filter((e) => {
     if (e.kind !== targetKind) return false;
@@ -507,7 +527,7 @@ export async function answerPersonalLedgerQuestion(params: {
   };
 }
 
-const SKIP_QA_FASTPATH_RE =
+export const SKIP_QA_FASTPATH_RE =
   /\b(?:du bao|chay tui|nhac mua lai|sap den han|den han|tang phi|dinh ky|phi an|price creep|vi uy quyen|han muc|ngan sach|budget|thanh toan|lap ke hoach|ke hoach|muc tieu|plan|shopping|mua noi|tai nghe|laptop|iphone|so sanh voi|mom|phan tram|sua buoc|them giao dich|ghi giao dich|xoa|huy|chuyen khoan|khoan chi.*(?:lon nhat|cao nhat|nhieu nhat|dat nhat)|largest|biggest|highest)\b/u;
 
 export async function tryHandleLedgerQa(params: {
@@ -524,7 +544,7 @@ export async function tryHandleLedgerQa(params: {
   const cls = classifyQaIntent(params.question);
   if (cls.primary !== 'personal_data' || cls.intents.length > 1) return null;
   if (
-    !/\b(?:tong chi|tong thu|chi bao nhieu|tieu bao nhieu|da tieu|da chi|het bao nhieu|chi tieu|an uong|di lai|hoa don|mua sam|ngay luong|how much|spend|spent|spending)\b|#[a-z0-9_-]+/u.test(
+    !/\b(?:tong chi|tong thu|(?:chi|tieu|xai|het|ton)\s+(?:het\s+)?(?:bao\s*)?(?:nhieu|nhiu|bnhiu|bn|may)|may tien|da tieu|da chi|da xai|chi tieu|an uong|di lai|hoa don|mua sam|ngay luong|how much|spend|spent|spending)\b|#[a-z0-9_-]+/u.test(
       f,
     )
   ) {

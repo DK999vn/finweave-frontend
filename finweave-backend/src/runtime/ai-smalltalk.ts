@@ -13,6 +13,70 @@ const THANKS_RE = /^(?:cam on|thank|thanks|cam on ban|ok cam on)[\s!.,a-z]*$/;
 const OUT_OF_SCOPE_CREATIVE_RE =
   /\b(?:viet|lam|sang tac|ke|hat|ve|dich)\b.{0,24}\b(?:bai tho|tho|truyen|bai hat|nhac|tieu thuyet|lap trinh|kich ban)\b|\b(?:ke chuyen cuoi|hat mot bai|viet code)\b/;
 
+const FINANCE_SIGNAL_RE =
+  /\b(?:tien|chi|thu|tieu|xai|ngan sach|muc tieu|ke hoach|so du|tai khoan|giao dich|hoa don|an uong|ca phe|di lai|mua sam|vang|co phieu|lai suat|thue|tra gop|vay|no|luong|du phong|plan|aim|ocr|tai nghe|laptop|iphone|spend|spent|income|expense|budget|balance|goal|gold|stock)\b|#[a-z0-9_-]+|\d+\s*(?:k|tr|trieu|ty|cu|lit|xi|canh|nghin|ngan|dong|vnd|₫|%)/u;
+
+const META_CONFUSION_RE =
+  /(?:\b(?:khong|ko|k)\s*hieu\s+(?:tao|minh|toi|em|anh|gi)\b|\b(?:khong|ko|k)\s*hieu\s*(?:noi\s*gi|a|ha|sao)\b|^(?:noi\s*(?:cai\s*)?gi\s*(?:vay|the|do)|la\s*sao|dua\s*(?:a|sao|nhau)|cai\s*gi\s*vay|gi\s*vay|sao\s*vay|ha|uhm|um|hmm|bot\s*ngao|ngao\s*a|ngu\s*(?:the|vay))[\s?!.,]*$)/u;
+
+/** Phát hiện đầu vào chỉ có dấu câu, chuỗi gõ loạn bàn phím, hoặc câu hỏi vặn mơ hồ không chứa yêu cầu tài chính. */
+export function isUnclearOrGibberishInput(question: string): boolean {
+  const raw = String(question ?? '').trim();
+  if (!raw) return true;
+  const f = fold(raw);
+  const alnum = f.replace(/[^a-z0-9]/g, '');
+  // Chỉ dấu câu / ký tự đặc biệt ("?", "???", "...") hoặc 1 ký tự chữ đơn lẻ không phải số.
+  if (!alnum) return true;
+  if (alnum.length <= 1 && !/\d/.test(alnum)) return true;
+
+  const hasFinance = FINANCE_SIGNAL_RE.test(f);
+  if (hasFinance) return false;
+
+  // Chuỗi gõ loạn bàn phím: từ >= 8 chữ cái có từ 6 phụ âm liên tiếp (tiếng Việt/Anh tự nhiên không có).
+  const tokens = f.split(/[\s,.;:!?()[\]{}"'`~]+/).filter(Boolean);
+  const hasKeyboardMash = tokens.some(
+    (t) => /^[a-z]{8,}$/.test(t) && /[bcdfghjklmnpqrstvwxz]{6,}/.test(t),
+  );
+  if (hasKeyboardMash) return true;
+
+  // Một ký tự lặp liên tiếp >= 5 lần mà không có nội dung tài chính (VD: "aaaaa", "zzzzzz").
+  if (/(.)\1{4,}/.test(alnum) && tokens.length <= 2) return true;
+
+  // Câu hỏi vặn/bức xúc mơ hồ không kèm nghiệp vụ tài chính ("không hiểu tao nói gì à?", "đùa sao?").
+  if (META_CONFUSION_RE.test(f)) return true;
+
+  return false;
+}
+
+export function buildUnclearClarificationResponse(
+  question: string,
+  turnId: string,
+  opts?: { narrative?: string; model?: string; pii?: { redactedCount: number; redactedTypes: string[] } },
+): AiAgentResponse {
+  const raw = String(question ?? '').trim();
+  const alnum = fold(raw).replace(/[^a-z0-9]/g, '');
+  const defaultNarrative = !alnum
+    ? 'Mình đang nghe đây! Bạn muốn hỏi về chi tiêu tháng này, kiểm tra theo danh mục hay ghi nhanh một khoản thu/chi cứ nhắn tự nhiên nhé.'
+    : 'Xin lỗi bạn, câu vừa rồi hơi khó giải mã nên mình chưa bắt được ý. Bạn nói rõ giúp mình đang cần gì nhé — ví dụ xem tổng chi tháng này, kiểm tra tiền ăn uống, hoặc ghi nhanh một khoản vừa chi (VD: "trưa ăn phở 45k").';
+  const narrative = opts?.narrative?.trim() || defaultNarrative;
+  return {
+    mode: 'qa_general',
+    turnId,
+    conclusion: narrative.split('\n')[0] || narrative,
+    narrative,
+    model: opts?.model || 'FinWeave',
+    piiRedaction: opts?.pii ?? { redactedCount: 0, redactedTypes: [] },
+    outputVerified: true,
+    toolsUsed: [],
+    toolCalls: [],
+    suggestedFollowUps: [
+      'Tháng này mình tiêu bao nhiêu tiền rồi?',
+      'Tháng này mình tiêu ăn uống bao nhiêu?',
+      'Trưa ăn phở 45k',
+    ],
+  };
+}
+
 export function tryBuildOutOfScopeResponse(question: string, turnId: string): AiAgentResponse | null {
   const q = fold(question);
   if (!q || !OUT_OF_SCOPE_CREATIVE_RE.test(q)) return null;

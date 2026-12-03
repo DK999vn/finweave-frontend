@@ -78,7 +78,12 @@ import { getModelChain } from './model-manifest.ts';
 import { postGeminiChat } from './gemini-chain.ts';
 import { extractGroundingSearchSuggestions, mergeSearchSuggestions, type GroundingSearchSuggestions } from './grounding-suggestions.ts';
 import { resolveShoppingOptions } from './shopping-search.ts';
-import { tryBuildOutOfScopeResponse, tryBuildSmallTalkResponse } from './ai-smalltalk.ts';
+import {
+  buildUnclearClarificationResponse,
+  isUnclearOrGibberishInput,
+  tryBuildOutOfScopeResponse,
+  tryBuildSmallTalkResponse,
+} from './ai-smalltalk.ts';
 import { resolveFollowUpUtterance } from './ai-followup.ts';
 import { BILINGUAL_SQL_SIGNAL_RE, isEnglishQuery } from './ai-bilingual-patterns.ts';
 import { evaluateAiOutputContentPolicy } from './ai-content-policy.ts';
@@ -3307,9 +3312,14 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
     });
     if (reactRes) return reactRes;
   }
-  // Gemini không trả lời được: câu chào/cảm ơn vẫn được đáp tự nhiên thay vì in bảng dòng tiền.
+  // Gemini không trả lời được: câu chào/cảm ơn hoặc câu vô nghĩa/mơ hồ vẫn được đáp tự nhiên thay vì in bảng dòng tiền.
   const smallTalk = tryBuildSmallTalkResponse(question, turnId);
   if (smallTalk) return smallTalk;
+  if (isUnclearOrGibberishInput(question)) {
+    return buildUnclearClarificationResponse(question, turnId, {
+      pii: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+    });
+  }
 
   const q = fold(effectiveQuestion);
   const today = (clockIso || new Date().toISOString()).slice(0, 10);
@@ -3627,7 +3637,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
   // 4. Text-to-SQL Cashflow Q&A (Zero Hallucination)
   const isCashflowOrSql =
     /#[\p{L}0-9_]+/u.test(resolvedFollowUp) ||
-    /\b(?:bao nhieu|phan tram|%|so voi thang|thang nay|thang truoc|tuan nay|tuan truoc|hom nay|hom qua|tang|giam|nhom chi|danh muc|tong chi|tong thu|thu nhap|dong tien|liet ke|tim giao dich|giao dich|so du|tien mat|dang co|hien co|tong cong|balance|lon nhat|cao nhat|ca phe|tra sua|fujimart|sieu thi|an uong|di lai|chuyen tien|chuyen khoan|chuyen sang|ngan sach)\b/.test(
+    /\b(?:bao nhieu|(?:tieu|chi|xai|het|ton)\s+(?:het\s+)?(?:bao\s*)?(?:nhieu|nhiu|bnhiu|bn|may)|may tien|phan tram|%|so voi thang|thang nay|thang truoc|tuan nay|tuan truoc|hom nay|hom qua|tang|giam|nhom chi|danh muc|tong chi|tong thu|thu nhap|dong tien|liet ke|tim giao dich|giao dich|so du|tien mat|dang co|hien co|tong cong|balance|lon nhat|cao nhat|ca phe|tra sua|fujimart|sieu thi|an uong|di lai|chuyen tien|chuyen khoan|chuyen sang|ngan sach)\b/.test(
       q,
     ) ||
     BILINGUAL_SQL_SIGNAL_RE.test(q);
@@ -3732,6 +3742,26 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
   }
 
   if (!rawText) {
+    const looksFinancialAsk =
+      /\b(?:thu|chi|tieu|xai|tien|dong tien|so du|ngan sach|giao dich|bao nhieu|nhieu|spent|spend|income|expense|cashflow|balance)\b/.test(
+        q,
+      );
+    if (!looksFinancialAsk) {
+      const groqClarify =
+        params.allowGemini !== false
+          ? await callGroqChatFallback({
+              systemPrompt:
+                'Bạn là trợ lý tài chính cá nhân FinWeave. Người dùng nhắn câu chưa rõ ý định hoặc không thuộc nghiệp vụ sổ cái. Hãy phản hồi ngắn gọn, thân thiện (2 câu tiếng Việt), hỏi lại họ muốn xem chi tiêu, ghi giao dịch hay lập kế hoạch gì. KHÔNG tự in báo cáo dòng tiền hay bịa số.',
+              userPrompt: `Tin nhắn người dùng: ${pii.sanitized}`,
+              fetcher: params.webSearchFetcher,
+            })
+          : null;
+      return buildUnclearClarificationResponse(question, turnId, {
+        narrative: groqClarify?.text ? validateOutputGuardrails(groqClarify.text).text : undefined,
+        model: groqClarify?.model || 'FinWeave',
+        pii: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+      });
+    }
     const sqlRes = tx
       ? await runTextToSqlQuery(tx, workspaceId, factsPayload, 'tóm tắt thu nhập chi tiêu tháng này', clockIso)
       : executeQueryOnFacts(factsPayload, 'tóm tắt thu nhập chi tiêu tháng này', clockIso);

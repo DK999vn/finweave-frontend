@@ -3,6 +3,7 @@ import type { AiAgentResponse, NeedInputResult, ToolCallProposal } from './ai-fu
 import { loadLearnedMerchantAliases } from './hygiene-service.ts';
 import { safeSubquery } from './uow.ts';
 import { buildSourceProvenance, detectDuplicateAndAnomaly } from './ai-record-checks.ts';
+import { isUnclearOrGibberishInput } from './ai-smalltalk.ts';
 
 const fold = (s: string): string =>
   s
@@ -309,7 +310,14 @@ export function splitNaturalRecordClauses(raw: string): string[] {
 }
 
 const QUESTION_BLOCK_RE =
-  /(?:bao nhieu|\b(?:co on khong|co nen|nen mua|tu van|lap ke hoach|ke hoach|so sanh|so voi|tang hay giam|giam hay tang|lon nhat|cao nhat|nhieu nhat|du bao|chay tui|so du|hien co|tieu duoc hom nay|kha nang chi tra|tai sao|the nao|giai thich|chi bao nhieu|vi uy quyen|sap den han|han muc|mua noi|dang mua|san pham|sua buoc|tim giup)\b|\?\s*$)/u;
+  /(?:bao nhieu|bao nhiu|bnhiu|\b(?:nhiu|may tien|het may|ton may|co on khong|co nen|nen mua|tu van|lap ke hoach|ke hoach|so sanh|so voi|tang hay giam|giam hay tang|lon nhat|cao nhat|nhieu nhat|du bao|chay tui|so du|hien co|tieu duoc hom nay|kha nang chi tra|tai sao|the nao|giai thich|chi bao nhieu|vi uy quyen|sap den han|han muc|mua noi|dang mua|san pham|sua buoc|tim giup)\b|\?\s*$)/u;
+
+// Chữ "nhiêu" (không có dấu huyền — khác "nhiều" trong "mua nhiều đồ 200k") luôn là từ để hỏi ("tiêu nhiêu tiền").
+const ACCENTED_HOW_MUCH_RE = /\b(?:nhiêu|mấy\s*tiền|hết\s*mấy|tốn\s*mấy)\b/iu;
+
+// Câu không dấu kiểu "thang nay toi tieu nhieu tien roi" (chưa có số tiền cụ thể) cũng là câu hỏi chi tiêu.
+const UNACCENTED_SPEND_QUESTION_RE =
+  /\b(?:tieu|chi|xai|ton|het)\s+(?:het\s+)?(?:bao\s*)?(?:nhieu|nhiu|bnhiu|bn|may)\b/u;
 
 const OUT_OF_SCOPE_CREATIVE_RE =
   /\b(?:viet|lam|sang tac|ke|hat|ve|dich)\b.{0,24}\b(?:bai tho|tho|truyen|bai hat|nhac|tieu thuyet|lap trinh|kich ban)\b/i;
@@ -320,7 +328,18 @@ const RECORD_SIGNAL_RE =
 export function looksLikeNaturalRecordRequest(raw: string): boolean {
   const { effectiveText } = extractSelfCorrectedText(raw);
   const f = fold(effectiveText);
-  if (!f || QUESTION_BLOCK_RE.test(f) || OUT_OF_SCOPE_CREATIVE_RE.test(f)) return false;
+  if (
+    !f ||
+    QUESTION_BLOCK_RE.test(f) ||
+    ACCENTED_HOW_MUCH_RE.test(effectiveText) ||
+    OUT_OF_SCOPE_CREATIVE_RE.test(f) ||
+    isUnclearOrGibberishInput(effectiveText)
+  ) {
+    return false;
+  }
+  if (UNACCENTED_SPEND_QUESTION_RE.test(f) && parseVietnameseMoneyVnd(effectiveText) === null) {
+    return false;
+  }
   // Tránh nhận nhầm từ đồng âm khi bỏ dấu: "mùa" (≠ mua), "bạn/bàn/bản" (≠ bán), "chỉ/chị" (≠ chi), "an toàn" (≠ ăn).
   const safeLower = effectiveText
     .toLowerCase()

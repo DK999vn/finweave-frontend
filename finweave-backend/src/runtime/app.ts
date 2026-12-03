@@ -113,6 +113,7 @@ import {
 } from './ai-function-calling.ts';
 import { checkProposalFreshness, tryHandleNaturalRecording } from './ai-natural-record.ts';
 import { tryHandleLedgerQa } from './ai-qa-engine.ts';
+import { tryHandleTwoStepIntentRouting } from './ai-intent-router.ts';
 import { persistAgentTurn, registerAiConversationRoutes } from './ai-conversations.ts';
 import { resolveFollowUpUtterance } from './ai-followup.ts';
 import {
@@ -460,7 +461,22 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
         const safety = tryHandleWebSafetyFastpath({ workspaceId: w.id, question, clockIso: nowIso, sensitiveNames: [actor.identity.name, actor.identity.email] });
         if (safety) return safety;
         const factRow = await loadWorkspaceFacts(tx, w);
-        const natural = await tryHandleNaturalRecording({ tx, workspaceId: w.id, workspaceVersion: w.version, clockIso: nowIso, question, factsPayload: factRow.payload, isReadOnly: await isReadOnlyAiPermission(tx, w.id) });
+        const isReadOnly = await isReadOnlyAiPermission(tx, w.id);
+        const routed = await tryHandleTwoStepIntentRouting({
+          tx,
+          workspaceId: w.id,
+          workspaceVersion: w.version,
+          clockIso: nowIso,
+          question,
+          effectiveQuestion,
+          factsPayload: factRow.payload,
+          sensitiveNames: [actor.identity.name, actor.identity.email],
+          isReadOnly,
+          history,
+          hasEditStep: Boolean(body?.editStep),
+        });
+        if (routed) return routed;
+        const natural = await tryHandleNaturalRecording({ tx, workspaceId: w.id, workspaceVersion: w.version, clockIso: nowIso, question, factsPayload: factRow.payload, isReadOnly });
         if (natural) return natural;
         const qa = await tryHandleLedgerQa({ tx, workspaceId: w.id, clockIso: nowIso, question: effectiveQuestion, factsPayload: factRow.payload, hasEditStep: Boolean(body?.editStep) });
         if (qa) return qa;

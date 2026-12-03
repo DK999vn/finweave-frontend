@@ -51,6 +51,7 @@ import {
   saveLocalAgentWallet,
 } from '../domain/agent-wallet';
 import { loadGovernanceState } from '../domain/data-governance';
+import { buildUnclearClarificationResponse, isUnclearOrGibberishInput } from '../domain/ai-smalltalk';
 import type { GroundingSearchSuggestions } from '../domain/grounding-suggestions';
 export type { GroundingSearchSuggestions } from '../domain/grounding-suggestions';
 import { API_REVISION, activeWorkspace } from './real-transport';
@@ -892,6 +893,9 @@ export async function askAiAgent(params: {
     };
   }
 
+  if (!params.editStep && !parseStepEditIntent(question) && isUnclearOrGibberishInput(question)) {
+    return buildUnclearClarificationResponse(question);
+  }
   const naturalMock = !params.editStep && !parseStepEditIntent(question) ? tryBuildMockNaturalRecordResponse(question, store, clockIso) : null;
   if (naturalMock) {
     if (loadGovernanceState().aiPermissionTier === 'read_only' && naturalMock.toolCalls?.length) {
@@ -1479,6 +1483,15 @@ export async function askAiAgent(params: {
         suggestedFollowUps: ['Lập kế hoạch mua nhà 2 tỷ trong 5 năm', 'Tháng này mình tiêu bao nhiêu cho cà phê và tăng bao nhiêu phần trăm so với tháng trước?'],
       };
     }
+  }
+
+  const looksFinancialAsk =
+    /\b(?:thu|chi|tieu|xai|tien|dong tien|so du|ngan sach|giao dich|bao nhieu|nhieu|nhiu|may tien|spent|spend|income|expense|cashflow|balance|an uong|ca phe|di lai|mua sam|hoa don)\b/.test(
+      q,
+    ) || /#[\p{L}0-9_]+/u.test(question);
+
+  if (!looksFinancialAsk) {
+    return buildUnclearClarificationResponse(question);
   }
 
   const sqlResult = executeQueryOnStore(store, question, clockIso);
