@@ -211,7 +211,7 @@ ul, ol { margin: 0; padding: 0; }
   font: 700 14px/1.2 var(--display); color: #1a1416;
 }
 .fw-chip.c1 { left: 4%; top: 32%; }
-.fw-chip.c2 { right: 0; top: 17%; }
+.fw-chip.c2 { right: 0; top: -1%; } /* nằm trên đỉnh mũ, không che mặt linh vật */
 .fw-chip.c3 { left: 2%; top: 58%; }
 .fw-chip.c4 { right: 2%; top: 66%; }
 
