@@ -18,6 +18,7 @@ import {
   Fingerprint,
   Lock,
   QrCode,
+  RotateCcw,
   Shield,
   ShieldAlert,
   ShieldCheck,
@@ -469,15 +470,21 @@ export function AiToolCallCard({
   masked,
   busy,
   executed,
+  undone,
+  undoBusy,
   error,
   onConfirm,
+  onUndo,
 }: {
   proposal: ToolCallProposal;
   masked?: boolean;
   busy?: boolean;
   executed?: boolean;
+  undone?: boolean;
+  undoBusy?: boolean;
   error?: string;
   onConfirm: (editedArgs: Record<string, unknown>) => void;
+  onUndo?: () => void;
 }) {
   const [args, setArgs] = useState<Record<string, unknown>>(proposal.args);
 
@@ -488,8 +495,8 @@ export function AiToolCallCard({
           <Wrench size={16} color="#d97706" />
           <strong>Đề xuất thao tác: {maskMoneyInText(proposal.title, Boolean(masked))}</strong>
         </div>
-        <Badge tone={executed ? '' : 'warning'}>
-          {executed ? 'Đã lưu vào sổ' : 'Chờ bạn xác nhận'}
+        <Badge tone={undone ? 'unknown' : executed ? '' : 'warning'}>
+          {undone ? 'Đã hoàn tác' : executed ? 'Đã lưu vào sổ' : 'Chờ bạn xác nhận'}
         </Badge>
       </div>
 
@@ -606,11 +613,17 @@ export function AiToolCallCard({
         </div>
       )}
 
-      <div className="row" style={{ gap: 8 }}>
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         <Button variant="primary" disabled={busy || executed} onClick={() => onConfirm(args)}>
           {executed ? <CheckCircle2 size={16} /> : <Wrench size={15} />}
-          {executed ? 'Đã ghi vào sổ' : busy ? 'Đang ghi…' : 'Xác nhận ghi vào sổ'}
+          {undone ? 'Đã hoàn tác' : executed ? 'Đã ghi vào sổ' : busy ? 'Đang ghi…' : 'Xác nhận ghi vào sổ'}
         </Button>
+        {executed && !undone && onUndo && (
+          <Button disabled={undoBusy} onClick={onUndo}>
+            <RotateCcw size={14} />
+            {undoBusy ? 'Đang hoàn tác…' : 'Hoàn tác'}
+          </Button>
+        )}
       </div>
     </div>
   );

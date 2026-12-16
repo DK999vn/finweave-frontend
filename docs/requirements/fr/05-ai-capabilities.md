@@ -119,7 +119,7 @@
 2. Số tiền in lớn, sửa được từng trường; nhiều khoản thì xác nhận từng khoản hoặc "Xác nhận tất cả".
 3. Hiện tác động: "Tiêu được hôm nay: 230.000 → 185.000 ₫".
 4. **Kiểm lại khi bấm Xác nhận:** dữ liệu đã đổi (số dư, phiên bản workspace) thì hiện phần khác biệt và hỏi lại.
-5. Ghi xong có nút Hoàn tác một chạm trong 24 giờ (bút toán đảo).
+5. Ghi xong có nút Hoàn tác một chạm trong 24 giờ (bút toán đảo), hiển thị trực tiếp ngay trên thẻ vừa xác nhận và trong ngăn lịch sử mở sẵn khi có thao tác vừa áp dụng.
 6. Ở mức quyền Chỉ đọc không tạo bản xem trước (FR-AI-GOV-03); ở mức Tự động chỉ tự ghi các khoản định kỳ đã xác nhận trước.
 
 **Tiêu chí chấp nhận:** Given bản xem trước tạo lúc số dư 500.000 ₫, When người dùng đã chi thêm ở tab khác rồi bấm Xác nhận, Then hiện khác biệt và chưa ghi.

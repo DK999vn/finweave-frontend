@@ -19,8 +19,9 @@ export function AiActionHistoryCard({
   if (entries.length === 0) return null;
 
   const nowMs = Date.now();
+  const hasApplied = entries.some((e) => e.status === 'applied');
   return (
-    <details className="card" data-testid="ai-action-history">
+    <details className="card" data-testid="ai-action-history" open={hasApplied || undefined}>
       <summary className="row between" style={{ cursor: 'pointer', gap: 8 }}>
         <span className="row" style={{ gap: 6 }}>
           <History size={16} />
