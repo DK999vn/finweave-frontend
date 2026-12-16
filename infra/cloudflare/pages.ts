@@ -112,13 +112,19 @@ export default {
       }
       request = new Request(new URL('/landing/', request.url), request);
     }
+    if (path === '/chinh-sach' && (request.method === 'GET' || request.method === 'HEAD')) {
+      request = new Request(new URL('/chinh-sach.html', request.url), request);
+    }
+    if (path === '/dieu-khoan' && (request.method === 'GET' || request.method === 'HEAD')) {
+      request = new Request(new URL('/dieu-khoan.html', request.url), request);
+    }
     const response = await env.ASSETS.fetch(request);
     const headers = new Headers(response.headers);
     headers.delete('Access-Control-Allow-Origin');
     headers.delete('Access-Control-Allow-Credentials');
     for (const [name, value] of Object.entries(STATIC_SECURITY_HEADERS)) headers.set(name, value);
     const isHtml = headers.get('Content-Type')?.startsWith('text/html') ?? false;
-    const isLanding = path === '/' || path.startsWith('/landing');
+    const isLanding = path === '/' || path.startsWith('/landing') || path === '/chinh-sach' || path === '/dieu-khoan' || path === '/chinh-sach.html' || path === '/dieu-khoan.html' || path === '/offline.html';
     // 304 (trình duyệt hỏi lại trang đã lưu) không có Content-Type, nhưng header của nó ghi đè header trong cache:
     // phải gửi CSP của app, nếu không lần mở thứ hai trang bị CSP của landing và Turnstile bị chặn.
     const csp = (isHtml || response.status === 304) && !isLanding ? CSP_APP : CSP_BASE;

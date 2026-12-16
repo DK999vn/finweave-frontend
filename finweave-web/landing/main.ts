@@ -86,4 +86,11 @@ document.querySelectorAll<HTMLElement>('[data-cta]').forEach((el) => {
 const isLite = initLandingAnimations();
 initDemoPhone(isLite);
 
+// FR-LAND-08: Đăng ký Service Worker phục vụ trang offline.
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}
+
 export {};

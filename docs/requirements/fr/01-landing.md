@@ -54,7 +54,7 @@ Bố cục của FinWeave chỉ học **nhịp và cơ chế** (ghim, so le, d�
 | 5 | **An toàn** | 4 cam kết bằng lời thường: "Mọi con số được tính thẳng từ sổ của bạn, Trợ lý không tự bịa số" · "Trợ lý không ghi gì khi bạn chưa bấm xác nhận, và hoàn tác được" · "Thông tin định danh được che trước khi gửi cho AI" · "Đội vận hành không xem được số dư, giao dịch của bạn nếu bạn không cho phép" | — |
 | 6 | **Câu hỏi thường gặp** (5–6 câu) | Có mất phí không? · **FinWeave có kết nối hay trừ tiền từ ngân hàng, ví của tôi không?** (Không: bạn tự ghi, FinWeave giúp ghi nhanh hơn) · Dữ liệu để ở đâu, ai xem được? · Muốn xóa hết thì làm sao? · Dùng trên iPhone thế nào? · Ai làm FinWeave? | — |
 | 7 | **Kết** | Dải câu hỏi mẫu; nhắc lại lời kêu gọi | Đăng ký · Cài lên màn hình chính |
-| 8 | **Chân trang** | Tên chính thức `finweave.pages.dev` (chống trang giả, Security §6 dòng 30); chính sách quyền riêng tư; điều khoản; liên hệ bảo mật; dòng "**Dự án dự thi, không phải sản phẩm chính thức của MoMo**" | — |
+| 8 | **Chân trang** | Tên chính thức `finweave.pages.dev` (chống trang giả, Security §6 dòng 30); chính sách quyền riêng tư (`/chinh-sach`); điều khoản (`/dieu-khoan`); liên hệ bảo mật (`/chinh-sach#lien-he-bao-mat`, không dùng `@*.pages.dev`); dòng "**Dự án dự thi, không phải sản phẩm chính thức của MoMo**" | — |
 
 - **Không có con số tự khen chưa đo được** (kiểu "chính xác 99,999%"). Cam kết mô tả cơ chế, không hứa con số.
 - Không hứa lợi nhuận; không khuyến khích vay, mua.
@@ -187,7 +187,7 @@ Câu trong dải A11 là chữ thật trong HTML, không phải ảnh: "Tháng n
 **Mô tả:** Khi landing không làm được điều người dùng muốn, người dùng hiểu vì sao và biết làm gì tiếp.
 
 **Yêu cầu chi tiết:**
-1. Mất mạng: service worker trả trang offline có nút "Thử lại".
+1. Mất mạng: service worker (`/sw.js`) trả trang offline (`/offline.html`) có nút "Thử lại".
 2. JavaScript bị tắt: nội dung và các link vẫn dùng được; chỉ mất hiệu ứng.
 
 **Tiêu chí chấp nhận:** Playwright với `javaScriptEnabled: false` vẫn thấy đủ 8 phần và bấm được 4 lối sang app.
