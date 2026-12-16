@@ -21,7 +21,7 @@ const txItem = {
   properties: {
     kind: { type: 'string', enum: ['expense', 'income', 'transfer'], description: 'transfer = chuyển giữa hai tài khoản CỦA CHÍNH người dùng (kể cả rút tiền mặt ATM)' },
     amount_vnd: { type: 'integer', description: 'Số tiền VND, số nguyên. "25k" = 25000, "3tr5" = 3500000, "12 củ" = 12000000. Bỏ trống nếu người dùng chưa nói' },
-    date: { type: 'string', description: 'YYYY-MM-DD. "hôm qua", "sáng nay" tự quy đổi; bỏ trống nếu không rõ ngày (VD "hôm trước")' },
+    date: { type: 'string', description: 'YYYY-MM-DD. Bỏ trống = hôm nay. "hôm qua", "sáng nay" tự quy đổi. Ngày mơ hồ ("hôm trước", "bữa nọ") thì không gọi công cụ này mà hỏi lại bằng ask_user' },
     category: { type: 'string', description: 'Một danh mục trong danh sách của sổ' },
     account: { type: 'string', description: 'Tên tài khoản chi/nhận; bỏ trống = tài khoản chính' },
     to_account: { type: 'string', description: 'Chỉ cho transfer: tài khoản nhận' },

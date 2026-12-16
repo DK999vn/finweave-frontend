@@ -82,6 +82,8 @@ test('[v2] propose_transactions: thiếu số tiền thì hỏi lại, không đ
   const missing = await call('propose_transactions', { items: [{ kind: 'expense', date: '2026-12-17', description: 'ăn bún', category: 'Ăn uống' }] });
   assert.equal(missing.art.proposals.length, 0);
   assert.deepEqual(missing.art.needInput?.missingFields, ['amountVnd']);
+  const noDate = await call('propose_transactions', { items: [{ kind: 'expense', amount_vnd: 80_000, description: 'đổ xăng', category: 'Đi lại' }] });
+  assert.equal(noDate.art.proposals[0]?.args.date, '2026-12-17', 'không nói ngày thì là hôm nay');
   const future = await call('propose_transactions', { items: [{ kind: 'expense', amount_vnd: 50_000, date: '2026-12-20', description: 'x', category: 'Khác' }] });
   assert.equal(future.art.proposals.length, 0);
   assert.match(future.out.ket_qua[0].loi, /tương lai/);

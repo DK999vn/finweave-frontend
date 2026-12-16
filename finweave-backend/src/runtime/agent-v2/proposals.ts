@@ -68,14 +68,15 @@ export interface TxItemArgs {
   description?: unknown;
 }
 
-/** Một khoản chi/thu/chuyển nội bộ. Thiếu số tiền hoặc ngày thì trả need_input, không đoán. */
+/** Một khoản chi/thu/chuyển nội bộ. Thiếu số tiền thì trả need_input, không đoán; không có ngày là hôm nay. */
 export function proposeTransactionItem(a: TxItemArgs, ctx: ProposalCtx): ProposalOutcome {
   const kind = a.kind === 'income' ? 'income' : a.kind === 'transfer' ? 'transfer' : 'expense';
   const description = String(a.description ?? '').trim().slice(0, 200);
   const amount = amountOf(a.amount_vnd);
   if (!amount) return { kind: 'need_input', missingFields: ['amountVnd'], prompt: `Khoản ${description || 'này'} bao nhiêu tiền?` };
   if (amount > MAX_AMOUNT) return { kind: 'error', error: `Số tiền ${amount} quá lớn; kiểm tra lại đơn vị (k = nghìn, củ/triệu = triệu).` };
-  const date = String(a.date ?? '').trim();
+  // Không nói ngày là hôm nay; ngày mơ hồ ("hôm trước") model phải hỏi lại bằng ask_user, không tới được đây.
+  const date = String(a.date ?? '').trim() || vnTodayIso(ctx.clockIso);
   if (!ISO_DAY.test(date)) return { kind: 'need_input', missingFields: ['date'], prompt: `Khoản ${description || 'này'} vào ngày nào?` };
   if (date > vnTodayIso(ctx.clockIso)) return { kind: 'error', error: 'Ngày giao dịch không được ở tương lai.' };
 
