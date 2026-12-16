@@ -81,6 +81,16 @@ export function scoreHeadphoneIntentFit(title: string, query: string): number {
   const t = foldText(title);
   if (!q) return 0;
   let score = 0;
+  const asksHeadphone = /\b(?:tai nghe|headphone|earphone|earbud)\b/.test(q);
+  const asksStudio = /\b(?:kiem am|studio|phong thu|bo chia|chia cong|mixer|soundcard|dac|amp)\b/.test(q);
+  if (asksHeadphone && !asksStudio) {
+    if (/\b(?:bo chia|chia cong|4 cong|8 cong|kiem am|phong thu|studio|mixer|soundcard|ha400|ma400|mh400)\b/.test(t)) {
+      score -= 8.0;
+    }
+    if (/\b(?:chup tai|over ear|true wireless|tws|nhet tai|bluetooth|khong day)\b/.test(t)) {
+      score += 1.5;
+    }
+  }
   const asksAnc = /\b(?:chong on|anc|noise cancel)\b/.test(q);
   const asksWiredOrOffice = /\b(?:co day|usb|3\.5mm|tong dai|call center|van phong|mic chong on)\b/.test(q);
   if (asksAnc && !asksWiredOrOffice) {

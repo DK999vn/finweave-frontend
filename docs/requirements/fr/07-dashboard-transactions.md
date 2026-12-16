@@ -84,13 +84,13 @@
 
 ### FR-TXN-01. Bố cục
 
-**Yêu cầu chi tiết:** `/transactions` gồm Sổ giao dịch · Nhập (ảnh, CSV) · Đối soát · Nguồn tiền; "Dữ liệu và nguồn" cũng vào được từ trang Tôi; nút (+) Ghi nhanh ở giữa thanh điều hướng mở: form, tiền mặt nhanh, chụp hóa đơn, nói.
+**Yêu cầu chi tiết:** `/transactions` gồm Sổ giao dịch · Nhập (ảnh, CSV) · Đối soát · Nguồn tiền; "Dữ liệu và nguồn" cũng vào được từ trang Tôi; nút (+) Ghi nhanh hiển thị trên cả thanh điều hướng dọc (máy tính) và thanh điều hướng dưới (điện thoại), mở: form, tiền mặt nhanh, chụp hóa đơn, nói.
 
 **Ưu tiên:** Must · **Nguồn:** UC-05…08, UC-13…15; UXUI Q1.
 
 ### FR-TXN-02. Danh sách và tìm kiếm
 
-**Yêu cầu chi tiết:** tìm theo chữ (không dấu cũng tìm được), lọc theo kỳ, loại, tài khoản, danh mục, `#Tag`, nguồn, trạng thái; tải thêm khi cuộn (cursor).
+**Yêu cầu chi tiết:** tìm theo ranh giới từ (không dấu cũng tìm được, tránh khớp nhầm chuỗi con giữa hai từ khác nhau), lọc theo kỳ, loại, tài khoản, danh mục, `#Tag`, nguồn, trạng thái; tải thêm khi cuộn (cursor).
 
 **Tiêu chí chấp nhận:** tìm "pho" ra "Phở Thìn".
 

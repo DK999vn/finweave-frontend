@@ -200,7 +200,10 @@ export function buildBackendShoppingResponse(params: {
       toolName: 'manage_wishlist',
       title: 'Tạo thẻ so sánh & quyết định mua sắm',
       thought: 'Cho phép mô phỏng số tháng trả góp hoặc lưu danh sách theo dõi ngay trong hội thoại.',
-      inputSummary: `Ưu đãi tốt nhất: ${simulation.bestPerk.providerName} (-${fmtVnd(simulation.bestPerk.estimatedSavingVnd)})`,
+      inputSummary:
+        simulation.bestPerk.estimatedSavingVnd > 0
+          ? `Ưu đãi tốt nhất: ${simulation.bestPerk.providerName} (-${fmtVnd(simulation.bestPerk.estimatedSavingVnd)})`
+          : `Giá tham khảo: ${fmtVnd(simInput.priceVnd)}`,
       outputSummary: 'Sẵn sàng trên thẻ bên dưới',
       status: 'done',
     },
@@ -218,9 +221,13 @@ export function buildBackendShoppingResponse(params: {
     ? directLead
     : `${picked.title} (${fmtVnd(picked.priceVnd)}) — Điểm an toàn ${simulation.affordabilityScore}/100: ${simulation.verdictLabel}.`;
   const narrativePrefix = edit ? `[Đã tính lại từ Bước ${edit.stepNo}${budgetCapVnd ? ` · Mức ${fmtVnd(budgetCapVnd)}` : ''}] ` : '';
+  const perkText =
+    picked.bestPerk.estimatedSavingVnd > 0
+      ? `, tiết kiệm thêm ${fmtVnd(picked.bestPerk.estimatedSavingVnd)} qua ${picked.bestPerk.providerName}`
+      : '';
   const rawNarrative = directAffordability
-    ? `${narrativePrefix}${directLead}\n\nGợi ý sản phẩm thật tương ứng (${tierLabel}): **${picked.title}** (${fmtVnd(picked.priceVnd)} · ${picked.priceSignal.label}), ưu đãi ${fmtVnd(picked.bestPerk.estimatedSavingVnd)} qua ${picked.bestPerk.providerName}.`
-    : `${narrativePrefix}Đã phân tích ${products.length} lựa chọn thuộc ${tierLabel}.\n**Lựa chọn nổi bật:** ${picked.title} (${fmtVnd(picked.priceVnd)} · ${picked.priceSignal.label}), tiết kiệm thêm ${fmtVnd(picked.bestPerk.estimatedSavingVnd)} khi trả qua ${picked.bestPerk.providerName}.\n**Sức khỏe tài chính:** ${directLead}`;
+    ? `${narrativePrefix}${directLead}\n\nGợi ý sản phẩm thật tương ứng (${tierLabel}): **${picked.title}** (${fmtVnd(picked.priceVnd)} · ${picked.priceSignal.label})${perkText}.`
+    : `${narrativePrefix}Đã phân tích ${products.length} lựa chọn thuộc ${tierLabel}.\n**Lựa chọn nổi bật:** ${picked.title} (${fmtVnd(picked.priceVnd)} · ${picked.priceSignal.label})${perkText}.\n**Sức khỏe tài chính:** ${directLead}`;
   const checkedOut = validateOutputGuardrails(rawNarrative);
 
   return {

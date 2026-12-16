@@ -118,35 +118,7 @@ export interface ShoppingDecisionPayload {
   simulation: PurchaseDecisionSimulation;
 }
 
-const DEFAULT_PAYMENT_PERKS: readonly PaymentPerkRule[] = [
-  {
-    id: 'perk-momo-tmdt',
-    providerName: 'Ví MoMo',
-    title: 'Hoàn tiền / Voucher MoMo 3% đơn mua sắm & dịch vụ',
-    categoryScope: 'Mua sắm',
-    cashbackRate: 0.03,
-    maxDiscountVnd: 150_000,
-    minSpendVnd: 200_000,
-  },
-  {
-    id: 'perk-tpbank-tech',
-    providerName: 'Thẻ tín dụng Cashback 5%',
-    title: 'Hoàn tiền 5% TMĐT & Điện tử (tối đa 300k)',
-    categoryScope: 'Mua sắm',
-    cashbackRate: 0.05,
-    maxDiscountVnd: 300_000,
-    minSpendVnd: 500_000,
-  },
-  {
-    id: 'perk-travel-card',
-    providerName: 'Thẻ Du lịch 4%',
-    title: 'Hoàn tiền 4% Vé máy bay & Khách sạn (tối đa 500k)',
-    categoryScope: 'Giải trí',
-    cashbackRate: 0.04,
-    maxDiscountVnd: 500_000,
-    minSpendVnd: 1_000_000,
-  },
-];
+const DEFAULT_PAYMENT_PERKS: readonly PaymentPerkRule[] = [];
 
 const foldText = (s: string): string =>
   String(s ?? '')
@@ -432,7 +404,9 @@ export function simulatePurchaseDecision(
       recommended: payNowRecommended,
       note:
         cashAfterPayNow >= 0
-          ? `Sau mua còn ${fmtVnd(cashAfterPayNow)} Tiêu được (${bestPerk.providerName} tiết kiệm ${fmtVnd(bestPerk.estimatedSavingVnd)}).`
+          ? bestPerk.estimatedSavingVnd > 0
+            ? `Sau mua còn ${fmtVnd(cashAfterPayNow)} Tiêu được (${bestPerk.providerName} tiết kiệm ${fmtVnd(bestPerk.estimatedSavingVnd)}).`
+            : `Sau mua còn ${fmtVnd(cashAfterPayNow)} Tiêu được.`
           : `Thiếu ${fmtVnd(Math.abs(cashAfterPayNow))} Tiêu được — sẽ ăn vào quỹ dự phòng/mục tiêu.`,
     },
     {

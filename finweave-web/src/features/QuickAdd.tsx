@@ -7,7 +7,7 @@ import { useView } from '../app/view';
 import { QuickCashModal } from '../components/QuickCashModal';
 import './quick-add.css';
 
-export function QuickAddButton() {
+export function QuickAddButton({ placement = 'bottom' }: { placement?: 'sidebar' | 'bottom' } = {}) {
   const [open, setOpen] = useState(false);
   const [cash, setCash] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -34,8 +34,8 @@ export function QuickAddButton() {
   const go = (fn: () => void) => { setOpen(false); fn(); };
 
   return (
-    <div className="quick-add" ref={wrapRef}>
-      <button type="button" className="quick-add-btn" data-testid="quick-add" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+    <div className={`quick-add${placement === 'sidebar' ? ' quick-add--sidebar' : ''}`} ref={wrapRef}>
+      <button type="button" className="quick-add-btn" data-testid={placement === 'sidebar' ? 'quick-add-desktop' : 'quick-add'} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)}>
         <Plus size={18} aria-hidden="true" /><span>Ghi nhanh</span>
       </button>
       {open && (

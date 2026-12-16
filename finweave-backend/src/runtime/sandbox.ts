@@ -321,6 +321,11 @@ export async function seedSandboxWorkspace(
             { category: 'Ăn uống', amount: '6000000' },
             { category: 'Hóa đơn', amount: '3000000' },
             { category: 'Cà phê', amount: '1200000' },
+            { category: 'Nhà ở', amount: '7000000' },
+            { category: 'Đi lại', amount: '1000000' },
+            { category: 'Giải trí', amount: '1000000' },
+            { category: 'Mua sắm', amount: '1500000' },
+            { category: 'Sức khỏe', amount: '500000' },
           ],
         }),
       ]);
