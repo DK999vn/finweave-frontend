@@ -1917,7 +1917,7 @@ export async function runGeminiReActLoop(params: {
       } else if (name === 'search_shopping_products') {
         const subQ = String(args.query ?? params.question);
         const cap = Number(args.budgetCapVnd) > 0 ? Number(args.budgetCapVnd) : extractBudgetCapVnd(subQ);
-        const perks = await loadWorkspacePaymentPerks(params.tx ?? null, params.workspaceId);
+        const perks = await loadWorkspacePaymentPerks(params.tx ?? null, params.workspaceId, params.factsPayload);
         const resolvedShop = await resolveShoppingOptions(subQ, cap, perks, true, { retailFetcher: params.retailSearchFetcher });
         const products = resolvedShop.products;
         groundingSearchSuggestions = mergeSearchSuggestions(groundingSearchSuggestions, resolvedShop.searchSuggestions);
@@ -1963,7 +1963,7 @@ export async function runGeminiReActLoop(params: {
           summary = need.prompt;
           outputPayload = { ...need };
         } else {
-          const perks = await loadWorkspacePaymentPerks(params.tx ?? null, params.workspaceId);
+          const perks = await loadWorkspacePaymentPerks(params.tx ?? null, params.workspaceId, params.factsPayload);
           const sim = simulatePurchaseDecision(
             params.factsPayload,
             { title: prodTitle, priceVnd, category, query: prodTitle },
@@ -2568,7 +2568,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
 
     if (isShoppingContext) {
       const budgetCapVnd = extractBudgetCapVnd(instruction) ?? extractBudgetCapVnd(baseQuestion);
-      const customPerks = await loadWorkspacePaymentPerks(tx ?? null, workspaceId);
+      const customPerks = await loadWorkspacePaymentPerks(tx ?? null, workspaceId, factsPayload);
       const res = buildBackendShoppingResponse({
         turnId,
         query: baseQuestion,
@@ -2700,7 +2700,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
     const compound = splitSpendingAndShopping(effectiveQuestion);
     const shoppingQuery = compound?.shopping ?? effectiveQuestion;
     const budgetCapVnd = extractBudgetCapVnd(shoppingQuery);
-    const customPerks = await loadWorkspacePaymentPerks(tx ?? null, workspaceId);
+    const customPerks = await loadWorkspacePaymentPerks(tx ?? null, workspaceId, factsPayload);
     const resolved = await resolveShoppingOptions(shoppingQuery, budgetCapVnd, customPerks, params.allowGemini !== false, {
       retailFetcher: params.retailSearchFetcher,
     });
@@ -4422,8 +4422,8 @@ function aNow(actor: Actor): number {
   return Number.isFinite(actor.now) ? actor.now : Date.now();
 }
 
-async function loadWorkspacePaymentPerks(tx: Tx | null, workspaceId: string): Promise<PaymentPerkRule[]> {
-  if (!tx) return [];
+async function loadWorkspacePaymentPerks(tx: Tx | null, workspaceId: string, factsPayload?: any): Promise<PaymentPerkRule[]> {
+  if (!tx) return Array.isArray(factsPayload?.__paymentPerks) ? factsPayload.__paymentPerks : [];
   return safeSubquery(
     tx,
     'fc_payment_perks',

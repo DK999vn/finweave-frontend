@@ -103,7 +103,9 @@ export async function loadShoppingFinancialContext(
   factsPayload: any,
 ): Promise<ShoppingFinancialContext> {
   const todayIso = (clockIso || new Date().toISOString()).slice(0, 10);
-  let consentGranted = Boolean(factsPayload?.consents?.includes?.('personalized_advice'));
+  let consentGranted = Boolean(
+    factsPayload?.__consents?.includes?.('personalized_advice') || factsPayload?.consents?.includes?.('personalized_advice'),
+  );
   if (tx && workspaceId) {
     const row = await safeSubquery(
       tx,

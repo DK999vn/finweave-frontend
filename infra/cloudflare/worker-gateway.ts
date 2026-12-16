@@ -240,6 +240,7 @@ export default {
       );
     }
     if (upstreamRes.status === 530) {
+      console.error(JSON.stringify({ event: 'edge_upstream_530', path: url.pathname, method: request.method }));
       return new Response(
         JSON.stringify({
           healthy: false,

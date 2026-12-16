@@ -15,6 +15,7 @@ export interface EdgeAuthEnv {
 export interface IdTokenOptions {
   fetcher?: typeof fetch;
   now?: () => number;
+  allowCfAccess?: boolean;
 }
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -90,6 +91,10 @@ export async function applyEdgeAuth(
   headers.delete('X-FW-Client-IP');
   headers.delete('X-FW-Edge-Auth');
   headers.delete('X-Serverless-Authorization');
+  if (!opts.allowCfAccess) {
+    headers.delete('CF-Access-Jwt-Assertion');
+    headers.delete('CF-Access-Authenticated-User-Email');
+  }
   const secret = env.EDGE_SHARED_SECRET?.trim();
   if (secret) {
     headers.set('X-FW-Edge-Auth', secret);

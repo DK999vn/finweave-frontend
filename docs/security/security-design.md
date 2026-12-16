@@ -401,8 +401,8 @@ Test: mỗi operation được chạy với hai workspace và mọi chủ thể;
 
 ### 7.2. D-SEC-08. Cổng Admin
 
-- **Origin riêng** (dự án Pages riêng, đã có `admin-pages.ts`), cookie `__Host-fw_admin_session`, profile `ops`. Hai loại phiên không thể dùng lẫn (đã có kiểm ở `identity.ts`).
-- **Cloudflare Access** đứng trước (miễn phí đến 50 người dùng 🟡): đăng nhập bằng GitHub của thành viên trong danh sách, GitHub bắt buộc 2FA.
+- **Origin riêng** (dự án Pages riêng, đã có `admin-pages.ts`), cookie `__Host-fw_admin_session`, profile `ops`. Hai loại phiên không thể dùng lẫn (đã có kiểm ở `identity.ts`). Route `/v2/ops/*` chỉ đăng ký khi `profile === 'ops'` (server `user` trả `404`).
+- **Cloudflare Access** đứng trước (miễn phí đến 50 người dùng 🟡): đăng nhập bằng GitHub của thành viên trong danh sách, GitHub bắt buộc 2FA. Gateway xóa header `CF-Access-*` giả từ phía ngoài (`edge-upstream.ts`), còn `admin-access-slo.ts` kiểm cấu trúc + chữ ký JWT với JWKS của Cloudflare Access (`CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`).
 - Trong app: TOTP như hiện tại. Lộ trình: chuyển sang passkey cho Admin (cùng thư viện §4.2).
 - Phiên Admin: 15 phút không hoạt động, tối đa 8 giờ.
 - **Hai người duyệt** cho thao tác phá hủy: khôi phục backup, xóa thay người dùng, đổi cấu hình bảo mật (Hành vi §10).

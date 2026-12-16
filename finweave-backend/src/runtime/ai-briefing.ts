@@ -382,7 +382,7 @@ export function computeProactiveBriefing(
   const weightedDailyBurnVnd = Math.round(burn7d > 0 || burn30d > 0 ? 0.6 * burn7d + 0.4 * burn30d : 0);
   // G17, ADR-0021: cùng công thức "thác tiền 3 tầng" với Tổng quan (packages/domain): không trừ quỹ dự phòng
   // 3 tháng (quỹ dự phòng là một mục tiêu có khoản góp, đã nằm trong G), kỳ tới ngày nhận tiền, không chặn ở 0.
-  const payday = profileOpts?.paydayOfMonth ? Number(profileOpts.paydayOfMonth) : 0;
+  const payday = (profileOpts ?? factsOrStore?.__profile)?.paydayOfMonth ? Number((profileOpts ?? factsOrStore?.__profile).paydayOfMonth) : 0;
   const daysToPay = payday ? computeDaysUntilDom(asOfDate, payday) : 0;
   const startEssential = addDaysIso(asOfDate, -55);
   const essentialSpend = expenses

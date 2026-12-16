@@ -131,7 +131,7 @@ export async function loadBriefingWithProfile(
       undefined,
     );
   }
-  return computeProactiveBriefing(factsPayload ?? {}, clockIso, profileOpts);
+  return computeProactiveBriefing(factsPayload ?? {}, clockIso, profileOpts ?? factsPayload?.__profile);
 }
 
 function computeAccountBalances(factsPayload: any, asOfDate: string): Array<{ id: string; name: string; kind: string; balanceVnd: number }> {

@@ -1,4 +1,10 @@
-import type { Tx } from './uow.ts';
+import type { Pool } from 'pg';
+import type { FastifyRequest } from 'fastify';
+import { safeSubquery, unitOfWork, type Tx } from './uow.ts';
+import { fail } from './errors.ts';
+import { getWorkspaceConsents, isReadOnlyAiPermission } from './data-governance.ts';
+import { persistAgentTurn } from './ai-conversations.ts';
+import { resolveFollowUpUtterance } from './ai-followup.ts';
 import type { AiAgentResponse, AiAgentSelectedContext, AiStepEditRequest, ChatHistoryTurn } from './ai-function-calling.ts';
 import { runAiAgentOrchestrator } from './ai-function-calling.ts';
 import { tryHandleWebSafetyFastpath } from './ai-web-safety.ts';
@@ -217,4 +223,129 @@ export async function resolveAiAgentTurn(params: ResolveAiAgentTurnParams): Prom
   const advisor = await tryHandleFinancialAdvisorFastpath({ tx: tx ?? undefined, workspaceId, question: effectiveQuestion, factsPayload, clockIso });
   if (advisor) return advisor as AiAgentResponse;
   return runOrchestrator();
+}
+
+export async function executeAgentTurnThreePhase(params: {
+  pool: Pool;
+  http: FastifyRequest;
+  identity: { actor: (tx: Tx, env: any, req: FastifyRequest) => Promise<any> };
+  endpointEnvelope: (mutation: boolean) => any;
+  ownedWorkspaceIds: (tx: Tx, subjectId: string) => Promise<string[]>;
+  authorizeWorkspace: (tx: Tx, actor: any, env: any) => Promise<any>;
+  loadWorkspaceFacts: (tx: Tx, w: any) => Promise<any>;
+  requestedWs: string;
+  question: string;
+  history?: ChatHistoryTurn[];
+  requestedConvId?: string;
+  selectedContext?: AiAgentSelectedContext;
+  editStep?: AiStepEditRequest;
+}): Promise<AiAgentResponse & { conversationId: string }> {
+  // Phase 1: short read-only transaction to snapshot facts, consents, profile, perks, and line items.
+  const snap = await unitOfWork(params.pool, async (tx) => {
+    const actor = await params.identity.actor(tx, params.endpointEnvelope(true), params.http);
+    const wsId = params.requestedWs || (await params.ownedWorkspaceIds(tx, actor.identity.id))[0] || '';
+    if (!wsId) fail('NOT_FOUND', 404);
+    const w = await params.authorizeWorkspace(tx, actor, { ...params.endpointEnvelope(false), workspaceId: wsId });
+    await tx.context(actor.identity.id, w.id);
+    const consents = await getWorkspaceConsents(tx, w.id);
+    const hasAnalysisConsent = consents.includes('transaction_analysis');
+    const hasPersonalizedConsent = consents.includes('personalized_advice');
+    const rawFacts = hasAnalysisConsent
+      ? (await params.loadWorkspaceFacts(tx, w)).payload
+      : { workspaceId: w.id, accounts: [], events: [], budgets: [], goals: [], plans: [] };
+    const isReadOnly = await isReadOnlyAiPermission(tx, w.id);
+    const profileOpts = await safeSubquery(tx, 'agent_profile', async () => {
+      const pr = await tx.one(
+        `SELECT payday_of_month, default_statement_day, emergency_months_target FROM fw_commerce.user_finance_profile WHERE workspace_id = $1`,
+        [w.id],
+      );
+      return pr
+        ? {
+            paydayOfMonth: pr.payday_of_month ? Number(pr.payday_of_month) : null,
+            defaultStatementDay: pr.default_statement_day ? Number(pr.default_statement_day) : null,
+            emergencyMonthsTarget: pr.emergency_months_target ? Number(pr.emergency_months_target) : 3,
+          }
+        : undefined;
+    }, undefined);
+    const paymentPerks = await safeSubquery(tx, 'agent_perks', async () => {
+      const res = await tx.query(
+        `SELECT id, provider_name, title, category_scope, cashback_rate, max_discount_vnd, min_spend_vnd FROM fw_commerce.payment_perks WHERE workspace_id = $1 AND active = true`,
+        [w.id],
+      );
+      return res.rows.map((r: any) => ({
+        id: r.id,
+        providerName: r.provider_name,
+        title: r.title,
+        categoryScope: r.category_scope ?? 'all',
+        cashbackRate: Number(r.cashback_rate ?? 0),
+        maxDiscountVnd: Number(r.max_discount_vnd ?? 0),
+        minSpendVnd: Number(r.min_spend_vnd ?? 0),
+      }));
+    }, []);
+    const receiptLineItems = await safeSubquery(tx, 'agent_line_items', async () => {
+      const res = await tx.query(
+        `SELECT id, event_id, item_name, category, line_total_vnd FROM fw_commerce.receipt_line_items WHERE workspace_id = $1 ORDER BY created_at DESC LIMIT 200`,
+        [w.id],
+      );
+      return res.rows.map((r: any) => ({
+        id: r.id,
+        eventId: r.event_id,
+        itemName: r.item_name,
+        category: r.category,
+        lineTotalVnd: Number(r.line_total_vnd ?? 0),
+      }));
+    }, []);
+    return {
+      actor,
+      w,
+      consents,
+      hasAnalysisConsent,
+      hasPersonalizedConsent,
+      isReadOnly,
+      factsPayload: {
+        ...rawFacts,
+        __consents: consents,
+        __profile: profileOpts,
+        __paymentPerks: paymentPerks,
+        __receiptLineItems: receiptLineItems,
+      },
+    };
+  });
+
+  // Phase 2: execute AI turn WITHOUT holding any DB connection from the pool.
+  const nowIso = new Date(snap.actor.now).toISOString();
+  const effectiveQuestion = !params.editStep && params.history?.length
+    ? resolveFollowUpUtterance(params.question, params.history)
+    : params.question;
+  const result = await resolveAiAgentTurn({
+    tx: null,
+    workspaceId: snap.w.id,
+    workspaceVersion: snap.w.version,
+    actorId: snap.actor.identity.id,
+    clockIso: nowIso,
+    question: params.question,
+    effectiveQuestion,
+    factsPayload: snap.factsPayload,
+    sensitiveNames: [snap.actor.identity.name, snap.actor.identity.email],
+    isReadOnly: snap.isReadOnly,
+    hasTransactionAnalysisConsent: snap.hasAnalysisConsent,
+    hasPersonalizedAdviceConsent: snap.hasPersonalizedConsent,
+    conversationId: params.requestedConvId,
+    history: params.history,
+    selectedContext: params.selectedContext,
+    editStep: params.editStep,
+  });
+
+  // Phase 3: short transaction to persist conversation turn.
+  const conversationId = await unitOfWork(params.pool, async (tx) => {
+    await tx.context(snap.actor.identity.id, snap.w.id);
+    return persistAgentTurn(tx, {
+      workspaceId: snap.w.id,
+      conversationId: params.requestedConvId,
+      question: params.question,
+      response: result,
+      nowIso,
+    });
+  });
+  return { ...result, conversationId };
 }

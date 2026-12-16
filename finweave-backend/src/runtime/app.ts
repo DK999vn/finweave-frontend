@@ -90,7 +90,7 @@ userOperations.push(...businessOperations, ...importOperations);
 userOperations.push(...assistantOperations);
 userOperations.push(...screenshotOperations);
 import { ownedWorkspaceIds } from './workspace.ts';
-import { resolveAiAgentTurn } from './ai-agent-pipeline.ts';
+import { executeAgentTurnThreePhase } from './ai-agent-pipeline.ts';
 import { registerAiProactiveRoutes, runProactiveTick } from './ai-proactive.ts';
 import { executeGatedToolRequest, registerAiAgentGatewayRoutes } from './ai-agent-gateway.ts';
 import { registerAiMultiStepPlanRoutes } from './ai-multi-step-plan.ts';
@@ -113,8 +113,7 @@ import {
   type AiToolName,
 } from './ai-function-calling.ts';
 import { checkProposalFreshness } from './ai-natural-record.ts';
-import { persistAgentTurn, registerAiConversationRoutes } from './ai-conversations.ts';
-import { resolveFollowUpUtterance } from './ai-followup.ts';
+import { registerAiConversationRoutes } from './ai-conversations.ts';
 import {
   buildWorkbookFromLedger,
   evaluateWorkbookFormulas,
@@ -451,56 +450,32 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       const limited = await identity.rate(tx, 'ai-agent:' + actor.identity.id, 30, 60);
       if (limited) throw limited;
     });
-    return runMeteredAiTurn(http, 'agent', () => unitOfWork(pool, async (tx) => {
-      const actor = await identity.actor(tx, endpointEnvelope(true), http);
-      const wsId = requestedWs || (await ownedWorkspaceIds(tx, actor.identity.id))[0] || '';
-      if (!wsId) fail('NOT_FOUND', 404);
-      const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
-      await tx.context(actor.identity.id, w.id);
-      const consents = await getWorkspaceConsents(tx, w.id);
-      const hasAnalysisConsent = consents.includes('transaction_analysis');
-      const hasPersonalizedConsent = consents.includes('personalized_advice');
-      const nowIso = new Date(actor.now).toISOString();
-      const effectiveQuestion = !body?.editStep && history?.length ? resolveFollowUpUtterance(question, history) : question;
-      const requestedConvId = typeof body?.conversationId === 'string' ? body.conversationId.trim().slice(0, 80) : undefined;
-      const resolveResponse = async () => {
-        const rawFacts = hasAnalysisConsent
-          ? (await loadWorkspaceFacts(tx, w)).payload
-          : { workspaceId: w.id, accounts: [], events: [], budgets: [], goals: [], plans: [] };
-        const factsPayload = { ...rawFacts, __consents: consents };
-        const isReadOnly = await isReadOnlyAiPermission(tx, w.id);
-        return resolveAiAgentTurn({
-          tx,
-          workspaceId: w.id,
-          workspaceVersion: w.version,
-          actorId: actor.identity.id,
-          clockIso: nowIso,
-          question,
-          effectiveQuestion,
-          factsPayload,
-          sensitiveNames: [actor.identity.name, actor.identity.email],
-          isReadOnly,
-          hasTransactionAnalysisConsent: hasAnalysisConsent,
-          hasPersonalizedAdviceConsent: hasPersonalizedConsent,
-          conversationId: requestedConvId,
-          history,
-          selectedContext: body?.selectedContext,
-          editStep:
-            body?.editStep && Number.isFinite(Number(body.editStep.stepNo)) && typeof body.editStep.instruction === 'string'
-              ? {
-                  stepNo: Math.max(1, Math.min(10, Math.round(Number(body.editStep.stepNo)))),
-                  instruction: body.editStep.instruction.trim().slice(0, 600),
-                  ...(typeof body.editStep.baseTurnId === 'string' ? { baseTurnId: body.editStep.baseTurnId.slice(0, 80) } : {}),
-                  ...(typeof body.editStep.baseQuestion === 'string' ? { baseQuestion: body.editStep.baseQuestion.slice(0, 600) } : {}),
-                  ...(Array.isArray(body.editStep.priorSteps) ? { priorSteps: body.editStep.priorSteps.slice(0, 10) } : {}),
-                }
-              : undefined,
-        });
-      };
-      const result = await resolveResponse();
-      const conversationId = await persistAgentTurn(tx, { workspaceId: w.id, conversationId: requestedConvId, question, response: result, nowIso });
-      return { ...result, conversationId };
-    }));
+    return runMeteredAiTurn(http, 'agent', () =>
+      executeAgentTurnThreePhase({
+        pool,
+        http,
+        identity,
+        endpointEnvelope,
+        ownedWorkspaceIds,
+        authorizeWorkspace,
+        loadWorkspaceFacts,
+        requestedWs,
+        question,
+        history,
+        requestedConvId: typeof body?.conversationId === 'string' ? body.conversationId.trim().slice(0, 80) : undefined,
+        selectedContext: body?.selectedContext,
+        editStep:
+          body?.editStep && Number.isFinite(Number(body.editStep.stepNo)) && typeof body.editStep.instruction === 'string'
+            ? {
+                stepNo: Math.max(1, Math.min(10, Math.round(Number(body.editStep.stepNo)))),
+                instruction: body.editStep.instruction.trim().slice(0, 600),
+                ...(typeof body.editStep.baseTurnId === 'string' ? { baseTurnId: body.editStep.baseTurnId.slice(0, 80) } : {}),
+                ...(typeof body.editStep.baseQuestion === 'string' ? { baseQuestion: body.editStep.baseQuestion.slice(0, 600) } : {}),
+                ...(Array.isArray(body.editStep.priorSteps) ? { priorSteps: body.editStep.priorSteps.slice(0, 10) } : {}),
+              }
+            : undefined,
+      }),
+    );
   });
   registerAiConversationRoutes(app, { config, pool, identity, endpointEnvelope, ownedWorkspaceIds });
   app.post('/v2/ai/tool-execute', async (http, res) => {
@@ -1409,12 +1384,16 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     return payload;
   });
   app.setErrorHandler((error, request, res) => {
-    if ((request.body as any)?.operationId === 'sendAssistantMessage') {
-      const internal = error as any, code = String(internal.code ?? '');
-      const frames = String(internal.stack ?? '').split('\n').slice(1, 4).map(line => line.match(/([a-zA-Z0-9_-]+\.ts:\d+:\d+)/)?.[1] ?? 'runtime');
-      console.error(JSON.stringify({ safeCode: 'CHAT_REQUEST_FAILED', requestId: /^[A-Za-z0-9_-]{1,80}$/.test(String((request.body as any)?.requestId ?? '')) ? (request.body as any).requestId : 'invalid_request', stage: (request as any).fwChatStage ?? 'validation', kind: internal.name, code: /^[A-Z0-9_]{1,80}$/.test(code) ? code : null, responseContract: String(internal.message ?? '').startsWith('RESPONSE_CONTRACT:'), frames }));
-    }
     const e = error instanceof ApiError ? error : error instanceof EngineInputError ? new ApiError('VALIDATION', 400) : new ApiError((error as any).code === 'FST_ERR_CTP_BODY_TOO_LARGE' ? 'PAYLOAD_TOO_LARGE' : (error as any).statusCode === 415 ? 'UNSUPPORTED_MEDIA_TYPE' : (error as any).statusCode === 400 ? 'BAD_REQUEST' : 'SERVICE_UNAVAILABLE', (error as any).statusCode === 413 ? 413 : (error as any).statusCode === 415 ? 415 : (error as any).statusCode === 400 ? 400 : 503);
+    const meta = (request as any).fwLogMeta as { requestId?: string; operationId?: string } | undefined;
+    const opId = meta?.operationId ?? (request.body as any)?.operationId ?? 'http';
+    const rawReqId = meta?.requestId ?? (request.body as any)?.requestId;
+    const safeReqId = /^[A-Za-z0-9_-]{1,80}$/.test(String(rawReqId ?? '')) ? String(rawReqId) : 'invalid_request';
+    if (e.status >= 500 || opId === 'sendAssistantMessage') {
+      const internal = error as any, code = String(internal?.code ?? '');
+      const frames = String(internal?.stack ?? '').split('\n').slice(1, 4).map(line => line.match(/([a-zA-Z0-9_-]+\.ts:\d+:\d+)/)?.[1] ?? 'runtime');
+      console.error(JSON.stringify({ safeCode: opId === 'sendAssistantMessage' ? 'CHAT_REQUEST_FAILED' : 'OPERATION_FAILED', operationId: String(opId).slice(0, 80), requestId: safeReqId, route: request.url?.split('?')[0] ?? '', stage: (request as any).fwChatStage ?? 'runtime', httpStatus: e.status, errorName: internal?.name ?? 'Error', errorCode: /^[A-Z0-9_]{1,80}$/.test(code) ? code : null, pgCode: /^[0-9A-Z]{5}$/.test(code) ? code : null, poolTotal: pool.totalCount, poolIdle: pool.idleCount, poolWaiting: pool.waitingCount, frames }));
+    }
     if ((request.body as any)?.operationId === 'opsGetCommandOutcome' && e.status === 503) e.outcome = 'unknown';
     const requestId = (request.body as any)?.requestId;
     const body = { contractVersion: '2.0.0', requestId: typeof requestId === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(requestId) ? requestId : 'invalid_request', workspaceVersion: null, code: e.code, message: e.message, retryable: e.status === 503 || e.status === 429, retryAfterSeconds: e.status === 429 ? (e.retryAfterSeconds ?? 60) : null, fieldErrors: [], outcome: e.outcome, ...(e.resultRef ? { resultRef: e.resultRef } : {}) };
@@ -1424,6 +1403,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       res.header('Set-Cookie', sessionCookies('', '', (request.body as any)?.operationId === 'adminSignOut', config.origin.startsWith('https://')));
     }
     if (e.status === 429) res.header('Retry-After', String(body.retryAfterSeconds ?? 60));
+    else if (e.status === 503) res.header('Retry-After', '5');
     res.code(e.status).send(body);
   });
   app.setNotFoundHandler(() => { fail('NOT_FOUND', 404); });
@@ -1552,8 +1532,10 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
   registerAiPiiShieldRoutes(app, { config, pool, identity, authorizeWorkspace, ownedWorkspaceIds });
   registerAiGovernanceExtendedRoutes(app, { config, pool, identity, authorizeWorkspace, ownedWorkspaceIds });
   registerPersonalDataPortRoutes(app, { config, pool, identity, authorizeWorkspace, loadWorkspaceFacts, ownedWorkspaceIds });
-  registerAdminAccessAndSloRoutes(app, { config, pool });
-  registerAdminGovernanceRoutes(app, { config });
-  registerAdminApprovalAndFlagRoutes(app, { config });
+  if (config.profile === 'ops') {
+    registerAdminAccessAndSloRoutes(app, { config, pool });
+    registerAdminGovernanceRoutes(app, { config });
+    registerAdminApprovalAndFlagRoutes(app, { config });
+  }
   return app;
 }

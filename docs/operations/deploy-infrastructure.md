@@ -167,7 +167,7 @@ GitHub Actions ──(API token chỉ sửa Pages và Workers)──► Cloudfla
 | Ai gọi được | chỉ service account `edge-invoker` (IAM) | như `fw-user` |
 | Service account khi chạy | `fw-user-rt`, chỉ đọc được secret của chính nó | `fw-ops-rt` |
 
-**Kết nối Neon:** app dùng endpoint pooler, mỗi instance tối đa 5 kết nối (3 instance thì ≤ 15, cộng `fw-ops` ≤ 3). Migration và backup dùng endpoint trực tiếp. Pooler chạy chế độ transaction, nên phải rà xem app có dựa vào trạng thái phiên không: prepared statement có tên, advisory lock mức phiên, `SET` không kèm `LOCAL` 🟡.
+**Kết nối Neon:** app dùng endpoint pooler, mỗi instance tối đa 5 kết nối (3 instance thì ≤ 15, cộng `fw-ops` ≤ 3). Migration và backup dùng endpoint trực tiếp. Pooler chạy chế độ transaction, nên phải rà xem app có dựa vào trạng thái phiên không: prepared statement có tên, advisory lock mức phiên, `SET` không kèm `LOCAL` 🟡. Lượt `/v2/ai/agent` tách 3 pha (`unitOfWork` đọc snapshot ngắn → gọi Gemini ngoài transaction với `0` kết nối giữ → `unitOfWork` ghi kết quả ngắn) để tránh cạn pool khi Gemini chậm; mọi lỗi 5xx ghi log JSON không PII kèm thống kê pool và trả `Retry-After: 5` khi `503`.
 
 ---
 
