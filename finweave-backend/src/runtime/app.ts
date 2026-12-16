@@ -1,3 +1,5 @@
+import { aiProviderKey } from './openrouter-bridge.ts';
+import { runAiTurnWithQuota } from './ai-quota.ts';
 import { geminiConversation, type ConversationModel } from './conversation-model.ts';
 import { goldQuote, marketCollector } from './market-data.ts';
 import Fastify from 'fastify';
@@ -374,6 +376,8 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       .filter((part) => part !== 'preview')
       .map((part) => (part === 'gemini' ? 'Gemini' : part === 'flash' ? 'Flash' : part === 'lite' ? 'Lite' : part === 'latest' ? 'Latest' : part))
       .join(' ');
+  const runMeteredAiTurn = <T>(http: FastifyRequest, endpoint: string, work: () => Promise<T>) =>
+    runAiTurnWithQuota(pool, endpoint, async (tx) => (await identity.actor(tx, endpointEnvelope(true), http)).identity, work);
   app.post('/v2/ai/chat', async (http, res) => {
     if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
     await unitOfWork(pool, async tx => {
@@ -383,11 +387,13 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       return actor.identity.id;
     });
     const body = http.body as { question?: string; groundedContext?: string };
+    if (!String(body?.question || '').trim()) fail('BAD_REQUEST', 400);
+    return runMeteredAiTurn(http, 'chat', async () => {
     const question = String(body?.question || '').trim().slice(0, 2000);
     const groundedContext = String(body?.groundedContext || '').trim().slice(0, 6000);
     if (!question) fail('BAD_REQUEST', 400);
-    const key = process.env.GEMINI_API_KEY?.trim();
-    if (!key) return res.code(200).send({ available: false, message: 'Server GEMINI_API_KEY not configured' });
+    const key = aiProviderKey();
+    if (!key) return res.code(200).send({ available: false, message: 'Server chưa cấu hình khóa AI (OPENROUTER_API_KEY hoặc GEMINI_API_KEY)' });
     const prompt = `Bạn là Cố vấn Tài chính Cá nhân FinWeave. Chỉ dùng đúng số liệu dưới đây (không bịa số), trả lời súc tích tiếng Việt theo 3 phần: (1) Chẩn đoán nhanh, (2) Phân tích rủi ro/cơ hội, (3) Khuyến nghị cụ thể.\n\nDỮ LIỆU SỔ SÁCH:\n${groundedContext}\n\nCÂU HỎI:\n${question}`;
     const hit = await postGeminiChat({
       key,
@@ -406,6 +412,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       if (text) return { available: true, text, engine: `${formatGeminiEngineLabel(hit.model)} (Server Proxy)`, model: hit.model };
     }
     return res.code(502).send({ available: false, upstreamStatus: 502, message: 'Upstream Gemini API unavailable' });
+    });
   });
   app.post('/v2/ai/agent', async (http) => {
     if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
@@ -447,7 +454,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       const limited = await identity.rate(tx, 'ai-agent:' + actor.identity.id, 30, 60);
       if (limited) throw limited;
     });
-    return unitOfWork(pool, async (tx) => {
+    return runMeteredAiTurn(http, 'agent', () => unitOfWork(pool, async (tx) => {
       const actor = await identity.actor(tx, endpointEnvelope(true), http);
       const wsId = requestedWs || (await ownedWorkspaceIds(tx, actor.identity.id))[0] || '';
       if (!wsId) fail('NOT_FOUND', 404);
@@ -509,7 +516,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       const result = await resolveResponse();
       const conversationId = await persistAgentTurn(tx, { workspaceId: w.id, conversationId: requestedConvId, question, response: result, nowIso });
       return { ...result, conversationId };
-    });
+    }));
   });
   registerAiConversationRoutes(app, { config, pool, identity, endpointEnvelope, ownedWorkspaceIds });
   app.post('/v2/ai/tool-execute', async (http, res) => {
@@ -679,11 +686,13 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     const audioBase64 = typeof body?.audioBase64 === 'string' ? body.audioBase64.trim() : '';
     const mimeType = typeof body?.mimeType === 'string' ? body.mimeType.trim() : 'audio/webm';
     if (!audioBase64) fail('VALIDATION', 400);
-    try {
-      return await transcribeAudioWithGemini({ audioBase64, mimeType });
-    } catch {
-      fail('VALIDATION', 400);
-    }
+    return runMeteredAiTurn(http, 'transcribe', async () => {
+      try {
+        return await transcribeAudioWithGemini({ audioBase64, mimeType });
+      } catch {
+        fail('VALIDATION', 400);
+      }
+    });
   });
   app.get('/v2/commerce/wishlist', async (http) => {
     if (config.profile !== 'user' || (http.headers.origin !== undefined && http.headers.origin !== config.origin)) {
@@ -1424,7 +1433,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     const e = error instanceof ApiError ? error : error instanceof EngineInputError ? new ApiError('VALIDATION', 400) : new ApiError((error as any).code === 'FST_ERR_CTP_BODY_TOO_LARGE' ? 'PAYLOAD_TOO_LARGE' : (error as any).statusCode === 415 ? 'UNSUPPORTED_MEDIA_TYPE' : (error as any).statusCode === 400 ? 'BAD_REQUEST' : 'SERVICE_UNAVAILABLE', (error as any).statusCode === 413 ? 413 : (error as any).statusCode === 415 ? 415 : (error as any).statusCode === 400 ? 400 : 503);
     if ((request.body as any)?.operationId === 'opsGetCommandOutcome' && e.status === 503) e.outcome = 'unknown';
     const requestId = (request.body as any)?.requestId;
-    const body = { contractVersion: '2.0.0', requestId: typeof requestId === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(requestId) ? requestId : 'invalid_request', workspaceVersion: null, code: e.code, message: e.message, retryable: e.status === 503 || e.status === 429, retryAfterSeconds: e.status === 429 ? 60 : null, fieldErrors: [], outcome: e.outcome, ...(e.resultRef ? { resultRef: e.resultRef } : {}) };
+    const body = { contractVersion: '2.0.0', requestId: typeof requestId === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(requestId) ? requestId : 'invalid_request', workspaceVersion: null, code: e.code, message: e.message, retryable: e.status === 503 || e.status === 429, retryAfterSeconds: e.status === 429 ? (e.retryAfterSeconds ?? 60) : null, fieldErrors: [], outcome: e.outcome, ...(e.resultRef ? { resultRef: e.resultRef } : {}) };
     if (e.itemErrors) Object.assign(body, { itemErrors: e.itemErrors });
     if (!validator('Error')(body)) throw Error('INVALID_ERROR_ENVELOPE');
     if (['signOut', 'adminSignOut'].includes((request.body as any)?.operationId) && e.status === 401) {

@@ -1,3 +1,4 @@
+import { aiProviderKey } from './openrouter-bridge.ts';
 import type { Tx } from './uow.ts';
 import { postGeminiChat } from './gemini-chain.ts';
 import {
@@ -387,7 +388,7 @@ export async function generateAdHocSqlWithGemini(
   clockIso: string,
   options: { previousError?: string; fetcher?: typeof fetch } = {},
 ): Promise<string | null> {
-  const key = process.env.GEMINI_API_KEY?.trim();
+  const key = aiProviderKey();
   if (!key) return null;
   const errorHint = options.previousError
     ? `\nCâu SQL trước bị lỗi PostgreSQL: "${options.previousError.slice(0, 180)}". Hãy sửa lại cho đúng cú pháp và tên cột.`

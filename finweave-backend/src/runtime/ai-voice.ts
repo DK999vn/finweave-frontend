@@ -1,3 +1,4 @@
+import { aiProviderKey } from './openrouter-bridge.ts';
 import { postGeminiChat } from './gemini-chain.ts';
 import { getPrimaryModel } from './model-manifest.ts';
 
@@ -170,7 +171,7 @@ export async function transcribeAudioWithGemini(params: {
     throw new Error('AUDIO_SIZE_OUT_OF_RANGE');
   }
 
-  const key = process.env.GEMINI_API_KEY?.trim();
+  const key = aiProviderKey();
   if (!key) {
     return {
       available: false,

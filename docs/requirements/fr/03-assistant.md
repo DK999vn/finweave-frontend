@@ -320,6 +320,27 @@
 
 ---
 
+## FR-AI-10. Hạn mức lượt AI và nhật ký từng lượt (mới, 16/12/2026)
+
+**Mô tả:** Mỗi câu hỏi Trợ lý tốn tiền gọi model (OpenRouter). Mỗi tài khoản được một số lượt hỏi AI mỗi ngày và mỗi tuần; hết lượt thì phải chờ. Tài khoản admin dùng để thử không bị giới hạn. Mọi lượt đều được ghi lại để biết ai dùng, tốn bao nhiêu.
+
+**Yêu cầu chi tiết:**
+1. Áp cho `POST /v2/ai/agent`, `POST /v2/ai/chat`, `POST /v2/ai/transcribe`. Bản tin sáng (`GET /v2/ai/briefing`) và đồng bộ RAG không tính lượt.
+2. Mặc định 15 lượt/ngày và 60 lượt/tuần. Ngày tính từ 00:00 giờ Việt Nam, tuần từ 00:00 thứ Hai. Đổi bằng `FW_AI_DAILY_LIMIT`, `FW_AI_WEEKLY_LIMIT`; đặt 0 là tắt AI cho người dùng thường.
+3. Chỉ lượt được trả lời mới tính vào hạn mức; lượt bị chặn không tính. Hai yêu cầu cùng lúc của một tài khoản không được vượt hạn mức (khóa theo tài khoản trong giao dịch giữ lượt).
+4. Hết lượt: trả `QUOTA_EXCEEDED` (HTTP 429) và `retryAfterSeconds` (tối đa 86.400). Thông báo tiếng Việt nêu giờ mở lại, ví dụ "Bạn đã dùng hết 15 lượt hỏi Trợ lý AI hôm nay. Lượt mới mở lại lúc 00:00 thứ Năm 17/12/2026. Bạn vẫn ghi giao dịch và xem sổ như bình thường."
+5. Email trong `FW_AI_UNLIMITED_EMAILS` (không phân biệt hoa thường) không bị giới hạn.
+6. Mỗi lượt ghi một dòng vào `fw_auth.ai_usage` gồm: người dùng, endpoint, kết quả (`counted`, `unlimited`, `blocked`), thời điểm bắt đầu và kết thúc, số lời gọi model, số lời gọi lỗi, token vào/ra, chi phí USD và model đã dùng. Dòng không chứa nội dung câu hỏi.
+7. Việc giữ lượt chạy trong giao dịch ngắn riêng, không giữ kết nối CSDL trong lúc chờ model.
+
+**Tiêu chí chấp nhận:**
+- Test với PostgreSQL thật (`tests/ai-quota-db.test.ts`): hết lượt ngày và tuần bị chặn đúng thông báo; lượt bị chặn có trong nhật ký và không bị tính; tài khoản không giới hạn hỏi tiếp được và được ghi `unlimited`; tài khoản khác không bị ảnh hưởng.
+- Test đơn vị (`tests/ai-quota.test.ts`): mốc ngày/tuần theo giờ Việt Nam, giờ mở lại, đọc cấu hình.
+
+**Ưu tiên:** Must · **Nguồn:** quyết định của chủ dự án ngày 16/12/2026 khi chuyển sang OpenRouter ([constraints.md](../constraints.md), Ghi chú v1.3).
+
+---
+
 ## FR-AI-GOV. AI được thấy gì và được làm gì (gộp FR-AI-05, FR-AI-06)
 
 **Vì sao là một nhóm:** che dữ liệu và mức quyền cùng trả lời câu "AI được thấy gì, được làm gì", và được kiểm ở cùng bước "Kiểm trước" của mỗi lượt (ai-design.md §3.1). Tách thành hai FR rời thì dễ có lượt kiểm cái này mà quên cái kia.

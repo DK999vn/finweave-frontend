@@ -1,3 +1,4 @@
+import { aiProviderKey } from './openrouter-bridge.ts';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Actor } from './identity.ts';
@@ -689,7 +690,7 @@ async function tryGeminiToolOrNarrative(params: {
   functionCall?: { name: string; args: Record<string, unknown> };
   text?: string;
 } | null> {
-  const key = process.env.GEMINI_API_KEY?.trim();
+  const key = aiProviderKey();
   if (!key) return null;
   const systemInstruction =
     'Bạn là Trợ lý Tài chính Cá nhân FinWeave bằng tiếng Việt. Hãy phân tích khách quan 2 chiều (lợi thế, rủi ro, bối cảnh vĩ mô và đối chiếu quỹ dự phòng cá nhân) dựa trên dữ liệu đã ẩn danh được cung cấp, kèm ghi chú thông tin chỉ mang tính tham khảo. ' +
@@ -807,7 +808,7 @@ export async function callGeminiWithWebSearch(params: {
   personalContextSummary: string;
   fetcher?: typeof fetch;
 }): Promise<{ model: string; text: string; citations: AiCitation[]; searchSuggestions?: GroundingSearchSuggestions } | null> {
-  const key = process.env.GEMINI_API_KEY?.trim();
+  const key = aiProviderKey();
   if (!key) return null;
   const systemInstruction =
     'Bạn là Trợ lý Tài chính Cá nhân FinWeave bằng tiếng Việt. ' +
@@ -1511,7 +1512,7 @@ export async function runGeminiReActLoop(params: {
   webSearchFetcher?: typeof fetch;
   retailSearchFetcher?: typeof fetch;
 }): Promise<AiAgentResponse | null> {
-  const key = process.env.GEMINI_API_KEY?.trim();
+  const key = aiProviderKey();
   if (!key) return null;
   let model = getModelChain('chat')[0];
   const fetcher = params.reactFetcher ?? fetch;
@@ -2268,7 +2269,7 @@ async function runOfflineMultiToolComposition(params: {
   let groundingSearchSuggestions: GroundingSearchSuggestions | undefined;
   if (
     params.allowGemini !== false &&
-    process.env.GEMINI_API_KEY?.trim() &&
+    aiProviderKey() &&
     params.resolvedContext.priorTopic &&
     /\b(?:nvidia|nvda|amd|apple|co\s*phieu|vang)\b/.test(fold(`${question} ${params.resolvedContext.priorTopic}`))
   ) {
@@ -2415,8 +2416,8 @@ export async function runAiAgentOrchestrator(params: {
     mode: out.mode,
     provider: isGeminiModel ? 'gemini' : isGroqModel ? 'groq' : isTavily ? 'tavily' : 'deterministic',
     model: modelStr || 'deterministic',
-    fallbackUsed: !isGeminiModel && params.allowGemini !== false && Boolean(process.env.GEMINI_API_KEY?.trim()),
-    fallbackReason: !isGeminiModel && params.allowGemini !== false && Boolean(process.env.GEMINI_API_KEY?.trim()) ? 'gemini_unavailable_or_rule_fastpath' : undefined,
+    fallbackUsed: !isGeminiModel && params.allowGemini !== false && Boolean(aiProviderKey()),
+    fallbackReason: !isGeminiModel && params.allowGemini !== false && Boolean(aiProviderKey()) ? 'gemini_unavailable_or_rule_fastpath' : undefined,
     latencyMs: performance.now() - startedAt,
     promptTokens: 0,
     completionTokens: 0,
@@ -2703,7 +2704,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
     }));
 
     let groundingSearchSuggestions: GroundingSearchSuggestions | undefined;
-    if (params.allowGemini !== false && process.env.GEMINI_API_KEY?.trim() && params.webSearchFetcher) {
+    if (params.allowGemini !== false && aiProviderKey() && params.webSearchFetcher) {
       const web = await callGeminiWithWebSearch({
         sanitizedQuestion: pii.sanitized,
         clockIso,
@@ -3287,7 +3288,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
   // 2. Try Agentic Multi-Tool ReAct Loop when Gemini API or mock reactFetcher is enabled
   const shouldTryReAct =
     params.allowGemini !== false &&
-    Boolean(params.reactFetcher || process.env.GEMINI_API_KEY?.trim()) &&
+    Boolean(params.reactFetcher || aiProviderKey()) &&
     (params.reactFetcher !== undefined || history.length >= 0); // phản hồi 01/12/2026: luôn để Gemini trả lời
 
   if (shouldTryReAct) {
@@ -3389,7 +3390,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
     const personalContextSummary = `${baselineSql.summary}\n${holdingsSummary}`;
 
     const webRes =
-      params.allowGemini !== false && process.env.GEMINI_API_KEY?.trim()
+      params.allowGemini !== false && aiProviderKey()
         ? await callGeminiWithWebSearch({
             sanitizedQuestion: pii.sanitized,
             clockIso,
@@ -3692,7 +3693,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
   let rawText = '';
   let generatedSql: StructuredQueryResult | undefined;
 
-  if (params.allowGemini !== false && process.env.GEMINI_API_KEY?.trim()) {
+  if (params.allowGemini !== false && aiProviderKey()) {
     // Check if Gemini wants an ad-hoc safe SQL or Function Call or Answer using ONLY redacted input
     if (tx) {
       const healed = await runAdHocSqlWithSelfHealing(tx, workspaceId, pii.sanitized, clockIso);

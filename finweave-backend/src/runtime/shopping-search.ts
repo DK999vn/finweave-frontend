@@ -1,4 +1,5 @@
 // Tìm sản phẩm cho tư vấn mua sắm: Google Search grounding, dự phòng bằng Tiki, cuối cùng là danh mục có sẵn.
+import { aiProviderKey } from './openrouter-bridge.ts';
 import { postGeminiChat } from './gemini-chain.ts';
 import { extractGroundingSearchSuggestions, type GroundingSearchSuggestions } from './grounding-suggestions.ts';
 import {
@@ -20,7 +21,7 @@ export async function searchShoppingProductsGroundedWithSuggestions(
   budgetCapVnd: number | null,
   opts: { fetcher?: typeof fetch; timeoutMs?: number } = {},
 ): Promise<{ products: GroundedProductSeed[]; searchSuggestions?: GroundingSearchSuggestions } | null> {
-  const key = process.env.GEMINI_API_KEY?.trim();
+  const key = aiProviderKey();
   if (!key) return null;
   const budgetLine = budgetCapVnd ? `Ngân sách tối đa khoảng ${budgetCapVnd} VND.` : '';
   const prompt =

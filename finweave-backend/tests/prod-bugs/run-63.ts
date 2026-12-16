@@ -22,7 +22,7 @@ import { UTTERANCES, type Ctx } from './utterances.ts';
 const MODE_TAG: Record<GeminiMode, string> = { none: 'M0', overloaded: 'M1', 'router-correct': 'M2', real: 'M3' };
 
 /** Đếm lời gọi ra ngoài theo loại và mã trạng thái, để biết Gemini có thật sự trả lời không. */
-function networkSummary(log: Array<{ kind: string; status: number; host: string; detail?: string }>) {
+function networkSummary(log: Array<{ kind: string; status: number; host: string; detail?: string; routerOut?: string }>) {
   const counts: Record<string, number> = {};
   const errors: string[] = [];
   for (const e of log) {
@@ -46,7 +46,22 @@ export function runSuite(mode: GeminiMode) {
   let phoId: string | undefined;
   let eventsAtStart = 0;
   let card4: AgentResponse | undefined;
-  const results: Array<{ n: number; q: string; prod: string; bugs: string[]; status: number; ms: number; mode?: string; model?: string; problems: string[]; conclusion: string }> = [];
+  type Usage = { calls: number; failed: number; promptTokens: number; completionTokens: number; costUsd: number; models: string };
+  const results: Array<{ n: number; q: string; prod: string; bugs: string[]; status: number; ms: number; mode?: string; model?: string; usage?: Usage; expectedIntent?: string; routerIntent?: string | null; cards?: number; claimsWrite?: boolean; problems: string[]; conclusion: string }> = [];
+  /** Lượt vừa hỏi trong nhật ký fw_auth.ai_usage: số lần gọi model, token và chi phí thật (khi chạy qua OpenRouter). */
+  const lastUsage = async (): Promise<Usage | undefined> => {
+    const r = await app.cluster.admin.query(
+      `SELECT model_calls, failed_calls, prompt_tokens, completion_tokens, cost_usd, models FROM fw_auth.ai_usage
+        WHERE endpoint = 'agent' ORDER BY created_at DESC, id DESC LIMIT 1`,
+    );
+    const row = r.rows[0];
+    if (!row) return undefined;
+    return {
+      calls: Number(row.model_calls ?? 0), failed: Number(row.failed_calls ?? 0),
+      promptTokens: Number(row.prompt_tokens ?? 0), completionTokens: Number(row.completion_tokens ?? 0),
+      costUsd: Number(row.cost_usd ?? 0), models: String(row.models ?? ''),
+    };
+  };
 
   before(async () => {
     net = installNetworkMock(mode, routerTable);
@@ -58,10 +73,10 @@ export function runSuite(mode: GeminiMode) {
   after(async () => {
     const out = process.env.FW_PROD_BUGS_OUT;
     if (out && net) {
-      const file = `${out}/${tag}-${mode}.json`;
+      const file = `${out}/${tag}-${mode}${process.env.OPENROUTER_MODEL ? '-' + process.env.OPENROUTER_MODEL.replace(/[^a-z0-9.-]+/gi, '_') : ''}.json`;
       mkdirSync(dirname(file), { recursive: true });
       const misses = net?.log.filter((l) => l.kind === 'gemini-router' && l.status !== 200).map((l) => l.q);
-      writeFileSync(file, JSON.stringify({ mode, results, routerMisses: mode === 'router-correct' ? misses : undefined, network: networkSummary(net.log) }, null, 2));
+      writeFileSync(file, JSON.stringify({ mode, chatModel: process.env.OPENROUTER_MODEL ?? null, routerSamples: net.log.filter((l) => l.routerOut !== undefined).slice(0, 15).map((l) => l.routerOut), results, routerMisses: mode === 'router-correct' ? misses : undefined, network: networkSummary(net.log) }, null, 2));
     }
     net?.restore();
     await app?.close();
@@ -79,7 +94,20 @@ export function runSuite(mode: GeminiMode) {
         briefing: { availableCashVnd: Number(b.availableCashVnd), safeToSpendVnd: Number(b.safeToSpendVnd), safeToSpendTodayVnd: Number(b.safeToSpendTodayVnd) },
         phoId,
       };
+      const logStart = net.log.length;
       const res = await conv.say(u.q);
+      const usage = await lastUsage();
+      // Ý định model phân loại cho câu này (lần gọi phân loại đầu tiên trong lượt), so với nhãn đúng trong utterances.ts.
+      const routerRaw = net.log.slice(logStart).find((l) => l.routerOut !== undefined)?.routerOut;
+      let routerIntent: string | null | undefined;
+      if (routerRaw !== undefined) {
+        const m = routerRaw.match(/"intent"\s*:\s*"([a-z_]+)"/);
+        routerIntent = m ? m[1]! : null;
+      }
+      const cards = writeProposals(res.body).length;
+      const said = String(res.body.narrative ?? '') + ' ' + String(res.body.conclusion ?? '');
+      // Nói đã ghi/ghi nhận mà không có thẻ để bấm Xác nhận: người dùng tưởng đã lưu nhưng sổ không đổi.
+      const claimsWrite = cards === 0 && /(đã|vừa)\s+(ghi|lưu|thêm)|ghi nhận (ngay|rồi|khoản)/i.test(said);
       if (u.n === 4) card4 = res.body;
       let problems: string[] = [];
       if (res.status !== 200) problems.push(`HTTP ${res.status}: ${res.raw.slice(0, 200)}`);
@@ -98,7 +126,7 @@ export function runSuite(mode: GeminiMode) {
       }
       results.push({
         n: u.n, q: u.q, prod: u.prod, bugs: u.bugs, status: res.status, ms: res.ms,
-        mode: res.body.mode, model: res.body.model, problems, conclusion: String(res.body.conclusion ?? '').slice(0, 300),
+        mode: res.body.mode, model: res.body.model, usage, expectedIntent: u.label.intent, routerIntent, cards, claimsWrite, problems, conclusion: String(res.body.conclusion ?? '').slice(0, 300),
       });
       assert.deepEqual(problems, [], `${u.q}\n→ ${String(res.body.conclusion ?? '').slice(0, 200)}`);
     });

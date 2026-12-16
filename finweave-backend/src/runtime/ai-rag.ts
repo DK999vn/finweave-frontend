@@ -1,3 +1,4 @@
+import { aiProviderKey } from './openrouter-bridge.ts';
 import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -280,7 +281,7 @@ export async function embedText(
   text: string,
   options: { allowRemote?: boolean; fetcher?: typeof fetch } = {},
 ): Promise<EmbeddingResult> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = aiProviderKey();
   const model = getPrimaryModel('embedding');
   if (apiKey && options.allowRemote !== false) {
     const doFetch = options.fetcher ?? fetch;

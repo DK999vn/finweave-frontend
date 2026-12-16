@@ -22,6 +22,7 @@
  *     trả null để luồng chuyên biệt phía sau xử lý bình thường.
  */
 
+import { aiProviderKey } from './openrouter-bridge.ts';
 import type { Tx } from './uow.ts';
 import type { AiAgentResponse, ChatHistoryTurn } from './ai-function-calling.ts';
 import { postGeminiChat } from './gemini-chain.ts';
@@ -194,7 +195,7 @@ export async function classifyUserIntentWithGemini(params: {
   history?: ChatHistoryTurn[];
   fetcher?: typeof fetch;
 }): Promise<StructuredIntentClassification | null> {
-  const key = process.env.GEMINI_API_KEY?.trim();
+  const key = aiProviderKey();
   if (!key && !params.fetcher) return null;
   const apiKey = key || 'mock-router-key';
   const curMonth = (params.clockIso || new Date().toISOString()).slice(0, 7);
@@ -254,7 +255,7 @@ export async function generateFriendlyClarificationWithGemini(params: {
   history?: ChatHistoryTurn[];
   fetcher?: typeof fetch;
 }): Promise<{ text: string; model: string } | null> {
-  const key = process.env.GEMINI_API_KEY?.trim();
+  const key = aiProviderKey();
   const sysPrompt = [
     'Bạn là trợ lý tài chính cá nhân FinWeave, nói chuyện thân thiện, tự nhiên, ngắn gọn (2–3 câu tiếng Việt).',
     'Người dùng vừa nhắn một câu chưa rõ ý định, dấu câu đơn lẻ (như "?") hoặc chuỗi ký tự vô nghĩa/gõ nhầm.',
@@ -321,7 +322,7 @@ async function polishLedgerAnswerWithGemini(params: {
   authoritativeValues: Array<bigint | number | string>;
   fetcher?: typeof fetch;
 }): Promise<{ text: string; model: string } | null> {
-  const key = process.env.GEMINI_API_KEY?.trim();
+  const key = aiProviderKey();
   if (!key && !params.fetcher) return null;
   try {
     const deadline = Date.now() + 4500;
@@ -432,7 +433,7 @@ export async function tryHandleTwoStepIntentRouting(params: {
 
   // Nếu không bật Gemini và không truyền mock fetcher -> để tầng deterministic phía sau (đã vá lỗi) xử lý.
   const canCallRouter =
-    params.allowGemini !== false && (Boolean(process.env.GEMINI_API_KEY?.trim()) || Boolean(params.routerFetcher));
+    params.allowGemini !== false && (Boolean(aiProviderKey()) || Boolean(params.routerFetcher));
   if (!canCallRouter) return null;
 
   // Tầng 1: Phân loại & Trích xuất bằng Structured Outputs JSON Schema

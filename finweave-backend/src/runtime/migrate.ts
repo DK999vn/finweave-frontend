@@ -28,6 +28,7 @@ export const RUNTIME_MIGRATION_FILES = [
   '022_sandbox_workspaces.sql',
   '023_privacy_admin_workflows.sql',
   '024_privacy_policies.sql',
+  '025_ai_usage.sql',
 ] as const;
 
 export async function migrateRuntime(pool: Pool, options?: UnitOfWorkOptions) {

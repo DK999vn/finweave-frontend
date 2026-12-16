@@ -8,6 +8,7 @@ import { buildApp } from '../../src/runtime/app.ts';
 import { contract, revision } from '../../src/runtime/contracts.ts';
 import { token } from '../../src/runtime/crypto.ts';
 import { resetGeminiChainState } from '../../src/runtime/gemini-chain.ts';
+import { createOpenRouterFetch } from '../../src/runtime/openrouter-bridge.ts';
 
 export const canRunCluster = process.platform === 'win32' || process.env.FINWEAVE_PG_INTEGRATION === '1';
 
@@ -72,19 +73,25 @@ export interface FetchLogEntry {
   status: number;
   /** Câu router nhận được (sau khi che PII), để biết câu nào không có trong bảng nhãn. */
   q?: string;
+  /** Chế độ real: đoạn đầu câu trả lời JSON của bước phân loại ý định (dữ liệu thử, không có PII). */
+  routerOut?: string;
 }
 
 export function installNetworkMock(mode: GeminiMode, routerTable: Map<string, RouterLabel>) {
   const original = globalThis.fetch;
   const log: FetchLogEntry[] = [];
-  const savedEnv = { gemini: process.env.GEMINI_API_KEY, tavily: process.env.TAVILY_API_KEY, groq: process.env.GROQ_API_KEY };
+  const savedEnv = { gemini: process.env.GEMINI_API_KEY, tavily: process.env.TAVILY_API_KEY, groq: process.env.GROQ_API_KEY, openrouter: process.env.OPENROUTER_API_KEY };
   delete process.env.GROQ_API_KEY;
+  // Có OPENROUTER_API_KEY thì chế độ real gọi model qua OpenRouter (giống production sau 16/12/2026).
+  const openRouterKey = mode === 'real' ? process.env.OPENROUTER_API_KEY?.trim() ?? '' : '';
+  if (mode !== 'real') delete process.env.OPENROUTER_API_KEY;
+  const upstream: typeof fetch = openRouterKey ? createOpenRouterFetch(original, openRouterKey, { chatModel: process.env.OPENROUTER_MODEL }) : original;
   if (mode === 'real') {
-    const key = process.env.GEMINI_API_KEY?.trim() ?? '';
-    if (!key) throw new Error('Chế độ real cần GEMINI_API_KEY trong biến môi trường của người chạy.');
+    const key = openRouterKey || (process.env.GEMINI_API_KEY?.trim() ?? '');
+    if (!key) throw new Error('Chế độ real cần OPENROUTER_API_KEY hoặc GEMINI_API_KEY trong biến môi trường của người chạy.');
     // Khóa có chữ có dấu, dấu cách hay "<…>" thì fetch ném lỗi ngay, backend lặng lẽ chạy nhánh dự phòng và kết quả vô nghĩa.
     if (!/^[\x21-\x7e]+$/.test(key) || /[<>]/.test(key)) {
-      throw new Error('GEMINI_API_KEY có ký tự lạ (chữ có dấu, dấu cách hoặc dấu < >). Có thể đang để nguyên chữ mẫu "<khóa của bạn>"; hãy dán đúng khóa.');
+      throw new Error('Khóa AI có ký tự lạ (chữ có dấu, dấu cách hoặc dấu < >). Có thể đang để nguyên chữ mẫu "<khóa của bạn>"; hãy dán đúng khóa.');
     }
   } else if (mode === 'none') {
     delete process.env.GEMINI_API_KEY;
@@ -103,7 +110,7 @@ export function installNetworkMock(mode: GeminiMode, routerTable: Map<string, Ro
     if (mode === 'real' && (url.hostname === 'generativelanguage.googleapis.com' || url.hostname === 'api.tavily.com')) {
       let res: Response;
       try {
-        res = await original(input, init);
+        res = await upstream(input, init);
       } catch (error) {
         // Lỗi mạng (DNS, proxy, TLS…) không có mã trạng thái; ghi lại để khỏi tưởng là "không gọi".
         const cause = (error as { cause?: { code?: string } })?.cause?.code ?? (error as Error)?.message ?? String(error);
@@ -111,8 +118,13 @@ export function installNetworkMock(mode: GeminiMode, routerTable: Map<string, Ro
         throw error;
       }
       // Lỗi thì giữ đoạn đầu thông báo (Google không lặp lại khóa trong thông báo lỗi) để biết lý do.
-      const detail = res.status >= 400 ? (await res.clone().text()).replace(/key=[^&\s"]+/g, 'key=***').slice(0, 200) : undefined;
-      log.push({ host: url.hostname, kind: url.hostname === 'api.tavily.com' ? 'tavily' : 'gemini-real', status: res.status, ...(detail ? { detail } : {}) });
+      const detail = res.status >= 400 ? (await res.clone().text()).replace(/key=[^&\s"]+/g, 'key=***').slice(0, 400) : undefined;
+      let routerOut: string | undefined;
+      if (res.status === 200 && typeof init?.body === 'string' && init.body.includes('"responseSchema"') && init.body.includes('khong_ro_y_dinh')) {
+        const j: any = await res.clone().json().catch(() => null);
+        routerOut = String(j?.candidates?.[0]?.content?.parts?.map((p: any) => p?.text ?? '').join('') ?? '').slice(0, 300);
+      }
+      log.push({ host: url.hostname, kind: url.hostname === 'api.tavily.com' ? 'tavily' : 'gemini-real', status: res.status, ...(detail ? { detail } : {}), ...(routerOut !== undefined ? { routerOut } : {}) });
       return res;
     }
     if (url.hostname === 'generativelanguage.googleapis.com') {
@@ -166,6 +178,7 @@ export function installNetworkMock(mode: GeminiMode, routerTable: Map<string, Ro
         ['GEMINI_API_KEY', savedEnv.gemini],
         ['TAVILY_API_KEY', savedEnv.tavily],
         ['GROQ_API_KEY', savedEnv.groq],
+        ['OPENROUTER_API_KEY', savedEnv.openrouter],
       ] as const) {
         if (v === undefined) delete process.env[k];
         else process.env[k] = v;
@@ -200,6 +213,10 @@ export const DEFAULT_CONSENTS = ['transaction_analysis', 'ocr_receipts', 'person
 
 export async function startProdLikeApp(label: string, opts: { consents?: string[] | null } = {}) {
   process.env.FW_ENABLE_DEMO_SANDBOX = '1';
+  // Bộ test hỏi hàng chục câu bằng một tài khoản: nâng hạn mức lượt AI để không bị chặn giữa chừng.
+  // Test hạn mức (ai-quota-db.test.ts) tự đặt lại giá trị nhỏ.
+  process.env.FW_AI_DAILY_LIMIT ??= '100000';
+  process.env.FW_AI_WEEKLY_LIMIT ??= '100000';
   const cluster = await startCluster(label + '-' + Date.now());
   const pool = new Pool({ connectionString: cluster.configs.user.databaseUrl, max: 20, connectionTimeoutMillis: 5000 });
   pool.on('error', () => {});

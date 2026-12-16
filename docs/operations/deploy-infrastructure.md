@@ -1089,3 +1089,17 @@ Với một đồ án đang chuẩn bị chạy thật, nên làm trước bốn
 
 
 </details>
+
+## Ghi chú v1.3 (16/12/2026): biến môi trường cho OpenRouter và hạn mức AI
+
+Đặt trong phần Environment của dịch vụ backend trên Render (giá trị bí mật chỉ đặt ở đó, không ghi vào repo):
+
+| Biến | Bắt buộc | Ý nghĩa |
+|---|---|---|
+| `OPENROUTER_API_KEY` | Có (để bật AI) | Khóa OpenRouter. Có biến này thì backend không dùng `GEMINI_API_KEY` |
+| `FW_AI_DAILY_LIMIT` | Không (mặc định 15) | Số lượt hỏi AI mỗi tài khoản mỗi ngày |
+| `FW_AI_WEEKLY_LIMIT` | Không (mặc định 60) | Số lượt mỗi tuần (thứ Hai đến Chủ nhật, giờ Việt Nam) |
+| `FW_AI_UNLIMITED_EMAILS` | Không | Email tài khoản admin dùng để thử, cách nhau bằng dấu phẩy; không giới hạn nhưng vẫn ghi nhật ký |
+| `OPENROUTER_MODEL` | Không; để trống trên production | Ép một model cho mọi lời gọi chat; chỉ dùng khi đo so sánh model |
+
+Migration `025_ai_usage.sql` tạo bảng nhật ký `fw_auth.ai_usage`. Xem chi phí theo ngày: `SELECT date_trunc('day', created_at AT TIME ZONE 'Asia/Ho_Chi_Minh') AS ngay, count(*), sum(cost_usd) FROM fw_auth.ai_usage GROUP BY 1 ORDER BY 1 DESC;`

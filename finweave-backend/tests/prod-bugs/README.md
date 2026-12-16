@@ -31,7 +31,8 @@ Muốn lấy kết quả từng câu của bộ 63 câu dưới dạng JSON thì
 | `finweave-web/tests/prod-bugs/*.prod-bug.test.ts` | S4, S6, S8 tĩnh: ô tích sẵn, NĐ 13/2023, từ cấm glossary §8, landing |
 | `finweave-web/tests/prod-bugs/giao-dien.prod-bug.spec.ts` | S4, S5, S6, S7, S8 trên trình duyệt (bản giả lập) |
 | `finweave-web/tests/prod-bugs/mp-tim-kiem.prod-bug.test.ts` | L-C10: lấy nguyên biểu thức tìm kiếm trong `Transactions.tsx` ra chạy |
-| `m3-gemini-that.test.ts` | 63 câu với Gemini **thật** (lớp C). Mặc định bỏ qua; xem cách chạy ở đầu file |
+| `m3-gemini-that.test.ts` | 63 câu với model **thật** (lớp C), qua OpenRouter nếu có `OPENROUTER_API_KEY`, không thì gọi thẳng Gemini. Mặc định bỏ qua; xem cách chạy ở đầu file |
+| `bench-models.ts` | So sánh nhiều model OpenRouter trên 63 câu: phân loại đúng, nói "đã ghi" mà không có thẻ, độ trễ, chi phí. Kết quả 16/12: [docs/reviews/2026-12-16-so-sanh-model.md](../../../docs/reviews/2026-12-16-so-sanh-model.md) |
 
 ## Kết quả lần chạy 15–16/12/2026
 
