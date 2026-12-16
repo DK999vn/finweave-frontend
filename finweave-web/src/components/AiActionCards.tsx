@@ -307,12 +307,12 @@ export function AiSqlResultCard({
       <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
         <div className="row" style={{ gap: 6 }}>
           <Database size={16} color="#0284c7" />
-          <strong>Truy vấn dữ liệu có cấu trúc (Text-to-SQL)</strong>
+          <strong>Tính trực tiếp từ sổ của bạn</strong>
         </div>
         <div className="row" style={{ gap: 6 }}>
           <Badge>{sql.intent}</Badge>
           <Badge tone="warning">
-            <ShieldCheck size={12} /> Zero-Hallucination · {sql.executionMs}ms
+            <ShieldCheck size={12} /> {sql.executionMs > 0 ? `Đối chiếu từ sổ · ${sql.executionMs} ms` : 'Đối chiếu từ sổ'}
           </Badge>
         </div>
       </div>

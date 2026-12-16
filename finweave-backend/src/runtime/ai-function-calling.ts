@@ -22,7 +22,6 @@ import { verifyAnswerNumbers } from './ai-numeric-guard.ts'; import { FINWEAVE_C
 import {
   executeQueryOnFacts,
   generateAdHocSqlWithGemini,
-  executeScopedLedgerSql,
   formatSqlQuerySummary,
   compileStructuredQuery,
   runAdHocSqlWithSelfHealing,
@@ -105,6 +104,7 @@ import {
   tryBuildPrivacyFactsResponse,
   tryBuildStockPickRefusalResponse,
 } from './ai-safety-fallback.ts';
+import { executeReActLedgerQueryTool, findMatchingEventDetailed, listRecentLedgerTransactions } from './ai-ledger-lookup.ts';
 
 export type AiToolName =
   | 'add_transaction'
@@ -357,13 +357,28 @@ export const REACT_TOOL_DECLARATIONS = [
   {
     name: 'query_personal_ledger_sql',
     description:
-      'Truy vấn SQL chỉ đọc trên sổ cái tài chính cá nhân (chi tiêu, thu nhập, so sánh MoM, lọc #Tag, giao dịch theo tài khoản).',
+      'Truy vấn chỉ đọc trên sổ cái tài chính cá nhân (chi tiêu, thu nhập, so sánh MoM, lọc #Tag, giao dịch theo tài khoản) hoặc chạy câu SELECT an toàn.',
     parameters: {
       type: 'OBJECT',
       properties: {
         question: { type: 'STRING', description: 'Câu hỏi hoặc mô tả chỉ tiêu cần truy vấn trên sổ cái' },
+        sql: { type: 'STRING', description: 'Tùy chọn: câu SELECT chỉ đọc trên ledger_transactions / account_balances' },
       },
       required: ['question'],
+    },
+  },
+  {
+    name: 'list_recent_transactions',
+    description:
+      'Liệt kê các giao dịch đã ghi gần đây kèm mã id, ngày, số tiền, danh mục và mô tả để xác định chính xác giao dịch cần sửa hoặc xóa.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        limit: { type: 'NUMBER' },
+        dateFrom: { type: 'STRING', description: 'YYYY-MM-DD' },
+        dateTo: { type: 'STRING', description: 'YYYY-MM-DD' },
+        keyword: { type: 'STRING' },
+      },
     },
   },
   {
@@ -397,15 +412,13 @@ export const REACT_TOOL_DECLARATIONS = [
   {
     name: 'simulate_plan_aim',
     description:
-      'Tính toán lộ trình tiết kiệm mục tiêu (mua nhà, mua xe, trả nợ, quỹ dự phòng) kèm PMT và bảng tính Plan & Aim 3 sheet.',
+      'Tính toán lộ trình tiết kiệm mục tiêu (mua nhà, mua xe, trả nợ, quỹ dự phòng) bằng thu chi bình quân đọc trực tiếp từ sổ cái.',
     parameters: {
       type: 'OBJECT',
       properties: {
         goalName: { type: 'STRING' },
         targetVnd: { type: 'NUMBER' },
         horizonMonths: { type: 'NUMBER' },
-        monthlyIncomeVnd: { type: 'NUMBER' },
-        monthlyExpenseVnd: { type: 'NUMBER' },
       },
     },
   },
@@ -611,43 +624,9 @@ function detectCategoryFromText(text: string, kind: 'income' | 'expense'): strin
   return null;
 }
 
-function findMatchingEvent(factsPayload: any, queryOrId: string) {
-  const events = (factsPayload?.events ?? []).filter((e: any) => {
-    const p = e.payload ?? e;
-    return p.kind !== 'opening' && !p.reversalOf && !e.reversal && p.posting !== 'reversed';
-  });
-  const byId = events.find((e: any) => e.id === queryOrId);
-  if (byId) return byId;
-  const q = fold(queryOrId).trim();
-  const stopWords = new Set([
-    'xoa', 'huy', 'bo', 'hoan', 'tac', 'dao', 'but', 'toan', 'sua', 'doi', 'vua', 'moi', 'ghi',
-    'nay', 'giup', 'voi', 'giao', 'dich', 'khoan', 'di', 'lai', 'cai', 'delete', 'undo', 'remove',
-  ]);
-  const terms = q.split(/\s+/).filter((t) => t.length >= 2 && !stopWords.has(t));
-  const targetAmt = parseMoneyAmount(queryOrId);
-  // Ưu tiên giao dịch mới nhất trước (khớp "vừa ghi").
-  const newestFirst = [...events].reverse().sort((a: any, b: any) => {
-    const da = String((a.payload ?? a).date ?? '');
-    const db = String((b.payload ?? b).date ?? '');
-    return db.localeCompare(da);
-  });
-  let best: any = null;
-  let bestScore = 0;
-  for (const ev of newestFirst) {
-    const p = ev.payload ?? ev;
-    const hay = fold(`${ev.id} ${p.description ?? ''} ${p.category ?? ''} ${p.date ?? ''}`);
-    let score = 0;
-    for (const term of terms) {
-      if (hay.includes(term) || ((term === 'cafe' || term === 'coffee') && hay.includes('ca phe'))) score += 1;
-    }
-    const evAmt = Number(p.amount?.value ?? p.amount ?? 0);
-    if (targetAmt !== null && targetAmt > 0 && evAmt === targetAmt) score += 3;
-    if (score > bestScore) {
-      bestScore = score;
-      best = ev;
-    }
-  }
-  return bestScore > 0 ? best : newestFirst[0] ?? null;
+function findMatchingEvent(factsPayload: any, queryOrId: string, clockIso?: string) {
+  const res = findMatchingEventDetailed(factsPayload, queryOrId, { clockIso });
+  return res.status === 'matched' ? res.event : null;
 }
 
 function resolvePrimaryAccount(factsPayload: any, preferredId?: string) {
@@ -1185,13 +1164,20 @@ function buildProposalFromActionArgs(
   }
 
   if (actionName === 'update_transaction') {
-    const target = findMatchingEvent(factsPayload, String(args.targetQuery ?? question));
-    if (!target) return null;
+    const explicitCat = ['Ăn uống', 'Cà phê', 'Đi lại', 'Nhà ở', 'Hóa đơn', 'Mua sắm', 'Sức khỏe', 'Giải trí', 'Giáo dục', 'Dịch vụ số', 'Gia đình & Bạn bè', 'Phí', 'Thu nhập', 'Đầu tư', 'Khác'].find((c) => q.includes(fold(c)));
+    const newCatArg = (typeof args.category === 'string' && args.category.trim()) || explicitCat || null;
+    const match = findMatchingEventDetailed(factsPayload, String(args.targetQuery ?? question), {
+      date: parseIsoDateOrNull(args.date),
+      targetCategory: newCatArg,
+      clockIso: today,
+      action: 'update',
+    });
+    if (match.status !== 'matched') return buildNeedInput(['eventId'], match.prompt);
+    const target = match.event;
     const tp = target.payload ?? target;
     const correctedAmt = parseVietnameseMoneyVnd(extractSelfCorrectedText(question).effectiveText);
     const newAmt = Number(args.amountVnd) > 0 ? Number(args.amountVnd) : (correctedAmt ? Number(correctedAmt) : parseMoneyAmount(question));
-    const explicitCat = ['Ăn uống', 'Cà phê', 'Đi lại', 'Nhà ở', 'Hóa đơn', 'Mua sắm', 'Sức khỏe', 'Giải trí', 'Giáo dục', 'Dịch vụ số', 'Gia đình & Bạn bè', 'Phí', 'Thu nhập', 'Đầu tư', 'Khác'].find((c) => q.includes(fold(c)));
-    const newCat = (typeof args.category === 'string' && args.category.trim()) || explicitCat || tp.category || 'Khác';
+    const newCat = newCatArg || tp.category || 'Khác';
     const oldAmt = Number(tp.amount?.value ?? tp.amount ?? 0);
     return {
       id: `tool-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -1215,8 +1201,14 @@ function buildProposalFromActionArgs(
   }
 
   if (actionName === 'delete_transaction') {
-    const target = findMatchingEvent(factsPayload, String(args.targetQuery ?? question));
-    if (!target) return null;
+    const match = findMatchingEventDetailed(factsPayload, String(args.targetQuery ?? question), {
+      date: parseIsoDateOrNull(args.date),
+      amountVnd: parsePositiveAmount(args.amountVnd),
+      clockIso: today,
+      action: 'delete',
+    });
+    if (match.status !== 'matched') return buildNeedInput(['eventId'], match.prompt);
+    const target = match.event;
     const tp = target.payload ?? target;
     const oldAmt = Number(tp.amount?.value ?? tp.amount ?? 0);
     const targetAcc = (factsPayload?.accounts ?? []).find((a: any) => a.id === (tp.accountId ?? tp.account));
@@ -1603,6 +1595,7 @@ export async function runGeminiReActLoop(params: {
 
   // Whole-loop budget stays below Fastify's 30 s requestTimeout so the DB transaction is never orphaned.
   const reactDeadline = Date.now() + 20_000;
+  let retriedNumeric = false;
   for (let round = 0; round < MAX_REACT_STEPS; round++) {
     const remainingMs = reactDeadline - Date.now();
     if (remainingMs < 1500) break;
@@ -1669,6 +1662,19 @@ export async function runGeminiReActLoop(params: {
         webGroundedOnly,
         hasCitations: citations.length > 0,
       }); // FR-AI-09
+      if (numericChecked.numericMismatches.length > 0 && !retriedNumeric && reactDeadline - Date.now() > 3500) {
+        retriedNumeric = true;
+        contents.push({ role: 'model', parts });
+        contents.push({
+          role: 'user',
+          parts: [
+            {
+              text: 'Một số con số chưa khớp kết quả công cụ. Hãy viết lại câu trả lời ngắn gọn, chỉ dùng đúng các con số do công cụ trả về.',
+            },
+          ],
+        });
+        continue;
+      }
       const investsTopic = /\b(?:bitcoin|btc|crypto|co phieu|chung khoan|vang|dau tu|vnindex)\b/i.test(fold(params.question));
       const policy = evaluateAiOutputContentPolicy(numericChecked.text, investsTopic);
       if (!policy.allowed) {
@@ -1750,17 +1756,34 @@ export async function runGeminiReActLoop(params: {
 
       if (name === 'query_personal_ledger_sql') {
         const subQ = String(args.question ?? params.question);
-        sqlResult = params.tx
-          ? await runTextToSqlQuery(params.tx, params.workspaceId, params.factsPayload, subQ, params.clockIso)
-          : executeQueryOnFacts(params.factsPayload, subQ, params.clockIso);
-        title = 'Truy vấn SQL sổ cái cá nhân';
-        summary = sanitizePiiForLlm(sqlResult.summary, params.sensitiveList).sanitized;
-        outputPayload = {
-          summary,
-          metrics: sqlResult.metrics,
-          rows: sqlResult.rows.slice(0, 5),
-          rowCount: sqlResult.rows.length,
-        };
+        const qRes = await executeReActLedgerQueryTool({
+          tx: params.tx,
+          workspaceId: params.workspaceId,
+          factsPayload: params.factsPayload,
+          clockIso: params.clockIso,
+          subQ,
+          explicitSql: typeof args.sql === 'string' ? args.sql : undefined,
+          fetcher,
+        });
+        sqlResult = qRes.sqlResult;
+        title = 'Tra cứu dữ liệu sổ cái cá nhân';
+        summary = sanitizePiiForLlm(qRes.summary, params.sensitiveList).sanitized;
+        outputPayload = qRes.adhocRows
+          ? { summary, rows: qRes.adhocRows.slice(0, 20), rowCount: qRes.adhocRows.length }
+          : { summary, metrics: sqlResult.metrics, rows: sqlResult.rows.slice(0, 20), rowCount: sqlResult.rows.length };
+      } else if (name === 'list_recent_transactions') {
+        const items = await listRecentLedgerTransactions({
+          tx: params.tx,
+          workspaceId: params.workspaceId,
+          factsPayload: params.factsPayload,
+          limit: typeof args.limit === 'number' ? args.limit : 10,
+          dateFrom: typeof args.dateFrom === 'string' ? args.dateFrom : undefined,
+          dateTo: typeof args.dateTo === 'string' ? args.dateTo : undefined,
+          keyword: typeof args.keyword === 'string' ? args.keyword : undefined,
+        });
+        title = 'Danh sách giao dịch gần đây';
+        summary = `Tìm thấy ${items.length} giao dịch đã ghi gần nhất.`;
+        outputPayload = { count: items.length, items };
       } else if (name === 'get_portfolio_and_live_market') {
         const snap = computeAccountBalancesFromFacts(params.factsPayload);
         const includeGold = Boolean(args.includeGold ?? /\bvang|pnj|btmc\b/.test(fold(params.question)));
@@ -2371,7 +2394,7 @@ async function runOfflineMultiToolComposition(params: {
     {
       stepNo: 2,
       toolName: 'query_personal_ledger_sql',
-      title: 'Truy vấn SQL dòng tiền tháng',
+      title: 'Tra cứu dòng tiền tháng trên sổ cái',
       thought: 'Tính thu nhập, chi tiêu tháng hiện tại để xác định chi tiêu bình quân & quỹ dự phòng.',
       inputSummary: 'tóm tắt thu nhập chi tiêu tháng này',
       outputSummary: sqlResult.summary,
@@ -2638,7 +2661,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
       {
         stepNo,
         toolName: 'query_personal_ledger_sql',
-        title: 'Truy vấn SQL sổ cái (Đã chỉnh bước)',
+        title: 'Tra cứu dữ liệu sổ cái (Đã chỉnh bước)',
         thought: `Chạy lại truy vấn theo chỉ dẫn: "${instruction}".`,
         inputSummary: sqlTargetQuestion.slice(0, 140),
         outputSummary: sqlRes.summary,
@@ -2866,7 +2889,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
         {
           stepNo: 3,
           toolName: 'query_personal_ledger_sql',
-          title: 'Xác minh & cộng tổng SQL chuẩn xác 0 ₫ sai số',
+          title: 'Xác minh và cộng tổng trực tiếp trên sổ cái',
           thought: aggregation.sqlAuditQuery,
           inputSummary: `${aggregation.matchCount} IDs đã khử trùng cha-con`,
           outputSummary: `Tổng cộng = ${fmtVnd(aggregation.totalAmountVnd)}`,
@@ -3659,7 +3682,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
         {
           stepNo: 2,
           toolName: 'query_personal_ledger_sql',
-          title: 'Truy vấn SQL an toàn trên sổ cái',
+          title: 'Tra cứu dữ liệu trực tiếp trên sổ cái',
           thought: `Biên dịch truy vấn chỉ đọc (${sqlResult.intent}).`,
           inputSummary: pii.sanitized.slice(0, 120),
           outputSummary: sqlResult.summary,

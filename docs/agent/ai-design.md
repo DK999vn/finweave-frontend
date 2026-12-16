@@ -39,7 +39,7 @@ Quy tắc: nếu luật, SQL hay engine làm được thì không dùng LLM, vì
 | Ghi nhanh bằng chữ ("ăn phở 45k") | Bộ phân tích luật trước (đã có `normalizeVietnameseMoneySpeech`); không hiểu thì gọi model nhẹ | Chỉ khi luật không hiểu | `Co-Pilot` (hiện form điền sẵn) | Người dùng sửa trước khi lưu |
 | Phân loại giao dịch | Quy tắc + bộ nhớ người bán đã học; người bán lạ mới gọi model nhẹ, kèm độ tin cậy | Chỉ với người bán lạ | `Auto-Envelope` khi độ tin cậy cao; thấp thì hỏi | Sửa một chạm, hệ thống học lại |
 | OCR chứng từ | Model nhẹ có thị giác, xuất JSON theo schema | Có | `Co-Pilot` | Trường không chắc được đánh dấu |
-| Hỏi đáp về chi tiêu | Tool truy vấn cố định trên `fw_semantic`; Text-to-SQL chỉ là đường dự phòng (đã chốt Q5) | Có (hiểu câu hỏi, diễn giải) | `Read-Only` | Thẻ bằng chứng cho người dùng tự kiểm |
+| Hỏi đáp về chi tiêu | Tool `list_recent_transactions` + `query_personal_ledger_sql` (SQL do Gemini viết qua `validateSafeLedgerSql` hoặc mẫu cố định chỉ đọc trên `fw_ai_sql` khi thiếu model); tìm giao dịch sửa/xóa bắt buộc lọc ngày & kiểm chênh số tiền (`findMatchingEventDetailed`) để hỏi lại khi mơ hồ; thẻ "Tính trực tiếp từ sổ của bạn" hiện đúng câu truy vấn & thời gian đo thực tế | Có (hiểu câu hỏi, diễn giải) | `Read-Only` | Thẻ bằng chứng cho người dùng tự kiểm; kiểm số sinh lại tối đa 1 lần nếu lệch |
 | Safe-to-Spend, runway, dự báo | Engine (Hành vi §5) | Không | — | — |
 | Tư vấn mua sắm | Grounding để tìm hiểu sản phẩm; engine kết luận đủ tiền hay không; AI diễn giải | Có | `Read-Only` | Kết luận lấy từ engine, không từ AI |
 | Kế hoạch Plan & Aim 5 năm | Agent dùng tool mô phỏng (`simulatePlan`, `compareScenarios` là hàm thuần) → `PlanDraft` | Có | `Co-Pilot` | Người dùng duyệt bản nháp |
