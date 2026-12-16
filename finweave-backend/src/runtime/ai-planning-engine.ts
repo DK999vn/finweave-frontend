@@ -535,7 +535,7 @@ export function evaluateWorkbookFormulas(wb: PlanAimWorkbook): EvaluatedWorkbook
       formatted:
         typeof raw === 'number'
           ? isPct
-            ? `${(raw * 100).toFixed(1)}%`
+            ? `${(raw * 100).toFixed(1).replace('.', ',')}%`
             : fmtVnd(raw)
           : String(raw),
     };
@@ -1009,8 +1009,8 @@ export function computeGoalRoadmapAndWorkbook(
     `Thu nhập tháng cơ sở: ${fmtVnd(monthlyIncomeActualVnd)} (${hypoIncome ? 'theo giả định' : 'theo sổ cái thực tế'}).`,
     `Chi tiêu tháng cơ sở: ${fmtVnd(monthlyExpenseActualVnd)} (${hypoExpense ? 'theo giả định' : 'theo sổ cái thực tế'}).`,
     goalType === 'debt'
-      ? `Lãi suất vay tham chiếu ${(annualRate * 100).toFixed(1)}%/năm tính theo công thức Excel PMT.`
-      : `Lãi suất tích lũy an toàn ${(annualRate * 100).toFixed(1)}%/năm (gửi tiết kiệm / quỹ dự phòng).`,
+      ? `Lãi suất vay tham chiếu ${(annualRate * 100).toFixed(1).replace('.', ',')}%/năm tính theo công thức Excel PMT.`
+      : `Lãi suất tích lũy an toàn ${(annualRate * 100).toFixed(1).replace('.', ',')}%/năm (gửi tiết kiệm / quỹ dự phòng).`,
   ];
 
   const recommendations = feasible

@@ -326,7 +326,7 @@ const headings: Record<string, string> = mock && isAutomated
       register: 'Tạo tài khoản',
       forgot: 'Quên mật khẩu',
       reset: 'Đặt lại mật khẩu',
-      verify: 'Xác thực email OTP',
+      verify: 'Xác thực mã qua email',
       expired: 'Phiên đã hết hạn',
       denied: 'Bạn chưa có quyền truy cập',
     };
@@ -453,7 +453,7 @@ function AuthScreen() {
       }
       if (json?.challengeId) sessionStorage.setItem('fw:synthetic-challenge', String(json.challengeId));
       setResendCooldown(60);
-      setResendMsg('Đã gửi lại mã OTP mới tới email của bạn.');
+      setResendMsg('Đã gửi lại mã xác nhận mới tới email của bạn.');
     } catch {
       setError('Không kết nối được máy chủ để gửi lại mã.');
     } finally {
@@ -580,11 +580,11 @@ function AuthScreen() {
 
   const handlePasskey = async () => {
     if (mock) {
-      setPasskeyNote('Thiết bị chưa liên kết Passkey. Vui lòng đăng nhập bằng Email & mã xác thực 2 bước (123456 ở chế độ Local Vault).');
+      setPasskeyNote('Thiết bị chưa liên kết vân tay hoặc khuôn mặt. Vui lòng đăng nhập bằng Email & mã xác nhận 2 bước (123456 ở chế độ dữ liệu mẫu).');
       return;
     }
     if (!email.trim()) {
-      setPasskeyNote('Nhập địa chỉ email của bạn ở phía trên trước khi đăng nhập bằng Passkey.');
+      setPasskeyNote('Nhập địa chỉ email của bạn ở phía trên trước khi đăng nhập bằng vân tay hoặc khuôn mặt.');
       return;
     }
     setPasskeyNote('');
@@ -625,9 +625,9 @@ function AuthScreen() {
       nav(target && allowed.includes(target.split('?')[0]) ? target : isAutomated ? '/dashboard' : '/ai', { replace: true });
     } catch (ex: any) {
       if (ex?.status === 404 || ex?.code === 'NOT_FOUND') {
-        setPasskeyNote('Tài khoản này chưa liên kết Passkey trên máy chủ. Hãy đăng nhập bằng email + OTP rồi nhấn "Liên kết Passkey thiết bị này".');
+        setPasskeyNote('Tài khoản này chưa liên kết vân tay hoặc khuôn mặt trên máy chủ. Hãy đăng nhập bằng email + mã xác nhận rồi nhấn "Liên kết vân tay hoặc khuôn mặt trên thiết bị này".');
       } else {
-        setPasskeyNote(ex?.message || 'Chưa xác thực được Passkey. Vui lòng đăng nhập bằng email & OTP.');
+        setPasskeyNote(ex?.message || 'Chưa xác thực được vân tay hoặc khuôn mặt. Vui lòng đăng nhập bằng email & mã xác nhận.');
       }
     }
   };
@@ -636,9 +636,9 @@ function AuthScreen() {
     setPasskeyNote('');
     try {
       const res = await registerPasskey();
-      setPasskeyNote(`Đã liên kết Passkey chống phishing (${res.count} khóa hoạt động).`);
+      setPasskeyNote(`Đã liên kết vân tay hoặc khuôn mặt (${res.count} khóa hoạt động).`);
     } catch (ex: any) {
-      setPasskeyNote(ex?.message || 'Không liên kết được Passkey trên trình duyệt này.');
+      setPasskeyNote(ex?.message || 'Không liên kết được vân tay hoặc khuôn mặt trên trình duyệt này.');
     }
   };
 
@@ -747,7 +747,7 @@ function AuthScreen() {
             ) : null}
             {!mock && !['login', 'register'].includes(screen) && (
               <p className="auth-description">
-                Nhập thông tin FinWeave. Mã OTP và liên kết khôi phục được gửi trực tiếp từ máy chủ xác thực qua email.
+                Nhập thông tin FinWeave. Mã xác nhận và liên kết khôi phục được gửi trực tiếp từ máy chủ xác thực qua email.
               </p>
             )}
 
@@ -798,7 +798,7 @@ function AuthScreen() {
                   <div className="stack" style={{ gap: 8 }}>
                     <div className="field auth-field">
                       <label htmlFor="auth-code">
-                        {mock && isAutomated ? 'Mã xác thực demo' : 'Mã xác thực OTP'}
+                        {mock && isAutomated ? 'Mã xác nhận mẫu' : 'Mã xác nhận'}
                         <span className="auth-required" aria-hidden="true">
                           *
                         </span>
@@ -899,7 +899,7 @@ function AuthScreen() {
                         register: 'Tạo tài khoản',
                         forgot: 'Gửi liên kết khôi phục',
                         reset: 'Đặt lại mật khẩu',
-                        verify: 'Xác nhận OTP',
+                        verify: 'Xác nhận mã',
                       } as Record<string, string>)[screen]}
                   </Button>
                 )}
@@ -937,11 +937,11 @@ function AuthScreen() {
             {screen === 'denied' && (
               <>
                 <div className="notice error" role="alert">
-                  Không có dữ liệu tài chính được trả cho workspace hoặc đối tượng không được phép.
+                  Không có dữ liệu tài chính được trả cho không gian hoặc đối tượng không được phép.
                 </div>
                 {user ? (
-                  <Link className="btn primary" to="/home" aria-label={mock ? 'Về workspace demo của tôi' : undefined}>
-                    {mock && isAutomated ? 'Về workspace demo của tôi' : 'Về không gian tài chính của tôi'}
+                  <Link className="btn primary" to="/home" aria-label={mock ? 'Về không gian dữ liệu mẫu của tôi' : undefined}>
+                    {mock && isAutomated ? 'Về không gian dữ liệu mẫu của tôi' : 'Về không gian tài chính của tôi'}
                   </Link>
                 ) : (
                   <Link className="btn primary" to="/auth/login">
@@ -970,13 +970,13 @@ function AuthScreen() {
             {screen === 'login' && (
               <Button type="button" className="auth-passkey" onClick={() => void handlePasskey()}>
                 <Fingerprint size={22} aria-hidden="true" />
-                Đăng nhập bằng passkey
+                Đăng nhập bằng vân tay hoặc khuôn mặt
               </Button>
             )}
             {!mock && user && screen === 'login' && (
               <Button type="button" className="auth-passkey" onClick={() => void handleEnrollPasskey()}>
                 <Fingerprint size={22} aria-hidden="true" />
-                Liên kết Passkey thiết bị này
+                Liên kết vân tay hoặc khuôn mặt trên thiết bị này
               </Button>
             )}
             {passkeyNote && (screen === 'login' || (!mock && !!user && screen === 'login')) && (

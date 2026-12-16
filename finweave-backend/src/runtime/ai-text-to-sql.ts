@@ -683,7 +683,7 @@ export function formatSqlQuerySummary(
     let pctTone: SqlMetric['tone'] = 'info';
     if (prev > 0) {
       const pct = (delta / prev) * 100;
-      pctText = `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
+      pctText = `${pct >= 0 ? '+' : ''}${pct.toFixed(1).replace('.', ',')}%`;
       pctTone = pct > 10 ? 'risk' : pct > 0 ? 'warning' : 'positive';
     } else if (cur > 0) {
       pctText = 'Mới phát sinh (+100%)';
@@ -699,7 +699,7 @@ export function formatSqlQuerySummary(
 
     const baseSummary =
       prev > 0
-        ? `Tháng ${bounds.curMonth} bạn đã chi ${fmtVnd(cur)} (${curCount} giao dịch) cho ${topic.label}, ${delta >= 0 ? 'tăng' : 'giảm'} ${Math.abs((delta / prev) * 100).toFixed(1)}% (${delta >= 0 ? '+' : '-'}${fmtVnd(Math.abs(delta))}) so với tháng ${bounds.prevMonth} (${fmtVnd(prev)}, ${prevCount} giao dịch).`
+        ? `Tháng ${bounds.curMonth} bạn đã chi ${fmtVnd(cur)} (${curCount} giao dịch) cho ${topic.label}, ${delta >= 0 ? 'tăng' : 'giảm'} ${Math.abs((delta / prev) * 100).toFixed(1).replace('.', ',')}% (${delta >= 0 ? '+' : '-'}${fmtVnd(Math.abs(delta))}) so với tháng ${bounds.prevMonth} (${fmtVnd(prev)}, ${prevCount} giao dịch).`
         : cur > 0
           ? `Tháng ${bounds.curMonth} bạn đã chi ${fmtVnd(cur)} (${curCount} giao dịch) cho ${topic.label}. Tháng ${bounds.prevMonth} chưa ghi nhận khoản chi nào thuộc nhóm này.`
           : `Trong tháng ${bounds.curMonth} và tháng ${bounds.prevMonth} chưa có giao dịch chi cho ${topic.label}.`;
@@ -745,7 +745,7 @@ export function formatSqlQuerySummary(
       'Danh mục': String(r.category),
       'Số GD': Number(r.tx_count ?? 0),
       'Tổng chi': fmtVnd(Number(r.total_vnd ?? 0)),
-      'Tỷ trọng': total > 0 ? `${((Number(r.total_vnd ?? 0) / total) * 100).toFixed(1)}%` : '0%',
+      'Tỷ trọng': total > 0 ? `${((Number(r.total_vnd ?? 0) / total) * 100).toFixed(1).replace('.', ',')}%` : '0%',
     }));
     const top = rows[0];
     const summary = top
@@ -815,7 +815,7 @@ export function formatSqlQuerySummary(
   const ref = Number(row.refund_vnd ?? 0);
   const netExp = Math.max(0, exp - ref);
   const netFlow = inc - netExp;
-  const savingsRate = inc > 0 ? ((netFlow / inc) * 100).toFixed(1) + '%' : 'Chưa có thu';
+  const savingsRate = inc > 0 ? ((netFlow / inc) * 100).toFixed(1).replace('.', ',') + '%' : 'Chưa có thu';
   return {
     intent: 'cashflow_summary',
     sql: renderSqlWithPreviewParams(sql, params),

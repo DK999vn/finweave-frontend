@@ -99,7 +99,7 @@ export function buildRadarDetailedLines(forecastRadar: FinancialForecastRadar): 
   const creeps = forecastRadar.recurringBills.priceCreepAlerts;
   const firstRepurchase = forecastRadar.repurchaseAlerts[0];
   const firstBill = bills[0];
-  const conclusion = `Radar dự báo: Tiêu được ${fmtVnd(forecastRadar.cashflowForecast.safeToSpendVnd)} · Đủ chi khoảng ${forecastRadar.runway.runwayDays} ngày (đến ${forecastRadar.runway.zeroBalanceDate}) · ${bills.length} hóa đơn định kỳ sắp đến hạn${firstBill ? ` (gần nhất: ${firstBill.merchant} ~${fmtVnd(firstBill.expectedAmountVnd)} sau ${firstBill.daysUntilDue} ngày)` : ''}.`;
+  const conclusion = `Radar dự báo: Tiêu được ${fmtVnd(forecastRadar.cashflowForecast.safeToSpendVnd)} · Đủ chi khoảng ${forecastRadar.runway.runwayDays} ngày (đến ${forecastRadar.runway.zeroBalanceDate.split('-').reverse().join('/')}) · ${bills.length} hóa đơn định kỳ sắp đến hạn${firstBill ? ` (gần nhất: ${firstBill.merchant} ~${fmtVnd(firstBill.expectedAmountVnd)} sau ${firstBill.daysUntilDue} ngày)` : ''}.`;
   const lines: string[] = [conclusion];
   if (bills.length) {
     lines.push('• Hóa đơn & khoản định kỳ sắp tới (30 ngày):');
@@ -113,7 +113,7 @@ export function buildRadarDetailedLines(forecastRadar: FinancialForecastRadar): 
   }
   if (creeps.length) {
     for (const c of creeps.slice(0, 3)) {
-      lines.push(`• Cảnh báo tăng phí: ${c.merchant} tăng +${c.increasePct.toFixed(1)}% (${fmtVnd(c.previousMedianVnd)} → ${fmtVnd(c.latestAmountVnd)}).`);
+      lines.push(`• Cảnh báo tăng phí: ${c.merchant} tăng +${c.increasePct.toFixed(1).replace('.', ',')}% (${fmtVnd(c.previousMedianVnd)} → ${fmtVnd(c.latestAmountVnd)}).`);
     }
   } else {
     lines.push('• Biến động phí ẩn: chưa ghi nhận hóa đơn tăng phí bất thường (>10%).');

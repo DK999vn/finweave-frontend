@@ -404,7 +404,7 @@ export function generateSmartInsights(
     title: netFlow >= 0 ? 'Dòng tiền ròng dương theo kỳ' : 'Cảnh báo chi vượt thu trong kỳ',
     severity: base.savingsRate >= 25 ? 'positive' : netFlow >= 0 ? 'info' : 'risk',
     metricLabel: useBaselineForFlow ? 'Tỷ lệ tích lũy (TB tháng)' : 'Tỷ lệ tiết kiệm',
-    metricValue: `${base.savingsRate.toFixed(1)}%`,
+    metricValue: `${base.savingsRate.toFixed(1).replace('.', ',')}%`,
     summary: useBaselineForFlow
       ? `Đầu tháng mới (ngày ${base.dayOfMonth}) đã chi ${money(String(base.periodExpense))}${base.periodIncome > 0 ? `, thu ${money(String(base.periodIncome))}` : ' (chưa tới kỳ lương tháng này)'}. Bình quân các tháng trước: thu ~${money(String(base.monthlyIncomeAvg))}/tháng · chi ~${money(String(base.monthlyExpenseAvg))}/tháng.`
       : base.periodIncome > 0
@@ -439,11 +439,11 @@ export function generateSmartInsights(
       title: recurringApple.length >= 2 ? `Phát hiện ${recurringApple.length} khoản dịch vụ định kỳ (Apple)` : `Đầu mối chi lớn nhất: ${topCp.name}`,
       severity: share > 35 || recurringApple.length >= 2 ? 'warning' : 'info',
       metricLabel: recurringApple.length >= 2 ? 'Tổng chi Apple Services' : 'Tỷ trọng chi lớn nhất',
-      metricValue: recurringApple.length >= 2 ? money(appleTotal) : `${share.toFixed(0)}% (${money(String(topCp.total))})`,
+      metricValue: recurringApple.length >= 2 ? money(appleTotal) : `${share.toFixed(0).replace('.', ',')}% (${money(String(topCp.total))})`,
       summary:
         recurringApple.length >= 2
           ? `Hệ thống phát hiện ${recurringApple.length} giao dịch Apple Services tổng ${money(appleTotal)} trong kỳ. Kiểm tra các gói đăng ký ít dùng để tối ưu dòng tiền.`
-          : `Đối tác / nhóm "${topCp.name}" chiếm ${share.toFixed(0)}% tổng chi qua ${topCp.count} giao dịch.`,
+          : `Đối tác / nhóm "${topCp.name}" chiếm ${share.toFixed(0).replace('.', ',')}% tổng chi qua ${topCp.count} giao dịch.`,
       actionHint: 'Vào "Nhập ảnh & Quy tắc Tag" để gắn tự động nhóm/nhãn cho đối tác này ở các lần quét sau.',
     });
   }
@@ -456,10 +456,10 @@ export function generateSmartInsights(
     title: investPct < 10 ? 'Tỷ trọng tài sản sinh lời còn thấp' : 'Cơ cấu tiền mặt / Đầu tư Vàng & Cổ phiếu',
     severity: investPct < 10 ? 'warning' : investPct > 70 ? 'warning' : 'positive',
     metricLabel: 'Tỷ trọng đầu tư',
-    metricValue: `${investPct.toFixed(1)}%`,
+    metricValue: `${investPct.toFixed(1).replace('.', ',')}%`,
     summary: market
-      ? `Đầu tư đang chiếm ${investPct.toFixed(1)}% (${money(String(Math.max(0, investValue)))}). Giá tham chiếu hiện tại: Nhẫn 9999 ${money(String(market.gold.nhan9999PerChiVnd))}/chỉ · FPT ${money(String(market.stocks[0]?.price || 0))}.`
-      : `Vàng & cổ phiếu hiện chiếm ${investPct.toFixed(1)}% tổng tài sản đã định giá.`,
+      ? `Đầu tư đang chiếm ${investPct.toFixed(1).replace('.', ',')}% (${money(String(Math.max(0, investValue)))}). Giá tham chiếu hiện tại: Nhẫn 9999 ${money(String(market.gold.nhan9999PerChiVnd))}/chỉ · FPT ${money(String(market.stocks[0]?.price || 0))}.`
+      : `Vàng & cổ phiếu hiện chiếm ${investPct.toFixed(1).replace('.', ',')}% tổng tài sản đã định giá.`,
     actionHint:
       investPct < 15
         ? 'Khi đã có đủ quỹ dự phòng 3–6 tháng, bạn có thể theo dõi thêm cơ cấu tài sản theo khẩu vị rủi ro cá nhân. Thông tin tham khảo, không phải tư vấn đầu tư.'
@@ -608,7 +608,7 @@ export function simulateIdleCashAllocation(
         pct: weights.reserve,
         amount: reserveAmt,
         rationale: needsEmergencyBoost
-          ? `Runway hiện tại ${base.runwayMonths.toFixed(1)} tháng (< 3.5 tháng) nên ưu tiên lấp đầy bộ đệm an toàn.`
+          ? `Thời gian dự phòng hiện tại ${base.runwayMonths.toFixed(1).replace('.', ',')} tháng (< 3,5 tháng) nên ưu tiên lấp đầy bộ đệm an toàn.`
           : 'Giữ linh hoạt để đón cơ hội hoặc xử lý biến cố đột xuất.',
       },
       {
@@ -648,7 +648,7 @@ export async function askHybridAiAdvisor(
     `Kỳ: ${period.label} (${period.start} -> ${period.end}), Clock: ${day(store.clock)}`,
     `Tổng tiền mặt/ngân hàng/ví: ${money(String(base.periodCash))}`,
     `Tổng tài sản đã định giá: ${money(String(base.knownAssets))}`,
-    `Thu nhập kỳ: ${money(String(base.periodIncome))} · Chi tiêu ròng: ${money(String(base.periodExpense))} · Tỷ lệ tiết kiệm: ${base.savingsRate.toFixed(1)}%`,
+    `Thu nhập kỳ: ${money(String(base.periodIncome))} · Chi tiêu ròng: ${money(String(base.periodExpense))} · Tỷ lệ tiết kiệm: ${base.savingsRate.toFixed(1).replace('.', ',')}%`,
     `Dự phòng chi tiêu: ${base.runwayMonths.toFixed(1)} tháng`,
     `Top danh mục chi: ${base.snap.cats.slice(0, 4).map((c) => `${c.name}: ${money(c.net)}`).join('; ') || 'Chưa có'}`,
     `Top đối tác: ${base.topCounterparties.slice(0, 4).map((c) => `${c.name}: ${money(String(c.total))} (${c.count} lần)`).join('; ') || 'Chưa có'}`,
@@ -842,7 +842,7 @@ export async function askHybridAiAdvisor(
   }
 
   if (fallbackTriggered) {
-    text = `_[Fallback Circuit Breaker: Đang dùng Quant Engine nội bộ 0 token do ${circuitOpen ? 'mạch ngắt LLM đang mở 60s' : rateExceeded ? 'vượt rate-limit 12 req/phút' : budgetExceeded ? 'chạm hạn mức token ngày' : 'API ngoài chưa khả dụng'}]_\n\n${text}`;
+    text = `_[Chế độ dự phòng: Đang dùng bộ tính toán nội bộ do ${circuitOpen ? 'hệ thống đang tạm nghỉ 60s' : rateExceeded ? 'vượt giới hạn 12 lượt/phút' : budgetExceeded ? 'chạm hạn mức lượt trong ngày' : 'kết nối AI ngoài chưa sẵn sàng'}]_\n\n${text}`;
   }
 
   writeSemanticCache(cacheKey, { text, engine, usedExternalLlm: false });

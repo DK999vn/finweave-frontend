@@ -43,14 +43,14 @@ async function postWebAuthn<T = any>(path: string, body: unknown, includeCsrf = 
     throw new ApiError('Phản hồi WebAuthn không hợp lệ.', 'SERVICE_UNAVAILABLE', res.status || 502, true);
   }
   if (!res.ok) {
-    throw new ApiError(payload?.message || 'Xác thực Passkey thất bại.', payload?.code || 'CHALLENGE_INVALID', res.status);
+    throw new ApiError(payload?.message || 'Xác thực vân tay hoặc khuôn mặt thất bại.', payload?.code || 'CHALLENGE_INVALID', res.status);
   }
   return payload as T;
 }
 
-export async function registerPasskey(label = 'FinWeave Passkey'): Promise<{ registered: boolean; credentialId: string; count: number }> {
+export async function registerPasskey(label = 'FinWeave sinh trắc học'): Promise<{ registered: boolean; credentialId: string; count: number }> {
   if (typeof window === 'undefined' || !('PublicKeyCredential' in window) || !navigator.credentials?.create) {
-    throw new ApiError('Trình duyệt hiện tại chưa hỗ trợ đăng ký WebAuthn Passkey.', 'UNSUPPORTED');
+    throw new ApiError('Trình duyệt hiện tại chưa hỗ trợ đăng ký đăng nhập bằng vân tay hoặc khuôn mặt.', 'UNSUPPORTED');
   }
   const opts = await postWebAuthn<{
     challengeId: string;
@@ -78,7 +78,7 @@ export async function registerPasskey(label = 'FinWeave Passkey'): Promise<{ reg
     },
   });
   if (!created || created.type !== 'public-key') {
-    throw new ApiError('Không tạo được Passkey từ thiết bị.', 'CANCELLED');
+    throw new ApiError('Không tạo được khóa đăng nhập bằng vân tay hoặc khuôn mặt từ thiết bị.', 'CANCELLED');
   }
   const pk = created as PublicKeyCredential;
   const response = pk.response as AuthenticatorAttestationResponse & {
@@ -108,7 +108,7 @@ export async function registerPasskey(label = 'FinWeave Passkey'): Promise<{ reg
 
 export async function authenticateWithPasskey(email: string) {
   if (typeof window === 'undefined' || !('PublicKeyCredential' in window) || !navigator.credentials?.get) {
-    throw new ApiError('Trình duyệt hiện tại chưa hỗ trợ WebAuthn Passkey.', 'UNSUPPORTED');
+    throw new ApiError('Trình duyệt hiện tại chưa hỗ trợ đăng nhập bằng vân tay hoặc khuôn mặt.', 'UNSUPPORTED');
   }
   const opts = await postWebAuthn<{
     challengeId: string;
@@ -129,7 +129,7 @@ export async function authenticateWithPasskey(email: string) {
     },
   });
   if (!asserted || asserted.type !== 'public-key') {
-    throw new ApiError('Không nhận được chữ ký Passkey.', 'CANCELLED');
+    throw new ApiError('Không nhận được xác nhận vân tay hoặc khuôn mặt.', 'CANCELLED');
   }
   const pk = asserted as PublicKeyCredential;
   const response = pk.response as AuthenticatorAssertionResponse;
@@ -162,7 +162,7 @@ export async function authenticateWithPasskey(email: string) {
 
 export async function verifyStepUpPasskey(intentToken?: string): Promise<{ verified: boolean; passkeyProofToken: string }> {
   if (typeof window === 'undefined' || !('PublicKeyCredential' in window) || !navigator.credentials?.get) {
-    throw new ApiError('Trình duyệt hiện tại chưa hỗ trợ WebAuthn Passkey.', 'UNSUPPORTED');
+    throw new ApiError('Trình duyệt hiện tại chưa hỗ trợ đăng nhập bằng vân tay hoặc khuôn mặt.', 'UNSUPPORTED');
   }
   const opts = await postWebAuthn<{
     challengeId: string;
@@ -183,7 +183,7 @@ export async function verifyStepUpPasskey(intentToken?: string): Promise<{ verif
     },
   });
   if (!asserted || asserted.type !== 'public-key') {
-    throw new ApiError('Không nhận được chữ ký Passkey.', 'CANCELLED');
+    throw new ApiError('Không nhận được xác nhận vân tay hoặc khuôn mặt.', 'CANCELLED');
   }
   const pk = asserted as PublicKeyCredential;
   const response = pk.response as AuthenticatorAssertionResponse;

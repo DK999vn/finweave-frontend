@@ -32,7 +32,7 @@ export function AssistantWeeklyRecap({
           <Badge tone={delta > 10 ? 'warning' : 'positive'}>
             {delta >= 0 ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
             <span style={{ marginLeft: 4 }}>
-              {delta >= 0 ? `+${delta}%` : `${delta}%`} so với TB 4 tuần
+              {delta >= 0 ? `+${String(delta).replace('.', ',')}%` : `${String(delta).replace('.', ',')}%`} so với TB 4 tuần
             </span>
           </Badge>
         )}
@@ -62,7 +62,7 @@ export function AssistantWeeklyRecap({
             <div key={alert.merchant + alert.latestDate} className="ai-alert-pill warn">
               <AlertTriangle size={14} />
               <span>
-                Tăng phí ẩn: <strong>{alert.merchant}</strong> +{alert.increasePct}% ({fmtVnd(alert.previousMedianVnd)} → {fmtVnd(alert.latestAmountVnd)})
+                Tăng phí ẩn: <strong>{alert.merchant}</strong> +{String(alert.increasePct).replace('.', ',')}% ({fmtVnd(alert.previousMedianVnd)} → {fmtVnd(alert.latestAmountVnd)})
               </span>
             </div>
           ))}
@@ -70,7 +70,7 @@ export function AssistantWeeklyRecap({
             <div key={bill.id} className="ai-alert-pill info">
               <CalendarClock size={14} />
               <span>
-                Sắp đến hạn ({bill.dueDate}): <strong>{bill.merchant}</strong> ~{fmtVnd(bill.expectedAmountVnd)}
+                Sắp đến hạn ({bill.dueDate.split('-').reverse().join('/')}): <strong>{bill.merchant}</strong> ~{fmtVnd(bill.expectedAmountVnd)}
               </span>
             </div>
           ))}

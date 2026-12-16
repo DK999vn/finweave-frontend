@@ -56,7 +56,7 @@ export function ZaloPayPreviewPanel() {
   return <section className="card stack" aria-label="Nhận thử thông báo ZaloPay">
     <h2>Xem trước ZaloPay thật</h2>
     <p>Bật phiên này rồi sử dụng ZaloPay bình thường. Khi ZaloPay phát thông báo mới qua Android, mẫu đã che thông tin sẽ hiện tại đây. Mở app hoặc xem biên lai không tự tạo thông báo.</p>
-    <p className="notice">Phiên tối đa 15 phút nhận thông báo và thử đọc số tiền/hướng tiền khi câu chữ rõ ràng. Chỉ số tiền và hướng nhận diện được hiện tại đây; tên, tài khoản, mã giao dịch và nội dung riêng được che. OTP và mã xác thực bị loại bỏ. Kết quả lưu tạm trên điện thoại, không gửi lên máy chủ. Chưa tự ghi giao dịch thật.</p>
+    <p className="notice">Phiên tối đa 15 phút nhận thông báo và thử đọc số tiền/hướng tiền khi câu chữ rõ ràng. Chỉ số tiền và hướng nhận diện được hiện tại đây; tên, tài khoản, mã giao dịch và nội dung riêng được che. Mã xác nhận và mã bảo mật bị loại bỏ. Kết quả lưu tạm trên điện thoại, không gửi lên máy chủ. Chưa tự ghi giao dịch thật.</p>
     <p className="small">Nguồn: {status ? (status.sourceVerified ? `ZaloPay ${status.sourceVersion} · đúng app và thiết bị đã kiểm tra` : 'Chưa khớp app/phiên bản/thiết bị đã kiểm tra') : 'Đang kiểm tra…'}</p>
     {status && <p className="small">Quyền đọc: {status.accessGranted ? 'Đã cấp' : 'Chưa cấp'} · Listener: {status.listenerBound ? 'Đã kết nối' : 'Chưa kết nối'}</p>}
     <label className="check"><input type="checkbox" checked={consent} disabled={busy} onChange={e => {

@@ -112,7 +112,7 @@ export function PrivacyExportDeletePanel({
     setDelPhrase('');
     onNotice(
       mode === 'immediate'
-        ? 'Đã tiêu hủy khóa mã hóa workspace (crypto-shredding) và xóa tài khoản ngay.'
+        ? 'Đã tiêu hủy khóa mã hóa dữ liệu và xóa tài khoản ngay.'
         : 'Tài khoản đã chuyển trạng thái Đóng băng (ngừng AI & job). Tự xóa sau 7 ngày (báo trước 24h).',
     );
   };
@@ -136,7 +136,7 @@ export function PrivacyExportDeletePanel({
       <section id="export-data" className="card stack" style={{ padding: 12, gap: 8 }}>
         <div className="row between" style={{ gap: 6, flexWrap: 'wrap' }}>
           <span className="row" style={{ gap: 6 }}>
-            <Download size={16} /> <h2>Xuất dữ liệu (`PersonalDataPort.export`)</h2>
+            <Download size={16} /> <h2>Xuất dữ liệu cá nhân</h2>
           </span>
           <Badge>Liên kết 24h · 1 lần tải</Badge>
         </div>
@@ -168,17 +168,17 @@ export function PrivacyExportDeletePanel({
       <section id="delete-account" className="card stack" style={{ padding: 12, gap: 8 }}>
         <div className="row between" style={{ gap: 6, flexWrap: 'wrap' }}>
           <span className="row" style={{ gap: 6 }}>
-            <Trash2 size={16} /> <h2>Xóa tài khoản &amp; Crypto-shredding</h2>
+            <Trash2 size={16} /> <h2>Xóa tài khoản &amp; Hủy khóa dữ liệu</h2>
           </span>
           <Badge tone={delState.status === 'frozen' ? 'warning' : delState.status === 'erased' ? 'error' : 'positive'}>
             {delState.status === 'frozen' ? 'Đang đóng băng (chờ 7 ngày)' : delState.status === 'erased' ? 'Đã tiêu hủy khóa' : 'Hoạt động'}
           </Badge>
         </div>
-        <p className="small muted">Khuyên xuất dữ liệu ở trên trước. Sau khi tiêu hủy khóa mã hóa workspace (`PersonalDataPort.erase`), bản sao lưu cũ không thể giải mã và không hoàn tác được.</p>
+        <p className="small muted">Khuyên xuất dữ liệu ở trên trước. Sau khi tiêu hủy khóa mã hóa dữ liệu, bản sao lưu cũ không thể giải mã và không hoàn tác được.</p>
 
         {delState.status === 'frozen' ? (
           <div className="notice warning row between" style={{ gap: 8, flexWrap: 'wrap' }}>
-            <span><AlertTriangle size={14} /> Tài khoản đang đóng băng mọi xử lý AI/job, dự kiến xóa vào {delState.scheduledEraseAtIso?.slice(0, 10)}.</span>
+            <span><AlertTriangle size={14} /> Tài khoản đang đóng băng mọi xử lý AI/tác vụ, dự kiến xóa vào {delState.scheduledEraseAtIso ? delState.scheduledEraseAtIso.slice(0, 10).split('-').reverse().join('/') : ''}.</span>
             <Button onClick={() => void handleCancelDelete()}>
               <RotateCcw size={14} /> Hủy yêu cầu xóa
             </Button>

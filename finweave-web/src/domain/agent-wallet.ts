@@ -280,9 +280,9 @@ export function evaluateAgentPaymentPolicy(
 
   const requiresPasskey = passkeyReasons.length > 0;
   layers.push({
-    layer: '5. Passkey Step-Up (AP2)',
+    layer: '5. Xác nhận vân tay hoặc khuôn mặt (AP2)',
     passed: true,
-    detail: requiresPasskey ? `Bắt buộc Passkey (${passkeyReasons[0]})` : 'Trong hạn mức tự động',
+    detail: requiresPasskey ? `Bắt buộc xác thực vân tay hoặc khuôn mặt (${passkeyReasons[0]})` : 'Trong hạn mức tự động',
   });
 
   return { allowed: true, requiresPasskey, passkeyReasons, spikePct, policyLayers: layers };
@@ -386,17 +386,17 @@ export function settleLocalPaymentIntent(params: {
     return { settled: false, code: 'INTENT_NOT_FOUND', message: 'Không tìm thấy One-Time Payment Intent.' };
   }
   if (intent.status === 'settled') {
-    return { settled: false, code: 'TOKEN_ALREADY_USED', message: 'One-Time Token đã được sử dụng (chặn replay).' };
+    return { settled: false, code: 'TOKEN_ALREADY_USED', message: 'Mã xác nhận thanh toán đã được sử dụng.' };
   }
   const now = params.nowMs ?? Date.now();
   if (intent.status === 'expired' || now > Date.parse(intent.expiresAt)) {
     intent.status = 'expired';
     all[params.intentToken] = intent;
     writeIntentStore(all);
-    return { settled: false, code: 'TOKEN_EXPIRED', message: 'One-Time Token đã hết hạn (> 10 phút).' };
+    return { settled: false, code: 'TOKEN_EXPIRED', message: 'Mã xác nhận thanh toán đã hết hạn (> 10 phút).' };
   }
   if (intent.requiresPasskey && !params.passkeyVerified) {
-    return { settled: false, code: 'PASSKEY_REQUIRED', message: 'Giao dịch bắt buộc xác thực WebAuthn Passkey.' };
+    return { settled: false, code: 'PASSKEY_REQUIRED', message: 'Giao dịch bắt buộc xác thực bằng vân tay hoặc khuôn mặt.' };
   }
   const wallet = params.wallet ?? loadLocalAgentWallet();
   if (wallet.spentThisMonthVnd + intent.amountVnd > wallet.monthlyCapVnd) {

@@ -41,7 +41,7 @@ export function AiSystemPage() {
         </div>
         <ul className="small" style={{ margin: '0 0 0 18px' }}>
           <li><strong>3 mức quyền:</strong> Chỉ đọc / Cùng làm (mặc định: mọi thao tác cần bạn bấm Xác nhận) / Tự động trong hạn mức (trần 500k/lần, 2M/ngày, có ngày hết hạn &amp; nút thu hồi 1 chạm).</li>
-          <li><strong>Hoàn tác trong 24 giờ:</strong> Mọi thao tác qua Trợ lý đều ghi vào Lịch sử việc Trợ lý đã làm với nút Hoàn tác bằng bút toán đảo.</li>
+          <li><strong>Hoàn tác trong 24 giờ:</strong> Mọi thao tác qua Trợ lý đều ghi vào Lịch sử việc Trợ lý đã làm với nút Hoàn tác bằng giao dịch đảo.</li>
           <li><strong>Nhãn nhận diện AI:</strong> Mọi nội dung do AI tạo đều gắn nhãn <code>AI</code> và thuộc tính <code>data-ai-generated</code>.</li>
           <li><strong><BotOff size={14} style={{ verticalAlign: 'middle' }} /> Tắt hẳn AI:</strong> Bật tại Trang Quyền riêng tư bất cứ lúc nào — sổ cái và nhập tay vẫn hoạt động bình thường.</li>
         </ul>

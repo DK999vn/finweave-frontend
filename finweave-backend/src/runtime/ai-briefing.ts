@@ -304,7 +304,7 @@ export function computeProactiveBriefing(
         latestAmountVnd: last.amountVnd,
         increasePct,
         latestDate: last.date,
-        summary: `${merchant} tăng ${increasePct}% (từ ${fmtVnd(priorMed)} lên ${fmtVnd(last.amountVnd)} ngày ${last.date}).`,
+        summary: `${merchant} tăng ${String(increasePct).replace('.', ',')}% (từ ${fmtVnd(priorMed)} lên ${fmtVnd(last.amountVnd)} ngày ${last.date.split('-').reverse().join('/')}).`,
       });
     }
   }
@@ -424,9 +424,9 @@ export function computeProactiveBriefing(
     deltaPct === null
       ? 'Chưa đủ dữ liệu 4 tuần trước để so sánh.'
       : deltaPct > 0
-        ? `tăng ${deltaPct}% so với TB 4 tuần (${fmtVnd(avg4WeekExpenseVnd)})`
+        ? `tăng ${String(deltaPct).replace('.', ',')}% so với TB 4 tuần (${fmtVnd(avg4WeekExpenseVnd)})`
         : deltaPct < 0
-          ? `giảm ${Math.abs(deltaPct)}% so với TB 4 tuần (${fmtVnd(avg4WeekExpenseVnd)})`
+          ? `giảm ${String(Math.abs(deltaPct)).replace('.', ',')}% so với TB 4 tuần (${fmtVnd(avg4WeekExpenseVnd)})`
           : `ngang bằng TB 4 tuần (${fmtVnd(avg4WeekExpenseVnd)})`;
   const summaryText = `7 ngày qua bạn chi ${fmtVnd(thisWeekExpenseVnd)}, ${deltaNote}${topCat ? ` · Nhiều nhất: ${topCat[0]} (${fmtVnd(topCat[1])})` : ''}.`;
 

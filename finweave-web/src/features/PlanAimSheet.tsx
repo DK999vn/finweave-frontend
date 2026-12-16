@@ -692,7 +692,7 @@ export function PlanAimSheet() {
                   <td>Tỷ số Nợ/Tài sản (Debt Ratio) · Tỷ số thanh toán hiện hành</td>
                   {evaluated.fiveYear.years.map((y, i) => (
                     <td key={y.yearLabel} className="pa-num-cell" onClick={() => setSelectedRef(`FiveYear!${['C', 'D', 'E', 'F', 'G'][i]}26`)}>
-                      {(y.debtRatio * 100).toFixed(1)}% · {y.currentRatio.toFixed(1)}x
+                      {(y.debtRatio * 100).toFixed(1).replace('.', ',')}% · {y.currentRatio.toFixed(1).replace('.', ',')}x
                     </td>
                   ))}
                 </tr>
@@ -811,7 +811,7 @@ export function PlanAimSheet() {
               >
                 <span>{sc.name}</span>
                 <strong className={sc.margin >= 0 ? 'pa-pos' : 'pa-neg'}>
-                  {moneyText(sc.margin)} ({(sc.marginPct * 100).toFixed(1)}%)
+                  {moneyText(sc.margin)} ({(sc.marginPct * 100).toFixed(1).replace('.', ',')}%)
                 </strong>
               </div>
             ))}

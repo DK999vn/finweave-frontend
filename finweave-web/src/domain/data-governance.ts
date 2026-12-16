@@ -46,7 +46,7 @@ export const CONSENT_PURPOSE_OPTIONS: ConsentPurposeOption[] = [
   {
     id: 'transaction_analysis',
     label: 'Phân tích dòng tiền & Sổ cái',
-    description: 'Tính Tiêu được, Runway, hóa đơn định kỳ và cảnh báo tăng phí ẩn.',
+    description: 'Tính Tiêu được, số ngày còn đủ chi, hóa đơn định kỳ và cảnh báo tăng phí ẩn.',
   },
   {
     id: 'ocr_receipts',
@@ -55,7 +55,7 @@ export const CONSENT_PURPOSE_OPTIONS: ConsentPurposeOption[] = [
   },
   {
     id: 'semantic_memory_rag',
-    label: 'Lập chỉ mục Ký ức Vector RAG (đã ẩn PII)',
+    label: 'Trợ lý ghi nhớ ngữ cảnh (đã ẩn PII)',
     description: 'Tìm kiếm theo ngữ nghĩa trên mô tả đã gỡ SĐT, email, STK.',
   },
   {
@@ -123,7 +123,7 @@ export function defaultGovernanceState(): LocalGovernanceState {
     sourceConnections: [
       {
         id: 'src-bank',
-        name: 'Open Banking / Sao kê Email & Bank',
+        name: 'Sao kê Ngân hàng & Email',
         scope: 'read:transactions, read:balances',
         enabled: true,
         consentPurpose: 'source_email',
@@ -394,7 +394,7 @@ export function executeLocalRightToBeForgotten(): {
       {
         id: `aud-forget-${Date.now()}`,
         actionType: 'right_to_be_forgotten' as const,
-        summary: 'Right to be Forgotten: Xóa vector ký ức AI, Wishlist, rút toàn bộ đồng thuận Nghị định 356/2025 & khóa Ví AI',
+        summary: 'Xóa dữ liệu ghi nhớ AI, Wishlist, rút toàn bộ đồng thuận Nghị định 356/2025 & khóa Ví AI',
         createdAt: new Date().toISOString(),
         undoneAt: null,
       },

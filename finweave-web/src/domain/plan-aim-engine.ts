@@ -557,7 +557,7 @@ export function evaluateWorkbookFormulas(wb: PlanAimWorkbook): EvaluatedWorkbook
       formatted:
         typeof raw === 'number'
           ? isPct
-            ? `${(raw * 100).toFixed(1)}%`
+            ? `${(raw * 100).toFixed(1).replace('.', ',')}%`
             : fmtVnd(raw)
           : String(raw),
     };
@@ -1016,8 +1016,8 @@ export function computeGoalRoadmapAndWorkbook(
       `Thu nhập tháng cơ sở: ${fmtVnd(monthlyIncomeActualVnd)}.`,
       `Chi tiêu tháng cơ sở: ${fmtVnd(monthlyExpenseActualVnd)}.`,
       goalType === 'debt'
-        ? `Lãi suất vay tham chiếu ${(annualRate * 100).toFixed(1)}%/năm (PMT).`
-        : `Lãi suất tích lũy ${(annualRate * 100).toFixed(1)}%/năm.`,
+        ? `Lãi suất vay tham chiếu ${(annualRate * 100).toFixed(1).replace('.', ',')}%/năm (PMT).`
+        : `Lãi suất tích lũy ${(annualRate * 100).toFixed(1).replace('.', ',')}%/năm.`,
     ],
     recommendations: feasible
       ? [
@@ -1198,7 +1198,7 @@ export function exportWorkbookToCsv(wb: PlanAimWorkbook, ev: EvaluatedWorkbook):
   lines.push(['Tổng Tài sản', ...ev.fiveYear.years.map((y) => y.totalAssets)].map(esc).join(','));
   lines.push(['Nợ phải trả', ...ev.fiveYear.years.map((y) => y.liabilities)].map(esc).join(','));
   lines.push(['Tài sản ròng (Net Worth)', ...ev.fiveYear.years.map((y) => y.netWorth)].map(esc).join(','));
-  lines.push(['Tỷ số Nợ/Tài sản (%)', ...ev.fiveYear.years.map((y) => `${(y.debtRatio * 100).toFixed(1)}%`)].map(esc).join(','));
+  lines.push(['Tỷ số Nợ/Tài sản (%)', ...ev.fiveYear.years.map((y) => `${(y.debtRatio * 100).toFixed(1).replace('.', ',')}%`)].map(esc).join(','));
   lines.push('');
 
   lines.push(['[SHEET 3] WHAT-IF 4 SCENARIOS', ...ev.whatIf.scenarios.map((s) => s.name)].map(esc).join(','));
@@ -1207,7 +1207,7 @@ export function exportWorkbookToCsv(wb: PlanAimWorkbook, ev: EvaluatedWorkbook):
   lines.push(['Chi biến đổi năm (%)', ...ev.whatIf.scenarios.map((s) => s.variableCost)].map(esc).join(','));
   lines.push(['Tổng chi phí năm', ...ev.whatIf.scenarios.map((s) => s.totalCost)].map(esc).join(','));
   lines.push(['Thặng dư / Biên tiết kiệm năm', ...ev.whatIf.scenarios.map((s) => s.margin)].map(esc).join(','));
-  lines.push(['Tỷ suất thặng dư (%)', ...ev.whatIf.scenarios.map((s) => `${(s.marginPct * 100).toFixed(1)}%`)].map(esc).join(','));
+  lines.push(['Tỷ suất thặng dư (%)', ...ev.whatIf.scenarios.map((s) => `${(s.marginPct * 100).toFixed(1).replace('.', ',')}%`)].map(esc).join(','));
 
   return '\uFEFF' + lines.join('\r\n');
 }

@@ -118,6 +118,8 @@ CI quét chuỗi giao diện (`finweave-web`, landing). Gặp từ ở cột tr�
 | Workspace | (không hiện) |
 | Runway | Còn đủ tiêu khoảng N ngày |
 
+> Tự động kiểm tra: `node tools/check-glossary-ui.mjs` quét toàn bộ 18 nhóm thuật ngữ ở bảng trên trên `finweave-web/src/{features,components,app,domain,services}` và `finweave-web/landing/`.
+
 ## 9. Cụm cấm trong nội dung (FR-AI-GOV-09, FR-AI-07, landing)
 
 Danh sách đầy đủ nằm trong file cấu hình mà test đọc. Nhóm chính:

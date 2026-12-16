@@ -323,7 +323,7 @@ export function computeProactiveHomeSummary(params: {
     const bill = briefing.upcomingBills7d[0];
     rawAlerts.push({
       id: `bill:${periodKey}:${bill.id}`, type: 'upcoming_bill', priority: ALERT_PRIORITY.upcoming_bill,
-      title: `Hóa đơn sắp tới: ${bill.merchant} (${bill.dueDate})`,
+      title: `Hóa đơn sắp tới: ${bill.merchant} (${bill.dueDate.split('-').reverse().join('/')})`,
       detail: `Dự kiến trừ khoảng ${bill.expectedAmountVnd.toLocaleString('vi-VN')} ₫ trong ${bill.daysUntilDue} ngày tới.`,
       actionLabel: 'Chuẩn bị nạp ví', actionPrompt: `Kiểm tra số dư và chuẩn bị thanh toán ${bill.merchant}`,
       canMute: true, muted: mutedSet.has('upcoming_bill'), heldForQuietHours: quietHoursActive, periodKey,

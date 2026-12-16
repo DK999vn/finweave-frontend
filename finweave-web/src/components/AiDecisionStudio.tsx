@@ -265,8 +265,8 @@ export function AiStudioHeaderBar() {
                 <span className="ai-lane-dot active" aria-hidden="true" />
                 <Database size={15} />
                 <div>
-                  <strong>2. Semantic Cache</strong>
-                  <span>{aiStats.cacheHitsToday} hits · 0 token</span>
+                  <strong>2. Bộ nhớ ngữ nghĩa</strong>
+                  <span>{aiStats.cacheHitsToday} lượt dùng lại</span>
                 </div>
               </div>
               <div className="ai-lane-connector" aria-hidden="true" />
@@ -274,7 +274,7 @@ export function AiStudioHeaderBar() {
                 <span className="ai-lane-dot active" aria-hidden="true" />
                 <Zap size={15} />
                 <div>
-                  <strong>3. Token Ledger</strong>
+                  <strong>3. Giới hạn lượt AI</strong>
                   <span>
                     {aiStats.tokensUsedToday.toLocaleString('vi-VN')} / {(aiConfig.dailyTokenBudget || 50000).toLocaleString('vi-VN')}
                   </span>
@@ -303,11 +303,11 @@ export function AiStudioHeaderBar() {
                 onChange={(e) => updateAiConfig({ ...aiConfig, provider: e.target.value as AiAdvisorConfig['provider'] })}
               >
                 <option value="server-proxy">Tier 2 · Server AI Proxy (FinWeave Backend)</option>
-                <option value="local-engine">Tier 1 · FinWeave Quant Engine (0 token · Offline 100%)</option>
+                <option value="local-engine">Tier 1 · FinWeave Quant Engine (Không giới hạn lượt · Chạy ngay trên máy)</option>
               </select>
             </div>
             <div className="field">
-              <label htmlFor="ai-budget">Hạn mức Token / ngày (Cost Control)</label>
+              <label htmlFor="ai-budget">Hạn mức sử dụng AI / ngày</label>
               <input
                 id="ai-budget"
                 inputMode="numeric"
