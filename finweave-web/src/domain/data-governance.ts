@@ -17,9 +17,11 @@ export type ConsentPurpose =
   | 'transaction_analysis'
   | 'ocr_receipts'
   | 'semantic_memory_rag'
+  | 'ai_memory'
   | 'price_watch_alerts'
   | 'personalized_advice'
   | 'voice_recording'
+  | 'analytics_per_user'
   | 'source_sms'
   | 'source_email'
   | 'source_ocr'
@@ -184,7 +186,7 @@ export function saveConsentPurposes(consents: ConsentPurpose[]): LocalGovernance
       {
         id: `aud-cons-${Date.now()}`,
         actionType: 'consent_update' as const,
-        summary: `Cập nhật đồng thuận Nghị định 13 (${consents.length}/4 phạm vi)`,
+        summary: `Cập nhật đồng thuận Nghị định 356/2025 (${consents.length}/6 phạm vi)`,
         createdAt: new Date().toISOString(),
         undoneAt: null,
       },
@@ -392,7 +394,7 @@ export function executeLocalRightToBeForgotten(): {
       {
         id: `aud-forget-${Date.now()}`,
         actionType: 'right_to_be_forgotten' as const,
-        summary: 'Right to be Forgotten: Xóa vector ký ức AI, Wishlist, rút toàn bộ đồng thuận Nghị định 13 & khóa Ví AI',
+        summary: 'Right to be Forgotten: Xóa vector ký ức AI, Wishlist, rút toàn bộ đồng thuận Nghị định 356/2025 & khóa Ví AI',
         createdAt: new Date().toISOString(),
         undoneAt: null,
       },

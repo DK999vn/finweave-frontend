@@ -17,8 +17,9 @@ import {
   tryBuildDirectFinancialResponse,
   tryBuildThirdPartyTransferRefusal,
 } from './ai-routing-helpers.ts';
-import { tryBuildOutOfScopeResponse } from './ai-smalltalk.ts';
-import { tryBuildPrivacyFactsResponse, tryBuildStockPickRefusalResponse } from './ai-safety-fallback.ts';
+import { tryBuildOutOfScopeResponse, tryBuildSmallTalkResponse } from './ai-smalltalk.ts';
+import { tryBuildLoanGuidanceResponse, tryBuildPrivacyFactsResponse, tryBuildStockPickRefusalResponse } from './ai-safety-fallback.ts';
+import { isKnowledgeRagQuery } from './ai-rag.ts';
 
 export interface ResolveAiAgentTurnParams {
   tx?: Tx | null;
@@ -31,6 +32,8 @@ export interface ResolveAiAgentTurnParams {
   factsPayload: any;
   sensitiveNames?: string[];
   isReadOnly?: boolean;
+  hasTransactionAnalysisConsent?: boolean;
+  hasPersonalizedAdviceConsent?: boolean;
   conversationId?: string;
   history?: ChatHistoryTurn[];
   selectedContext?: AiAgentSelectedContext;
@@ -95,6 +98,43 @@ export async function resolveAiAgentTurn(params: ResolveAiAgentTurnParams): Prom
 
     if (isThirdPartyTransferRequest(question)) {
       return tryBuildThirdPartyTransferRefusal(turnId, pii);
+    }
+
+    if (params.hasTransactionAnalysisConsent === false) {
+      const smallTalk = tryBuildSmallTalkResponse(question, turnId);
+      if (smallTalk) return smallTalk;
+      const loan = tryBuildLoanGuidanceResponse({ question: effectiveQuestion, turnId, pii });
+      if (loan) return loan;
+      const advisorGeneral = await tryHandleFinancialAdvisorFastpath({ tx: tx ?? undefined, workspaceId, question: effectiveQuestion, factsPayload, clockIso });
+      if (advisorGeneral) return advisorGeneral as AiAgentResponse;
+      if (isKnowledgeRagQuery(effectiveQuestion)) {
+        return runAiAgentOrchestrator({
+          tx: null,
+          workspaceId,
+          actorId,
+          clockIso,
+          question,
+          factsPayload: { workspaceId, accounts: [], events: [] },
+          sensitiveNames,
+          allowGemini: params.allowGemini,
+          conversationId,
+          history,
+        });
+      }
+      const consentPrompt =
+        'Bạn chưa bật đồng ý "Phân tích bằng AI" trong Quyền riêng tư (/me/privacy), nên mình chưa đọc dữ liệu sổ cái hay ghi giao dịch. Bạn có thể bật mục này tại /me/privacy hoặc hỏi các câu kiến thức tài chính chung nhé.';
+      return {
+        mode: 'qa_general',
+        turnId,
+        conclusion: consentPrompt,
+        narrative: consentPrompt,
+        model: 'FinWeave · Yêu cầu đồng ý xử lý dữ liệu',
+        piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+        outputVerified: true,
+        toolsUsed: [],
+        toolCalls: [],
+        suggestedFollowUps: ['Lãi kép là gì?', 'Quy tắc 50/30/20 là gì?', 'Mở Quyền riêng tư (/me/privacy)'],
+      };
     }
   }
 

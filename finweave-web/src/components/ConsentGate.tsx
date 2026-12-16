@@ -33,14 +33,14 @@ const PURPOSES: Array<{ id: ConsentPurpose; label: string; detail: string }> = [
     detail: 'Đoạn ghi âm được chép thành chữ để điền sẵn giao dịch.',
   },
   {
-    id: 'semantic_memory_rag',
-    label: 'Bộ nhớ của Trợ lý',
+    id: 'ai_memory',
+    label: 'Bộ nhớ AI & Ngữ cảnh dài hạn',
     detail: 'Trợ lý ghi nhớ mô tả giao dịch đã che thông tin định danh, để tìm theo nghĩa như “mấy lần đi chơi Đà Lạt”.',
   },
   {
-    id: 'price_watch_alerts',
-    label: 'Canh giá sản phẩm bạn lưu',
-    detail: 'Theo dõi giá các sản phẩm trong danh sách mong muốn và báo khi giảm.',
+    id: 'analytics_per_user',
+    label: 'Đo lường sản phẩm theo người dùng',
+    detail: 'Ghi nhận thao tác ẩn danh theo phiên để cải thiện độ ổn định và phát hiện lỗi giao diện.',
   },
 ];
 
@@ -79,7 +79,8 @@ export function ConsentGate() {
     setBusy(true);
     setError('');
     try {
-      await syncBackendConsents([...chosen, AGE]);
+      const payload = chosen.includes('ai_memory') ? [...chosen, 'semantic_memory_rag' as ConsentPurpose, AGE] : [...chosen, AGE];
+      await syncBackendConsents(payload);
       setOpen(false);
     } catch {
       setError('Chưa lưu được lựa chọn. Kiểm tra kết nối rồi bấm lưu lại.');

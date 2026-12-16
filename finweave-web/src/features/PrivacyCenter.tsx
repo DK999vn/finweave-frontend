@@ -21,7 +21,6 @@ import { PrivacyLineageSupportPanel } from '../components/PrivacyLineageSupportP
 import { loadLocalAgentWallet, saveLocalAgentWallet } from '../domain/agent-wallet';
 import { AGENT_PAYMENTS_ENABLED } from '../domain/product-scope';
 import {
-  CONSENT_PURPOSE_OPTIONS,
   addLearnedMerchantAlias,
   appendLocalAuditEntry,
   buildGovernanceExportJson,
@@ -166,25 +165,34 @@ export function PrivacyCenter() {
 
   if (!store || !hygiene || !lineage) return null;
 
+  const handleConsentsChange = async (nextList: ConsentPurpose[]) => {
+    if (isBackend) {
+      await refreshBackendOverview();
+      setToast('Đã đồng bộ đồng thuận Nghị định 356/2025/NĐ-CP lên máy chủ.');
+      return;
+    }
+    setGov(saveConsentPurposes(nextList));
+    setToast('Đã cập nhật đồng thuận xử lý dữ liệu theo Nghị định 356/2025/NĐ-CP.');
+  };
+
   const toggleConsent = async (purpose: ConsentPurpose) => {
     if (masked || busy) return;
-    const exists = activeConsents.includes(purpose);
-    const nextList = exists ? activeConsents.filter((c) => c !== purpose) : [...activeConsents, purpose];
+    const nextList = activeConsents.includes(purpose)
+      ? activeConsents.filter((c) => c !== purpose)
+      : [...activeConsents, purpose];
     if (isBackend) {
       setBusy(true);
       try {
         await syncBackendConsents(nextList);
-        await refreshBackendOverview();
-        setToast('Đã đồng bộ đồng thuận Nghị định 13/2023/NĐ-CP lên máy chủ.');
+        await handleConsentsChange(nextList);
       } catch (err: any) {
-        setToast(err?.message || 'Không thể cập nhật đồng thuận trên máy chủ.');
+        setToast(err?.message || 'Không thể đồng bộ đồng thuận lên máy chủ.');
       } finally {
         setBusy(false);
       }
       return;
     }
-    setGov(saveConsentPurposes(nextList));
-    setToast('Đã cập nhật đồng thuận xử lý dữ liệu theo Nghị định 13/2023/NĐ-CP.');
+    await handleConsentsChange(nextList);
   };
 
   const handlePermissionTier = async (tier: AiPermissionTier) => {
@@ -456,7 +464,7 @@ export function PrivacyCenter() {
         setExportNotice(
           `Đã xóa ${res.deletedMemoryChunks} vector ký ức AI, thu hồi ${res.revokedConsents} đồng thuận & khóa Ví AI.`,
         );
-        setToast('Đã thực thi Right to be Forgotten trên máy chủ theo Nghị định 13.');
+        setToast('Đã thực thi Right to be Forgotten trên máy chủ theo Nghị định 356/2025.');
       } catch (err: any) {
         setToast(err?.message || 'Không thể thực thi xóa dữ liệu AI.');
       } finally {
@@ -470,7 +478,7 @@ export function PrivacyCenter() {
     setConfirmForget(false);
     setForgetPhrase('');
     setExportNotice('Đã xóa vĩnh viễn bộ nhớ AI, Wishlist & thu hồi toàn bộ đồng thuận (Right to be Forgotten).');
-    setToast('Đã xóa bộ nhớ AI & khóa quyền tự động theo Nghị định 13.');
+    setToast('Đã xóa bộ nhớ AI & khóa quyền tự động theo Nghị định 356/2025.');
   };
 
   const displayAliases =
@@ -500,18 +508,23 @@ export function PrivacyCenter() {
           )}
         </div>
       </div>
-      <PrivacySections activeSection={typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('section') : null} />
+      <PrivacySections
+        activeSection={typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('section') : null}
+        activeConsents={activeConsents}
+        onConsentsChange={handleConsentsChange}
+        disabled={masked || busy}
+      />
 
       <div className="privacy-pillars-grid">
-        {/* PILLAR 1: Security & Privacy (Decree 13) */}
-        <section className="card stack" aria-label="Trụ cột 1: Bảo mật và Nghị định 13">
+        {/* PILLAR 1: Security & Privacy (Decree 356/2025) */}
+        <section className="card stack" aria-label="Trụ cột 1: Bảo mật và Nghị định 356/2025">
           <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
             <span className="row" style={{ gap: 8 }}>
               <Lock size={18} />
-              <h2>1. Bảo mật &amp; Nghị định 13/2023/NĐ-CP</h2>
+              <h2>1. Bảo mật &amp; Nghị định 356/2025/NĐ-CP</h2>
             </span>
-            <Badge tone="planned">
-              {activeConsents.filter((c) => CONSENT_PURPOSE_OPTIONS.some((o) => o.id === c)).length}/4 Đồng thuận
+            <Badge tone="positive">
+              {activeConsents.filter((c) => c !== 'age_18_plus' && c !== 'semantic_memory_rag').length}/6 Đồng thuận
             </Badge>
           </div>
 
@@ -526,26 +539,9 @@ export function PrivacyCenter() {
             </Badge>
             <Badge>PII Gate (đã ẩn {totalPiiRedacted} PII)</Badge>
           </div>
-
-          <div className="stack" style={{ gap: 8 }}>
-            {CONSENT_PURPOSE_OPTIONS.map((opt) => {
-              const checked = activeConsents.includes(opt.id);
-              return (
-                <label key={opt.id} className="privacy-consent-row">
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    disabled={masked || busy}
-                    onChange={() => void toggleConsent(opt.id)}
-                  />
-                  <div className="stack" style={{ gap: 2 }}>
-                    <strong>{opt.label}</strong>
-                    <span className="small muted">{opt.description}</span>
-                  </div>
-                </label>
-              );
-            })}
-          </div>
+          <p className="small muted" style={{ margin: 0 }}>
+            Tất cả 6 mục đồng ý theo Nghị định 356/2025/NĐ-CP được quản lý tập trung tại khối &quot;Đồng ý theo mục đích&quot; ngay phía trên.
+          </p>
         </section>
 
         {/* PILLAR 2: Data Lineage & AI Audit Trail (Undo) */}

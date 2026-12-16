@@ -28,6 +28,7 @@ import {
   executeRightToBeForgotten,
   exportWorkspaceDataBundle,
   getGovernanceOverview,
+  getWorkspaceConsents,
   hasConsentPurpose,
   isReadOnlyAiPermission,
   updateAiPermissionTier,
@@ -456,12 +457,17 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       if (!wsId) fail('NOT_FOUND', 404);
       const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
       await tx.context(actor.identity.id, w.id);
-      if (!(await hasConsentPurpose(tx, w.id, 'transaction_analysis'))) fail('ACTION_NOT_ALLOWED', 403);
+      const consents = await getWorkspaceConsents(tx, w.id);
+      const hasAnalysisConsent = consents.includes('transaction_analysis');
+      const hasPersonalizedConsent = consents.includes('personalized_advice');
       const nowIso = new Date(actor.now).toISOString();
       const effectiveQuestion = !body?.editStep && history?.length ? resolveFollowUpUtterance(question, history) : question;
       const requestedConvId = typeof body?.conversationId === 'string' ? body.conversationId.trim().slice(0, 80) : undefined;
       const resolveResponse = async () => {
-        const factRow = await loadWorkspaceFacts(tx, w);
+        const rawFacts = hasAnalysisConsent
+          ? (await loadWorkspaceFacts(tx, w)).payload
+          : { workspaceId: w.id, accounts: [], events: [], budgets: [], goals: [], plans: [] };
+        const factsPayload = { ...rawFacts, __consents: consents };
         const isReadOnly = await isReadOnlyAiPermission(tx, w.id);
         return resolveAiAgentTurn({
           tx,
@@ -471,9 +477,11 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
           clockIso: nowIso,
           question,
           effectiveQuestion,
-          factsPayload: factRow.payload,
+          factsPayload,
           sensitiveNames: [actor.identity.name, actor.identity.email],
           isReadOnly,
+          hasTransactionAnalysisConsent: hasAnalysisConsent,
+          hasPersonalizedAdviceConsent: hasPersonalizedConsent,
           conversationId: requestedConvId,
           history,
           selectedContext: body?.selectedContext,

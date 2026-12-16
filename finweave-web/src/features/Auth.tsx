@@ -850,7 +850,7 @@ function AuthScreen() {
                       Tôi đủ 18 tuổi. FinWeave chỉ dành cho người từ 18 tuổi.
                     </label>
                     <button type="button" className="auth-fill" onClick={() => setPolicyOpen(true)}>
-                      Xem chi tiết chính sách (Nghị định 13)
+                      Xem chi tiết chính sách (Nghị định 356/2025)
                     </button>
                   </>
                 )}

@@ -138,12 +138,32 @@ export function buildBackendShoppingResponse(params: {
   baseGuardrailStep: ReasoningStep;
   edit?: { stepNo: number; instruction: string; priorSteps: ReasoningStep[] };
   products?: ShoppingProductOption[];
+  personalizedConsentGranted?: boolean;
 }): AiAgentResponse {
   const { turnId, query, budgetCapVnd, factsPayload, clockIso, pii, customPerks, baseGuardrailStep, edit } = params;
   const products = params.products && params.products.length > 0 ? params.products : buildCuratedShoppingCatalog(query, budgetCapVnd, customPerks);
   const parsedBudget = extractShoppingBudget(query);
   const budgetMode = parsedBudget?.mode ?? 'max';
   const picked = pickFeaturedProduct(products, budgetCapVnd, { query, budgetMode }) ?? products[0];
+  if (params.personalizedConsentGranted === false) {
+    const consentNote =
+      'Bạn chưa bật đồng ý "Cá nhân hóa tư vấn" trong Quyền riêng tư (/me/privacy), nên mình chỉ gợi ý sản phẩm tham khảo mà chưa đối chiếu với số tiền tiêu được trong sổ của bạn.';
+    const rawNarrative = `Đã tổng hợp ${products.length} lựa chọn tham khảo cho "${query}".\n**Gợi ý nổi bật:** ${picked.title} (${fmtVnd(picked.priceVnd)} · ${picked.priceSignal.label}).\n${consentNote}`;
+    const checkedOut = validateOutputGuardrails(rawNarrative);
+    return {
+      mode: 'shopping_decision',
+      turnId,
+      conclusion: `${picked.title} (${fmtVnd(picked.priceVnd)}) — Gợi ý tham khảo`,
+      narrative: checkedOut.text,
+      model: 'FinWeave Shopping Copilot (Public Catalog Only)',
+      piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+      outputVerified: checkedOut.verified,
+      citations: products.map((p) => ({ title: `${p.merchantName} · ${p.title}`, url: p.sourceUrl })),
+      toolsUsed: ['search_shopping_products'],
+      toolCalls: [],
+      suggestedFollowUps: ['Mở Quyền riêng tư (/me/privacy) để bật Cá nhân hóa tư vấn'],
+    };
+  }
   const directAffordability = isDirectAffordabilityQuery(query, budgetCapVnd);
   const targetLabel = extractShoppingKeyword(query) || picked.title;
   const simInput = directAffordability && budgetCapVnd ? { ...picked, title: targetLabel, priceVnd: budgetCapVnd } : picked;

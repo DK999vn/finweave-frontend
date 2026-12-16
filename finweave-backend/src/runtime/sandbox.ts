@@ -16,24 +16,22 @@ export const SANDBOX_GLOBAL_RATE_WINDOW_S = 3600;
 export const SANDBOX_IDLE_TTL_MS = 4 * 3600_000;
 export const SANDBOX_ABSOLUTE_TTL_MS = 24 * 3600_000;
 
-export const DEFAULT_SANDBOX_CONSENTS: readonly ConsentPurpose[] = [
-  'transaction_analysis',
-  'ocr_receipts',
-  'personalized_advice', // M04-T06: dữ liệu mẫu, để Khoảnh khắc 3 chấm được khả năng chi trả
-];
+export const DEFAULT_SANDBOX_CONSENTS: readonly ConsentPurpose[] = [];
 
 const ALLOWED_SANDBOX_CONSENTS = new Set<ConsentPurpose>([
   'transaction_analysis',
   'ocr_receipts',
   'semantic_memory_rag',
+  'ai_memory',
   'price_watch_alerts',
   'personalized_advice',
   'voice_recording',
+  'analytics_per_user',
   'age_18_plus', // CON-V03: màn vào dữ liệu mẫu cũng hỏi xác nhận đủ 18 tuổi
 ]);
 
 export function normalizeSandboxConsents(raw: unknown): ConsentPurpose[] {
-  if (!Array.isArray(raw)) return [...DEFAULT_SANDBOX_CONSENTS];
+  if (!Array.isArray(raw)) return [];
   const filtered = raw.filter(
     (item): item is ConsentPurpose => typeof item === 'string' && ALLOWED_SANDBOX_CONSENTS.has(item as ConsentPurpose),
   );

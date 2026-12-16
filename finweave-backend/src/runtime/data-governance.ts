@@ -17,9 +17,11 @@ export type ConsentPurpose =
   | 'transaction_analysis'
   | 'ocr_receipts'
   | 'semantic_memory_rag'
+  | 'ai_memory'
   | 'price_watch_alerts'
   | 'personalized_advice'
   | 'voice_recording'
+  | 'analytics_per_user'
   | 'source_sms'
   | 'source_email'
   | 'source_ocr'
@@ -29,8 +31,8 @@ export type ConsentPurpose =
 
 export const AGE_ATTESTATION: ConsentPurpose = 'age_18_plus';
 const ALL_CONSENT_PURPOSES = new Set<ConsentPurpose>([
-  'transaction_analysis', 'ocr_receipts', 'semantic_memory_rag', 'price_watch_alerts', 'personalized_advice',
-  'voice_recording', 'source_sms', 'source_email', 'source_ocr', 'source_webhook', 'age_18_plus',
+  'transaction_analysis', 'ocr_receipts', 'semantic_memory_rag', 'ai_memory', 'price_watch_alerts',
+  'personalized_advice', 'voice_recording', 'analytics_per_user', 'source_sms', 'source_email', 'source_ocr', 'source_webhook', 'age_18_plus',
 ]);
 
 export interface AuditTrailEntry {
@@ -219,6 +221,26 @@ export function effectiveAiTier(tier: AiPermissionTier, expiresAt: string | null
 /** FR-AI-GOV-03: thời hạn của mức Tự động chỉ nhận 1 ngày (24 giờ), 7 ngày (mặc định) hoặc 30 ngày. */
 export const AUTO_TIER_DAYS = [1, 7, 30] as const;
 
+export async function getWorkspaceConsents(tx: Tx | null, workspaceId: string): Promise<ConsentPurpose[]> {
+  if (tx) {
+    return safeSubquery(
+      tx,
+      'gov_get_consents',
+      async () => {
+        const cRow = await tx.one(
+          `SELECT purposes, revoked_at FROM fw_ai.user_data_consents
+           WHERE workspace_id = $1 ORDER BY granted_at DESC LIMIT 1`,
+          [workspaceId],
+        );
+        if (!cRow || cRow.revoked_at || !Array.isArray(cRow.purposes)) return [];
+        return [...new Set(cRow.purposes)].filter((p): p is ConsentPurpose => ALL_CONSENT_PURPOSES.has(p as ConsentPurpose));
+      },
+      [],
+    );
+  }
+  return [...(MEM_CONSENTS.get(workspaceId)?.purposes ?? [])];
+}
+
 export async function hasConsentPurpose(
   tx: Tx | null,
   workspaceId: string,
@@ -241,6 +263,9 @@ export async function hasConsentPurpose(
         if (purpose.startsWith('source_') && !purposes.some((p: unknown) => String(p).startsWith('source_'))) {
           return true;
         }
+        if (purpose === 'ai_memory' || purpose === 'semantic_memory_rag') {
+          return purposes.includes('ai_memory') || purposes.includes('semantic_memory_rag');
+        }
         return purposes.includes(purpose);
       },
       false, // fail closed: a failed consent lookup never authorises processing
@@ -248,6 +273,9 @@ export async function hasConsentPurpose(
   }
   const mem = MEM_CONSENTS.get(workspaceId);
   if (!mem) return false;
+  if (purpose === 'ai_memory' || purpose === 'semantic_memory_rag') {
+    return mem.purposes.includes('ai_memory') || mem.purposes.includes('semantic_memory_rag');
+  }
   return mem.purposes.includes(purpose);
 }
 
@@ -444,7 +472,13 @@ export async function updateDataConsents(
   opts?: { isNewWorkspace?: boolean },
 ): Promise<{ consents: ConsentPurpose[]; updatedAt: string }> {
   // Chỉ nhận mục đích đã biết; xác nhận đủ 18 tuổi đã có thì giữ sang bản ghi mới (đổi lựa chọn không làm mất nó).
-  const clean = [...new Set(purposes)].filter((p) => ALL_CONSENT_PURPOSES.has(p));
+  const normalizedInput: ConsentPurpose[] = [];
+  for (const p of purposes) {
+    if (!ALL_CONSENT_PURPOSES.has(p)) continue;
+    normalizedInput.push(p);
+    if (p === 'ai_memory' && !purposes.includes('semantic_memory_rag')) normalizedInput.push('semantic_memory_rag');
+  }
+  const clean = [...new Set(normalizedInput)];
   const nowIso = new Date().toISOString();
   if (tx) {
     if (!opts?.isNewWorkspace && !clean.includes(AGE_ATTESTATION)) {

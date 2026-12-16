@@ -2704,6 +2704,11 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
     const resolved = await resolveShoppingOptions(shoppingQuery, budgetCapVnd, customPerks, params.allowGemini !== false, {
       retailFetcher: params.retailSearchFetcher,
     });
+    const personalizedConsentGranted = tx
+      ? await hasConsentPurpose(tx, workspaceId, 'personalized_advice')
+      : Array.isArray(factsPayload?.__consents)
+        ? factsPayload.__consents.includes('personalized_advice')
+        : true;
     const shoppingRes = buildBackendShoppingResponse({
       turnId,
       query: shoppingQuery,
@@ -2714,6 +2719,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
       customPerks,
       baseGuardrailStep,
       products: resolved.products,
+      personalizedConsentGranted,
     });
     if (resolved.grounded) {
       shoppingRes.model = `${shoppingRes.model} + Google Search`;

@@ -1,6 +1,9 @@
-import { useState } from 'react';
-import { ShieldCheck, Sliders, CheckCircle2, RotateCcw } from 'lucide-react';
-import { Badge, Button } from './ui';
+import { useEffect, useState } from 'react';
+import { ShieldCheck, CheckCircle2 } from 'lucide-react';
+import type { ConsentPurpose } from '../domain/data-governance';
+import { dataMode } from '../services/api';
+import { fetchBackendPrivacyOverview, syncBackendConsents } from '../services/privacy-api';
+import { Badge } from './ui';
 
 export const ND_CONSENT_VERSION = 'nd-356-2025-v1';
 
@@ -74,25 +77,86 @@ function loadPurposes(): Record<string, boolean> {
   }
 }
 
-export function PrivacySections({ activeSection }: { activeSection?: string | null }) {
-  const [purposes, setPurposes] = useState<Record<string, boolean>>(() => loadPurposes());
-  const [policyAckVersion, setPolicyAckVersion] = useState(ND_CONSENT_VERSION);
-  const [greetingOn, setGreetingOn] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) ?? '{}').greetingOn !== false;
-    } catch {
-      return true;
-    }
-  });
-  const [readMode, setReadMode] = useState<'always' | 'when_spoken' | 'never'>('when_spoken');
+function consentsListToMap(list: readonly ConsentPurpose[]): Record<string, boolean> {
+  const hasMemory = list.includes('ai_memory') || list.includes('semantic_memory_rag');
+  return {
+    transaction_analysis: list.includes('transaction_analysis'),
+    ocr_receipts: list.includes('ocr_receipts'),
+    voice_recording: list.includes('voice_recording'),
+    ai_memory: hasMemory,
+    personalized_advice: list.includes('personalized_advice'),
+    analytics_per_user: list.includes('analytics_per_user'),
+  };
+}
+
+export function PrivacySections({
+  activeSection,
+  activeConsents,
+  onConsentsChange,
+  disabled,
+}: {
+  activeSection?: string | null;
+  activeConsents?: ConsentPurpose[];
+  onConsentsChange?: (next: ConsentPurpose[]) => Promise<void> | void;
+  disabled?: boolean;
+}) {
+  const isBackend = dataMode === 'backend';
+  const [purposes, setPurposes] = useState<Record<string, boolean>>(() =>
+    activeConsents ? consentsListToMap(activeConsents) : isBackend ? {} : loadPurposes(),
+  );
+  const [policyAckVersion] = useState(ND_CONSENT_VERSION);
+  const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState('');
 
-  const togglePurpose = (key: string, granted: boolean) => {
-    const next = { ...purposes, [key]: granted };
-    setPurposes(next);
+  useEffect(() => {
+    if (activeConsents) {
+      setPurposes(consentsListToMap(activeConsents));
+      return;
+    }
+    if (!isBackend) return;
+    let alive = true;
+    fetchBackendPrivacyOverview()
+      .then((ov) => {
+        if (alive) setPurposes(consentsListToMap(ov.securityAndPrivacy.consents));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [activeConsents, isBackend]);
+
+  const togglePurpose = async (key: PurposeConsentSpec['key'], granted: boolean) => {
+    if (disabled || saving) return;
+    const prev = purposes;
+    const nextMap = { ...purposes, [key]: granted };
+    const nextList: ConsentPurpose[] = (Object.entries(nextMap) as Array<[string, boolean]>)
+      .filter(([, on]) => on)
+      .flatMap(([k]) => (k === 'ai_memory' ? (['ai_memory', 'semantic_memory_rag'] as ConsentPurpose[]) : ([k] as ConsentPurpose[])));
+    if (isBackend) {
+      setSaving(true);
+      setNotice('');
+      try {
+        await syncBackendConsents(nextList);
+        setPurposes(nextMap);
+        await onConsentsChange?.(nextList);
+        setNotice(
+          granted
+            ? `Đã ghi nhận đồng ý "${key}" (${ND_CONSENT_VERSION}) trên máy chủ.`
+            : `Đã rút đồng ý "${key}" — có hiệu lực ngay ở lượt sau.`,
+        );
+      } catch (err: any) {
+        setPurposes(prev);
+        setNotice(err?.message || 'Không thể lưu thay đổi đồng ý lên máy chủ.');
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+    setPurposes(nextMap);
     try {
-      localStorage.setItem(PURPOSE_STORAGE_KEY, JSON.stringify(next));
+      localStorage.setItem(PURPOSE_STORAGE_KEY, JSON.stringify(nextMap));
     } catch {}
+    await onConsentsChange?.(nextList);
     setNotice(granted ? `Đã ghi nhận đồng ý "${key}" (phiên bản ${ND_CONSENT_VERSION}).` : `Đã rút đồng ý "${key}" — có hiệu lực ngay ở lượt sau.`);
   };
 
@@ -115,6 +179,11 @@ export function PrivacySections({ activeSection }: { activeSection?: string | nu
           <Badge>{policyAckVersion}</Badge>
         </div>
         <p className="small muted">Mỗi mục đích là một ô chọn độc lập, mặc định chưa đồng ý; bạn có thể rút lại bất cứ lúc nào.</p>
+        {notice && (
+          <p className="small notice" role="status" style={{ margin: 0 }}>
+            {notice}
+          </p>
+        )}
         <div className="stack" style={{ gap: 8 }}>
           {ND356_PURPOSE_SPECS.map((spec) => {
             const checked = purposes[spec.key] === true;
@@ -124,7 +193,8 @@ export function PrivacySections({ activeSection }: { activeSection?: string | nu
                   <input
                     type="checkbox"
                     checked={checked}
-                    onChange={(e) => togglePurpose(spec.key, e.target.checked)}
+                    disabled={disabled || saving}
+                    onChange={(e) => void togglePurpose(spec.key, e.target.checked)}
                   />
                   <strong>{spec.title}</strong>
                   {checked && <CheckCircle2 size={14} />}
