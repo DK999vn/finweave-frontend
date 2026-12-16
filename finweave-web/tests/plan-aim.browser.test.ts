@@ -215,7 +215,8 @@ test('E2E journey: AI creates Plan & Aim workbook -> 3 Excel sheets, ECharts, sa
 });
 
 test('Home page displays 4 updated KPI tiles (Thu nhập, Chi tiêu, Hiệu suất đầu tư, Dòng tiền ròng) and UC-06 omits fee/refund', async ({ page }) => {
-  test.setTimeout(90000);
+  // Bài này đi qua nhiều màn hình; 90 giây không đủ trên máy CI chậm (đã quá giờ ở PR #5, 16/12/2026).
+  test.setTimeout(180000);
   const pageErrors: string[] = [];
   page.on('pageerror', (err) => pageErrors.push(err.message));
 
@@ -271,11 +272,15 @@ test('Home page displays 4 updated KPI tiles (Thu nhập, Chi tiêu, Hiệu su�
 
   // Transactions page has no Hoàn tiền tab
   await page.getByRole('navigation', { name: 'Điều hướng chính', exact: true }).getByRole('link',{name:/^Data/}).click();
-  await expect(page.locator('.subtabs')).not.toContainText('Hoàn tiền');
+  // Trang Data có 2 thanh .subtabs (dải tab Data và dải mục con giao dịch): trỏ đúng dải mục con và chờ nó hiện,
+  // để not.toContainText không qua giả khi trang chưa vẽ và không vướng strict mode khi đã vẽ.
+  const txSubtabs = page.getByRole('navigation', { name: 'Mục con giao dịch', exact: true });
+  await expect(txSubtabs).toBeVisible();
+  await expect(txSubtabs).not.toContainText('Hoàn tiền');
 
   // Transfers tab shows historical transfers even when period is switched to another month (nov)
   await page.getByLabel('Kỳ báo cáo').selectOption('nov');
-  await page.locator('.subtabs').getByRole('button', { name: 'Chuyển tiền', exact: true }).click();
+  await txSubtabs.getByRole('button', { name: 'Chuyển tiền', exact: true }).click();
   await expect(page.locator('.desktop-transactions tbody tr')).toHaveCount(2);
 
   // Edit Rút tiền mặt amount with history (1.000.000 -> 1.500.000) and then delete Nạp ví
