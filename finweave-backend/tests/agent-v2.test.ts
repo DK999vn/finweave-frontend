@@ -33,9 +33,9 @@ const FACTS = {
   plans: [],
 };
 const ENV: ToolEnv = { facts: FACTS, clockIso: CLOCK, workspaceId: 'ws-test', question: '', perks: [], readOnly: false, allowWebSearch: false };
-const call = async (name: string, args: unknown) => {
+const call = async (name: string, args: unknown, question = '', extra: Partial<ToolEnv> = {}) => {
   const art = newArtifacts();
-  const out: any = await runTool(name, JSON.stringify(args), ENV, art);
+  const out: any = await runTool(name, JSON.stringify(args), { ...ENV, question, ...extra }, art);
   return { out, art };
 };
 
@@ -68,7 +68,7 @@ test('[v2] propose_transactions: hai khoản một câu ra hai thẻ, đúng tà
     { kind: 'expense', amount_vnd: 120_000, date: '2026-12-17', description: 'mua sách', category: 'Mua sắm', account: 'momo' },
     { kind: 'expense', amount_vnd: 250_000, date: '2026-12-17', description: 'mua áo', category: 'Mua sắm', account: 'momo' },
   ];
-  const { art } = await call('propose_transactions', { items });
+  const { art } = await call('propose_transactions', { items }, 'mua sách 120k với áo 250k ví momo');
   assert.deepEqual(art.proposals.map((p) => p.args.amountVnd), [120_000, 250_000]);
   for (const p of art.proposals) {
     assert.equal(p.name, 'add_transaction');
@@ -82,9 +82,9 @@ test('[v2] propose_transactions: thiếu số tiền thì hỏi lại, không đ
   const missing = await call('propose_transactions', { items: [{ kind: 'expense', date: '2026-12-17', description: 'ăn bún', category: 'Ăn uống' }] });
   assert.equal(missing.art.proposals.length, 0);
   assert.deepEqual(missing.art.needInput?.missingFields, ['amountVnd']);
-  const noDate = await call('propose_transactions', { items: [{ kind: 'expense', amount_vnd: 80_000, description: 'đổ xăng', category: 'Đi lại' }] });
+  const noDate = await call('propose_transactions', { items: [{ kind: 'expense', amount_vnd: 80_000, description: 'đổ xăng', category: 'Đi lại' }] }, 'đổ xăng 80 nghìn');
   assert.equal(noDate.art.proposals[0]?.args.date, '2026-12-17', 'không nói ngày thì là hôm nay');
-  const future = await call('propose_transactions', { items: [{ kind: 'expense', amount_vnd: 50_000, date: '2026-12-20', description: 'x', category: 'Khác' }] });
+  const future = await call('propose_transactions', { items: [{ kind: 'expense', amount_vnd: 50_000, date: '2026-12-20', description: 'x', category: 'Khác' }] }, 'x 50k');
   assert.equal(future.art.proposals.length, 0);
   assert.match(future.out.ket_qua[0].loi, /tương lai/);
 });
@@ -92,12 +92,37 @@ test('[v2] propose_transactions: thiếu số tiền thì hỏi lại, không đ
 test('[v2] propose_transactions: rút ATM là chuyển nội bộ 2 chân; số tiền dạng chuỗi được ép kiểu', async () => {
   const { art } = await call('propose_transactions', {
     items: [{ kind: 'transfer', amount_vnd: '1000000', date: '2026-12-17', description: 'Rút tiền mặt', account: 'Vietcombank', to_account: 'tiền mặt' }],
-  });
+  }, 'rút 1 triệu tiền mặt ở ATM');
   const p = art.proposals[0]!;
   assert.equal(p.args.kind, 'transfer');
   assert.equal(p.args.accountId, 'acc-bank');
   assert.equal(p.args.toAccountId, 'acc-cash');
   assert.equal(p.args.amountVnd, 1_000_000);
+});
+
+test('[v2] chốt chặn thẻ ghi: sai đơn vị, bịa số tiền, ngày mơ hồ, thẻ cũ đề xuất lại', async () => {
+  const item = (amount: number, extra: Record<string, unknown> = {}) => ({ items: [{ kind: 'expense', amount_vnd: amount, date: '2026-12-17', description: 'đi chợ', category: 'Ăn uống', ...extra }] });
+  const unit = await call('propose_transactions', item(500_000), '50 cành đi chợ');
+  assert.equal(unit.art.proposals.length, 0);
+  assert.match(unit.out.ket_qua[0].loi, /50\.000 ₫/);
+  assert.equal((await call('propose_transactions', item(50_000), '50 cành đi chợ')).art.proposals.length, 1);
+  const invented = await call('propose_transactions', item(40_000), 'trưa nay ăn bún');
+  assert.equal(invented.art.proposals.length, 0);
+  assert.deepEqual(invented.art.needInput?.missingFields, ['amountVnd']);
+  const vague = await call('propose_transactions', item(200_000), 'chuyển cho Nam 200k tiền ăn hôm trước');
+  assert.equal(vague.art.proposals.length, 0);
+  assert.deepEqual(vague.art.needInput?.missingFields, ['date']);
+  assert.equal((await call('propose_transactions', item(200_000), 'hôm trước, tức thứ 2, trả Nam 200k')).art.proposals.length, 1);
+  const pending = [{ kind: 'expense', amountVnd: 30_000, date: '2026-12-17', accountId: 'acc-bank', category: 'Ăn uống', description: 'ăn sáng' }];
+  const both = await call('propose_transactions', {
+    items: [
+      { kind: 'expense', amount_vnd: 30_000, date: '2026-12-17', description: 'ăn sáng', category: 'Ăn uống' },
+      { kind: 'expense', amount_vnd: 80_000, date: '2026-12-17', description: 'đổ xăng', category: 'Đi lại' },
+    ],
+  }, 'đổ xăng 80 nghìn', { pending });
+  assert.deepEqual(both.art.proposals.map((p) => p.args.amountVnd), [80_000], 'thẻ ăn sáng của lượt trước bị đề xuất lại');
+  const moved = await call('propose_transactions', item(30_000, { category: 'Ăn uống', account: 'momo' }), 'ví momo', { pending });
+  assert.equal(moved.art.proposals[0]?.args.accountId, 'acc-momo', 'câu "ví momo" sửa thẻ đang chờ thì phải ra thẻ mới');
 });
 
 test('[v2] propose_transaction_change: sửa đúng giao dịch theo id', async () => {

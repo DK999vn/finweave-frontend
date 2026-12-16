@@ -42,6 +42,12 @@ function findInLedger(rows: LedgerRow[], args: Record<string, unknown>): LedgerR
   );
 }
 
+/** Thẻ ghi của lượt trước chưa thấy trong sổ: vẫn hiện trên màn hình để người dùng bấm Xác nhận. */
+export function pendingCards(facts: any, recentTurns: RecentTurn[]): Array<Record<string, unknown>> {
+  const rows = ledgerRows(facts);
+  return (recentTurns[0]?.toolCalls ?? []).filter((t) => t.name === 'add_transaction' && !findInLedger(rows, t.args)).map((t) => t.args);
+}
+
 function rowLine(r: LedgerRow, art: ToolArtifacts): string {
   const acc = r.toAccountName ? `${r.accountName} → ${r.toAccountName}` : r.accountName;
   return `- id ${r.id} · ${fmtVnDate(r.date)} · ${KIND_VI[r.kind] ?? r.kind} ${moneyText(art, r.amount)} · ${r.description || r.category} (${r.category}) · ${acc}`;
@@ -65,7 +71,7 @@ export function buildStateBlock(inp: StateInput, art: ToolArtifacts): string {
 
   const last = inp.recentTurns[0];
   if (last?.toolCalls.length) {
-    lines.push(`Thẻ đề xuất ở lượt trước (câu "${last.prompt}"):`);
+    lines.push(`Thẻ đề xuất ở lượt trước (câu "${last.prompt}"), vẫn hiện trên màn hình để người dùng tự bấm Xác nhận:`);
     for (const t of last.toolCalls) {
       const a = t.args;
       if (t.name === 'add_transaction') {

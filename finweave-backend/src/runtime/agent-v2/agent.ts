@@ -10,7 +10,7 @@ import type { PaymentPerkRule } from '../shopping-decision.ts';
 import { newArtifacts, type ToolArtifacts } from './artifacts.ts';
 import { callAgentModel, isAgentLlmConfigured, LlmError, type LlmMessage, type ReasoningEffort } from './llm.ts';
 import { AGENT_SYSTEM_PROMPT } from './prompt.ts';
-import { buildStateBlock, type RecentTurn } from './state.ts';
+import { buildStateBlock, type RecentTurn, pendingCards } from './state.ts';
 import { AGENT_TOOLS } from './tool-specs.ts';
 import { runTool, type ToolEnv } from './tools.ts';
 import { claimsWrite, digestOf, dropSentencesWith, dropWriteClaims, firstSentence, normalizeAnswer, unverifiedAmounts, userStatedAmounts } from './verify.ts';
@@ -81,6 +81,7 @@ export async function runAgentV2(p: AgentV2Params): Promise<AiAgentResponse | nu
     allowWebSearch: p.allowWebSearch !== false,
     ...(p.retailFetcher ? { retailFetcher: p.retailFetcher } : {}),
     ...(p.marketProvider ? { marketProvider: p.marketProvider } : {}),
+    pending: pendingCards(p.factsPayload, p.recentTurns ?? []),
   };
   const redact = (s: string) => sanitizePiiForLlm(s, names).sanitized;
   const state = buildStateBlock(

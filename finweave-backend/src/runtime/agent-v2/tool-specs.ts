@@ -193,7 +193,7 @@ export const AGENT_TOOLS: LlmToolSpec[] = [
     type: 'function',
     function: {
       name: 'propose_transaction_change',
-      description: 'Chuẩn bị thẻ sửa (số tiền, danh mục, mô tả) hoặc hoàn tác một giao dịch đã ghi, theo id lấy từ ledger_transactions. KHÔNG ghi sổ.',
+      description: 'Chuẩn bị thẻ sửa (action update: số tiền, danh mục, mô tả) hoặc hoàn tác/xóa (action delete) một giao dịch ĐÃ có trong sổ, theo id trong khối trạng thái hoặc từ ledger_transactions. KHÔNG ghi sổ.',
       parameters: {
         type: 'object',
         properties: {

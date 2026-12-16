@@ -15,6 +15,7 @@ import { filterRows, groupTotals, ledgerRows, previousPeriod, resolvePeriod, tot
 import { proposePlanChange, proposeTransactionChange, proposeTransactionItem, type ProposalOutcome } from './proposals.ts';
 import { runCalculator } from './calculators.ts';
 import { overviewSections } from './overview.ts';
+import { guardTxProposal } from './guards.ts';
 
 export interface ToolEnv {
   facts: any;
@@ -26,6 +27,8 @@ export interface ToolEnv {
   allowWebSearch: boolean;
   retailFetcher?: typeof fetch;
   marketProvider?: { goldQuote: typeof goldQuote; stockQuotes: typeof stockQuotes };
+  /** Thẻ ghi của lượt trước chưa thấy trong sổ (state.ts pendingCards). */
+  pending?: Array<Record<string, unknown>>;
 }
 
 const ajv = new Ajv({ strict: false, allErrors: true, coerceTypes: true, removeAdditional: true });
@@ -71,7 +74,7 @@ export async function runTool(name: string, rawArgs: string, env: ToolEnv, art: 
         return await marketPrices(args, env, art);
       case 'propose_transactions':
         if (env.readOnly) return { error: 'Trợ lý AI đang ở chế độ chỉ đọc; không tạo được thẻ ghi.' };
-        return { ket_qua: (args.items as any[]).map((it) => collect(proposeTransactionItem(it, ctxOf(env)), art)), luu_y: 'CHƯA ghi sổ. Người dùng phải bấm Xác nhận trên thẻ.' };
+        return { ket_qua: (args.items as any[]).map((it) => txItem(it, env, art)), luu_y: 'CHƯA ghi sổ. Người dùng phải bấm Xác nhận trên thẻ.' };
       case 'propose_transaction_change':
         if (env.readOnly) return { error: 'Trợ lý AI đang ở chế độ chỉ đọc; không tạo được thẻ sửa.' };
         return { ket_qua: collect(proposeTransactionChange(args, ctxOf(env)), art), luu_y: 'CHƯA sửa sổ. Người dùng phải bấm Xác nhận trên thẻ.' };
@@ -95,6 +98,17 @@ const ctxOf = (env: ToolEnv) => ({ facts: env.facts, clockIso: env.clockIso, que
 function proposalKey(p: ToolCallProposal): string {
   const a = p.args as Record<string, unknown>;
   return [p.name, a.kind, a.amountVnd, a.date, a.accountId, a.toAccountId, a.eventId, a.category, a.month, String(a.description ?? '').toLowerCase()].join('|');
+}
+
+/** Một khoản ghi: dựng thẻ rồi qua chốt chặn tất định (guards.ts) trước khi đưa lên màn hình. */
+function txItem(it: any, env: ToolEnv, art: ToolArtifacts) {
+  const out = proposeTransactionItem(it, ctxOf(env));
+  if (out.kind !== 'proposal') return collect(out, art);
+  const g = guardTxProposal(out.proposal, { question: env.question, pending: env.pending ?? [], toolAmounts: art.amounts });
+  if (g.ok) return collect(out, art);
+  if ('skip' in g) return { trang_thai: 'không tạo lại', ghi_chu: g.note };
+  if ('needInput' in g) return collect({ kind: 'need_input', ...g.needInput }, art);
+  return { trang_thai: 'lỗi', loi: g.error };
 }
 
 function collect(r: ProposalOutcome, art: ToolArtifacts) {

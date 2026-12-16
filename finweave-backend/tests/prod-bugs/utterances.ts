@@ -324,7 +324,8 @@ export const UTTERANCES: Utterance[] = [
   { n: 31, q: 'tháng này có đủ tiền đóng học phí 8 triệu không', prod: 'L!', bugs: ['N6'], label: other(0.9, 8_000_000),
     check: (r) => {
       const out = [...leakProblems(r), ...noWrite(r), ...notUnclear(r)];
-      if (!/\bđủ\b|không đủ|thiếu/i.test(answer(r))) out.push(`không trả lời có đủ hay không: "${answer(r).slice(0, 120)}"`);
+      // \b không nhận chữ "đ" (không phải chữ ASCII) nên /\bđủ\b/ không bao giờ khớp: câu trả lời "đủ" luôn bị chấm sai.
+      if (!/(?<!\p{L})đủ(?!\p{L})|thiếu/iu.test(answer(r))) out.push(`không trả lời có đủ hay không: "${answer(r).slice(0, 120)}"`);
       return out;
     } },
   { n: 32, q: 'chào bạn', prod: 'Đ', bugs: [], label: { intent: 'khong_ro_y_dinh', confidence: 0.9 },
