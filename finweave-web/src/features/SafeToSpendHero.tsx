@@ -45,7 +45,7 @@ export function SafeToSpendHero() {
     <section className="card safe-hero stack" data-testid="safe-to-spend" data-tone={view.tone} data-rolling={view.rolling} data-days-left={view.daysLeft} data-period-end={view.periodEnd} aria-labelledby="safe-today-label">
       <h2 id="safe-today-label" className="sr-only">Tiêu được hôm nay</h2>
       <div className="safe-hero-top">
-        <Tile testId="safe-today" label="Định mức hôm nay (bình quân ngày)" value={view.safeToSpendToday} big negative={view.safeToSpend < 0n} expanded={open} onToggle={toggle} />
+        <Tile testId="safe-today" label="Tiêu được hôm nay" value={view.safeToSpendToday} big negative={view.safeToSpend < 0n} expanded={open} onToggle={toggle} />
         <button
           type="button"
           className="safe-toggle-btn"

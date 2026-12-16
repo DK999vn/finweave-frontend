@@ -79,7 +79,7 @@ Xem FR-AI-GOV-03. (Giữ mã để không gãy truy vết.)
 
 ### FR-PRIV-08. Ẩn số tiền
 
-**Yêu cầu chi tiết:** công tắc một chạm ở đầu trang; che mọi số tiền ở mọi màn, kể cả thẻ bằng chứng, biểu đồ, thông báo; Trợ lý không đọc to số tiền; tùy chọn bật sẵn mỗi lần mở app.
+**Yêu cầu chi tiết:** công tắc một chạm ở đầu trang (trạng thái lưu bền trong `localStorage`, giữ nguyên khi tải lại trang); che mọi số tiền ở mọi màn, kể cả thẻ đề xuất, thẻ mua sắm, radar, biểu đồ, thông báo; Trợ lý không đọc to số tiền; tùy chọn bật sẵn mỗi lần mở app.
 
 **Tiêu chí chấp nhận:** bật thì không còn chữ số tiền nào trong DOM nhìn thấy được (test quét).
 

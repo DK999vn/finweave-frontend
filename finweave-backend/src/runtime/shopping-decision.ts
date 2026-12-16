@@ -324,7 +324,7 @@ export function simulatePurchaseDecision(
   } = {},
 ): PurchaseDecisionSimulation {
   const clockIso = options.clockIso || factsOrStore?.clock || new Date().toISOString();
-  const briefing = computeProactiveBriefing(factsOrStore, clockIso);
+  const briefing = computeProactiveBriefing(factsOrStore, clockIso, factsOrStore?.__profile);
   const tier = classifyPurchaseTier(item.priceVnd, `${item.query ?? ''} ${item.title}`);
   const category = item.category || (tier === 'tier2_lifestyle_travel' ? 'Mua sắm' : 'Mua sắm');
   const bestPerk = pickBestPaymentPerk(item.priceVnd, category, options.perks);

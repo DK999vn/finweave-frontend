@@ -12,7 +12,7 @@
 **Mô tả:** Mở app là biết ngay hôm nay tiêu được bao nhiêu mà vẫn an toàn tới ngày nhận tiền.
 
 **Yêu cầu chi tiết:**
-1. Ở `/dashboard`, trên cùng: **Tiêu được hôm nay** (số lớn); dưới là **Còn sau hóa đơn** và **Tiền rảnh**; dòng phụ "đến ngày nhận tiền DD/MM (còn N ngày)" (công thức ở từ điển thuật ngữ §3, Hành vi §5.1).
+1. Ở `/dashboard`, trên cùng (ngay dưới subtabs để hiện trong màn hình đầu cả trên 360×740): **Tiêu được hôm nay** (số lớn); dưới là **Còn sau hóa đơn** và **Tiền rảnh**; dòng phụ "Tiêu được đến DD/MM (còn N ngày)" (công thức ở từ điển thuật ngữ §3, Hành vi §5.1). Ở màn Kế hoạch tháng, phần chia đều ngân sách dùng tên **Ngân sách còn mỗi ngày** để không nhầm với **Tiêu được hôm nay**.
 2. Số âm không chặn ở 0: hiện màu đỏ kèm lời giải thích một câu; màu vàng khi dưới ngưỡng an toàn.
 3. Bấm vào số mở phần "Cách tính" bằng lời: số dư trừ những gì.
 4. Chưa biết ngày nhận tiền thì dùng 30 ngày cuốn chiếu và hỏi một lần "Ngày lương của bạn là ngày mấy?".

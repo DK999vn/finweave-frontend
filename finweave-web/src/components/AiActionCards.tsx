@@ -35,17 +35,11 @@ import { verifyStepUpPasskey } from '../services/passkey';
 import { AiWebCitationsCard } from './AiWebCitationsCard';
 import { AiShoppingDecisionCard } from './AiShoppingDecisionCard';
 import { Badge, Button } from './ui';
+import { maskMoneyInText } from '../domain/privacy-mask';
 import { SafeToSpendImpact } from '../features/SafeToSpendImpact';
 import './ai-cards.css';
 
 echarts.use([LineChart, GridComponent, TooltipComponent, LegendComponent, SVGRenderer]);
-
-function maskMoneyInText(value: string): string {
-  return value.replace(
-    /\d[\d.,]*\s*(?:₫|vnd|đồng|dong|triệu|trieu|tỷ|ty|tr|đ|k)(?=$|[\s.,;:!?/)\]])/giu,
-    '•••••• ₫',
-  );
-}
 
 const THINKING_MODE_LABEL: Record<string, string> = {
   extended_thinking: 'Extended Thinking',
@@ -322,7 +316,7 @@ export function AiSqlResultCard({
           {sql.metrics.map((m) => (
             <div key={m.label} className="ai-metric-chip">
               <span>{m.label}</span>
-              <strong>{masked && m.value.includes('₫') ? '•••••• ₫' : m.value}</strong>
+              <strong>{masked && m.value.includes('₫') ? '•••••• ₫' : maskMoneyInText(m.value, Boolean(masked))}</strong>
             </div>
           ))}
         </div>
@@ -345,7 +339,7 @@ export function AiSqlResultCard({
                     const cell = String(row[c] ?? '');
                     return (
                       <td key={c}>
-                        {masked && cell.includes('₫') ? '•••••• ₫' : cell}
+                        {masked && cell.includes('₫') ? '•••••• ₫' : maskMoneyInText(cell, Boolean(masked))}
                       </td>
                     );
                   })}
@@ -439,11 +433,11 @@ export function AiGoalRoadmapCard({
 
       <ul className="small" style={{ margin: '2px 0 0 18px' }}>
         {r.assumptions.map((a, i) => (
-          <li key={i}>{a}</li>
+          <li key={i}>{maskMoneyInText(a, Boolean(masked))}</li>
         ))}
         {r.recommendations.map((rec, i) => (
           <li key={`rec-${i}`}>
-            <strong>Khuyến nghị:</strong> {rec}
+            <strong>Khuyến nghị:</strong> {maskMoneyInText(rec, Boolean(masked))}
           </li>
         ))}
       </ul>
@@ -451,7 +445,7 @@ export function AiGoalRoadmapCard({
       {error && (
         <div className="row small" style={{ color: '#c24139', gap: 6 }}>
           <AlertTriangle size={14} />
-          <span>{error}</span>
+          <span>{maskMoneyInText(error, Boolean(masked))}</span>
         </div>
       )}
 
@@ -492,7 +486,7 @@ export function AiToolCallCard({
       <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
         <div className="row" style={{ gap: 8 }}>
           <Wrench size={16} color="#d97706" />
-          <strong>Đề xuất thao tác: {proposal.title}</strong>
+          <strong>Đề xuất thao tác: {maskMoneyInText(proposal.title, Boolean(masked))}</strong>
         </div>
         <Badge tone={executed ? '' : 'warning'}>
           {executed ? 'Đã lưu vào sổ' : 'Chờ bạn xác nhận'}
@@ -500,7 +494,7 @@ export function AiToolCallCard({
       </div>
 
       <p className="small muted" style={{ margin: 0 }}>
-        {proposal.summary}
+        {maskMoneyInText(proposal.summary, Boolean(masked))}
       </p>
 
       {proposal.impactPreview.length > 0 && (
@@ -508,7 +502,7 @@ export function AiToolCallCard({
           {proposal.impactPreview.map((item) => (
             <div key={item.label} className="ai-metric-chip">
               <span>{item.label}</span>
-              <strong>{masked && item.value.includes('₫') ? '•••••• ₫' : item.value}</strong>
+              <strong>{maskMoneyInText(item.value, Boolean(masked))}</strong>
             </div>
           ))}
         </div>
@@ -548,7 +542,8 @@ export function AiToolCallCard({
       {(proposal.name === 'add_transaction' ||
         proposal.name === 'update_transaction' ||
         proposal.name === 'create_budget') &&
-        !executed && (
+        !executed &&
+        !masked && (
           <div className="ai-tool-form">
             {'amountVnd' in args && (
               <label>
@@ -607,7 +602,7 @@ export function AiToolCallCard({
       {error && (
         <div className="row small" style={{ color: '#c24139', gap: 6 }}>
           <AlertTriangle size={14} />
-          <span>{error}</span>
+          <span>{maskMoneyInText(error, Boolean(masked))}</span>
         </div>
       )}
 
@@ -683,7 +678,7 @@ export function AiRagEvidenceCard({ response, masked = false }: { response: AiAg
 
       {rag.computedCalculator && (
         <div className="ai-rag-calc-box">
-          <strong>{rag.computedCalculator.summary}</strong>
+          <strong>{maskMoneyInText(rag.computedCalculator.summary, Boolean(masked))}</strong>
         </div>
       )}
 

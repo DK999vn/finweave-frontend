@@ -183,7 +183,7 @@ export function computeProactiveHomeSummary(params: {
   securityAlertCount?: number;
   markDedup?: boolean;
 }): AssistantHomeSummary {
-  const briefing = computeProactiveBriefing(params.factsPayload, params.clockIso);
+  const briefing = computeProactiveBriefing(params.factsPayload, params.clockIso, params.factsPayload?.__profile as any);
   const asOfDate = briefing.asOfDate;
   const periodKey = asOfDate.slice(0, 7);
   const events = Array.isArray(params.factsPayload.events)

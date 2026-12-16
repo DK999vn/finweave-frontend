@@ -138,7 +138,7 @@ export async function loadShoppingFinancialContext(
     };
   }
 
-  const briefing = computeProactiveBriefing(factsPayload ?? {}, todayIso);
+  const briefing = computeProactiveBriefing(factsPayload ?? {}, clockIso, factsPayload?.__profile);
   const freeCash = BigInt(Math.round(Number(briefing.freeMoneyVnd ?? 0)));
   return {
     consentGranted: true,

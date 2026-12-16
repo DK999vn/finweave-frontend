@@ -58,7 +58,7 @@ export function AiActionHistoryCard({
                   {new Date(item.createdAtIso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}
                 </span>
                 {item.nonUndoableNotice && (
-                  <span className="small" style={{ color: 'var(--color-warning)' }}>{item.nonUndoableNotice}</span>
+                  <span className="small" style={{ color: 'var(--color-warning)' }}><PrivateText replacement="Lưu ý đã ẩn">{item.nonUndoableNotice}</PrivateText></span>
                 )}
               </div>
               <div className="row" style={{ gap: 6 }}>

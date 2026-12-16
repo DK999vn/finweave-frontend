@@ -49,6 +49,7 @@ Kỳ **H** = từ hôm nay tới ngày nhận thu nhập kế tiếp (không bi�
 | Thuật ngữ | Định nghĩa | Tên trong code |
 |---|---|---|
 | **Ngân sách** | Hạn mức chi cho một danh mục trong một tháng. Ba bước: Phân bổ → Theo dõi → Điều chỉnh | `Budget` |
+| **Ngân sách còn mỗi ngày** | Hạn mức ngân sách còn lại chia đều cho số ngày còn lại trong tháng. Khác với **Tiêu được hôm nay** (vốn tính theo tiền hiện có trừ hóa đơn, sinking fund và mục tiêu tới ngày nhận tiền) | `monthlyBudget.daily` |
 | **Khoản định kỳ** | Hóa đơn hoặc gói trả theo lịch (tiền nhà, điện thoại, Netflix, trả góp) | `recurring_bills` |
 | **Khoản chi không theo tháng** | Chi lớn có hạn, không lặp hằng tháng (học phí, bảo hiểm năm, Tết). Được để dành dần | `sinking_funds` *(sẽ dùng)* |
 | **Lịch thu nhập** | Ngày và khoản tiền dự kiến nhận | `income_schedules` |
