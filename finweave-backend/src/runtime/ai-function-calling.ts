@@ -641,7 +641,7 @@ function resolvePrimaryAccount(factsPayload: any, preferredId?: string) {
   return accounts[0] ?? null;
 }
 
-function buildPlanAimToolProposal(
+export function buildPlanAimToolProposal(
   factsPayload: any,
   clockIso: string,
   sim: ReturnType<typeof computeGoalRoadmapAndWorkbook>,
@@ -1073,7 +1073,7 @@ function resolveAccountPairForTransfer(factsPayload: any, question: string): {
   return { fromAcc, toAcc };
 }
 
-function buildProposalFromActionArgs(
+export function buildProposalFromActionArgs(
   actionName: AiToolName,
   args: Record<string, unknown>,
   question: string,

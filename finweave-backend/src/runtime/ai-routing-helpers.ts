@@ -134,7 +134,7 @@ export async function loadBriefingWithProfile(
   return computeProactiveBriefing(factsPayload ?? {}, clockIso, profileOpts ?? factsPayload?.__profile);
 }
 
-function computeAccountBalances(factsPayload: any, asOfDate: string): Array<{ id: string; name: string; kind: string; balanceVnd: number }> {
+export function computeAccountBalances(factsPayload: any, asOfDate: string): Array<{ id: string; name: string; kind: string; balanceVnd: number }> {
   const rawAccounts: any[] = Array.isArray(factsPayload?.accounts) ? factsPayload.accounts : [];
   const active = rawAccounts.filter((a) => !(a?.payload?.archived ?? a?.archived));
   const balances = new Map<string, number>();

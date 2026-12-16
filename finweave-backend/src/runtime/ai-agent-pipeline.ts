@@ -26,6 +26,8 @@ import {
 import { tryBuildOutOfScopeResponse, tryBuildSmallTalkResponse } from './ai-smalltalk.ts';
 import { tryBuildLoanGuidanceResponse, tryBuildPrivacyFactsResponse, tryBuildStockPickRefusalResponse } from './ai-safety-fallback.ts';
 import { isKnowledgeRagQuery } from './ai-rag.ts';
+import { agentV2Enabled, runAgentV2 } from './agent-v2/agent.ts';
+import { recentTurnsFromMessages } from './agent-v2/state.ts';
 
 export interface ResolveAiAgentTurnParams {
   tx?: Tx | null;
@@ -295,9 +297,20 @@ export async function executeAgentTurnThreePhase(params: {
         lineTotalVnd: Number(r.line_total_vnd ?? 0),
       }));
     }, []);
+    // Agent v2 đọc thẻ của lượt trước (kèm tham số) để hiểu câu tiếp nối như "ví momo"; lịch sử từ web chỉ có chữ.
+    const recentMessages = agentV2Enabled() && params.requestedConvId
+      ? await safeSubquery(tx, 'agent_v2_recent_turns', async () => {
+          const res = await tx.query(
+            `SELECT payload FROM fw_assistant.messages WHERE workspace_id = $1 AND conversation_id = $2 ORDER BY payload->>'createdAt' DESC LIMIT 2`,
+            [w.id, params.requestedConvId],
+          );
+          return res.rows.map((r: any) => r.payload);
+        }, [] as any[])
+      : [];
     return {
       actor,
       w,
+      recentMessages,
       consents,
       hasAnalysisConsent,
       hasPersonalizedConsent,
@@ -317,7 +330,21 @@ export async function executeAgentTurnThreePhase(params: {
   const effectiveQuestion = !params.editStep && params.history?.length
     ? resolveFollowUpUtterance(params.question, params.history)
     : params.question;
-  const result = await resolveAiAgentTurn({
+  const v2 = agentV2Enabled() && snap.hasAnalysisConsent && !params.editStep && !params.selectedContext
+    ? await runAgentV2({
+        workspaceId: snap.w.id,
+        clockIso: nowIso,
+        question: params.question,
+        factsPayload: snap.factsPayload,
+        sensitiveNames: [snap.actor.identity.name, snap.actor.identity.email],
+        isReadOnly: snap.isReadOnly,
+        hasPersonalizedAdviceConsent: snap.hasPersonalizedConsent,
+        history: params.history,
+        recentTurns: recentTurnsFromMessages(snap.recentMessages),
+        retailFetcher: fetch,
+      })
+    : null;
+  const result = v2 ?? await resolveAiAgentTurn({
     tx: null,
     workspaceId: snap.w.id,
     workspaceVersion: snap.w.version,

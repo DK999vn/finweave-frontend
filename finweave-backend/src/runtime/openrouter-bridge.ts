@@ -222,6 +222,11 @@ const geminiError = (status: number, message: string) =>
 /** OpenRouter trả 402 khi hết tiền nạp: báo như hết hạn mức (429) để code ngắt mạch đúng cách. */
 const mapStatus = (status: number) => (status === 402 ? 429 : status);
 
+/** Cộng một lời gọi model không đi qua lớp bọc fetch (VD vòng Agent v2 gọi thẳng OpenRouter) vào bộ đếm của lượt. */
+export function recordAiCallUsage(ok: boolean, model: string, usage?: Json): void {
+  meterRecord(meterStore.getStore(), ok, model, usage);
+}
+
 function meterRecord(meter: AiCallMeter | undefined, ok: boolean, model: string, usage?: Json) {
   if (!meter) return;
   meter.calls += 1;
