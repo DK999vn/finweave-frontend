@@ -11,6 +11,8 @@
     "build:admin:pages": "vite build --config vite.admin-pages.config.ts",
     "build": "tsc -b && vite build && vite build --config vite.landing.config.ts",
     "test": "vitest run",
+    "test:prod-bugs": "vitest run --config vitest.prod-bugs.config.ts",
+    "test:prod-bugs:ui": "playwright test --config playwright.prod-bugs.config.ts",
     "test:browser": "node scripts/browser-regression.cjs",
     "preview": "vite preview --host 127.0.0.1",
     "check:build": "node scripts/check.cjs build",
