@@ -63,6 +63,10 @@ export const VN_KNOWLEDGE_CATALOG: VnKnowledgeCitation[] = [
 
 const personalizedConsentByWs = new Map<string, boolean>();
 const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const fmtVnDate = (iso: string) => {
+  const m = String(iso ?? '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
+};
 
 export function setPersonalizedAdviceConsent(workspaceId: string, granted: boolean): void {
   personalizedConsentByWs.set(workspaceId, granted);
@@ -314,7 +318,7 @@ export async function tryHandleFinancialAdvisorFastpath(params: {
       mode: 'qa_general' as const,
       turnId: `adv-pit-${Date.now()}`,
       conclusion: `Thuế TNCN tạm tính: ${tax.outputs.taxVnd.toLocaleString('vi-VN')} ₫/tháng.`,
-      narrative: `**${tax.formulaName}**\n- Công thức: ${tax.formulaDescription}\n- Đầu vào: Thu nhập ${amt.toLocaleString('vi-VN')} ₫ · ${depsCount} người phụ thuộc\n- Thu nhập tính thuế: ${tax.outputs.taxableVnd.toLocaleString('vi-VN')} ₫ → **Thuế phải nộp: ${tax.outputs.taxVnd.toLocaleString('vi-VN')} ₫**\n- Nguồn: ${cit.source} (hiệu lực từ ${cit.effectiveDate})${expiredNotice}\n\n*${ADVICE_DISCLAIMER}*`,
+      narrative: `**${tax.formulaName}**\n- Công thức: ${tax.formulaDescription}\n- Đầu vào: Thu nhập ${amt.toLocaleString('vi-VN')} ₫ · ${depsCount} người phụ thuộc\n- Thu nhập tính thuế: ${tax.outputs.taxableVnd.toLocaleString('vi-VN')} ₫ → **Thuế phải nộp: ${tax.outputs.taxVnd.toLocaleString('vi-VN')} ₫**\n- Nguồn: ${cit.source} (hiệu lực từ ${fmtVnDate(cit.effectiveDate)})${expiredNotice}\n\n*${ADVICE_DISCLAIMER}*`,
       model: 'finweave-advisor-deterministic-v1',
       piiRedaction: { redactedCount: 0, redactedTypes: [] },
       outputVerified: true,
@@ -350,7 +354,7 @@ export async function tryHandleFinancialAdvisorFastpath(params: {
       mode: 'qa_general' as const,
       turnId: `adv-multi-${Date.now()}`,
       conclusion: 'Có 2 phương án để bạn tự cân nhắc (không chọn thay bạn).',
-      narrative: `${consentTag}\n\n1. **${optA.title}** (${optA.numbersSummary})\n   - Lợi: ${optA.pros.join('; ')}\n   - Hạn chế: ${optA.cons.join('; ')}\n2. **${optB.title}** (${optB.numbersSummary})\n   - Lợi: ${optB.pros.join('; ')}\n   - Hạn chế: ${optB.cons.join('; ')}\n\n*Nguồn: ${VN_KNOWLEDGE_CATALOG[2].source} (hiệu lực ${VN_KNOWLEDGE_CATALOG[2].effectiveDate}). ${ADVICE_DISCLAIMER}*`,
+      narrative: `${consentTag}\n\n1. **${optA.title}** (${optA.numbersSummary})\n   - Lợi: ${optA.pros.join('; ')}\n   - Hạn chế: ${optA.cons.join('; ')}\n2. **${optB.title}** (${optB.numbersSummary})\n   - Lợi: ${optB.pros.join('; ')}\n   - Hạn chế: ${optB.cons.join('; ')}\n\n*Nguồn: ${VN_KNOWLEDGE_CATALOG[2].source} (hiệu lực ${fmtVnDate(VN_KNOWLEDGE_CATALOG[2].effectiveDate)}). ${ADVICE_DISCLAIMER}*`,
       model: 'finweave-advisor-deterministic-v1',
       piiRedaction: { redactedCount: 0, redactedTypes: [] },
       outputVerified: true,

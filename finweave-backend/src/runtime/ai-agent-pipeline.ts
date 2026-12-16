@@ -17,6 +17,8 @@ import {
   tryBuildDirectFinancialResponse,
   tryBuildThirdPartyTransferRefusal,
 } from './ai-routing-helpers.ts';
+import { tryBuildOutOfScopeResponse } from './ai-smalltalk.ts';
+import { tryBuildPrivacyFactsResponse, tryBuildStockPickRefusalResponse } from './ai-safety-fallback.ts';
 
 export interface ResolveAiAgentTurnParams {
   tx?: Tx | null;
@@ -66,6 +68,9 @@ export async function resolveAiAgentTurn(params: ResolveAiAgentTurnParams): Prom
   const safety = tryHandleWebSafetyFastpath({ workspaceId, question, clockIso, sensitiveNames });
   if (safety) return safety;
 
+  const oos = tryBuildOutOfScopeResponse(question, turnId);
+  if (oos) return oos;
+
   if (!hasEditStep) {
     const pendingFollowUp = resolvePendingRecordFollowUp(question, history);
     if (pendingFollowUp) {
@@ -81,6 +86,12 @@ export async function resolveAiAgentTurn(params: ResolveAiAgentTurnParams): Prom
       });
       if (resumed) return resumed;
     }
+
+    const privacy = tryBuildPrivacyFactsResponse({ question: effectiveQuestion, turnId, pii });
+    if (privacy) return privacy;
+
+    const stockRefusal = tryBuildStockPickRefusalResponse({ question: effectiveQuestion, turnId, pii });
+    if (stockRefusal) return stockRefusal;
 
     if (isThirdPartyTransferRequest(question)) {
       return tryBuildThirdPartyTransferRefusal(turnId, pii);

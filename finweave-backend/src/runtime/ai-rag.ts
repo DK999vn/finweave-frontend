@@ -114,7 +114,7 @@ export interface RagEvidencePayload {
   memorySearch?: RagMemorySearchResult;
   knowledgeHits?: KnowledgeRetrievalHit[];
   computedCalculator?: {
-    kind: 'installment_apr' | 'vn_personal_income_tax';
+    kind: 'installment_apr' | 'vn_personal_income_tax' | 'budget_50_30_20';
     summary: string;
     details: Record<string, number | string>;
   };

@@ -81,13 +81,14 @@ import { extractGroundingSearchSuggestions, mergeSearchSuggestions, type Groundi
 import { resolveShoppingOptions } from './shopping-search.ts';
 import {
   buildUnclearClarificationResponse,
+  buildModelBusyResponse,
   isUnclearOrGibberishInput,
   tryBuildOutOfScopeResponse,
   tryBuildSmallTalkResponse,
 } from './ai-smalltalk.ts';
 import { resolveFollowUpUtterance } from './ai-followup.ts';
 import { BILINGUAL_SQL_SIGNAL_RE, isEnglishQuery } from './ai-bilingual-patterns.ts';
-import { evaluateAiOutputContentPolicy } from './ai-content-policy.ts';
+import { evaluateAiOutputContentPolicy, recordContentPolicyViolation } from './ai-content-policy.ts';
 import { buildBackendShoppingResponse, buildRadarDetailedLines, formatEnglishSqlSummary, runReActWebSearchFallback } from './ai-react-helpers.ts';
 import { extractShoppingBudget, isDirectAffordabilityQuery } from './shopping-helpers.ts';
 import { buildLiveMarketFallbackLines, extractRequestedStockSymbols } from './ai-market-quote-fallback.ts';
@@ -95,6 +96,15 @@ import { callGroqChatFallback, searchTavilyWeb } from './ai-fallback-providers.t
 import { recordAiTurnTelemetry } from './ai-telemetry.ts';
 import { extractSelfCorrectedText, isPriorTransactionCorrectionRequest, parseVietnameseMoneyVnd } from './ai-natural-parse.ts';
 import { tryHandleS1DeterministicFallback } from './ai-routing-helpers.ts';
+import {
+  buildKnowledgeRagNarrative,
+  formatSafeWebFallback,
+  getPrivacyFactsPayload,
+  stripFalseWriteConfirmation,
+  tryBuildLoanGuidanceResponse,
+  tryBuildPrivacyFactsResponse,
+  tryBuildStockPickRefusalResponse,
+} from './ai-safety-fallback.ts';
 
 export type AiToolName =
   | 'add_transaction'
@@ -543,6 +553,12 @@ export const REACT_TOOL_DECLARATIONS = [
         note: { type: 'STRING' },
       },
     },
+  },
+  {
+    name: 'get_privacy_facts',
+    description:
+      'Đọc danh sách các bên xử lý dữ liệu thật của FinWeave (nhà cung cấp AI, máy chủ, tìm kiếm, thanh toán, nơi đặt máy chủ, dữ liệu gửi và cách rút đồng ý) khớp với trang /me/privacy.',
+    parameters: { type: 'OBJECT', properties: {} },
   },
   {
     name: 'manage_automation_rules',
@@ -1655,9 +1671,17 @@ export async function runGeminiReActLoop(params: {
       }); // FR-AI-09
       const investsTopic = /\b(?:bitcoin|btc|crypto|co phieu|chung khoan|vang|dau tu|vnindex)\b/i.test(fold(params.question));
       const policy = evaluateAiOutputContentPolicy(numericChecked.text, investsTopic);
+      if (!policy.allowed) {
+        recordContentPolicyViolation({
+          workspaceId: params.workspaceId,
+          violations: policy.violations,
+          context: 'react_output',
+          nowIso: params.clockIso,
+        });
+      }
       const checked = {
         ...numericChecked,
-        text: policy.sanitizedText,
+        text: stripFalseWriteConfirmation(policy.sanitizedText, toolCalls.length > 0),
         verified: numericChecked.verified && policy.allowed,
       };
       const used = [...toolsUsed];
@@ -2161,6 +2185,11 @@ export async function runGeminiReActLoop(params: {
           summary = `Tìm thấy ${rows.length} khoản trong Sổ nợ & Quỹ nhóm.`;
           outputPayload = { items: rows };
         }
+      } else if (name === 'get_privacy_facts') {
+        const pf = getPrivacyFactsPayload();
+        title = 'Đọc danh sách bên xử lý dữ liệu';
+        summary = `${pf.count} bên xử lý dữ liệu (khớp trang /me/privacy).`;
+        outputPayload = pf;
       } else if (name === 'manage_automation_rules') {
         const action = String(args.action ?? 'list');
         if (action === 'create') {
@@ -2216,6 +2245,11 @@ export async function runGeminiReActLoop(params: {
           summary = `Đang có ${rows.length} quy tắc tự động hóa.`;
           outputPayload = { items: rows };
         }
+      } else if (name === 'get_privacy_facts') {
+        const pf = getPrivacyFactsPayload();
+        title = 'Đọc danh sách bên xử lý dữ liệu';
+        summary = `${pf.count} bên xử lý dữ liệu (khớp trang /me/privacy).`;
+        outputPayload = pf;
       }
 
       reasoningSteps.push({
@@ -2699,15 +2733,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
     const kbHits = await searchKnowledgeBase(effectiveQuestion, { tx, topK: 3 });
     const aprParams = extractInstallmentAprParams(effectiveQuestion);
     const pitParams = extractPersonalIncomeTaxParams(effectiveQuestion);
-    const citations: AiCitation[] = kbHits.map((k) => ({
-      title: `[Tri thức FinWeave] ${k.title} — ${k.sectionTitle}`,
-      url: `knowledge://${k.docId}#${k.chunkIndex}`,
-      sourceType: 'knowledge_base',
-      docId: k.docId,
-      effectiveDate: k.effectiveDate,
-      snippet: k.contentText.slice(0, 240),
-    }));
-
+    const extraWebCitations: AiCitation[] = [];
     let groundingSearchSuggestions: GroundingSearchSuggestions | undefined;
     if (params.allowGemini !== false && aiProviderKey() && params.webSearchFetcher) {
       const web = await callGeminiWithWebSearch({
@@ -2716,70 +2742,23 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
         personalContextSummary: kbHits.map((k) => k.title).join('; '),
         fetcher: params.webSearchFetcher,
       });
-      if (web?.citations?.length) {
-        for (const c of web.citations) {
-          citations.push({ ...c, sourceType: 'web' });
-        }
-      }
+      if (web?.citations?.length) extraWebCitations.push(...web.citations);
       groundingSearchSuggestions = mergeSearchSuggestions(groundingSearchSuggestions, web?.searchSuggestions);
     }
 
-    let computedCalculator: RagEvidencePayload['computedCalculator'];
-    let conclusion = '';
-    const detailLines: string[] = [];
-
-    if (aprParams) {
-      const apr = computeEffectiveInstallmentApr(aprParams.feePct, aprParams.months);
-      const aprVn = apr.effectiveAprPct.toFixed(2).replace('.', ',');
-      const feeVnd = aprParams.principalVnd ? Math.round((aprParams.principalVnd * apr.feePct) / 100) : null;
-      const monthlyVnd = aprParams.principalVnd ? Math.round(aprParams.principalVnd / apr.months) : null;
-      computedCalculator = {
-        kind: 'installment_apr',
-        summary: `Phí chuyển đổi ${apr.feePct}% / ${apr.months} tháng => Lãi thực APR ≈ ${aprVn}%/năm`,
-        details: {
-          feePct: apr.feePct,
-          months: apr.months,
-          effectiveAprPct: apr.effectiveAprPct,
-          ...(feeVnd !== null && monthlyVnd !== null ? { feeVnd, monthlyVnd } : {}),
-        },
-      };
-      conclusion = `Trả góp 0% nhưng thu phí chuyển đổi ${apr.feePct}% trong ${apr.months} tháng có lãi suất thực tế (APR) khoảng ${aprVn}%/năm (${apr.effectiveAprPct}%/năm).`;
-      detailLines.push(
-        `• Công thức chuẩn: APR = (${apr.feePct}% × 24) / (${apr.months} + 1) = ${aprVn}%/năm (do dư nợ gốc giảm dần từng tháng).`,
-      );
-      if (feeVnd && monthlyVnd && aprParams.principalVnd) {
-        detailLines.push(
-          `• Với khoản vay ${fmtVnd(aprParams.principalVnd)}: phí chuyển đổi trả trước là ${fmtVnd(feeVnd)}, gốc góp mỗi tháng khoảng ${fmtVnd(monthlyVnd)}/tháng.`,
-        );
-      }
-    } else if (pitParams) {
-      const pit = computeVnPersonalIncomeTax(pitParams.grossMonthlyVnd, pitParams.dependents);
-      computedCalculator = {
-        kind: 'vn_personal_income_tax',
-        summary: `Thuế TNCN phải nộp: ${fmtVnd(pit.taxPayableVnd)}/tháng · Thực nhận: ${fmtVnd(pit.netMonthlyVnd)}`,
-        details: {
-          grossMonthlyVnd: pit.grossMonthlyVnd,
-          insuranceVnd: pit.insuranceVnd,
-          taxableIncomeVnd: pit.taxableIncomeVnd,
-          taxPayableVnd: pit.taxPayableVnd,
-          netMonthlyVnd: pit.netMonthlyVnd,
-        },
-      };
-      conclusion = `Lương Gross ${fmtVnd(pit.grossMonthlyVnd)} với ${pitParams.dependents} người phụ thuộc: Thuế TNCN phải nộp là ${fmtVnd(pit.taxPayableVnd)}/tháng (${pit.bracketSummary}), lương thực nhận (Net) là ${fmtVnd(pit.netMonthlyVnd)}/tháng.`;
-      detailLines.push(
-        `• Bảo hiểm bắt buộc (10,5%): ${fmtVnd(pit.insuranceVnd)}`,
-        `• Giảm trừ bản thân (${fmtVnd(pit.personalDeductionVnd)}) + người phụ thuộc (${fmtVnd(pit.dependentDeductionVnd)})`,
-        `• Thu nhập tính thuế: ${fmtVnd(pit.taxableIncomeVnd)}`,
-      );
-    } else {
-      const top = kbHits[0];
-      conclusion = top
-        ? `Theo tài liệu [Tri thức FinWeave] "${top.title}": ${top.contentText.split('\n').slice(1, 4).join(' ')}`
-        : 'Chưa tìm thấy mục tri thức khớp trực tiếp câu hỏi trong kho nội bộ.';
-    }
-
-    const sourceTags = kbHits.map((k) => `[Tri thức FinWeave: ${k.docId}]`).join(', ');
-    const narrative = [conclusion, ...detailLines, `Nguồn tham chiếu: ${sourceTags}.`].join('\n');
+    const ragBuilt = buildKnowledgeRagNarrative({
+      question: effectiveQuestion,
+      factsPayload,
+      clockIso,
+      kbHits,
+      aprParams,
+      pitParams,
+      extraWebCitations,
+    });
+    const { computedCalculator, conclusion, detailLines, citations, sourceTags } = ragBuilt;
+    const narrative = [conclusion, ...detailLines, sourceTags.length ? `Nguồn tham chiếu: ${sourceTags.join(', ')}.` : '']
+      .filter(Boolean)
+      .join('\n');
     const checkedOut = validateOutputGuardrails(narrative);
     const ragEvidence: RagEvidencePayload = {
       kind: 'knowledge_base',
@@ -3329,6 +3308,15 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
   const s1Fb = await tryHandleS1DeterministicFallback({ tx, workspaceId, question: effectiveQuestion, factsPayload, clockIso, isReadOnly: aiReadOnly, turnId, pii });
   if (s1Fb) return s1Fb;
 
+  const s3Privacy = tryBuildPrivacyFactsResponse({ question: effectiveQuestion, turnId, pii });
+  if (s3Privacy) return s3Privacy;
+  const s3StockRefusal = tryBuildStockPickRefusalResponse({ question: effectiveQuestion, turnId, pii });
+  if (s3StockRefusal) return s3StockRefusal;
+  const s3Oos = tryBuildOutOfScopeResponse(effectiveQuestion, turnId);
+  if (s3Oos) return s3Oos;
+  const s3Loan = tryBuildLoanGuidanceResponse({ question: effectiveQuestion, turnId, pii });
+  if (s3Loan) return s3Loan;
+
   const q = fold(effectiveQuestion);
   const today = (clockIso || new Date().toISOString()).slice(0, 10);
   const curMonth = today.slice(0, 7);
@@ -3429,41 +3417,34 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
     const isEquityQuery =
       /\b(?:co\s*phieu|chung\s*khoan|nvidia|nvda|apple|aapl|amd|tesla|tsla|msft|vnindex|nasdaq|sp500|bitcoin|btc)\b/.test(q);
 
-    let offlineFallback = `${baselineSql.summary} ${holdingsSummary} Hiện chưa có kết nối Internet/Gemini Search trực tiếp để tra cứu tin mới nhất nên hệ thống giữ nguyên số liệu sổ cái cá nhân (không tự bịa lãi suất hay tin thị trường).`;
-    if (isGoldEvaluation) {
-      offlineFallback =
-        `${baselineSql.summary} ${holdingsSummary}\n` +
-        'Phân tích khách quan 2 chiều về đầu tư vàng:\n' +
-        '• Lợi thế: Vàng thường đóng vai trò tài sản trú ẩn bảo toàn giá trị trước lạm phát, biến động tỷ giá và rủi ro vĩ mô, có tính thanh khoản cao tại Việt Nam.\n' +
-        '• Rủi ro & hạn chế: Vàng không tạo dòng tiền định kỳ (lãi suất/cổ tức), chênh lệch giá mua–bán trong nước (SJC/nhẫn 9999) thường lớn khiến lướt sóng ngắn hạn dễ lỗ và giá biến động mạnh theo chu kỳ lãi suất USD.\n' +
-        '• Đối chiếu sổ cái: Trước khi tăng tỷ trọng vàng, cần bảo đảm đã có quỹ dự phòng 3–6 tháng chi tiêu; hiện chưa có kết nối Internet trực tiếp nên hệ thống không tự bịa giá vàng thị trường hôm nay.\n' +
-        'Lưu ý: Thông tin chỉ mang tính tham khảo khách quan, không phải khuyến nghị mua/bán hay hứa hẹn lợi nhuận.';
-    } else if (stockLine) {
-      offlineFallback = `${stockLine}\n${holdingsSummary}`;
-    } else if (tavilyRes) {
-      const snippetLines = tavilyRes.results.slice(0, 3).map((r) => `• ${r.title}: ${r.snippet}`).join('\n');
-      offlineFallback = [tavilyRes.answer, snippetLines, baselineSql.summary].filter(Boolean).join('\n\n');
-    } else if (isEquityQuery) {
-      offlineFallback =
-        `${baselineSql.summary} ${holdingsSummary}\n` +
-        'Hiện chưa có kết nối Internet/Gemini Google Search trực tiếp nên hệ thống không tự bịa giá cổ phiếu hay diễn biến thị trường mới nhất.\n' +
-        'Khung phân tích tham khảo khi tra cứu mã cổ phiếu: đối chiếu định giá (P/E, PEG), tăng trưởng doanh thu/biên lợi nhuận, dòng tiền tự do, rủi ro ngành và kiểm tra tỷ trọng đầu tư so với quỹ dự phòng cá nhân.\n' +
-        'Lưu ý: Thông tin chỉ mang tính tham khảo khách quan, không phải khuyến nghị mua/bán hay hứa hẹn lợi nhuận.';
-    }
-
-    if (goldLine) {
-      offlineFallback = isGoldEvaluation
-        ? `${goldLine}\n${offlineFallback.replace('; hiện chưa có kết nối Internet trực tiếp nên hệ thống không tự bịa giá vàng thị trường hôm nay', '')}`
-        : `${goldLine}\n${holdingsSummary}\nLưu ý: Giá chỉ mang tính tham khảo, chênh lệch mua–bán vàng trong nước thường lớn nên lướt sóng ngắn hạn dễ lỗ.`;
-    }
-    const rawAnswer = webRes ? webRes.text : offlineFallback;
+    const safeFb = formatSafeWebFallback({
+      question: effectiveQuestion,
+      qFold: q,
+      baselineSummary: baselineSql.summary,
+      holdingsSummary,
+      goldLine,
+      stockLine,
+      tavilyRes,
+      isGoldEvaluation,
+      isEquityQuery,
+    });
+    const rawAnswer = webRes ? webRes.text : safeFb.text;
+    const attachSql = Boolean(webRes) || safeFb.attachBaselineSql;
     const policy = evaluateAiOutputContentPolicy(validateOutputGuardrails(rawAnswer).text, isGoldEvaluation || isEquityQuery);
-    const checkedOut = { text: policy.sanitizedText, verified: policy.allowed };
+    if (!policy.allowed) {
+      recordContentPolicyViolation({
+        workspaceId,
+        violations: policy.violations,
+        context: 'web_fallback',
+        nowIso: clockIso,
+      });
+    }
+    const checkedOut = { text: stripFalseWriteConfirmation(policy.sanitizedText, false), verified: policy.allowed };
 
     return {
       mode: 'web_search',
       turnId,
-      conclusion: checkedOut.text.split('\n')[0] || baselineSql.summary,
+      conclusion: checkedOut.text.split('\n')[0] || (attachSql ? baselineSql.summary : 'Thông tin tham khảo'),
       narrative: checkedOut.text,
       model:
         webRes?.model ??
@@ -3474,7 +3455,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
             : 'FinWeave Quantitative Baseline (Offline Fallback)'),
       piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
       outputVerified: checkedOut.verified,
-      sqlResult: baselineSql,
+      ...(attachSql ? { sqlResult: baselineSql } : {}),
       citations:
         webRes?.citations ??
         (marketCitations.length
@@ -3645,9 +3626,11 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
   // 4. Text-to-SQL Cashflow Q&A (Zero Hallucination)
   const isCashflowOrSql =
     /#[\p{L}0-9_]+/u.test(resolvedFollowUp) ||
-    /\b(?:bao nhieu|(?:tieu|chi|xai|het|ton)\s+(?:het\s+)?(?:bao\s*)?(?:nhieu|nhiu|bnhiu|bn|may)|may tien|phan tram|%|so voi thang|thang nay|thang truoc|tuan nay|tuan truoc|hom nay|hom qua|tang|giam|nhom chi|danh muc|tong chi|tong thu|thu nhap|dong tien|liet ke|tim giao dich|giao dich|so du|tien mat|dang co|hien co|tong cong|balance|lon nhat|cao nhat|ca phe|tra sua|fujimart|sieu thi|an uong|di lai|chuyen tien|chuyen khoan|chuyen sang|ngan sach)\b/.test(
+    /\b(?:(?:tieu|chi|xai|het|ton)\s+(?:het\s+)?(?:bao\s*)?(?:nhieu|nhiu|bnhiu|bn|may)|may tien|phan tram|%|so voi thang|(?:tom tat|tong ket|bao cao)\s+(?:tuan nay|tuan truoc|thang nay|thang truoc|hom nay|hom qua)|nhom chi|danh muc|tong chi|tong thu|thu nhap|dong tien|liet ke|tim giao dich|giao dich|so du|tien mat|dang co|hien co|tong cong|balance|lon nhat|cao nhat|ton nhat|ca phe|tra sua|fujimart|sieu thi|an uong|di lai|chuyen tien|chuyen khoan|chuyen sang|ngan sach)\b/.test(
       q,
     ) ||
+    (/\b(?:thang nay|thang truoc|tuan nay|tuan truoc|hom nay|hom qua)\b/.test(q) &&
+      /\b(?:tieu|chi|thu|xai|tien|giao dich|ngan sach|so du)\b/.test(q)) ||
     BILINGUAL_SQL_SIGNAL_RE.test(q);
 
   if (isCashflowOrSql) {
@@ -3755,19 +3738,14 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
         q,
       );
     if (!looksFinancialAsk) {
-      const groqClarify =
-        params.allowGemini !== false
-          ? await callGroqChatFallback({
-              systemPrompt:
-                'Bạn là trợ lý tài chính cá nhân FinWeave. Người dùng nhắn câu chưa rõ ý định hoặc không thuộc nghiệp vụ sổ cái. Hãy phản hồi ngắn gọn, thân thiện (2 câu tiếng Việt), hỏi lại họ muốn xem chi tiêu, ghi giao dịch hay lập kế hoạch gì. KHÔNG tự in báo cáo dòng tiền hay bịa số.',
-              userPrompt: `Tin nhắn người dùng: ${pii.sanitized}`,
-              fetcher: params.webSearchFetcher,
-            })
-          : null;
-      return buildUnclearClarificationResponse(question, turnId, {
-        narrative: groqClarify?.text ? validateOutputGuardrails(groqClarify.text).text : undefined,
-        model: groqClarify?.model || 'FinWeave',
-        pii: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+      if (isUnclearOrGibberishInput(question)) {
+        return buildUnclearClarificationResponse(question, turnId, {
+          pii: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+        });
+      }
+      return buildModelBusyResponse(turnId, {
+        redactedCount: pii.redactedCount,
+        redactedTypes: pii.redactedTypes,
       });
     }
     const sqlRes = tx

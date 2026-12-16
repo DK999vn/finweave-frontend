@@ -145,7 +145,7 @@ Lưu ý: constraints.md CON-V05 ghi giá của `gemini-3.5-flash` (1,50 / 9,00).
 
 | Loại việc | Thứ tự | Cuối cùng |
 |---|---|---|
-| Chat | `gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3.5-flash-lite` | Trả lời bằng số liệu của engine, không có phần diễn giải: "Trợ lý đang chậm; đây là số liệu" (Hành vi §6) |
+| Chat | `gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3.5-flash-lite` | Không tự bịa hay ép dòng tiền/kết quả tìm kiếm tiếng Anh thô; nếu tìm kiếm web dự phòng (Tavily) chỉ trả tiếng Anh hoặc nội dung thô, trả thông báo tiếng Việt kèm link nguồn; câu hỏi ngoài phạm vi nói rõ chỉ hỗ trợ tài chính; câu rõ ràng khi AI tạm bận báo thử lại sau ít giây |
 | Việc nhẹ | `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite` | Luật; không được thì hỏi người dùng |
 | OCR | `gemini-3.5-flash-lite` → `gemini-3.8-flash` (khi lỗi hoặc độ tin cậy thấp) | Nhập tay, điền sẵn phần đã đọc được |
 | Vector | `gemini-embedding-2` | Xếp hàng chờ nhúng lại; trong lúc đó chỉ tìm theo từ khóa |
@@ -356,7 +356,7 @@ Live API nhận và trả audio trực tiếp, có sẵn ngắt lời và gọi 
 | Chép lời | Audio tối đa 20 giây | Groq (Mỹ) | Không gửi định danh người dùng; không lưu audio |
 | Đọc to | Câu trả lời dạng chữ | Microsoft Azure | Chỉ khi người dùng bật giọng nói |
 
-Mỗi nhà cung cấp trong bảng phải có trong danh sách bên xử lý và hồ sơ chuyển dữ liệu ra nước ngoài (Constraints, NĐ 356/2025). Đây là cái giá của mỗi nhà cung cấp mới, và là lý do Q2, Q3 có phương án "chỉ dùng Google".
+Mỗi nhà cung cấp trong bảng phải có trong danh sách bên xử lý và hồ sơ chuyển dữ liệu ra nước ngoài (Constraints, NĐ 356/2025). Đây là cái giá của mỗi nhà cung cấp mới, và là lý do Q2, Q3 có phương án "chỉ dùng Google". Trợ lý được trang bị tool `get_privacy_facts` đọc từ cùng nguồn `DATA_PROCESSORS_REGISTRY` (cấp cho `/v2/privacy/processors` trên `/me/privacy`) và bị cấm tuyệt đối trả lời rằng hệ thống "không bao giờ gửi hay chia sẻ dữ liệu cho bên thứ ba".
 
 ---
 
@@ -364,8 +364,8 @@ Mỗi nhà cung cấp trong bảng phải có trong danh sách bên xử lý và
 
 Kỹ thuật chống tấn công ở Security §10. Phần này là quy tắc nội dung:
 
-- **Không khuyến nghị mua hay bán mã chứng khoán cụ thể**, không hứa lợi nhuận (Constraints, Luật Chứng khoán). Có thể giải thích khái niệm và rủi ro.
-- **Kết luận về tiền do engine đưa ra.** AI không tự nói "bạn đủ tiền". Áp cơ chế mã fact của `conversation-model.ts` (`{{F0}}`…) cho **mọi** đường trả lời: model chỉ được chèn mã, server điền số thật. Câu trả lời có chữ số nằm ngoài mã fact thì bị chặn và model được yêu cầu viết lại (§3.1, bước "Kiểm số").
+- **Không khuyến nghị mua hay bán mã chứng khoán cụ thể**, không hứa lợi nhuận (Constraints, Luật Chứng khoán). Có thể giải thích khái niệm và rủi ro. Bộ lọc đầu ra (`evaluateAiOutputContentPolicy`) dùng ranh giới từ Unicode (`(?<![\p{L}\p{N}])`), mẫu tiếng Anh và danh sách cụm cấm ở `glossary.md §9`, đồng thời từ chối trực tiếp các câu xin phím mã cổ phiếu trước khi gọi tìm kiếm web; mỗi lần chặn đều ghi nhận sự kiện kiểm toán có cấu trúc (`recordContentPolicyViolation`).
+- **Kết luận về tiền và công thức RAG do engine đưa ra.** AI không tự nói "bạn đủ tiền" và không khẳng định "đã ghi/đã lưu" khi chưa tạo thẻ đề xuất (`stripFalseWriteConfirmation`). Với câu hỏi quy tắc 50/30/20 trong RAG tri thức, hệ thống áp thẳng lên thu nhập/chi tiêu thực tế trong sổ và khử trùng lặp nguồn trích dẫn theo tài liệu. Áp cơ chế mã fact của `conversation-model.ts` (`{{F0}}`…) cho **mọi** đường trả lời: model chỉ được chèn mã, server điền số thật. Câu trả lời có chữ số nằm ngoài mã fact thì bị chặn và model được yêu cầu viết lại (§3.1, bước "Kiểm số").
 - **Không gợi ý vay nóng**, ứng dụng cho vay hay đầu tư theo lời mời. Người dùng hỏi thì giải thích rủi ro.
 - **Tình huống nhạy cảm** (nợ không trả được, cờ bạc, nói tới chuyện tự làm hại): trả lời không phán xét, gợi ý nguồn hỗ trợ chính thức (danh sách do đội kiểm và cập nhật), không tiếp tục tư vấn tài chính trong lượt đó.
 - **Minh bạch:** màn Trợ lý luôn có dòng "Trợ lý AI có thể sai. Số liệu lấy từ sổ của bạn"; nhãn "AI" trên tin nhắn (CON-L13).

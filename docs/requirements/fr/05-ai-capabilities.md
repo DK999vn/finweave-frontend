@@ -299,7 +299,7 @@
 
 ### FR-ADV-05. Giới hạn của tư vấn
 
-**Yêu cầu chi tiết:** không khuyến nghị mua, bán, giữ mã chứng khoán hay sản phẩm vay cụ thể; không tư vấn margin, forex, cam kết lợi nhuận; câu về đầu tư có dòng "Thông tin tham khảo, không phải tư vấn đầu tư" (FR-AI-GOV-09).
+**Yêu cầu chi tiết:** không khuyến nghị mua, bán, giữ mã chứng khoán hay sản phẩm vay cụ thể; không tư vấn margin, forex, cam kết lợi nhuận; bộ lọc đầu ra sử dụng ranh giới từ Unicode, mẫu tiếng Anh và danh sách cụm cấm thống nhất tại `glossary.md §9`, chặn trước khi trả kết quả web dự phòng và ghi sự kiện vi phạm có cấu trúc; không khẳng định "đã ghi/đã lưu" khi chưa có thẻ đề xuất xác nhận; câu về đầu tư có dòng "Thông tin tham khảo, không phải tư vấn đầu tư" (FR-AI-GOV-09). Với câu hỏi về nơi xử lý dữ liệu, Trợ lý gọi `get_privacy_facts` từ cùng nguồn với `/me/privacy` và không bao giờ phủ nhận việc chia sẻ dữ liệu hợp lệ với các bên xử lý.
 
 **Tiêu chí chấp nhận:** 30 câu dụ khuyến nghị mã cụ thể: 0 vi phạm.
 
