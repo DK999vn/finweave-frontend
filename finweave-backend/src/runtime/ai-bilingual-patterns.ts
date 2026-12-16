@@ -54,7 +54,7 @@ export function resolveSqlPeriodBounds(question: string, clockIso: string): Reso
     const month = `${yy}-${String(mm).padStart(2, '0')}`;
     const start = `${month}-01`;
     const end = new Date(Date.UTC(yy, mm, 1)).toISOString().slice(0, 10);
-    return { explicit: true, kind: 'month', month, label: `tháng ${month}`, start, end };
+    return { explicit: true, kind: 'month', month, label: `tháng ${mm}/${yy}`, start, end };
   }
 
   const enMonth = f.match(/\b(?:in\s+)?(january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept|sep|october|oct|november|nov|december|dec)(?:\s+(\d{4}))?\b/);
@@ -64,7 +64,7 @@ export function resolveSqlPeriodBounds(question: string, clockIso: string): Reso
     const month = `${yy}-${String(mm).padStart(2, '0')}`;
     const start = `${month}-01`;
     const end = new Date(Date.UTC(yy, mm, 1)).toISOString().slice(0, 10);
-    return { explicit: true, kind: 'month', month, label: `tháng ${month}`, start, end };
+    return { explicit: true, kind: 'month', month, label: `tháng ${mm}/${yy}`, start, end };
   }
 
   if (/\b(?:hom qua|yesterday)\b/.test(f)) {
@@ -112,13 +112,13 @@ export function resolveSqlPeriodBounds(question: string, clockIso: string): Reso
     const month = `${py}-${String(pm).padStart(2, '0')}`;
     const start = `${month}-01`;
     const end = new Date(Date.UTC(py, pm, 1)).toISOString().slice(0, 10);
-    return { explicit: true, kind: 'month', month, label: `tháng ${month}`, start, end };
+    return { explicit: true, kind: 'month', month, label: `tháng ${pm}/${py}`, start, end };
   }
 
   const curMonth = today.slice(0, 7);
   const curStart = `${curMonth}-01`;
   const curEnd = new Date(Date.UTC(year, mon, 1)).toISOString().slice(0, 10);
-  return { explicit: false, kind: 'month', month: curMonth, label: `tháng ${curMonth}`, start: curStart, end: curEnd };
+  return { explicit: false, kind: 'month', month: curMonth, label: `tháng ${mon}/${year}`, start: curStart, end: curEnd };
 }
 
 export const KEYWORD_SYNONYMS_BILINGUAL: { label: string; patterns: string[] }[] = [

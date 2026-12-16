@@ -54,6 +54,7 @@ const SHOPPING_QUERY_RE =
 
 export function looksLikeShoppingAdvisorQuery(question: string): boolean {
   const f = fold(question);
+  if (/\b(?:ke\s+hoach|tiet\s+kiem|de\s+danh|tich\s+luy|muc\s+tieu|lo\s+trinh)\b/.test(f)) return false;
   if (/\b(?:lai\s*(?:suat\s*)?thuc|phi\s*chuyen\s*doi|apr|ear|irr)\b/.test(f)) return false;
   return SHOPPING_QUERY_RE.test(f);
 }

@@ -89,13 +89,11 @@ userOperations.push(...businessOperations, ...importOperations);
 userOperations.push(...assistantOperations);
 userOperations.push(...screenshotOperations);
 import { ownedWorkspaceIds } from './workspace.ts';
-import { tryHandleChatAnalytics } from './ai-analytics.ts';
-import { tryHandleWebSafetyFastpath } from './ai-web-safety.ts';
-import { registerAiProactiveRoutes, runProactiveTick, tryHandleProactiveRadarFastpath } from './ai-proactive.ts';
+import { resolveAiAgentTurn } from './ai-agent-pipeline.ts';
+import { registerAiProactiveRoutes, runProactiveTick } from './ai-proactive.ts';
 import { executeGatedToolRequest, registerAiAgentGatewayRoutes } from './ai-agent-gateway.ts';
-import { registerAiMultiStepPlanRoutes, tryHandleMultiStepPlanFastpath } from './ai-multi-step-plan.ts';
-import { registerAiFinancialAdvisorRoutes, tryHandleFinancialAdvisorFastpath } from './ai-financial-advisor.ts';
-import { tryHandleShoppingAdvisor } from './shopping-advisor.ts';
+import { registerAiMultiStepPlanRoutes } from './ai-multi-step-plan.ts';
+import { registerAiFinancialAdvisorRoutes } from './ai-financial-advisor.ts';
 import { registerAiChatStreamRoutes } from './ai-chat-stream.ts';
 import { registerAiVoiceTtsRoutes } from './ai-voice-tts.ts';
 import { registerDataProcessorRoutes } from './data-processors.ts';
@@ -113,9 +111,7 @@ import {
   savePlanAimWorkbookRecord,
   type AiToolName,
 } from './ai-function-calling.ts';
-import { checkProposalFreshness, tryHandleNaturalRecording } from './ai-natural-record.ts';
-import { tryHandleLedgerQa } from './ai-qa-engine.ts';
-import { tryHandleTwoStepIntentRouting } from './ai-intent-router.ts';
+import { checkProposalFreshness } from './ai-natural-record.ts';
 import { persistAgentTurn, registerAiConversationRoutes } from './ai-conversations.ts';
 import { resolveFollowUpUtterance } from './ai-followup.ts';
 import {
@@ -465,42 +461,22 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       const effectiveQuestion = !body?.editStep && history?.length ? resolveFollowUpUtterance(question, history) : question;
       const requestedConvId = typeof body?.conversationId === 'string' ? body.conversationId.trim().slice(0, 80) : undefined;
       const resolveResponse = async () => {
-        const safety = tryHandleWebSafetyFastpath({ workspaceId: w.id, question, clockIso: nowIso, sensitiveNames: [actor.identity.name, actor.identity.email] });
-        if (safety) return safety;
         const factRow = await loadWorkspaceFacts(tx, w);
         const isReadOnly = await isReadOnlyAiPermission(tx, w.id);
-        const routed = await tryHandleTwoStepIntentRouting({
+        return resolveAiAgentTurn({
           tx,
           workspaceId: w.id,
           workspaceVersion: w.version,
+          actorId: actor.identity.id,
           clockIso: nowIso,
           question,
           effectiveQuestion,
           factsPayload: factRow.payload,
           sensitiveNames: [actor.identity.name, actor.identity.email],
           isReadOnly,
+          conversationId: requestedConvId,
           history,
-          hasEditStep: Boolean(body?.editStep),
-        });
-        if (routed) return routed;
-        const natural = await tryHandleNaturalRecording({ tx, workspaceId: w.id, workspaceVersion: w.version, clockIso: nowIso, question, factsPayload: factRow.payload, isReadOnly });
-        if (natural) return natural;
-        const qa = await tryHandleLedgerQa({ tx, workspaceId: w.id, clockIso: nowIso, question: effectiveQuestion, factsPayload: factRow.payload, hasEditStep: Boolean(body?.editStep) });
-        if (qa) return qa;
-        const shop = await tryHandleShoppingAdvisor({ tx, workspaceId: w.id, clockIso: nowIso, question: effectiveQuestion, factsPayload: factRow.payload, hasEditStep: Boolean(body?.editStep) });
-        if (shop) return shop;
-        const analytics = await tryHandleChatAnalytics({ tx, workspaceId: w.id, clockIso: nowIso, question: effectiveQuestion, factsPayload: factRow.payload, hasEditStep: Boolean(body?.editStep) });
-        if (analytics) return analytics;
-        const proactive = tryHandleProactiveRadarFastpath({ workspaceId: w.id, question: effectiveQuestion, factsPayload: factRow.payload, clockIso: nowIso });
-        if (proactive) return proactive;
-        const multiPlan = tryHandleMultiStepPlanFastpath({ workspaceId: w.id, question: effectiveQuestion, factsPayload: factRow.payload });
-        if (multiPlan) return multiPlan;
-        const advisor = await tryHandleFinancialAdvisorFastpath({ tx, workspaceId: w.id, question: effectiveQuestion, factsPayload: factRow.payload, clockIso: nowIso });
-        if (advisor) return advisor;
-        return runAiAgentOrchestrator({
-          tx, workspaceId: w.id, actorId: actor.identity.id, clockIso: nowIso, question,
-          factsPayload: factRow.payload, sensitiveNames: [actor.identity.name, actor.identity.email],
-          retailSearchFetcher: fetch, conversationId: requestedConvId, history, selectedContext: body?.selectedContext,
+          selectedContext: body?.selectedContext,
           editStep:
             body?.editStep && Number.isFinite(Number(body.editStep.stepNo)) && typeof body.editStep.instruction === 'string'
               ? {

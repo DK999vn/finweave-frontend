@@ -93,6 +93,8 @@ import { extractShoppingBudget, isDirectAffordabilityQuery } from './shopping-he
 import { buildLiveMarketFallbackLines, extractRequestedStockSymbols } from './ai-market-quote-fallback.ts';
 import { callGroqChatFallback, searchTavilyWeb } from './ai-fallback-providers.ts';
 import { recordAiTurnTelemetry } from './ai-telemetry.ts';
+import { extractSelfCorrectedText, isPriorTransactionCorrectionRequest, parseVietnameseMoneyVnd } from './ai-natural-parse.ts';
+import { tryHandleS1DeterministicFallback } from './ai-routing-helpers.ts';
 
 export type AiToolName =
   | 'add_transaction'
@@ -620,7 +622,7 @@ function findMatchingEvent(factsPayload: any, queryOrId: string) {
     const hay = fold(`${ev.id} ${p.description ?? ''} ${p.category ?? ''} ${p.date ?? ''}`);
     let score = 0;
     for (const term of terms) {
-      if (hay.includes(term)) score += 1;
+      if (hay.includes(term) || ((term === 'cafe' || term === 'coffee') && hay.includes('ca phe'))) score += 1;
     }
     const evAmt = Number(p.amount?.value ?? p.amount ?? 0);
     if (targetAmt !== null && targetAmt > 0 && evAmt === targetAmt) score += 3;
@@ -1170,7 +1172,8 @@ function buildProposalFromActionArgs(
     const target = findMatchingEvent(factsPayload, String(args.targetQuery ?? question));
     if (!target) return null;
     const tp = target.payload ?? target;
-    const newAmt = Number(args.amountVnd) > 0 ? Number(args.amountVnd) : parseMoneyAmount(question);
+    const correctedAmt = parseVietnameseMoneyVnd(extractSelfCorrectedText(question).effectiveText);
+    const newAmt = Number(args.amountVnd) > 0 ? Number(args.amountVnd) : (correctedAmt ? Number(correctedAmt) : parseMoneyAmount(question));
     const explicitCat = ['Ăn uống', 'Cà phê', 'Đi lại', 'Nhà ở', 'Hóa đơn', 'Mua sắm', 'Sức khỏe', 'Giải trí', 'Giáo dục', 'Dịch vụ số', 'Gia đình & Bạn bè', 'Phí', 'Thu nhập', 'Đầu tư', 'Khác'].find((c) => q.includes(fold(c)));
     const newCat = (typeof args.category === 'string' && args.category.trim()) || explicitCat || tp.category || 'Khác';
     const oldAmt = Number(tp.amount?.value ?? tp.amount ?? 0);
@@ -1239,15 +1242,16 @@ function buildProposalFromActionArgs(
       return buildNeedInput(missing, prompt);
     }
     const month = parseIsoMonthOrNull(args.month) ?? curMonth;
+    const monthLabel = `${Number(month.slice(5, 7))}/${month.slice(0, 4)}`;
     return {
       id: `tool-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       name: 'create_budget',
-      title: `Thiết lập Ngân sách tháng ${month}: ${explicitCat} ${fmtVnd(amountVnd!)}`,
-      summary: `Cập nhật hạn mức danh mục ${explicitCat} = ${fmtVnd(amountVnd!)} trong Ngân sách tháng ${month}.`,
+      title: `Thiết lập Ngân sách tháng ${monthLabel}: ${explicitCat} ${fmtVnd(amountVnd!)}`,
+      summary: `Cập nhật hạn mức danh mục ${explicitCat} = ${fmtVnd(amountVnd!)} trong Ngân sách tháng ${monthLabel}.`,
       requiresConfirmation: true,
       args: { month, category: explicitCat, amountVnd: amountVnd! },
       impactPreview: [
-        { label: 'Tháng áp dụng', value: month, tone: 'info' },
+        { label: 'Tháng áp dụng', value: monthLabel, tone: 'info' },
         { label: 'Danh mục', value: explicitCat!, tone: 'info' },
         { label: 'Hạn mức mới', value: fmtVnd(amountVnd!), tone: 'positive' },
       ],
@@ -1262,15 +1266,16 @@ function buildProposalFromActionArgs(
         : monthMatch
           ? `${monthMatch[2] || curMonth.slice(0, 4)}-${String(Number(monthMatch[1])).padStart(2, '0')}`
           : curMonth;
+    const monthLabel = `${Number(month.slice(5, 7))}/${month.slice(0, 4)}`;
     return {
       id: `tool-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       name: 'delete_budget',
-      title: `Xóa Ngân sách tháng ${month}`,
-      summary: `Xóa toàn bộ phân bổ ngân sách của tháng ${month} (qua sentinel __DELETED__).`,
+      title: `Xóa Ngân sách tháng ${monthLabel}`,
+      summary: `Xóa toàn bộ phân bổ ngân sách của tháng ${monthLabel} (qua sentinel __DELETED__).`,
       requiresConfirmation: true,
       args: { month, reason: (typeof args.reason === 'string' && args.reason.trim()) || 'Xóa ngân sách qua AI Function Calling' },
       impactPreview: [
-        { label: 'Tháng bị xóa', value: month, tone: 'risk' },
+        { label: 'Tháng bị xóa', value: monthLabel, tone: 'risk' },
         { label: 'Cơ chế', value: 'Lưu đánh dấu __DELETED__ (không ảnh hưởng sổ cái)', tone: 'info' },
       ],
     };
@@ -3321,6 +3326,8 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
       pii: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
     });
   }
+  const s1Fb = await tryHandleS1DeterministicFallback({ tx, workspaceId, question: effectiveQuestion, factsPayload, clockIso, isReadOnly: aiReadOnly, turnId, pii });
+  if (s1Fb) return s1Fb;
 
   const q = fold(effectiveQuestion);
   const today = (clockIso || new Date().toISOString()).slice(0, 10);
@@ -3365,7 +3372,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
   const isDeleteTx =
     /\b(?:xoa|huy|bo|hoan\s*tac|dao\s*but\s*toan|delete|undo)\s+(?:giao\s*dich|khoan|but\s*toan|chi|thu|cai\s*vua\s*ghi)\b/.test(q) ||
     /^(?:xoa|huy|hoan\s*tac|delete|undo)\b.*\b(?:vua\s*ghi|moi\s*ghi|giao\s*dich|khoan)\b/.test(q);
-  const isUpdateTx = /\b(?:sua|cap nhat|chinh sua|doi\s*danh\s*muc)\s+(?:giao dich|khoan|chi|thu)\b/.test(q);
+  const isUpdateTx = /\b(?:sua|cap nhat|chinh sua|doi\s*danh\s*muc)\s+(?:giao dich|khoan|chi|thu)\b/.test(q) || isPriorTransactionCorrectionRequest(effectiveQuestion);
   const isTransferCreate =
     (/\b(?:tao|them|ghi\s*nhan|thuc\s*hien)?\s*chuyen\s*(?:khoan|tien)\b/.test(q) ||
       (/\bchuyen\b/.test(q) && /\btu\b.*\b(?:sang|toi|den|vao)\b/.test(q))) &&
@@ -3509,7 +3516,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
     const toolProposal = buildPlanAimToolProposal(factsPayload, clockIso, sim);
     const r = sim.roadmap;
     const rawNarrative =
-      `${r.goalName}: Mục tiêu ${fmtVnd(r.targetVnd)} trong ${r.horizonMonths} tháng (đáo hạn ${r.dueDate}). ` +
+      `${r.goalName}: Mục tiêu ${fmtVnd(r.targetVnd)} trong ${r.horizonMonths} tháng (đáo hạn ${r.dueDate.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1')}). ` +
       `Cần góp ${fmtVnd(r.requiredMonthlySavingVnd)}/tháng so với thặng dư thực tế ${fmtVnd(r.actualMonthlySurplusVnd)}/tháng. ` +
       (r.feasible
         ? 'Kế hoạch KHẢ THI với dòng tiền hiện tại.'

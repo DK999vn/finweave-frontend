@@ -385,12 +385,22 @@ export async function answerPersonalLedgerQuestion(params: {
   const f = fold(params.question);
   const events = filterActiveLedgerEvents(params.factsPayload).filter((e) => e.date >= period.start && e.date <= period.end);
   const tagMatch = params.question.match(/#([a-zA-Z0-9_-]+)/);
+  const ledgerCats = new Map<string, string>();
+  for (const raw of Array.isArray(params.factsPayload?.events) ? params.factsPayload.events : []) {
+    const c = String((raw?.payload ?? raw)?.category ?? '').trim();
+    if (c && c !== 'Chưa phân loại' && !ledgerCats.has(fold(c))) ledgerCats.set(fold(c), c);
+  }
   const resolvedOverrideCat = params.overrideCategory
-    ? CATEGORY_PATTERNS.find(([re]) => re.test(fold(params.overrideCategory!)))?.[1] ?? params.overrideCategory.trim()
+    ? (ledgerCats.get(fold(params.overrideCategory.trim())) ??
+      CATEGORY_PATTERNS.find(([re]) => re.test(fold(params.overrideCategory!)))?.[1] ??
+      params.overrideCategory.trim())
+    : undefined;
+  const ledgerCoffeeCat = !params.skipCategoryFromQuestion && ledgerCats.has('ca phe') && /\b(?:ca phe|cafe|coffee|highlands|phuc long|starbucks)\b/u.test(f) && !/\b(?:an uong|an sang|an trua|an toi|do an)\b/u.test(f)
+    ? ledgerCats.get('ca phe')
     : undefined;
   const matchedCat = params.skipCategoryFromQuestion
     ? resolvedOverrideCat
-    : (resolvedOverrideCat ?? CATEGORY_PATTERNS.find(([re]) => re.test(f))?.[1]);
+    : (resolvedOverrideCat ?? ledgerCoffeeCat ?? CATEGORY_PATTERNS.find(([re]) => re.test(f))?.[1]);
   const isIncomeAsk = params.overrideKind
     ? params.overrideKind === 'income'
     : /\b(?:tong thu|thu nhap|nhan luong|thu vao)\b/.test(f) && !/\bchi\b/.test(f);
@@ -528,7 +538,7 @@ export async function answerPersonalLedgerQuestion(params: {
 }
 
 export const SKIP_QA_FASTPATH_RE =
-  /\b(?:du bao|chay tui|nhac mua lai|sap den han|den han|tang phi|dinh ky|phi an|price creep|vi uy quyen|han muc|ngan sach|budget|thanh toan|lap ke hoach|ke hoach|muc tieu|plan|shopping|mua noi|tai nghe|laptop|iphone|so sanh voi|mom|phan tram|sua buoc|them giao dich|ghi giao dich|xoa|huy|chuyen khoan|khoan chi.*(?:lon nhat|cao nhat|nhieu nhat|dat nhat)|largest|biggest|highest)\b/u;
+  /\b(?:tieu duoc|con bao nhieu tien|am tien|du bao|chay tui|nhac mua lai|sap den han|den han|tang phi|dinh ky|phi an|price creep|vi uy quyen|han muc|ngan sach|budget|thanh toan|lap ke hoach|ke hoach|muc tieu|plan|shopping|mua noi|tai nghe|laptop|iphone|so sanh voi|mom|phan tram|sua buoc|them giao dich|ghi giao dich|xoa|huy|chuyen khoan|bieu do|ve bieu do|phan bo|co cau|xu huong|theo danh muc|theo tai khoan|theo cua hang|khoan chi.*(?:lon nhat|cao nhat|nhieu nhat|dat nhat)|largest|biggest|highest)\b/u;
 
 export async function tryHandleLedgerQa(params: {
   tx?: Tx | null;

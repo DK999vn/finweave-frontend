@@ -486,6 +486,12 @@ Những dòng dưới đây thay cho nội dung tương ứng ở trên. Nguồn
   - Bỏ khoảng chờ sửa bản chép lời; bấm Sửa thì hủy lượt.
   - Chế độ rảnh tay ghi giao dịch vào hàng "Chờ xác nhận".
 - **Hủy lượt:** `POST /v2/ai/turns/{turnId}/cancel` + máy trạng thái lượt; backend kiểm trạng thái trong cùng transaction trước khi tạo `ActionProposal`.
+- **Định tuyến Trợ lý (`ai-agent-pipeline.ts` + `ai-intent-router.ts`, cập nhật 16/12/2026):**
+  1. Thứ tự xử lý một lượt `/v2/ai/agent`: `tryHandleWebSafetyFastpath` → `resolvePendingRecordFollowUp` (nối tiếp câu trả lời ngắn cho `need_input` như chọn ví/tài khoản, số tiền, danh mục, ngày) → chặn yêu cầu chuyển tiền hộ người thứ ba (`tryBuildThirdPartyTransferRefusal`) → `evaluateTwoStepIntentRouting`.
+  2. Bộ phân loại Tầng 1 dùng 16 nhãn (`them_chi_tieu`, `chuyen_noi_bo`, `hoi_tong_chi`, `hoi_theo_danh_muc`, `hoi_dong_tien`, `hoi_tien_hien_co`, `hoi_tieu_duoc`, `dat_ngan_sach`, `tao_muc_tieu`, `sua_xoa_giao_dich`, `mua_sam_so_sanh`, `phan_tich_bieu_do`, `du_bao`, `tu_van`, `khong_ro_y_dinh`, `chuc_nang_khac`).
+  3. Khi bộ phân loại chọn nhóm nhãn chuyên biệt (`chuc_nang_khac`, `dat_ngan_sach`, `tao_muc_tieu`, `sua_xoa_giao_dich`, `mua_sam_so_sanh`, `phan_tich_bieu_do`, `du_bao`, `tu_van`), pipeline bỏ qua regex ghi chép `tryHandleNaturalRecording` và đi thẳng tới bộ xử lý chuyên biệt / ReAct.
+  4. Khi Gemini lỗi hoặc không khả dụng, pipeline kiểm tra các hàm tất định an toàn (rút ATM/chuyển nội bộ 2 chân, Tiền hiện có, Tiêu được hôm nay, dự báo cuối tháng, đủ tiền chi khoản X) trước khi chạy regex ghi chép đã siết điều kiện, sau đó tới QA / Mua sắm / Phân tích / Radar / Kế hoạch / Tư vấn / Orchestrator.
+  5. Không tạo câu tự dựng chứa số tiền thô (`1000000đ`) hay tháng/ngày ISO trong lời thoại hoặc thẻ xem trước; tiền luôn định dạng `1.234.567 ₫` và ngày hiển thị `dd/mm/yyyy`.
 
 ---
 
