@@ -12,6 +12,7 @@
     "check:models": "node scripts/check-model-manifest.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-concurrency=1 tests/*.test.ts",
+    "test:prod-bugs": "node --test --test-concurrency=1 tests/prod-bugs/*.test.ts",
     "test:postgres": "node scripts/test-postgres.ts",
     "verify:pins": "node scripts/verify-pins.ts",
     "start:user": "node src/runtime/main.ts",

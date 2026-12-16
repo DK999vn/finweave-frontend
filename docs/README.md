@@ -18,7 +18,8 @@
 | `design/` | [UX/UI](design/ux-ui.md), [giao diện quản trị](design/admin-ui-specification.md), danh mục giao diện |
 | `operations/` | [Phi chức năng và vận hành](operations/nfr-operations.md), [deploy và hạ tầng](operations/deploy-infrastructure.md), `runbooks/` |
 | `testing/` | [Chiến lược kiểm thử](testing/test-strategy.md) |
-| `planning/` | [Kế hoạch triển khai](planning/implementation-plan.md) và `modules/` (M00–M10), [góp ý khi thử](planning/feedback.md), [masterplan MoMo](planning/momo-contest-masterplan.md) |
+| `planning/` | [Kế hoạch triển khai](planning/implementation-plan.md) và `modules/` (M00–M10), [góp ý khi thử](planning/feedback.md), [masterplan MoMo](planning/momo-contest-masterplan.md), [chuẩn bị sửa lỗi production](planning/sua-loi-production/README.md) (S0–S10) |
+| `reviews/` | Đo lỗi production 15/12/2026: [kết quả đo](reviews/2026-12-15-do-loi-production.md), [nguyên nhân gốc](reviews/2026-12-15-root-cause.md) |
 | `guides/` | [Chạy local](guides/local-quickstart.md), [thiết lập AI agent](guides/agent-setup.md) |
 | `idea/` | [Baseline ý tưởng v4](idea/2026-11-21-baseline-v4-dai-phau-y-tuong.md) |
 | `course/` | Báo cáo phân tích môn học (28/10) |
