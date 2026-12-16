@@ -6,6 +6,7 @@ import { buildPlanAimToolProposal, buildProposalFromActionArgs, isNeedInput, typ
 import { computeGoalRoadmapAndWorkbook, type GoalRoadmapResult } from '../ai-planning-engine.ts';
 import { fmtVnd, fmtVnDate, foldViText, vnTodayIso } from '../ai-routing-helpers.ts';
 import { accountsOf, ledgerRows } from './ledger.ts';
+import { changeTargetMismatch } from './guards.ts';
 
 export const STANDARD_CATEGORIES = [
   'Ăn uống', 'Cà phê', 'Đi lại', 'Nhà ở', 'Hóa đơn', 'Mua sắm', 'Sức khỏe', 'Giải trí', 'Giáo dục',
@@ -41,6 +42,9 @@ function pickCategory(facts: any, wanted: unknown): string | null {
 type AccountPick = { ok: true; account: { id: string; name: string } } | { ok: false; error: string };
 
 /** Tìm tài khoản theo tên (bỏ dấu, chứa nhau). Không có tên thì lấy tài khoản đầu tiên (tài khoản chính). */
+const NO_CASH_ACCOUNT =
+  'Người dùng chưa có tài khoản Tiền mặt nên chưa ghi được lần rút này. Nói rõ: rút tiền mặt là chuyển nội bộ, không phải khoản chi, tổng tiền không đổi; hướng dẫn thêm tài khoản Tiền mặt ở mục Tài khoản rồi nhắn lại. Không hỏi chuyển vào tài khoản nào khác, không ghi thành khoản chi.';
+
 export function pickAccount(facts: any, wanted: unknown): AccountPick {
   const accounts = accountsOf(facts);
   if (!accounts.length) return { ok: false, error: 'Workspace chưa có tài khoản nào.' };
@@ -85,9 +89,11 @@ export function proposeTransactionItem(a: TxItemArgs, ctx: ProposalCtx): Proposa
   const dateVn = fmtVnDate(date);
 
   if (kind === 'transfer') {
-    if (!String(a.to_account ?? '').trim()) return { kind: 'need_input', missingFields: ['toAccountId'], prompt: 'Bạn chuyển sang tài khoản nào?' };
-    const to = pickAccount(ctx.facts, a.to_account);
-    if (!to.ok) return { kind: 'error', error: to.error };
+    const cash = /\b(?:tien mat|atm|cash)\b/.test(foldViText(`${ctx.question} ${String(a.to_account ?? '')}`));
+    const toWanted = String(a.to_account ?? '').trim() || (cash ? 'Tiền mặt' : '');
+    if (!toWanted) return { kind: 'need_input', missingFields: ['toAccountId'], prompt: 'Bạn chuyển sang tài khoản nào?' };
+    const to = pickAccount(ctx.facts, toWanted);
+    if (!to.ok) return { kind: 'error', error: cash && !accountsOf(ctx.facts).some((x) => x.kind === 'cash') ? NO_CASH_ACCOUNT : to.error };
     if (to.account.id === from.account.id) return { kind: 'error', error: 'Tài khoản nguồn và đích trùng nhau.' };
     const desc = description || `Chuyển từ ${from.account.name} sang ${to.account.name}`;
     return {
@@ -141,6 +147,8 @@ export function proposeTransactionChange(
   const id = String(a.event_id ?? '').trim();
   const row = ledgerRows(ctx.facts).find((r) => r.id === id);
   if (!row) return { kind: 'error', error: `Không có giao dịch id "${id}". Gọi ledger_transactions để lấy id đúng.` };
+  const mismatch = changeTargetMismatch(ctx.question, row);
+  if (mismatch) return { kind: 'error', error: mismatch };
   const label = `${row.description || row.category} · ${fmtVnd(row.amount)} · ${fmtVnDate(row.date)}`;
   if (a.action === 'delete') {
     return {

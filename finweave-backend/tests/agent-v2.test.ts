@@ -125,12 +125,28 @@ test('[v2] chốt chặn thẻ ghi: sai đơn vị, bịa số tiền, ngày mơ
   assert.equal(moved.art.proposals[0]?.args.accountId, 'acc-momo', 'câu "ví momo" sửa thẻ đang chờ thì phải ra thẻ mới');
 });
 
+test('[v2] rút tiền mặt khi chưa có tài khoản Tiền mặt: báo rõ là chuyển nội bộ, không hỏi tài khoản khác', async () => {
+  const facts = { ...FACTS, accounts: FACTS.accounts.filter((a: any) => a.id !== 'acc-cash') };
+  const { out, art } = await call('propose_transactions', { items: [{ kind: 'transfer', amount_vnd: 1_000_000, date: '2026-12-17', description: 'Rút ATM', account: 'Vietcombank' }] }, 'rút 1 triệu tiền mặt ở ATM', { facts });
+  assert.equal(art.proposals.length, 0);
+  assert.equal(art.needInput, undefined);
+  assert.match(out.ket_qua[0].loi, /chưa có tài khoản Tiền mặt/);
+  const ok = await call('propose_transactions', { items: [{ kind: 'transfer', amount_vnd: 1_000_000, date: '2026-12-17', description: 'Rút ATM', account: 'Vietcombank' }] }, 'rút 1 triệu tiền mặt ở ATM');
+  assert.equal(ok.art.proposals[0]?.args.toAccountId, 'acc-cash', 'không nói tài khoản đích thì rút ATM vào Tiền mặt');
+});
+
 test('[v2] propose_transaction_change: sửa đúng giao dịch theo id', async () => {
-  const { art } = await call('propose_transaction_change', { action: 'update', event_id: 'e6', amount_vnd: 35_000 });
+  const { art } = await call('propose_transaction_change', { action: 'update', event_id: 'e6', amount_vnd: 35_000 }, 'à nhầm cái cafe lúc nãy là 35k chứ không phải 25k');
   const p = art.proposals[0]!;
   assert.equal(p.name, 'update_transaction');
   assert.equal(p.args.eventId, 'e6');
   assert.equal(p.args.amountVnd, 35_000);
+  const wrong = await call('propose_transaction_change', { action: 'update', event_id: 'e4', category: 'Cà phê' }, 'đổi danh mục khoản cafe sáng nay thành Cà phê');
+  assert.equal(wrong.art.proposals.length, 0, 'sửa nhầm khoản phở khi người dùng nói khoản cafe');
+  assert.match(wrong.out.ket_qua.loi, /không khớp/);
+  assert.equal((await call('propose_transaction_change', { action: 'update', event_id: 'e6', category: 'Ăn uống' }, 'đổi khoản cafe hôm qua thành Ăn uống')).art.proposals.length, 1);
+  assert.equal((await call('propose_transaction_change', { action: 'delete', event_id: 'e4' }, 'hoàn tác giao dịch phở')).art.proposals.length, 1);
+  assert.equal((await call('propose_transaction_change', { action: 'delete', event_id: 'e4' }, 'xóa khoản vừa rồi')).art.proposals.length, 1);
   const bad = await call('propose_transaction_change', { action: 'delete', event_id: 'khong-co' });
   assert.match(bad.out.ket_qua.loi, /Không có giao dịch/);
 });

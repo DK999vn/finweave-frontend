@@ -53,3 +53,32 @@ export function guardTxProposal(p: ToolCallProposal, ctx: TxGuardCtx): TxGuard {
     error: `Số tiền ${fmtVnd(amount)} không khớp số người dùng nói (${[...stated].map((n) => fmtVnd(n)).join(', ')}). Đọc lại đơn vị: "k", "nghìn", "cành" = nghìn; "củ", "triệu", "tr" = triệu. Không tự nhân chia số tiền.`,
   };
 }
+
+// ---------- Sửa, hoàn tác giao dịch đã ghi ----------
+
+const STOP = new Set(
+  'doi sua xoa huy hoan tac giao dich khoan cai cua minh toi ban hom nay qua sang trua chieu luc vua roi danh muc so tien mo ta ghi lai cho voi va den nhe di giup nho the ve trong thang tuan nay kia do nham khong phai chu nao mot'.split(' '),
+);
+const SYNONYM: Array<[RegExp, string]> = [
+  [/\b(?:ca phe|cafe|cf|coffee)\b/g, 'caphe'],
+  [/\btra sua\b/g, 'trasua'],
+];
+
+function contentWords(s: string): string[] {
+  let f = foldViText(s);
+  for (const [re, to] of SYNONYM) f = f.replace(re, to);
+  return f.split(/[^a-z0-9]+/).filter((w) => w.length >= 2 && !STOP.has(w) && !/^\d/.test(w));
+}
+
+/**
+ * Giao dịch model chọn để sửa/hoàn tác phải khớp khoản người dùng nhắc tới (phần câu trước "thành"/"sang"/"là").
+ * Câu chỉ nói chung chung ("khoản vừa rồi") hoặc nêu đúng số tiền của giao dịch thì không chặn. Trả về lý do khi lệch.
+ */
+export function changeTargetMismatch(question: string, row: { description: string; category: string; amount: bigint }): string | null {
+  const refPart = foldViText(question).split(/\s(?:thanh|sang|la|thay bang)\s/)[0] ?? '';
+  const want = contentWords(refPart);
+  if (!want.length || userStatedAmounts([question]).has(Number(row.amount))) return null;
+  const have = new Set(contentWords(`${row.description} ${row.category}`));
+  if (want.some((w) => have.has(w))) return null;
+  return `Giao dịch "${row.description || row.category}" không khớp khoản người dùng nhắc tới. Tìm đúng giao dịch bằng ledger_transactions (keyword); không có thì nói rõ là không thấy khoản đó trong sổ, không chọn giao dịch khác.`;
+}
