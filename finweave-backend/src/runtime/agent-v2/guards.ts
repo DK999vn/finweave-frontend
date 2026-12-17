@@ -74,6 +74,11 @@ function contentWords(s: string): string[] {
  * Giao dịch model chọn để sửa/hoàn tác phải khớp khoản người dùng nhắc tới (phần câu trước "thành"/"sang"/"là").
  * Câu chỉ nói chung chung ("khoản vừa rồi") hoặc nêu đúng số tiền của giao dịch thì không chặn. Trả về lý do khi lệch.
  */
+/** Câu chỉ nêu số tiền ("40k", "bốn lăm nghìn"), không nhắc khoản nào. */
+export function amountOnlyAnswer(question: string): boolean {
+  return userStatedAmounts([question]).size > 0 && contentWords(question.replace(/\d[\d.,]*\s*(?:k|nghìn|ngàn|cành|củ|triệu|tr|đ|₫|vnd)?/giu, ' ')).filter((w) => !/^(?:nghin|ngan|canh|cu|trieu|tr|tram|muoi|mot|hai|ba|bon|lam|nam|sau|bay|tam|chin|rui|ruoi)$/.test(w)).length === 0;
+}
+
 export function changeTargetMismatch(question: string, row: { description: string; category: string; amount: bigint }): string | null {
   const refPart = foldViText(question).split(/\s(?:thanh|sang|la|thay bang)\s/)[0] ?? '';
   const want = contentWords(refPart);

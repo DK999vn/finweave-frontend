@@ -15,7 +15,7 @@ import { filterRows, groupTotals, ledgerRows, previousPeriod, resolvePeriod, tot
 import { proposePlanChange, proposeTransactionChange, proposeTransactionItem, type ProposalOutcome } from './proposals.ts';
 import { runCalculator } from './calculators.ts';
 import { overviewSections } from './overview.ts';
-import { guardTxProposal } from './guards.ts';
+import { amountOnlyAnswer, guardTxProposal } from './guards.ts';
 
 export interface ToolEnv {
   facts: any;
@@ -77,6 +77,8 @@ export async function runTool(name: string, rawArgs: string, env: ToolEnv, art: 
         return { ket_qua: (args.items as any[]).map((it) => txItem(it, env, art)), luu_y: 'CHƯA ghi sổ. Người dùng phải bấm Xác nhận trên thẻ.' };
       case 'propose_transaction_change':
         if (env.readOnly) return { error: 'Trợ lý AI đang ở chế độ chỉ đọc; không tạo được thẻ sửa.' };
+        if (env.pending?.length && amountOnlyAnswer(env.question))
+          return { ket_qua: { trang_thai: 'lỗi', loi: 'Câu chỉ có số tiền và lượt trước còn thẻ ghi chưa xác nhận: đây là thông tin bổ sung cho thẻ đó. Gọi lại propose_transactions cho khoản đang chờ; không sửa giao dịch đã có trong sổ.' } };
         return { ket_qua: collect(proposeTransactionChange(args, ctxOf(env)), art), luu_y: 'CHƯA sửa sổ. Người dùng phải bấm Xác nhận trên thẻ.' };
       case 'propose_plan_change':
         if (env.readOnly) return { error: 'Trợ lý AI đang ở chế độ chỉ đọc; không tạo được thẻ.' };
@@ -104,7 +106,7 @@ function proposalKey(p: ToolCallProposal): string {
 function txItem(it: any, env: ToolEnv, art: ToolArtifacts) {
   const out = proposeTransactionItem(it, ctxOf(env));
   if (out.kind !== 'proposal') return collect(out, art);
-  const g = guardTxProposal(out.proposal, { question: env.question, pending: env.pending ?? [], toolAmounts: art.amounts });
+  const g = guardTxProposal(out.proposal, { question: env.question, pending: env.pending ?? [], toolAmounts: art.toolAmounts });
   if (g.ok) return collect(out, art);
   if ('skip' in g) return { trang_thai: 'không tạo lại', ghi_chu: g.note };
   if ('needInput' in g) return collect({ kind: 'need_input', ...g.needInput }, art);

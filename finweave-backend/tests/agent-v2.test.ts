@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { runAgentV2 } from '../src/runtime/agent-v2/agent.ts';
 import { newArtifacts } from '../src/runtime/agent-v2/artifacts.ts';
 import { resolvePeriod } from '../src/runtime/agent-v2/ledger.ts';
+import { buildStateBlock } from '../src/runtime/agent-v2/state.ts';
 import { runTool, type ToolEnv } from '../src/runtime/agent-v2/tools.ts';
 import { claimsWrite, moneyFigures, normalizeAnswer, unverifiedAmounts } from '../src/runtime/agent-v2/verify.ts';
 
@@ -133,6 +134,33 @@ test('[v2] rút tiền mặt khi chưa có tài khoản Tiền mặt: báo rõ l
   assert.match(out.ket_qua[0].loi, /chưa có tài khoản Tiền mặt/);
   const ok = await call('propose_transactions', { items: [{ kind: 'transfer', amount_vnd: 1_000_000, date: '2026-12-17', description: 'Rút ATM', account: 'Vietcombank' }] }, 'rút 1 triệu tiền mặt ở ATM');
   assert.equal(ok.art.proposals[0]?.args.toAccountId, 'acc-cash', 'không nói tài khoản đích thì rút ATM vào Tiền mặt');
+});
+
+test('[v2] số trong khối trạng thái không hợp lệ cho thẻ ghi; câu chỉ có số tiền không sửa sổ; "vừa rồi" theo thứ tự ghi', async () => {
+  const state = (facts: any) => {
+    const art = newArtifacts();
+    const text = buildStateBlock({ facts, clockIso: CLOCK, readOnly: false, personalizedAdviceConsent: true, recentTurns: [] }, art);
+    return { art, text };
+  };
+  // Lần đo 2: "trưa nay ăn bún" ra thẻ 45.000 ₫ vì số đó có trong khối trạng thái (khoản phở).
+  const s = state(FACTS);
+  assert.ok(s.art.amounts.has(45_000) && !s.art.toolAmounts.has(45_000));
+  const bun: any = await runTool('propose_transactions', JSON.stringify({ items: [{ kind: 'expense', amount_vnd: 45_000, date: '2026-12-17', description: 'ăn bún', category: 'Ăn uống' }] }), { ...ENV, question: 'trưa nay ăn bún' }, s.art);
+  assert.equal(s.art.proposals.length, 0);
+  assert.deepEqual(s.art.needInput?.missingFields, ['amountVnd']);
+  // "40k" khi còn thẻ chờ: không được biến thành thẻ sửa giao dịch đã có trong sổ.
+  const pending = [{ kind: 'expense', amountVnd: 45_000, date: '2026-12-17', accountId: 'acc-bank', category: 'Ăn uống', description: 'ăn bún' }];
+  const fix = await call('propose_transaction_change', { action: 'update', event_id: 'e4', amount_vnd: 40_000 }, '40k', { pending });
+  assert.equal(fix.art.proposals.length, 0);
+  assert.match(fix.out.ket_qua.loi, /propose_transactions/);
+  // "xóa giao dịch vừa rồi": dòng đầu là khoản ghi sau cùng (e4 ghi lúc 11:00), không phải khoản có ngày gần nhất (e6).
+  const facts = { ...FACTS, history: [
+    { object_id: 'e6', payload: { at: '2026-12-16T02:00:00.000Z' } },
+    { object_id: 'e4', payload: { at: '2026-12-17T04:00:00.000Z' } },
+  ] };
+  const first = state(facts).text.split('\n').find((l) => l.startsWith('- id '));
+  assert.match(first ?? '', /^- id e4 /);
+  void bun;
 });
 
 test('[v2] propose_transaction_change: sửa đúng giao dịch theo id', async () => {

@@ -54,6 +54,15 @@ function rowLine(r: LedgerRow, art: ToolArtifacts): string {
 }
 
 export function buildStateBlock(inp: StateInput, art: ToolArtifacts): string {
+  art.stateMode = true;
+  try {
+    return stateLines(inp, art);
+  } finally {
+    art.stateMode = false;
+  }
+}
+
+function stateLines(inp: StateInput, art: ToolArtifacts): string {
   const today = vnTodayIso(inp.clockIso);
   const yesterday = new Date(Date.parse(today + 'T00:00:00Z') - 86_400_000).toISOString().slice(0, 10);
   const weekday = WEEKDAY[new Date(today + 'T00:00:00Z').getUTCDay()];
@@ -66,7 +75,8 @@ export function buildStateBlock(inp: StateInput, art: ToolArtifacts): string {
     `Tài khoản (cái đầu là tài khoản chính): ${accounts.length ? accounts.map((a) => `${a.name} (${a.kind})`).join(', ') : 'chưa có'}.`,
     `Danh mục: ${workspaceCategories(inp.facts).join(', ')}.`,
   ];
-  if (rows.length) lines.push('Giao dịch gần nhất trong sổ:', ...rows.slice(0, 6).map((r) => rowLine(r, art)));
+  const recent = [...rows].sort((a, b) => b.recordedAt.localeCompare(a.recordedAt) || b.date.localeCompare(a.date) || b.id.localeCompare(a.id)).slice(0, 6);
+  if (rows.length) lines.push('Giao dịch ghi vào sổ gần nhất (dòng đầu là khoản vừa ghi; "vừa rồi", "lúc nãy", "vừa ghi" là dòng đầu):', ...recent.map((r) => rowLine(r, art)));
   else lines.push('Sổ chưa có giao dịch nào.');
 
   const last = inp.recentTurns[0];

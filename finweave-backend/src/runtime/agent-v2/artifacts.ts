@@ -16,16 +16,21 @@ export interface ToolArtifacts {
   toolsUsed: string[];
   /** Mọi số tiền (VND, giá trị tuyệt đối) công cụ đã đưa cho model. */
   amounts: Set<number>;
+  /** Số tiền do công cụ trả về trong lượt này (không gồm khối trạng thái): nguồn hợp lệ cho số tiền trên thẻ ghi. */
+  toolAmounts: Set<number>;
+  /** Đang dựng khối trạng thái: số tiền ghi vào amounts nhưng không vào toolAmounts. */
+  stateMode?: boolean;
   /** ask_user đã hỏi lại: lượt kết thúc, không gọi model thêm. */
   endTurn: boolean;
 }
 
-export const newArtifacts = (): ToolArtifacts => ({ proposals: [], citations: [], liveMarketQuotes: [], toolsUsed: [], amounts: new Set(), endTurn: false });
+export const newArtifacts = (): ToolArtifacts => ({ proposals: [], citations: [], liveMarketQuotes: [], toolsUsed: [], amounts: new Set(), toolAmounts: new Set(), endTurn: false });
 
 /** Định dạng tiền và ghi lại để bộ đối chiếu số biết con số này có nguồn. */
 export function moneyText(art: ToolArtifacts, v: bigint | number): string {
   const n = Math.round(Number(v));
   art.amounts.add(Math.abs(n));
+  if (!art.stateMode) art.toolAmounts.add(Math.abs(n));
   return fmtVnd(typeof v === 'bigint' ? v : n);
 }
 

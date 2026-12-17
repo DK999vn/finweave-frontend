@@ -13,6 +13,8 @@ export interface LedgerRow {
   accountName: string;
   toAccountId: string;
   toAccountName: string;
+  /** Lúc ghi vào sổ (bản lịch sử sớm nhất của giao dịch); rỗng nếu không có. */
+  recordedAt: string;
 }
 
 export interface Money {
@@ -40,6 +42,11 @@ export function ledgerRows(facts: any): LedgerRow[] {
   for (const a of facts?.accounts ?? []) if (!names.has(String(a.id))) names.set(String(a.id), String(a?.payload?.name ?? a.id));
   const events: any[] = Array.isArray(facts?.events) ? facts.events : [];
   const reversed = new Set(events.map((e) => (e?.payload ?? e)?.reversalOf).filter(Boolean).map(String));
+  const recorded = new Map<string, string>();
+  for (const h of Array.isArray(facts?.history) ? facts.history : []) {
+    const id = String(h?.object_id ?? ''), at = String(h?.payload?.at ?? '');
+    if (id && at && (!recorded.has(id) || at < recorded.get(id)!)) recorded.set(id, at);
+  }
   const rows: LedgerRow[] = [];
   for (const raw of events) {
     const p = raw?.payload ?? raw;
@@ -59,6 +66,7 @@ export function ledgerRows(facts: any): LedgerRow[] {
       accountName: names.get(accountId) ?? accountId,
       toAccountId,
       toAccountName: toAccountId ? names.get(toAccountId) ?? toAccountId : '',
+      recordedAt: recorded.get(String(raw.id)) ?? '',
     });
   }
   return rows.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
