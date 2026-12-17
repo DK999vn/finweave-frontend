@@ -1,4 +1,5 @@
 import type { AiAgentResponse, AiCitation, GroundingSearchSuggestions } from './ai-function-calling.ts';
+import { vnTodayIso } from './vn-date.ts';
 import { selectEvidenceCard, type EvidenceCardPayload } from './ai-qa-engine.ts';
 
 const fold = (s: string): string =>
@@ -56,7 +57,7 @@ export function formatGroundedWebAnswer(params: {
     title: s.title,
     url: s.url,
     sourceType: 'web',
-    effectiveDate: s.effectiveDate ?? params.clockIso.slice(0, 10),
+    effectiveDate: s.effectiveDate ?? vnTodayIso(params.clockIso),
     snippet: s.snippet,
   }));
 
@@ -77,7 +78,7 @@ export function formatGroundedWebAnswer(params: {
     title: 'Nguồn tra cứu trực tuyến',
     lines: [
       `Truy vấn đã che dữ liệu cá nhân: "${cleanQ}"`,
-      ...citations.map((c) => `${c.title} (${c.effectiveDate ?? params.clockIso.slice(0, 10)}): ${c.url}`),
+      ...citations.map((c) => `${c.title} (${c.effectiveDate ?? vnTodayIso(params.clockIso)}): ${c.url}`),
     ],
   });
 

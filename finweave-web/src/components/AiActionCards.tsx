@@ -18,6 +18,7 @@ import {
   Fingerprint,
   Lock,
   QrCode,
+  RotateCcw,
   Shield,
   ShieldAlert,
   ShieldCheck,
@@ -35,17 +36,11 @@ import { verifyStepUpPasskey } from '../services/passkey';
 import { AiWebCitationsCard } from './AiWebCitationsCard';
 import { AiShoppingDecisionCard } from './AiShoppingDecisionCard';
 import { Badge, Button } from './ui';
+import { maskMoneyInText } from '../domain/privacy-mask';
 import { SafeToSpendImpact } from '../features/SafeToSpendImpact';
 import './ai-cards.css';
 
 echarts.use([LineChart, GridComponent, TooltipComponent, LegendComponent, SVGRenderer]);
-
-function maskMoneyInText(value: string): string {
-  return value.replace(
-    /\d[\d.,]*\s*(?:₫|vnd|đồng|dong|triệu|trieu|tỷ|ty|tr|đ|k)(?=$|[\s.,;:!?/)\]])/giu,
-    '•••••• ₫',
-  );
-}
 
 const THINKING_MODE_LABEL: Record<string, string> = {
   extended_thinking: 'Extended Thinking',
@@ -307,12 +302,12 @@ export function AiSqlResultCard({
       <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
         <div className="row" style={{ gap: 6 }}>
           <Database size={16} color="#0284c7" />
-          <strong>Truy vấn dữ liệu có cấu trúc (Text-to-SQL)</strong>
+          <strong>Tính trực tiếp từ sổ của bạn</strong>
         </div>
         <div className="row" style={{ gap: 6 }}>
           <Badge>{sql.intent}</Badge>
           <Badge tone="warning">
-            <ShieldCheck size={12} /> Zero-Hallucination · {sql.executionMs}ms
+            <ShieldCheck size={12} /> {sql.executionMs > 0 ? <>Đối chiếu từ sổ · {sql.executionMs} ms</> : 'Đối chiếu từ sổ'}
           </Badge>
         </div>
       </div>
@@ -322,7 +317,7 @@ export function AiSqlResultCard({
           {sql.metrics.map((m) => (
             <div key={m.label} className="ai-metric-chip">
               <span>{m.label}</span>
-              <strong>{masked && m.value.includes('₫') ? '•••••• ₫' : m.value}</strong>
+              <strong>{masked && m.value.includes('₫') ? '•••••• ₫' : maskMoneyInText(m.value, Boolean(masked))}</strong>
             </div>
           ))}
         </div>
@@ -345,7 +340,7 @@ export function AiSqlResultCard({
                     const cell = String(row[c] ?? '');
                     return (
                       <td key={c}>
-                        {masked && cell.includes('₫') ? '•••••• ₫' : cell}
+                        {masked && cell.includes('₫') ? '•••••• ₫' : maskMoneyInText(cell, Boolean(masked))}
                       </td>
                     );
                   })}
@@ -363,7 +358,7 @@ export function AiSqlResultCard({
           onClick={() => setShowSql((s) => !s)}
         >
           {showSql ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-          {showSql ? 'Ẩn câu lệnh PostgreSQL đã kiểm duyệt' : 'Xem câu lệnh SQL an toàn (chỉ đọc theo Workspace)'}
+          {showSql ? 'Ẩn chi tiết truy vấn trên sổ' : 'Xem chi tiết câu truy vấn trên sổ'}
         </button>
         {showSql && (
           <pre className="ai-sql-pre" style={{ marginTop: 8 }}>
@@ -439,11 +434,11 @@ export function AiGoalRoadmapCard({
 
       <ul className="small" style={{ margin: '2px 0 0 18px' }}>
         {r.assumptions.map((a, i) => (
-          <li key={i}>{a}</li>
+          <li key={i}>{maskMoneyInText(a, Boolean(masked))}</li>
         ))}
         {r.recommendations.map((rec, i) => (
           <li key={`rec-${i}`}>
-            <strong>Khuyến nghị:</strong> {rec}
+            <strong>Khuyến nghị:</strong> {maskMoneyInText(rec, Boolean(masked))}
           </li>
         ))}
       </ul>
@@ -451,7 +446,7 @@ export function AiGoalRoadmapCard({
       {error && (
         <div className="row small" style={{ color: '#c24139', gap: 6 }}>
           <AlertTriangle size={14} />
-          <span>{error}</span>
+          <span>{maskMoneyInText(error, Boolean(masked))}</span>
         </div>
       )}
 
@@ -475,15 +470,21 @@ export function AiToolCallCard({
   masked,
   busy,
   executed,
+  undone,
+  undoBusy,
   error,
   onConfirm,
+  onUndo,
 }: {
   proposal: ToolCallProposal;
   masked?: boolean;
   busy?: boolean;
   executed?: boolean;
+  undone?: boolean;
+  undoBusy?: boolean;
   error?: string;
   onConfirm: (editedArgs: Record<string, unknown>) => void;
+  onUndo?: () => void;
 }) {
   const [args, setArgs] = useState<Record<string, unknown>>(proposal.args);
 
@@ -492,15 +493,15 @@ export function AiToolCallCard({
       <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
         <div className="row" style={{ gap: 8 }}>
           <Wrench size={16} color="#d97706" />
-          <strong>Đề xuất thao tác: {proposal.title}</strong>
+          <strong>Đề xuất thao tác: {maskMoneyInText(proposal.title, Boolean(masked))}</strong>
         </div>
-        <Badge tone={executed ? '' : 'warning'}>
-          {executed ? 'Đã lưu vào sổ' : 'Chờ bạn xác nhận'}
+        <Badge tone={undone ? 'unknown' : executed ? '' : 'warning'}>
+          {undone ? 'Đã hoàn tác' : executed ? 'Đã lưu vào sổ' : 'Chờ bạn xác nhận'}
         </Badge>
       </div>
 
       <p className="small muted" style={{ margin: 0 }}>
-        {proposal.summary}
+        {maskMoneyInText(proposal.summary, Boolean(masked))}
       </p>
 
       {proposal.impactPreview.length > 0 && (
@@ -508,7 +509,7 @@ export function AiToolCallCard({
           {proposal.impactPreview.map((item) => (
             <div key={item.label} className="ai-metric-chip">
               <span>{item.label}</span>
-              <strong>{masked && item.value.includes('₫') ? '•••••• ₫' : item.value}</strong>
+              <strong>{maskMoneyInText(item.value, Boolean(masked))}</strong>
             </div>
           ))}
         </div>
@@ -548,7 +549,8 @@ export function AiToolCallCard({
       {(proposal.name === 'add_transaction' ||
         proposal.name === 'update_transaction' ||
         proposal.name === 'create_budget') &&
-        !executed && (
+        !executed &&
+        !masked && (
           <div className="ai-tool-form">
             {'amountVnd' in args && (
               <label>
@@ -607,15 +609,21 @@ export function AiToolCallCard({
       {error && (
         <div className="row small" style={{ color: '#c24139', gap: 6 }}>
           <AlertTriangle size={14} />
-          <span>{error}</span>
+          <span>{maskMoneyInText(error, Boolean(masked))}</span>
         </div>
       )}
 
-      <div className="row" style={{ gap: 8 }}>
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         <Button variant="primary" disabled={busy || executed} onClick={() => onConfirm(args)}>
           {executed ? <CheckCircle2 size={16} /> : <Wrench size={15} />}
-          {executed ? 'Đã ghi vào Cơ sở dữ liệu' : busy ? 'Đang thực thi…' : 'Xác nhận thực thi hàm hệ thống'}
+          {undone ? 'Đã hoàn tác' : executed ? 'Đã ghi vào sổ' : busy ? 'Đang ghi…' : 'Xác nhận ghi vào sổ'}
         </Button>
+        {executed && !undone && onUndo && (
+          <Button disabled={undoBusy} onClick={onUndo}>
+            <RotateCcw size={14} />
+            {undoBusy ? 'Đang hoàn tác…' : 'Hoàn tác'}
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -630,14 +638,14 @@ export function AiRagEvidenceCard({ response, masked = false }: { response: AiAg
   const fmt = (n: number) => (masked ? '•••••• ₫' : fmtVnd(n));
 
   return (
-    <section className="ai-rag-card" aria-label="Bằng chứng truy xuất Hybrid RAG">
+    <section className="ai-rag-card" aria-label="Bằng chứng đối chiếu dữ liệu">
       <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
         <div className="row" style={{ gap: 6 }}>
           <BookOpen size={16} />
           <strong>
             {rag.kind === 'personal_memory'
-              ? '3-Way Hybrid RAG · Vector → SQL Ký ức chi tiêu'
-              : 'Hybrid Knowledge RAG · Tri thức Tài chính Chuẩn VN'}
+              ? 'Trợ lý nhớ · Đối chiếu từ sổ của bạn'
+              : 'Tra cứu tri thức Tài chính Chuẩn VN'}
           </strong>
         </div>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
@@ -653,7 +661,7 @@ export function AiRagEvidenceCard({ response, masked = false }: { response: AiAg
               Khớp: <strong>{rag.memorySearch.aggregation.matchCount} khoản</strong>
             </span>
             <span>
-              Tổng cộng SQL (0 ₫ sai số): <strong>{fmt(rag.memorySearch.aggregation.totalAmountVnd)}</strong>
+              Tổng đối chiếu (chính xác): <strong>{fmt(rag.memorySearch.aggregation.totalAmountVnd)}</strong>
             </span>
             {rag.memorySearch.aggregation.topItem && (
               <span>
@@ -683,7 +691,7 @@ export function AiRagEvidenceCard({ response, masked = false }: { response: AiAg
 
       {rag.computedCalculator && (
         <div className="ai-rag-calc-box">
-          <strong>{rag.computedCalculator.summary}</strong>
+          <strong>{maskMoneyInText(rag.computedCalculator.summary, Boolean(masked))}</strong>
         </div>
       )}
 
@@ -694,7 +702,7 @@ export function AiRagEvidenceCard({ response, masked = false }: { response: AiAg
               <div className="row between" style={{ gap: 6, flexWrap: 'wrap' }}>
                 <strong>[Tri thức FinWeave] {k.title}</strong>
                 <span className="meta muted">
-                  {k.docId} · Hiệu lực {k.effectiveDate}
+                  {k.docId} · Hiệu lực {k.effectiveDate.split('-').reverse().join('/')}
                 </span>
               </div>
               <span className="small muted">{k.sectionTitle} — {k.sourceReference}</span>
@@ -762,7 +770,7 @@ export function AiForecastRadarCard({
           <strong>Radar 7 Mô hình Dự báo Chủ động</strong>
         </span>
         <Badge tone={radar.runway.riskLevel === 'safe' ? 'planned' : radar.runway.riskLevel === 'watch' ? 'warning' : 'error'}>
-          Runway: {radar.runway.runwayDays} ngày (đến {radar.runway.zeroBalanceDate})
+          Còn đủ tiêu khoảng {radar.runway.runwayDays} ngày (đến {radar.runway.zeroBalanceDate.split('-').reverse().join('/')})
         </Badge>
       </div>
 
@@ -776,17 +784,17 @@ export function AiForecastRadarCard({
 
       <div className="ai-forecast-grid">
         <div className="ai-forecast-box">
-          <strong>1–2. Cashflow & Runway</strong>
+          <strong>1–2. Dòng tiền &amp; Số ngày đủ chi</strong>
           <span className="small">Tiêu được: <strong>{fmt(radar.cashflowForecast.safeToSpendVnd)}</strong></span>
-          <span className="small">Đốt tiền BQ/ngày: {fmt(radar.runway.weightedDailyBurnVnd)}</span>
+          <span className="small">Chi bình quân/ngày: {fmt(radar.runway.weightedDailyBurnVnd)}</span>
         </div>
 
         <div className="ai-forecast-box">
-          <strong>3. Hóa đơn định kỳ & Price-Creep</strong>
+          <strong>3. Hóa đơn định kỳ &amp; Tăng phí bất thường</strong>
           {radar.recurringBills.upcoming30d.slice(0, 2).map((b) => (
             <div key={b.id} className="stack" style={{ gap: 4 }}>
               <span className="small">
-                {b.merchant}: <strong>{fmt(b.expectedAmountVnd)}</strong> ({b.dueDate})
+                {b.merchant}: <strong>{fmt(b.expectedAmountVnd)}</strong> ({b.dueDate.split('-').reverse().join('/')})
               </span>
               {onPrepareBill && (
                 <Button disabled={masked} onClick={() => onPrepareBill(b.merchant, b.expectedAmountVnd)}>
@@ -825,7 +833,7 @@ export function AiForecastRadarCard({
           ))}
           {radar.goalForecasts.slice(0, 1).map((gf) => (
             <span key={gf.goalId} className="small">
-              {gf.goalName}: dự kiến {gf.projectedCompletionDate} ({gf.onTrack ? 'Đúng tiến độ' : `Trễ ${gf.delayDays} ngày`})
+              {gf.goalName}: dự kiến {gf.projectedCompletionDate.split('-').reverse().join('/')} ({gf.onTrack ? 'Đúng tiến độ' : `Trễ ${gf.delayDays} ngày`})
             </span>
           ))}
         </div>
@@ -869,10 +877,10 @@ export function AiPaymentIntentCard({
           setPasskeyProofToken(res.passkeyProofToken);
           setPasskeyOk(true);
         } else {
-          setPasskeyError('Chưa xác thực được Passkey WebAuthn.');
+          setPasskeyError('Chưa xác thực được bằng vân tay hoặc khuôn mặt.');
         }
       } catch (err: any) {
-        setPasskeyError(err?.message || 'Cần liên kết Passkey trên thiết bị tại màn Thiết lập / Đăng nhập.');
+        setPasskeyError(err?.message || 'Cần liên kết vân tay hoặc khuôn mặt trên thiết bị tại màn Thiết lập / Đăng nhập.');
       } finally {
         setPasskeyBusy(false);
       }
@@ -891,9 +899,9 @@ export function AiPaymentIntentCard({
         {pi.allowed && pi.intent ? (
           <Badge tone={settled ? 'planned' : pi.intent.requiresPasskey && !passkeyOk ? 'warning' : 'planned'}>
             {settled
-              ? 'PAID · Đã hạch toán Double-Entry'
+              ? 'Đã thanh toán & ghi vào sổ'
               : pi.intent.requiresPasskey && !passkeyOk
-                ? 'Yêu cầu xác thực Passkey (AP2)'
+                ? 'Yêu cầu xác thực vân tay hoặc khuôn mặt'
                 : 'Sẵn sàng thanh toán'}
           </Badge>
         ) : (
@@ -930,7 +938,7 @@ export function AiPaymentIntentCard({
 
           {pi.intent.passkeyReasons.length > 0 && (
             <p className="small muted" style={{ margin: 0 }}>
-              Lý do yêu cầu Passkey: {pi.intent.passkeyReasons.join('; ')}
+              Lý do yêu cầu xác thực vân tay hoặc khuôn mặt: {pi.intent.passkeyReasons.join('; ')}
             </p>
           )}
 
@@ -955,10 +963,10 @@ export function AiPaymentIntentCard({
               >
                 <Fingerprint size={14} />
                 {passkeyOk
-                  ? 'Passkey đã xác thực'
+                  ? 'Đã xác thực vân tay/khuôn mặt'
                   : passkeyBusy
-                    ? 'Đang xác thực Passkey...'
-                    : 'Xác thực Passkey (AP2)'}
+                    ? 'Đang xác thực vân tay/khuôn mặt...'
+                    : 'Xác thực vân tay / khuôn mặt'}
               </Button>
             )}
             <Button

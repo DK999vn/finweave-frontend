@@ -105,7 +105,7 @@ export function AiWorkspaceHud({
             <small className="meta muted">{store.accounts.filter((a) => !a.archived).length} tài khoản hoạt động</small>
           </div>
           <div className="ai-hud-kpi">
-            <span className="meta muted">Runway dự kiến</span>
+            <span className="meta muted">Số ngày còn đủ chi</span>
             <strong>{masked ? '•••••• ngày' : runwayLabel}</strong>
             <small className="meta muted">
               {masked ? 'Đã ẩn tốc độ chi' : `Tốc độ chi: ${fmtVnd(briefing.weightedDailyBurnVnd)}/ngày`}

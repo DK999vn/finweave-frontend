@@ -12,7 +12,7 @@
 **Mô tả:** Mở app là biết ngay hôm nay tiêu được bao nhiêu mà vẫn an toàn tới ngày nhận tiền.
 
 **Yêu cầu chi tiết:**
-1. Ở `/dashboard`, trên cùng: **Tiêu được hôm nay** (số lớn); dưới là **Còn sau hóa đơn** và **Tiền rảnh**; dòng phụ "đến ngày nhận tiền DD/MM (còn N ngày)" (công thức ở từ điển thuật ngữ §3, Hành vi §5.1).
+1. Ở `/dashboard`, trên cùng (ngay dưới subtabs để hiện trong màn hình đầu cả trên 360×740): **Tiêu được hôm nay** (số lớn); dưới là **Còn sau hóa đơn** và **Tiền rảnh**; dòng phụ "Tiêu được đến DD/MM (còn N ngày)" (công thức ở từ điển thuật ngữ §3, Hành vi §5.1). Ở màn Kế hoạch tháng, phần chia đều ngân sách dùng tên **Ngân sách còn mỗi ngày** để không nhầm với **Tiêu được hôm nay**.
 2. Số âm không chặn ở 0: hiện màu đỏ kèm lời giải thích một câu; màu vàng khi dưới ngưỡng an toàn.
 3. Bấm vào số mở phần "Cách tính" bằng lời: số dư trừ những gì.
 4. Chưa biết ngày nhận tiền thì dùng 30 ngày cuốn chiếu và hỏi một lần "Ngày lương của bạn là ngày mấy?".
@@ -84,13 +84,13 @@
 
 ### FR-TXN-01. Bố cục
 
-**Yêu cầu chi tiết:** `/transactions` gồm Sổ giao dịch · Nhập (ảnh, CSV) · Đối soát · Nguồn tiền; "Dữ liệu và nguồn" cũng vào được từ trang Tôi; nút (+) Ghi nhanh ở giữa thanh điều hướng mở: form, tiền mặt nhanh, chụp hóa đơn, nói.
+**Yêu cầu chi tiết:** `/transactions` gồm Sổ giao dịch · Nhập (ảnh, CSV) · Đối soát · Nguồn tiền; "Dữ liệu và nguồn" cũng vào được từ trang Tôi; nút (+) Ghi nhanh hiển thị trên cả thanh điều hướng dọc (máy tính) và thanh điều hướng dưới (điện thoại), mở: form, tiền mặt nhanh, chụp hóa đơn, nói.
 
 **Ưu tiên:** Must · **Nguồn:** UC-05…08, UC-13…15; UXUI Q1.
 
 ### FR-TXN-02. Danh sách và tìm kiếm
 
-**Yêu cầu chi tiết:** tìm theo chữ (không dấu cũng tìm được), lọc theo kỳ, loại, tài khoản, danh mục, `#Tag`, nguồn, trạng thái; tải thêm khi cuộn (cursor).
+**Yêu cầu chi tiết:** tìm theo ranh giới từ (không dấu cũng tìm được, tránh khớp nhầm chuỗi con giữa hai từ khác nhau), lọc theo kỳ, loại, tài khoản, danh mục, `#Tag`, nguồn, trạng thái; tải thêm khi cuộn (cursor).
 
 **Tiêu chí chấp nhận:** tìm "pho" ra "Phở Thìn".
 

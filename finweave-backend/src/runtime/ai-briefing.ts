@@ -1,4 +1,5 @@
 import { normalizeMerchantName, type NeedTier } from './data-hygiene.ts';
+import { vnTodayIso } from './vn-date.ts';
 import { computeSafeToSpend } from '../../../packages/domain/src/safe-to-spend.ts';
 
 /** Danh mục thiết yếu để ước lượng E, giống finweave-web/src/domain/safe-to-spend.ts (glossary §3). */
@@ -193,6 +194,7 @@ function computeDaysUntilDom(asOfDate: string, dom: number): number {
   return diffDaysIso(asOfDate, nextMonth.toISOString().slice(0, 10));
 }
 
+
 /**
  * Computes Safe-to-Spend, Runway, Recurring Bills, Subscription Price Creep alerts,
  * and AI Weekly Recap directly from canonical ledger facts/Store (Zero-Hallucination).
@@ -202,7 +204,7 @@ export function computeProactiveBriefing(
   clockIso: string,
   profileOpts?: BriefingProfileOptions,
 ): ProactiveBriefingData {
-  const asOfDate = String(clockIso || new Date().toISOString()).slice(0, 10);
+  const asOfDate = vnTodayIso(clockIso);
   const currentMonth = asOfDate.slice(0, 7);
   const { accounts, events, budgets, goals, plans } = normalizeLedgerShape(factsOrStore);
 
@@ -304,7 +306,7 @@ export function computeProactiveBriefing(
         latestAmountVnd: last.amountVnd,
         increasePct,
         latestDate: last.date,
-        summary: `${merchant} tăng ${increasePct}% (từ ${fmtVnd(priorMed)} lên ${fmtVnd(last.amountVnd)} ngày ${last.date}).`,
+        summary: `${merchant} tăng ${String(increasePct).replace('.', ',')}% (từ ${fmtVnd(priorMed)} lên ${fmtVnd(last.amountVnd)} ngày ${last.date.split('-').reverse().join('/')}).`,
       });
     }
   }
@@ -382,7 +384,7 @@ export function computeProactiveBriefing(
   const weightedDailyBurnVnd = Math.round(burn7d > 0 || burn30d > 0 ? 0.6 * burn7d + 0.4 * burn30d : 0);
   // G17, ADR-0021: cùng công thức "thác tiền 3 tầng" với Tổng quan (packages/domain): không trừ quỹ dự phòng
   // 3 tháng (quỹ dự phòng là một mục tiêu có khoản góp, đã nằm trong G), kỳ tới ngày nhận tiền, không chặn ở 0.
-  const payday = profileOpts?.paydayOfMonth ? Number(profileOpts.paydayOfMonth) : 0;
+  const payday = (profileOpts ?? factsOrStore?.__profile)?.paydayOfMonth ? Number((profileOpts ?? factsOrStore?.__profile).paydayOfMonth) : 0;
   const daysToPay = payday ? computeDaysUntilDom(asOfDate, payday) : 0;
   const startEssential = addDaysIso(asOfDate, -55);
   const essentialSpend = expenses
@@ -424,9 +426,9 @@ export function computeProactiveBriefing(
     deltaPct === null
       ? 'Chưa đủ dữ liệu 4 tuần trước để so sánh.'
       : deltaPct > 0
-        ? `tăng ${deltaPct}% so với TB 4 tuần (${fmtVnd(avg4WeekExpenseVnd)})`
+        ? `tăng ${String(deltaPct).replace('.', ',')}% so với TB 4 tuần (${fmtVnd(avg4WeekExpenseVnd)})`
         : deltaPct < 0
-          ? `giảm ${Math.abs(deltaPct)}% so với TB 4 tuần (${fmtVnd(avg4WeekExpenseVnd)})`
+          ? `giảm ${String(Math.abs(deltaPct)).replace('.', ',')}% so với TB 4 tuần (${fmtVnd(avg4WeekExpenseVnd)})`
           : `ngang bằng TB 4 tuần (${fmtVnd(avg4WeekExpenseVnd)})`;
   const summaryText = `7 ngày qua bạn chi ${fmtVnd(thisWeekExpenseVnd)}, ${deltaNote}${topCat ? ` · Nhiều nhất: ${topCat[0]} (${fmtVnd(topCat[1])})` : ''}.`;
 

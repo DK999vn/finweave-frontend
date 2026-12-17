@@ -1,3 +1,5 @@
+import { aiProviderKey } from './openrouter-bridge.ts';
+import { vnTodayIso } from './vn-date.ts';
 import type { Tx } from './uow.ts';
 import { postGeminiChat } from './gemini-chain.ts';
 import {
@@ -280,7 +282,7 @@ WHERE b.month = $2`;
   }
 
   const isLargestExpense =
-    /\b(?:khoan\s*chi|giao\s*dich|chi\s*tieu)\b.*\b(?:lon\s*nhat|cao\s*nhat|nhieu\s*nhat|dat\s*nhat)\b|\b(?:chi|tieu)\s*(?:gi|dau)?\s*(?:nhieu\s*nhat|lon\s*nhat|dat\s*nhat)\b|\b(?:largest|biggest|highest)\s*(?:expense|transaction|spend)\b/.test(
+    /\b(?:khoan\s*chi|giao\s*dich|chi\s*tieu)\b.*\b(?:lon\s*nhat|cao\s*nhat|nhieu\s*nhat|dat\s*nhat|ton\s*nhat)\b|\b(?:khoan|cai)\s*nao\s*(?:ton|lon|cao|dat)\s*nhat\b|\b(?:chi|tieu)\s*(?:gi|dau)?\s*(?:nhieu\s*nhat|lon\s*nhat|dat\s*nhat|ton\s*nhat)\b|\b(?:largest|biggest|highest)\s*(?:expense|transaction|spend)\b/.test(
       q,
     );
   if (isLargestExpense) {
@@ -342,43 +344,17 @@ WHERE kind = 'expense'
     return { intent: 'mom_compare', sql, params, topic, bounds, periodBounds, explicitMonth };
   }
 
-  if (/nhom chi|danh muc|lon nhat|nhieu nhat|top/.test(q)) {
-    const sql = `SELECT
-  category,
-  COUNT(*)::int AS tx_count,
-  COALESCE(SUM(amount_vnd), 0)::text AS total_vnd
-FROM ledger_transactions
-WHERE kind = 'expense'
-  AND date >= $2::date AND date < $3::date
-GROUP BY category
-ORDER BY SUM(amount_vnd) DESC, category ASC
-LIMIT 10`;
-    return { intent: 'top_categories', sql, params: [periodBounds.start, periodBounds.end], topic, bounds, periodBounds, explicitMonth };
-  }
-
-  if (/liet ke|tim giao dich|giao dich nao|chi tiet/.test(q)) {
-    const sql = `SELECT
-  id,
-  to_char(date, 'YYYY-MM-DD') AS date,
-  kind,
-  amount_vnd::text AS amount_vnd,
-  category,
-  description,
-  account_name
-FROM ledger_transactions
-WHERE date >= $2::date AND date < $3::date
-ORDER BY date DESC, id DESC
-LIMIT 20`;
+  if (/liet ke|tim giao dich|giao dich nao|chi tiet|giao dich gan day|gan day nhat|danh sach.*giao dich|cac giao dich/.test(q)) {
+    const sql = `SELECT id, to_char(date, 'YYYY-MM-DD') AS date, kind, amount_vnd::text AS amount_vnd, category, description, account_name FROM ledger_transactions WHERE date >= $2::date AND date < $3::date ORDER BY date DESC, id DESC LIMIT 20`;
     return { intent: 'search_transactions', sql, params: [bounds.prevStart, periodBounds.end], topic, bounds, periodBounds, explicitMonth };
   }
 
-  const sql = `SELECT
-  COALESCE(SUM(CASE WHEN kind = 'income' THEN amount_vnd ELSE 0 END), 0)::text AS income_vnd,
-  COALESCE(SUM(CASE WHEN kind = 'expense' THEN amount_vnd ELSE 0 END), 0)::text AS expense_vnd,
-  COALESCE(SUM(CASE WHEN kind = 'refund' THEN amount_vnd ELSE 0 END), 0)::text AS refund_vnd,
-  COUNT(*)::int AS tx_count
-FROM ledger_transactions
-WHERE date >= $2::date AND date < $3::date`;
+  if (/nhom chi|danh muc|lon nhat|nhieu nhat|top/.test(q)) {
+    const sql = `SELECT category, COUNT(*)::int AS tx_count, COALESCE(SUM(amount_vnd), 0)::text AS total_vnd FROM ledger_transactions WHERE kind = 'expense' AND date >= $2::date AND date < $3::date GROUP BY category ORDER BY SUM(amount_vnd) DESC, category ASC LIMIT 10`;
+    return { intent: 'top_categories', sql, params: [periodBounds.start, periodBounds.end], topic, bounds, periodBounds, explicitMonth };
+  }
+
+  const sql = `SELECT COALESCE(SUM(CASE WHEN kind = 'income' THEN amount_vnd ELSE 0 END), 0)::text AS income_vnd, COALESCE(SUM(CASE WHEN kind = 'expense' THEN amount_vnd ELSE 0 END), 0)::text AS expense_vnd, COALESCE(SUM(CASE WHEN kind = 'refund' THEN amount_vnd ELSE 0 END), 0)::text AS refund_vnd, COUNT(*)::int AS tx_count FROM ledger_transactions WHERE date >= $2::date AND date < $3::date`;
   return { intent: 'cashflow_summary', sql, params: [periodBounds.start, periodBounds.end], topic, bounds, periodBounds, explicitMonth };
 }
 
@@ -387,7 +363,7 @@ export async function generateAdHocSqlWithGemini(
   clockIso: string,
   options: { previousError?: string; fetcher?: typeof fetch } = {},
 ): Promise<string | null> {
-  const key = process.env.GEMINI_API_KEY?.trim();
+  const key = aiProviderKey();
   if (!key) return null;
   const errorHint = options.previousError
     ? `\nCâu SQL trước bị lỗi PostgreSQL: "${options.previousError.slice(0, 180)}". Hãy sửa lại cho đúng cú pháp và tên cột.`
@@ -398,7 +374,7 @@ export async function generateAdHocSqlWithGemini(
     `- account_balances(account_id, account_name, account_kind, balance_vnd)\n` +
     `- monthly_budgets(month, income_vnd, reserve_vnd, categories_json)\n` +
     `- receipt_line_items(id, event_id, date, line_no, sku_code, item_name, normalized_item, category, need_tier, quantity, unit_price_vnd, line_total_vnd, order_status)\n` +
-    `Hôm nay là ${clockIso.slice(0, 10)}. Chỉ dùng SELECT ... LIMIT 50.${errorHint}\nCâu hỏi: ${sanitizedQuestion}`;
+    `Hôm nay là ${vnTodayIso(clockIso)}. Chỉ dùng SELECT ... LIMIT 50.${errorHint}\nCâu hỏi: ${sanitizedQuestion}`;
   try {
     const hit = await postGeminiChat({
       key,
@@ -708,7 +684,7 @@ export function formatSqlQuerySummary(
     let pctTone: SqlMetric['tone'] = 'info';
     if (prev > 0) {
       const pct = (delta / prev) * 100;
-      pctText = `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
+      pctText = `${pct >= 0 ? '+' : ''}${pct.toFixed(1).replace('.', ',')}%`;
       pctTone = pct > 10 ? 'risk' : pct > 0 ? 'warning' : 'positive';
     } else if (cur > 0) {
       pctText = 'Mới phát sinh (+100%)';
@@ -724,7 +700,7 @@ export function formatSqlQuerySummary(
 
     const baseSummary =
       prev > 0
-        ? `Tháng ${bounds.curMonth} bạn đã chi ${fmtVnd(cur)} (${curCount} giao dịch) cho ${topic.label}, ${delta >= 0 ? 'tăng' : 'giảm'} ${Math.abs((delta / prev) * 100).toFixed(1)}% (${delta >= 0 ? '+' : '-'}${fmtVnd(Math.abs(delta))}) so với tháng ${bounds.prevMonth} (${fmtVnd(prev)}, ${prevCount} giao dịch).`
+        ? `Tháng ${bounds.curMonth} bạn đã chi ${fmtVnd(cur)} (${curCount} giao dịch) cho ${topic.label}, ${delta >= 0 ? 'tăng' : 'giảm'} ${Math.abs((delta / prev) * 100).toFixed(1).replace('.', ',')}% (${delta >= 0 ? '+' : '-'}${fmtVnd(Math.abs(delta))}) so với tháng ${bounds.prevMonth} (${fmtVnd(prev)}, ${prevCount} giao dịch).`
         : cur > 0
           ? `Tháng ${bounds.curMonth} bạn đã chi ${fmtVnd(cur)} (${curCount} giao dịch) cho ${topic.label}. Tháng ${bounds.prevMonth} chưa ghi nhận khoản chi nào thuộc nhóm này.`
           : `Trong tháng ${bounds.curMonth} và tháng ${bounds.prevMonth} chưa có giao dịch chi cho ${topic.label}.`;
@@ -756,7 +732,13 @@ export function formatSqlQuerySummary(
   }
 
   if (intent === 'top_categories') {
-    const pLabel = periodBounds?.label ?? `tháng ${bounds.curMonth}`;
+    const curMonthNum = Number(bounds.curMonth.slice(5, 7));
+  const vnNowDate = clockIso ? new Date((Date.parse(clockIso) || Date.now()) + 7 * 3600_000) : null;
+  const partialTag =
+    !periodBounds && vnNowDate && vnNowDate.toISOString().slice(0, 7) === bounds.curMonth && vnNowDate.getUTCDate() < 28
+      ? ` (tính đến ${vnNowDate.getUTCDate()}/${curMonthNum})`
+      : '';
+  const pLabel = `${periodBounds?.label ?? `tháng ${curMonthNum}/${bounds.curMonth.slice(0, 4)}`}${partialTag}`;
     const pStart = periodBounds?.start ?? bounds.curStart;
     const pEnd = periodBounds?.end ?? bounds.curEnd;
     const total = rows.reduce((s, r) => s + Number(r.total_vnd ?? 0), 0);
@@ -764,7 +746,7 @@ export function formatSqlQuerySummary(
       'Danh mục': String(r.category),
       'Số GD': Number(r.tx_count ?? 0),
       'Tổng chi': fmtVnd(Number(r.total_vnd ?? 0)),
-      'Tỷ trọng': total > 0 ? `${((Number(r.total_vnd ?? 0) / total) * 100).toFixed(1)}%` : '0%',
+      'Tỷ trọng': total > 0 ? `${((Number(r.total_vnd ?? 0) / total) * 100).toFixed(1).replace('.', ',')}%` : '0%',
     }));
     const top = rows[0];
     const summary = top
@@ -819,7 +801,13 @@ export function formatSqlQuerySummary(
     };
   }
 
-  const pLabel = periodBounds?.label ?? `tháng ${bounds.curMonth}`;
+  const curMonthNum = Number(bounds.curMonth.slice(5, 7));
+  const vnNowDate = clockIso ? new Date((Date.parse(clockIso) || Date.now()) + 7 * 3600_000) : null;
+  const partialTag =
+    !periodBounds && vnNowDate && vnNowDate.toISOString().slice(0, 7) === bounds.curMonth && vnNowDate.getUTCDate() < 28
+      ? ` (tính đến ${vnNowDate.getUTCDate()}/${curMonthNum})`
+      : '';
+  const pLabel = `${periodBounds?.label ?? `tháng ${curMonthNum}/${bounds.curMonth.slice(0, 4)}`}${partialTag}`;
   const pStart = periodBounds?.start ?? bounds.curStart;
   const pEnd = periodBounds?.end ?? bounds.curEnd;
   const row = rows[0] ?? {};
@@ -828,7 +816,7 @@ export function formatSqlQuerySummary(
   const ref = Number(row.refund_vnd ?? 0);
   const netExp = Math.max(0, exp - ref);
   const netFlow = inc - netExp;
-  const savingsRate = inc > 0 ? ((netFlow / inc) * 100).toFixed(1) + '%' : 'Chưa có thu';
+  const savingsRate = inc > 0 ? ((netFlow / inc) * 100).toFixed(1).replace('.', ',') + '%' : 'Chưa có thu';
   return {
     intent: 'cashflow_summary',
     sql: renderSqlWithPreviewParams(sql, params),

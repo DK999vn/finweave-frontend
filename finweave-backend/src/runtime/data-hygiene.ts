@@ -1,3 +1,5 @@
+import { vnTodayIso } from './vn-date.ts';
+
 export type NeedTier = 'needs' | 'wants' | 'unexpected';
 
 export interface MerchantAliasRule {
@@ -304,7 +306,7 @@ export function detectOutlierAndQualityIssues(
   } = {},
 ): HygieneScanResult {
   const learnedRules = options.learnedRules ?? [];
-  const todayIso = (options.clockIso ?? new Date().toISOString()).slice(0, 10);
+  const todayIso = vnTodayIso(options.clockIso);
   const active = events.filter(
     (e) =>
       (e.posting ?? 'posted') === 'posted' &&

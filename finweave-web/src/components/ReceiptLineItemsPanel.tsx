@@ -1,9 +1,11 @@
 import { Split } from 'lucide-react';
+import { useApp } from '../app/context';
 import type { ParsedReceiptLineItem } from '../domain/receipt-split';
 import { CATEGORY_OPTIONS } from '../domain/tag-rules';
 import { Badge } from './ui';
 
-const fmtVnd = (n: number) => `${new Intl.NumberFormat('vi-VN').format(Math.round(n))} ₫`;
+const fmtVnd = (n: number, masked = false) =>
+  masked ? '•••• ₫' : `${new Intl.NumberFormat('vi-VN').format(Math.round(n))} ₫`;
 
 export function ReceiptLineItemsPanel({
   items,
@@ -20,6 +22,7 @@ export function ReceiptLineItemsPanel({
   onToggleSplitMode: (split: boolean) => void;
   onChangeItemCategory: (lineNo: number, category: string) => void;
 }) {
+  const masked = Boolean(useApp()?.masked);
   if (items.length < 2) return null;
   const itemsSum = items.reduce((s, it) => s + it.lineTotalVnd, 0);
   const balanced = totalVnd <= 0 || Math.abs(itemsSum - totalVnd) <= 500;
@@ -31,7 +34,7 @@ export function ReceiptLineItemsPanel({
           <Split size={16} />
           <strong>Chi tiết hóa đơn ({items.length} món)</strong>
           <Badge tone={balanced ? 'positive' : 'warning'}>
-            Tổng các món: {fmtVnd(itemsSum)}
+            Tổng các món: {fmtVnd(itemsSum, masked)}
           </Badge>
         </div>
         <label className="row small" style={{ gap: 6, cursor: disabled ? 'default' : 'pointer' }}>
@@ -79,7 +82,7 @@ export function ReceiptLineItemsPanel({
                     ))}
                   </select>
                 </td>
-                <td><strong>{fmtVnd(it.lineTotalVnd)}</strong></td>
+                <td><strong>{fmtVnd(it.lineTotalVnd, masked)}</strong></td>
               </tr>
             ))}
           </tbody>

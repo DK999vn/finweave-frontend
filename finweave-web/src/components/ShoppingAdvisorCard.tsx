@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { ShoppingAdvisorPayload } from '../domain/shopping-advisor';
+import { maskMoneyInText } from '../domain/privacy-mask';
 import { useApp } from '../app/context';
 import type { Store } from '../domain/model';
 import { safeToSpendFor, safeToSpendImpact } from '../domain/safe-to-spend';
@@ -55,8 +56,8 @@ export function ShoppingAdvisorCard({
       <p className="small muted">{advisor.context.consentNote}</p>
       {advisor.context.consentGranted && (
         <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
-          <span className="small">Tiền rảnh: <strong>{fmtVnd(local ? Number(local.tier3Free) : advisor.context.freeCashVnd, masked)}</strong></span>
-          <span className="small">Tiêu được (cả kỳ tới): <strong>{fmtVnd(local ? Number(local.safeToSpend) : advisor.context.safeToSpendVnd, masked)}</strong></span>
+          <span className="small">Tiền rảnh: <strong>{fmtVnd(advisor.context.freeCashVnd ?? (local ? Number(local.tier3Free) : null), masked)}</strong></span>
+          <span className="small">Tiêu được (cả kỳ tới): <strong>{fmtVnd(advisor.context.safeToSpendVnd ?? (local ? Number(local.safeToSpend) : null), masked)}</strong></span>
         </div>
       )}
 
@@ -138,12 +139,12 @@ export function ShoppingAdvisorCard({
                   {it.affordabilityScore !== null && ` · Điểm chi trả ${it.affordabilityScore}/100`}
                 </div>
                 <ul className="small shopping-advisor-pros">
-                  {(it.pros ?? []).map((p: string, pi: number) => <li key={pi}>{p}</li>)}
+                  {(it.pros ?? []).map((p: string, pi: number) => <li key={pi}>{maskMoneyInText(p, masked)}</li>)}
                 </ul>
-                <p className="small muted">Lưu ý: {it.caveat}</p>
+                <p className="small muted">Lưu ý: {maskMoneyInText(it.caveat, masked)}</p>
                 {Array.isArray(it.prePurchaseWarnings) && it.prePurchaseWarnings.length > 0 && (
                   <div className="notice info small" role="note">
-                    {it.prePurchaseWarnings.map((w: string, wi: number) => <div key={wi}>{w}</div>)}
+                    {it.prePurchaseWarnings.map((w: string, wi: number) => <div key={wi}>{maskMoneyInText(w, masked)}</div>)}
                   </div>
                 )}
                 {it.affiliateDisclosure && (
@@ -156,7 +157,7 @@ export function ShoppingAdvisorCard({
                       const summary = op.id === 'pay_now' && op.safeToSpendTodayAfterVnd !== null ? withLocalTodayAfter(op.summary, store, it.referencePriceVnd) : op.summary;
                       return (
                         <div key={op.id} className="small">
-                          <strong>{op.label}:</strong> {masked ? summary.replace(/\d[\d.,]*\s*₫/g, '•••••• ₫') : summary}
+                          <strong>{op.label}:</strong> {maskMoneyInText(summary, masked)}
                         </div>
                       );
                     })}

@@ -167,7 +167,7 @@ GitHub Actions ──(API token chỉ sửa Pages và Workers)──► Cloudfla
 | Ai gọi được | chỉ service account `edge-invoker` (IAM) | như `fw-user` |
 | Service account khi chạy | `fw-user-rt`, chỉ đọc được secret của chính nó | `fw-ops-rt` |
 
-**Kết nối Neon:** app dùng endpoint pooler, mỗi instance tối đa 5 kết nối (3 instance thì ≤ 15, cộng `fw-ops` ≤ 3). Migration và backup dùng endpoint trực tiếp. Pooler chạy chế độ transaction, nên phải rà xem app có dựa vào trạng thái phiên không: prepared statement có tên, advisory lock mức phiên, `SET` không kèm `LOCAL` 🟡.
+**Kết nối Neon:** app dùng endpoint pooler, mỗi instance tối đa 5 kết nối (3 instance thì ≤ 15, cộng `fw-ops` ≤ 3). Migration và backup dùng endpoint trực tiếp. Pooler chạy chế độ transaction, nên phải rà xem app có dựa vào trạng thái phiên không: prepared statement có tên, advisory lock mức phiên, `SET` không kèm `LOCAL` 🟡. Lượt `/v2/ai/agent` tách 3 pha (`unitOfWork` đọc snapshot ngắn → gọi Gemini ngoài transaction với `0` kết nối giữ → `unitOfWork` ghi kết quả ngắn) để tránh cạn pool khi Gemini chậm; mọi lỗi 5xx ghi log JSON không PII kèm thống kê pool và trả `Retry-After: 5` khi `503`.
 
 ---
 
@@ -1089,3 +1089,17 @@ Với một đồ án đang chuẩn bị chạy thật, nên làm trước bốn
 
 
 </details>
+
+## Ghi chú v1.3 (16/12/2026): biến môi trường cho OpenRouter và hạn mức AI
+
+Đặt trong phần Environment của dịch vụ backend trên Render (giá trị bí mật chỉ đặt ở đó, không ghi vào repo):
+
+| Biến | Bắt buộc | Ý nghĩa |
+|---|---|---|
+| `OPENROUTER_API_KEY` | Có (để bật AI) | Khóa OpenRouter. Có biến này thì backend không dùng `GEMINI_API_KEY` |
+| `FW_AI_DAILY_LIMIT` | Không (mặc định 15) | Số lượt hỏi AI mỗi tài khoản mỗi ngày |
+| `FW_AI_WEEKLY_LIMIT` | Không (mặc định 60) | Số lượt mỗi tuần (thứ Hai đến Chủ nhật, giờ Việt Nam) |
+| `FW_AI_UNLIMITED_EMAILS` | Không | Email tài khoản admin dùng để thử, cách nhau bằng dấu phẩy; không giới hạn nhưng vẫn ghi nhật ký |
+| `OPENROUTER_MODEL` | Không; để trống trên production | Ép một model cho mọi lời gọi chat; chỉ dùng khi đo so sánh model |
+
+Migration `025_ai_usage.sql` tạo bảng nhật ký `fw_auth.ai_usage`. Xem chi phí theo ngày: `SELECT date_trunc('day', created_at AT TIME ZONE 'Asia/Ho_Chi_Minh') AS ngay, count(*), sum(cost_usd) FROM fw_auth.ai_usage GROUP BY 1 ORDER BY 1 DESC;`

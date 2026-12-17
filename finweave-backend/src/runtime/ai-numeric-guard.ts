@@ -15,7 +15,7 @@ const MIN_CHECKED_VND = 1_000;
 const MAX_TOOL_VALUES = 5_000;
 
 export const NUMERIC_MISMATCH_TEMPLATE =
-  '(Câu này có con số không khớp dữ liệu sổ cái nên đã được ẩn. Số chính xác nằm trong các bước và thẻ bằng chứng bên dưới.)';
+  'Mình chưa chắc con số này, bạn xem chi tiết ở phần bằng chứng bên dưới nhé.';
 
 const UNIT_MULTIPLIER: Array<[RegExp, number]> = [
   [/^(?:tỷ|tỉ|ty)$/i, 1_000_000_000],

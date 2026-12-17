@@ -53,10 +53,10 @@ export function DemoEntryRoute({
 }: {
   onSessionReady: (identity: DemoSessionIdentity, workspaceId: string | null) => void;
 }) {
-  const [analysisConsent, setAnalysisConsent] = useState(true);
-  const [ocrConsent, setOcrConsent] = useState(true);
+  const [analysisConsent, setAnalysisConsent] = useState(false); // CON-L02: mặc định chưa đồng ý
+  const [ocrConsent, setOcrConsent] = useState(false);
   const [voiceConsent, setVoiceConsent] = useState(false);
-  const [adviceConsent, setAdviceConsent] = useState(true); // M04-T06: dữ liệu mẫu, bật sẵn để thấy khả năng chi trả
+  const [adviceConsent, setAdviceConsent] = useState(false);
   const [adult, setAdult] = useState(false); // CON-V03: phải tự tích, không tích sẵn
   const [humanOk, setHumanOk] = useState(true); // FR-AUTH-14: Turnstile ở /sandbox
   const [turnstileRound, setTurnstileRound] = useState(0);

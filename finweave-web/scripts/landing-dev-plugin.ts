@@ -21,8 +21,15 @@ const TYPES: Record<string, string> = {
   '.json': 'application/json',
   '.woff2': 'font/woff2',
   '.webmanifest': 'application/manifest+json',
+  '.html': 'text/html; charset=utf-8',
 };
 const LANDING_PATHS = new Set(['/', '/landing', '/landing/', '/landing/index.html']);
+const PUBLIC_LEGAL_FILES: Record<string, string> = {
+  '/chinh-sach': 'chinh-sach.html',
+  '/chinh-sach/': 'chinh-sach.html',
+  '/dieu-khoan': 'dieu-khoan.html',
+  '/dieu-khoan/': 'dieu-khoan.html',
+};
 
 export function landingDevPlugin(): Plugin {
   return {
@@ -31,12 +38,21 @@ export function landingDevPlugin(): Plugin {
     configureServer(server) {
       const landingDir = resolve(server.config.root, 'landing');
       const publicDir = resolve(landingDir, 'public');
+      const appPublicDir = resolve(server.config.root, 'public');
       server.middlewares.use((req, res, next) => {
         // Vite dev gắn base vào đường dẫn đã có /landing/ (cả trong CSS url()); gộp lại trước khi xử lý.
         if (req.url?.startsWith('/landing/landing/')) req.url = req.url.slice('/landing'.length);
         const path = new URL(req.url ?? '/', 'http://localhost').pathname;
         // FR-LAND-07: bản deploy ghi log ẩn danh lượt xem, lượt bấm; ở máy dev chỉ nhận rồi bỏ.
         if (path === '/e' && req.method === 'POST') { req.resume(); res.statusCode = 204; res.end(); return; }
+        const legalFile = PUBLIC_LEGAL_FILES[path];
+        if (legalFile && (req.method === 'GET' || req.method === 'HEAD')) {
+          const target = resolve(appPublicDir, legalFile);
+          if (existsSync(target)) {
+            res.statusCode = 200; res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.setHeader('Cache-Control', 'no-store');
+            res.end(req.method === 'HEAD' ? undefined : readFileSync(target)); return;
+          }
+        }
         if (LANDING_PATHS.has(path) && (req.method === 'GET' || req.method === 'HEAD')) {
           if (path === '/' && SESSION_COOKIE.test(String(req.headers.cookie ?? ''))) {
             res.statusCode = 302; res.setHeader('Location', '/dashboard'); res.setHeader('Cache-Control', 'private, no-store'); res.end(); return;

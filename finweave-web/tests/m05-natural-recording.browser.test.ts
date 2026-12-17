@@ -18,13 +18,13 @@ test('FR-REC-01 & FR-REC-02 & FR-REC-03: natural recording asks when missing amo
   await page.getByRole('button', { name: 'Gửi' }).click();
   const askTurn = page.locator('article.message').first();
   await expect(askTurn).toContainText('bao nhiêu');
-  await expect(page.getByRole('button', { name: 'Xác nhận thực thi hàm hệ thống' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Xác nhận ghi vào sổ' })).toHaveCount(0);
 
   // FR-REC-01 + FR-REC-03: self-correction renders preview card for 45.000 đ, ledger remains unchanged until confirm
   await page.getByLabel('Câu hỏi cho trợ lý').fill('trưa ăn phở hai củ rưỡi… à không, bốn lăm nghìn');
   await page.getByRole('button', { name: 'Gửi' }).click();
 
-  const confirmBtn = page.getByRole('button', { name: 'Xác nhận thực thi hàm hệ thống' }).first();
+  const confirmBtn = page.getByRole('button', { name: 'Xác nhận ghi vào sổ' }).first();
   await expect(confirmBtn).toBeVisible();
   const previewTurn = page.locator('article.message').nth(1);
   await expect(previewTurn).toContainText('45.000');
@@ -34,7 +34,7 @@ test('FR-REC-01 & FR-REC-02 & FR-REC-03: natural recording asks when missing amo
 
   // Confirm execution -> writes once and records exact 45000 đ in category Ăn uống
   await confirmBtn.click();
-  await expect(previewTurn).toContainText('Đã ghi vào Cơ sở dữ liệu');
+  await expect(previewTurn).toContainText('Đã ghi vào sổ');
 
   const afterSnap = await logicalRead(page, 'getPresentationSnapshot', {});
   expect(afterSnap.data.events.length).toBe(countBefore + 1);

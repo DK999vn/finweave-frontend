@@ -352,7 +352,7 @@ export function AiShoppingDecisionCard({
             <strong>{fmt(sim.tco.monthlyLoanPaymentVnd)}/tháng</strong>
           </span>
           <span className="small">
-            DTI dự kiến: <strong>{sim.tco.projectedDtiPct}%</strong> (
+            DTI dự kiến: <strong>{String(sim.tco.projectedDtiPct).replace('.', ',')}%</strong> (
             {sim.tco.dtiSafe ? 'Ngưỡng an toàn ≤ 40%' : 'Cảnh báo vượt 40% thu nhập'})
           </span>
         </div>
@@ -371,8 +371,8 @@ export function AiShoppingDecisionCard({
             </span>
             <span className="small">
               {opt.conversionFeeVnd > 0
-                ? `Tổng chi: ${fmt(opt.totalCostVnd)} · Phí chuyển đổi ${fmt(opt.conversionFeeVnd)} (lãi thực ~${opt.effectiveAprPct}%/năm)`
-                : `Tổng chi: ${fmt(opt.totalCostVnd)} · APR thực: ${opt.effectiveAprPct}%`}
+                ? `Tổng chi: ${fmt(opt.totalCostVnd)} · Phí chuyển đổi ${fmt(opt.conversionFeeVnd)} (lãi thực ~${String(opt.effectiveAprPct).replace('.', ',')}%/năm)`
+                : `Tổng chi: ${fmt(opt.totalCostVnd)} · APR thực: ${String(opt.effectiveAprPct).replace('.', ',')}%`}
             </span>
             <span className="small">Trễ mục tiêu: {opt.goalDelayDays} ngày</span>
             <span className="meta muted">{opt.note}</span>

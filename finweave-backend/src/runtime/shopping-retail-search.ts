@@ -173,9 +173,16 @@ function rankItems(
       const isAccessory =
         (name.startsWith(' op ') || ACCESSORY_PHRASES.some((ph) => name.includes(` ${ph} `))) &&
         !kwFolded.startsWith(' op ') && !ACCESSORY_PHRASES.some((ph) => kwFolded.includes(` ${ph} `));
+      const asksHeadphone = /\b(?:tai nghe|headphone|earphone|earbud)\b/.test(kwFolded);
+      const asksStudioGear = /\b(?:kiem am|studio|phong thu|bo chia|chia cong|mixer|soundcard|dac|amp)\b/.test(fold(rawQuery));
+      const isProStudioSplitter =
+        asksHeadphone &&
+        !asksStudioGear &&
+        (/\b(?:bo chia|chia cong|4 cong|8 cong|6 cong|kiem am|phong thu|studio|mixer|soundcard|sound card|ha400|ma400|mh400)\b/.test(name) ||
+          compactName.includes('headphoneamp'));
       const exactModel = numberCodes.every((w) => name.includes(` ${w} `)) && mixedCodes.every((c) => compactName.includes(c));
       const match =
-        isAccessory || !exactModel || !words.length ? 0 : words.filter((w) => name.includes(` ${w} `)).length / words.length;
+        isAccessory || isProStudioSplitter || !exactModel || !words.length ? 0 : words.filter((w) => name.includes(` ${w} `)).length / words.length;
       const reviews = Number(p.review_count) || 0;
       const reviewPenalty = reviews === 0 ? -0.9 : reviews < 5 ? -0.35 : 0;
       const trust = Math.min(

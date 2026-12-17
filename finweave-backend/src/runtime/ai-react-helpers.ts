@@ -99,7 +99,7 @@ export function buildRadarDetailedLines(forecastRadar: FinancialForecastRadar): 
   const creeps = forecastRadar.recurringBills.priceCreepAlerts;
   const firstRepurchase = forecastRadar.repurchaseAlerts[0];
   const firstBill = bills[0];
-  const conclusion = `Radar dự báo: Tiêu được ${fmtVnd(forecastRadar.cashflowForecast.safeToSpendVnd)} · Đủ chi khoảng ${forecastRadar.runway.runwayDays} ngày (đến ${forecastRadar.runway.zeroBalanceDate}) · ${bills.length} hóa đơn định kỳ sắp đến hạn${firstBill ? ` (gần nhất: ${firstBill.merchant} ~${fmtVnd(firstBill.expectedAmountVnd)} sau ${firstBill.daysUntilDue} ngày)` : ''}.`;
+  const conclusion = `Radar dự báo: Tiêu được ${fmtVnd(forecastRadar.cashflowForecast.safeToSpendVnd)} · Đủ chi khoảng ${forecastRadar.runway.runwayDays} ngày (đến ${forecastRadar.runway.zeroBalanceDate.split('-').reverse().join('/')}) · ${bills.length} hóa đơn định kỳ sắp đến hạn${firstBill ? ` (gần nhất: ${firstBill.merchant} ~${fmtVnd(firstBill.expectedAmountVnd)} sau ${firstBill.daysUntilDue} ngày)` : ''}.`;
   const lines: string[] = [conclusion];
   if (bills.length) {
     lines.push('• Hóa đơn & khoản định kỳ sắp tới (30 ngày):');
@@ -113,7 +113,7 @@ export function buildRadarDetailedLines(forecastRadar: FinancialForecastRadar): 
   }
   if (creeps.length) {
     for (const c of creeps.slice(0, 3)) {
-      lines.push(`• Cảnh báo tăng phí: ${c.merchant} tăng +${c.increasePct.toFixed(1)}% (${fmtVnd(c.previousMedianVnd)} → ${fmtVnd(c.latestAmountVnd)}).`);
+      lines.push(`• Cảnh báo tăng phí: ${c.merchant} tăng +${c.increasePct.toFixed(1).replace('.', ',')}% (${fmtVnd(c.previousMedianVnd)} → ${fmtVnd(c.latestAmountVnd)}).`);
     }
   } else {
     lines.push('• Biến động phí ẩn: chưa ghi nhận hóa đơn tăng phí bất thường (>10%).');
@@ -138,12 +138,32 @@ export function buildBackendShoppingResponse(params: {
   baseGuardrailStep: ReasoningStep;
   edit?: { stepNo: number; instruction: string; priorSteps: ReasoningStep[] };
   products?: ShoppingProductOption[];
+  personalizedConsentGranted?: boolean;
 }): AiAgentResponse {
   const { turnId, query, budgetCapVnd, factsPayload, clockIso, pii, customPerks, baseGuardrailStep, edit } = params;
   const products = params.products && params.products.length > 0 ? params.products : buildCuratedShoppingCatalog(query, budgetCapVnd, customPerks);
   const parsedBudget = extractShoppingBudget(query);
   const budgetMode = parsedBudget?.mode ?? 'max';
   const picked = pickFeaturedProduct(products, budgetCapVnd, { query, budgetMode }) ?? products[0];
+  if (params.personalizedConsentGranted === false) {
+    const consentNote =
+      'Bạn chưa bật đồng ý "Cá nhân hóa tư vấn" trong Quyền riêng tư (/me/privacy), nên mình chỉ gợi ý sản phẩm tham khảo mà chưa đối chiếu với số tiền tiêu được trong sổ của bạn.';
+    const rawNarrative = `Đã tổng hợp ${products.length} lựa chọn tham khảo cho "${query}".\n**Gợi ý nổi bật:** ${picked.title} (${fmtVnd(picked.priceVnd)} · ${picked.priceSignal.label}).\n${consentNote}`;
+    const checkedOut = validateOutputGuardrails(rawNarrative);
+    return {
+      mode: 'shopping_decision',
+      turnId,
+      conclusion: `${picked.title} (${fmtVnd(picked.priceVnd)}) — Gợi ý tham khảo`,
+      narrative: checkedOut.text,
+      model: 'FinWeave Shopping Copilot (Public Catalog Only)',
+      piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+      outputVerified: checkedOut.verified,
+      citations: products.map((p) => ({ title: `${p.merchantName} · ${p.title}`, url: p.sourceUrl })),
+      toolsUsed: ['search_shopping_products'],
+      toolCalls: [],
+      suggestedFollowUps: ['Mở Quyền riêng tư (/me/privacy) để bật Cá nhân hóa tư vấn'],
+    };
+  }
   const directAffordability = isDirectAffordabilityQuery(query, budgetCapVnd);
   const targetLabel = extractShoppingKeyword(query) || picked.title;
   const simInput = directAffordability && budgetCapVnd ? { ...picked, title: targetLabel, priceVnd: budgetCapVnd } : picked;
@@ -180,7 +200,10 @@ export function buildBackendShoppingResponse(params: {
       toolName: 'manage_wishlist',
       title: 'Tạo thẻ so sánh & quyết định mua sắm',
       thought: 'Cho phép mô phỏng số tháng trả góp hoặc lưu danh sách theo dõi ngay trong hội thoại.',
-      inputSummary: `Ưu đãi tốt nhất: ${simulation.bestPerk.providerName} (-${fmtVnd(simulation.bestPerk.estimatedSavingVnd)})`,
+      inputSummary:
+        simulation.bestPerk.estimatedSavingVnd > 0
+          ? `Ưu đãi tốt nhất: ${simulation.bestPerk.providerName} (-${fmtVnd(simulation.bestPerk.estimatedSavingVnd)})`
+          : `Giá tham khảo: ${fmtVnd(simInput.priceVnd)}`,
       outputSummary: 'Sẵn sàng trên thẻ bên dưới',
       status: 'done',
     },
@@ -198,9 +221,13 @@ export function buildBackendShoppingResponse(params: {
     ? directLead
     : `${picked.title} (${fmtVnd(picked.priceVnd)}) — Điểm an toàn ${simulation.affordabilityScore}/100: ${simulation.verdictLabel}.`;
   const narrativePrefix = edit ? `[Đã tính lại từ Bước ${edit.stepNo}${budgetCapVnd ? ` · Mức ${fmtVnd(budgetCapVnd)}` : ''}] ` : '';
+  const perkText =
+    picked.bestPerk.estimatedSavingVnd > 0
+      ? `, tiết kiệm thêm ${fmtVnd(picked.bestPerk.estimatedSavingVnd)} qua ${picked.bestPerk.providerName}`
+      : '';
   const rawNarrative = directAffordability
-    ? `${narrativePrefix}${directLead}\n\nGợi ý sản phẩm thật tương ứng (${tierLabel}): **${picked.title}** (${fmtVnd(picked.priceVnd)} · ${picked.priceSignal.label}), ưu đãi ${fmtVnd(picked.bestPerk.estimatedSavingVnd)} qua ${picked.bestPerk.providerName}.`
-    : `${narrativePrefix}Đã phân tích ${products.length} lựa chọn thuộc ${tierLabel}.\n**Lựa chọn nổi bật:** ${picked.title} (${fmtVnd(picked.priceVnd)} · ${picked.priceSignal.label}), tiết kiệm thêm ${fmtVnd(picked.bestPerk.estimatedSavingVnd)} khi trả qua ${picked.bestPerk.providerName}.\n**Sức khỏe tài chính:** ${directLead}`;
+    ? `${narrativePrefix}${directLead}\n\nGợi ý sản phẩm thật tương ứng (${tierLabel}): **${picked.title}** (${fmtVnd(picked.priceVnd)} · ${picked.priceSignal.label})${perkText}.`
+    : `${narrativePrefix}Đã phân tích ${products.length} lựa chọn thuộc ${tierLabel}.\n**Lựa chọn nổi bật:** ${picked.title} (${fmtVnd(picked.priceVnd)} · ${picked.priceSignal.label})${perkText}.\n**Sức khỏe tài chính:** ${directLead}`;
   const checkedOut = validateOutputGuardrails(rawNarrative);
 
   return {

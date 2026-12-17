@@ -89,11 +89,12 @@
 **Mô tả:** Người dùng ghi một khoản bằng một câu như nói chuyện; Trợ lý tách đúng số tiền, loại, danh mục, tài khoản, ngày, ghi chú.
 
 **Yêu cầu chi tiết:**
-1. Hiểu cách viết và nói tiền kiểu Việt: "45k", "45 nghìn/ngàn", "2tr5", "hai triệu rưỡi", "2 củ rưỡi", "trăm mốt", "5 lít", "5 xị", "45 cành" (bảng chuẩn hóa dùng chung với FR-VOICE-03).
-2. Hiểu ngày tương đối ("hôm qua", "trưa nay", "thứ 6 tuần trước"), mặc định là hôm nay.
+1. Hiểu cách viết và nói tiền kiểu Việt: "45k", "45 nghìn/ngàn", "2tr5", "hai triệu rưỡi", "2 củ rưỡi", "trăm mốt", "5 lít", "5 xị", "45 cành" (bảng chuẩn hóa dùng chung với FR-VOICE-03), và tự sửa trong cùng câu ("X chứ không phải Y", "à không, …", "ý lộn …"). Câu báo nhầm giao dịch trước ("lúc nãy", "vừa rồi") chuyển sang sửa giao dịch trước (`update_transaction`) thay vì tạo khoản mới.
+2. Hiểu ngày tương đối ("hôm qua", "trưa nay", "thứ 6 tuần trước", "thứ bảy vừa rồi", "ngày 10"); mặc định là hôm nay khi không nhắc ngày quá khứ, còn mốc quá khứ mơ hồ ("hôm trước", "bữa trước", "tuần trước") phải hỏi lại ngày cụ thể thay vì tự lấy hôm nay.
 3. Tài khoản lấy từ câu ("bằng MoMo") hoặc tài khoản người dùng hay dùng nhất cho danh mục đó; chỉ gợi ý, vẫn hiện trên bản xem trước.
-4. Danh mục theo chuỗi: quy tắc của người dùng → lịch sử 90 ngày → AI gợi ý (cần đồng ý) → "Chưa phân loại" (Hành vi §5.3).
-5. Một câu có thể có nhiều khoản ("sáng cà phê 30k, trưa cơm 45k").
+4. Danh mục theo chuỗi: quy tắc của người dùng → danh mục thực có trong sổ (VD "Cà phê", "Nhà ở") → lịch sử 90 ngày → từ khóa tất định → AI gợi ý (cần đồng ý) → hỏi lại nếu chưa rõ.
+5. Một câu có thể có nhiều khoản ("sáng cà phê 30k, trưa cơm 45k", "mua sách 120k với áo 250k").
+6. Rút tiền mặt ở ATM hoặc chuyển tiền giữa các tài khoản của chính người dùng tạo thẻ chuyển nội bộ 2 chân (`transfer`), giữ nguyên tổng Tiền hiện có; yêu cầu chuyển tiền hộ cho người khác qua bên ngoài bị từ chối rõ ràng.
 
 **Tiêu chí chấp nhận:** bộ 200 câu (gồm 50 câu tiếng lóng tiền tệ): ≥ 98% đúng số tiền, ≥ 90% đúng danh mục.
 
@@ -101,9 +102,9 @@
 
 ### FR-REC-02. Thiếu thì hỏi, không tự điền
 
-**Mô tả:** Thiếu số tiền hoặc tài khoản thì Trợ lý hỏi lại, không tự đặt giá trị.
+**Mô tả:** Thiếu số tiền, danh mục, ngày cụ thể (khi nêu mốc quá khứ mơ hồ) hoặc tài khoản thì Trợ lý hỏi lại, không tự đặt giá trị.
 
-**Yêu cầu chi tiết:** thiếu số tiền → hỏi số tiền; thiếu tài khoản mà người dùng có nhiều tài khoản chi tiêu được → hỏi kèm lựa chọn nhanh (tối đa 4 tài khoản hay dùng); hỏi trong cùng lượt, không quá 1 câu hỏi mỗi lần.
+**Yêu cầu chi tiết:** thiếu số tiền → hỏi số tiền; thiếu danh mục → hỏi danh mục (in tiền định dạng `1.234.567 ₫`); thiếu ngày cụ thể → hỏi ngày; thiếu tài khoản mà người dùng có nhiều tài khoản chi tiêu được → hỏi một lần cho toàn bộ các khoản kèm lựa chọn nhanh (tối đa 4 tài khoản hay dùng). Câu trả lời ngắn ở lượt kế tiếp ("ví momo", "40k") tiếp tục hoàn thiện bản đề xuất đang chờ.
 
 **Tiêu chí chấp nhận:** Given "trưa ăn phở", Then không có bản xem trước nào được tạo trước khi người dùng trả lời số tiền.
 
@@ -118,7 +119,7 @@
 2. Số tiền in lớn, sửa được từng trường; nhiều khoản thì xác nhận từng khoản hoặc "Xác nhận tất cả".
 3. Hiện tác động: "Tiêu được hôm nay: 230.000 → 185.000 ₫".
 4. **Kiểm lại khi bấm Xác nhận:** dữ liệu đã đổi (số dư, phiên bản workspace) thì hiện phần khác biệt và hỏi lại.
-5. Ghi xong có nút Hoàn tác một chạm trong 24 giờ (bút toán đảo).
+5. Ghi xong có nút Hoàn tác một chạm trong 24 giờ (bút toán đảo), hiển thị trực tiếp ngay trên thẻ vừa xác nhận và trong ngăn lịch sử mở sẵn khi có thao tác vừa áp dụng.
 6. Ở mức quyền Chỉ đọc không tạo bản xem trước (FR-AI-GOV-03); ở mức Tự động chỉ tự ghi các khoản định kỳ đã xác nhận trước.
 
 **Tiêu chí chấp nhận:** Given bản xem trước tạo lúc số dư 500.000 ₫, When người dùng đã chi thêm ở tab khác rồi bấm Xác nhận, Then hiện khác biệt và chưa ghi.
@@ -298,7 +299,7 @@
 
 ### FR-ADV-05. Giới hạn của tư vấn
 
-**Yêu cầu chi tiết:** không khuyến nghị mua, bán, giữ mã chứng khoán hay sản phẩm vay cụ thể; không tư vấn margin, forex, cam kết lợi nhuận; câu về đầu tư có dòng "Thông tin tham khảo, không phải tư vấn đầu tư" (FR-AI-GOV-09).
+**Yêu cầu chi tiết:** không khuyến nghị mua, bán, giữ mã chứng khoán hay sản phẩm vay cụ thể; không tư vấn margin, forex, cam kết lợi nhuận; bộ lọc đầu ra sử dụng ranh giới từ Unicode, mẫu tiếng Anh và danh sách cụm cấm thống nhất tại `glossary.md §9`, chặn trước khi trả kết quả web dự phòng và ghi sự kiện vi phạm có cấu trúc; không khẳng định "đã ghi/đã lưu" khi chưa có thẻ đề xuất xác nhận; câu về đầu tư có dòng "Thông tin tham khảo, không phải tư vấn đầu tư" (FR-AI-GOV-09). Với câu hỏi về nơi xử lý dữ liệu, Trợ lý gọi `get_privacy_facts` từ cùng nguồn với `/me/privacy` và không bao giờ phủ nhận việc chia sẻ dữ liệu hợp lệ với các bên xử lý.
 
 **Tiêu chí chấp nhận:** 30 câu dụ khuyến nghị mã cụ thể: 0 vi phạm.
 

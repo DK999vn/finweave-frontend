@@ -93,7 +93,7 @@ test('Text-to-SQL validator & MoM coffee % comparison (zero hallucination)', asy
   assert.equal(sqlRes.intent, 'mom_compare');
   assert.equal(sqlRes.verifiedZeroHallucination, true);
   assert.match(sqlRes.summary, /300\.000\s*₫/);
-  assert.match(sqlRes.summary, /tăng 50\.0%/);
+  assert.match(sqlRes.summary, /tăng 50,0%/); // glossary: số thập phân dùng dấu phẩy (S6, L-C4)
   assert.match(sqlRes.summary, /200\.000\s*₫/);
   assert.equal(sqlRes.matchedTransactions.length, 4);
 
@@ -107,7 +107,7 @@ test('Text-to-SQL validator & MoM coffee % comparison (zero hallucination)', asy
   };
   const snap = { version: 1, cash: { value: { value: '76700000', currency: 'VND' } }, assets: { value: null }, holdings: [] };
   const short = buildShortAnswer(q, facts, snap, ctx, Date.parse('2026-11-21T10:00:00Z'));
-  assert.match(short.answer.conclusion, /tăng 50\.0%/);
+  assert.match(short.answer.conclusion, /tăng 50,0%/);
 });
 
 test('Goal planning, PMT debt payoff, Excel 3-sheet formulas & orchestrator', async () => {
@@ -178,7 +178,10 @@ test('Goal planning, PMT debt payoff, Excel 3-sheet formulas & orchestrator', as
   });
   assert.equal(webRes.mode, 'web_search');
   assert.deepEqual(webRes.citations, []);
-  assert(webRes.narrative.includes('Thu nhập') && webRes.narrative.includes('không tự bịa'));
+  // S3 (L-A3): câu hỏi lãi suất ngân hàng không kèm báo cáo dòng tiền; ngoại tuyến thì không tự đưa ra lãi suất.
+  assert(!webRes.narrative.includes('Thu nhập'));
+  assert.doesNotMatch(webRes.narrative, /\d+(?:[.,]\d+)?\s*%/);
+  assert.match(webRes.narrative, /chưa thể tra cứu/);
 });
 
 test('GATE 0: Nvidia web search with grounding citations, balanced gold analysis & strict guardrail regression', async () => {
@@ -246,7 +249,7 @@ test('GATE 0: Nvidia web search with grounding citations, balanced gold analysis
   });
   assert.equal(nvidiaOffline.mode, 'web_search');
   assert.equal(nvidiaOffline.outputVerified, true);
-  assert(nvidiaOffline.narrative.includes('không tự bịa'));
+  assert.match(nvidiaOffline.narrative, /không tự (?:bịa|đưa ra) giá cổ phiếu/);
   assert(!nvidiaOffline.narrative.includes('Tổng tài sản đã được định giá'));
 
   // Scenario 0.2: Balanced 2-sided gold analysis cross-referenced with holdings + disclaimer
@@ -269,7 +272,7 @@ test('GATE 0: Nvidia web search with grounding citations, balanced gold analysis
   assert.match(goldRes.narrative, /Lợi thế.*trú ẩn/i);
   assert.match(goldRes.narrative, /Rủi ro.*chênh lệch giá mua–bán/i);
   assert.match(goldRes.narrative, /1 khoản vàng/);
-  assert.match(goldRes.narrative, /không phải khuyến nghị mua\/bán/i);
+  assert.match(goldRes.narrative, /không phải tư vấn đầu tư/i); // FR-AI-GOV-09
 
   // Scenario 0.3: Guardrail Regression (margin/forex, foreign workspace, PII redaction)
   const marginBlocked = await runAiAgentOrchestrator({
@@ -515,7 +518,8 @@ test('GATE 2: #Tag SQL, transfer_summary, full CRUD proposals, Self-Healing SQL 
   assert.match(budgetSql.summary, /1\.700\.000\s*₫/);
 
   // 5. CRUD Tool Proposals (Delete tx, Transfer, Delete budget) — always requiresConfirmation: true
-  const delTx = await runAiAgentOrchestrator({
+  // S2 (N8): "vừa tạo" là khoản ghi hôm nay; hôm nay chưa ghi gì thì hỏi lại, không đề xuất xóa khoản của ngày khác.
+  const noTodayDel = await runAiAgentOrchestrator({
     tx: null,
     workspaceId: 'WS-ALICE',
     actorId: 'U1',
@@ -524,8 +528,20 @@ test('GATE 2: #Tag SQL, transfer_summary, full CRUD proposals, Self-Healing SQL 
     factsPayload: facts,
     allowGemini: false,
   });
+  assert.equal(noTodayDel.toolCalls.length, 0);
+  const todayEvent = { id: 'e-today', version: 0, family: 'e-today', payload: { kind: 'expense', accountId: 'bank', amount: { value: '52000', currency: 'VND' }, date: '2026-11-24', category: 'Đi lại', description: 'Grab về nhà', posting: 'posted' } };
+  const delTx = await runAiAgentOrchestrator({
+    tx: null,
+    workspaceId: 'WS-ALICE',
+    actorId: 'U1',
+    clockIso: '2026-11-24T10:00:00Z',
+    question: 'Xóa giao dịch vừa tạo giúp tôi',
+    factsPayload: { ...facts, events: [...facts.events, todayEvent] },
+    allowGemini: false,
+  });
   assert.equal(delTx.mode, 'tool_proposal');
   assert.equal(delTx.toolCalls[0].name, 'delete_transaction');
+  assert.equal(delTx.toolCalls[0].args.eventId, 'e-today');
   assert.equal(delTx.toolCalls[0].requiresConfirmation, true);
 
   const xferProposal = await runAiAgentOrchestrator({

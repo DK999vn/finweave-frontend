@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
+import { getWorkspaceConsents, updateDataConsents, type ConsentPurpose } from './data-governance.ts';
 import { fail } from './errors.ts';
 import { unitOfWork, type Tx } from './uow.ts';
 
@@ -142,13 +143,16 @@ export function getEffectiveAiTierState(workspaceId: string, nowIso: string): Wo
   return cur;
 }
 
-export function getPurposeConsents(workspaceId: string): Record<PurposeKey, boolean> {
-  return purposesByWs.get(workspaceId) ?? {
-    ai_memory: false,
-    vector_index: false,
-    voice_recording: false,
-    ocr_receipts: false,
-    personalized_advice: false,
+export function consentsToPurposeMap(consents: readonly string[]): Record<PurposeKey | 'transaction_analysis' | 'analytics_per_user', boolean> {
+  const hasMemory = consents.includes('ai_memory') || consents.includes('semantic_memory_rag');
+  return {
+    transaction_analysis: consents.includes('transaction_analysis'),
+    ai_memory: hasMemory,
+    vector_index: hasMemory,
+    voice_recording: consents.includes('voice_recording'),
+    ocr_receipts: consents.includes('ocr_receipts'),
+    personalized_advice: consents.includes('personalized_advice'),
+    analytics_per_user: consents.includes('analytics_per_user'),
   };
 }
 
@@ -163,7 +167,7 @@ export function registerAiPiiShieldRoutes(
   },
 ): void {
   const env = (mutate: boolean) => ({ mutate, actorRequired: true });
-  const withWs = async <T>(http: FastifyRequest, wsInput: string | undefined, mutate: boolean, fn: (wsId: string, actor: any) => Promise<T>) => {
+  const withWs = async <T>(http: FastifyRequest, wsInput: string | undefined, mutate: boolean, fn: (wsId: string, actor: any, tx: Tx) => Promise<T>) => {
     if (deps.config.profile !== 'user' || (http.headers.origin !== undefined && http.headers.origin !== deps.config.origin)) fail('FORBIDDEN', 403);
     return unitOfWork(deps.pool, async (tx) => {
       const actor = await deps.identity.actor(tx, env(mutate), http);
@@ -171,7 +175,7 @@ export function registerAiPiiShieldRoutes(
       if (!wsId) fail('NOT_FOUND', 404);
       const w = await deps.authorizeWorkspace(tx, actor, { ...env(false), workspaceId: wsId });
       await tx.context(actor.identity.id, String(w.id));
-      return fn(String(w.id), actor);
+      return fn(String(w.id), actor, tx);
     });
   };
 
@@ -182,9 +186,9 @@ export function registerAiPiiShieldRoutes(
 
   app.get('/v2/privacy/ai-tier-policy', async (http) => {
     const q = (http.query ?? {}) as { workspaceId?: string };
-    return withWs(http, q.workspaceId, false, async (wsId, actor) => ({
+    return withWs(http, q.workspaceId, false, async (wsId, actor, tx) => ({
       tier: getEffectiveAiTierState(wsId, new Date(actor.now).toISOString()),
-      purposes: getPurposeConsents(wsId),
+      purposes: consentsToPurposeMap(await getWorkspaceConsents(tx, wsId)),
     }));
   });
 
@@ -229,16 +233,32 @@ export function registerAiPiiShieldRoutes(
 
   app.get('/v2/privacy/purposes', async (http) => {
     const q = (http.query ?? {}) as { workspaceId?: string };
-    return withWs(http, q.workspaceId, false, async (wsId) => getPurposeConsents(wsId));
+    return withWs(http, q.workspaceId, false, async (wsId, _actor, tx) =>
+      consentsToPurposeMap(await getWorkspaceConsents(tx, wsId)),
+    );
   });
 
   app.put('/v2/privacy/purposes', async (http) => {
-    const b = (http.body ?? {}) as { workspaceId?: string; purpose?: PurposeKey; granted?: boolean };
-    return withWs(http, b.workspaceId, true, async (wsId) => {
-      const cur = { ...getPurposeConsents(wsId) };
-      if (b.purpose && b.purpose in cur) cur[b.purpose] = Boolean(b.granted);
-      purposesByWs.set(wsId, cur);
-      return cur;
+    const b = (http.body ?? {}) as { workspaceId?: string; purpose?: string; granted?: boolean };
+    return withWs(http, b.workspaceId, true, async (wsId, actor, tx) => {
+      const cur = await getWorkspaceConsents(tx, wsId);
+      const purposeKey = String(b.purpose ?? '').trim();
+      const targetKeys: ConsentPurpose[] =
+        purposeKey === 'ai_memory' || purposeKey === 'vector_index' || purposeKey === 'semantic_memory_rag'
+          ? ['ai_memory', 'semantic_memory_rag']
+          : purposeKey === 'transaction_analysis' ||
+              purposeKey === 'ocr_receipts' ||
+              purposeKey === 'voice_recording' ||
+              purposeKey === 'personalized_advice' ||
+              purposeKey === 'analytics_per_user'
+            ? [purposeKey as ConsentPurpose]
+            : [];
+      const filtered = cur.filter((p) => !targetKeys.includes(p));
+      const next = b.granted ? [...filtered, ...targetKeys] : filtered;
+      if (targetKeys.length > 0) {
+        await updateDataConsents(tx, wsId, actor.identity.id, next);
+      }
+      return consentsToPurposeMap(await getWorkspaceConsents(tx, wsId));
     });
   });
 }

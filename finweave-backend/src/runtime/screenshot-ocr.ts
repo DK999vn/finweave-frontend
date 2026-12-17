@@ -1,3 +1,4 @@
+import { aiProviderKey } from './openrouter-bridge.ts';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtemp,writeFile,rm } from 'node:fs/promises';
@@ -37,7 +38,7 @@ function detectImageMime(bytes:Buffer): 'image/png'|'image/jpeg' {
  return bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))?'image/png':'image/jpeg';
 }
 async function recognizeWithGeminiVision(bytes:Buffer):Promise<OcrResult|null> {
- const key=process.env.GEMINI_API_KEY?.trim();
+ const key=aiProviderKey();
  if(!key)return null;
  const mimeType=detectImageMime(bytes);
  try{
@@ -62,7 +63,7 @@ async function recognizeWithGeminiVision(bytes:Buffer):Promise<OcrResult|null> {
   return {text,engine:'gemini-vision',language:'vi'};
  }catch{return null;}
 }
-const hasGeminiVisionKey = () => Boolean(process.env.GEMINI_API_KEY?.trim());
+const hasGeminiVisionKey = () => Boolean(aiProviderKey());
 export function hasCorruptedVietnameseOcr(text: string): boolean {
  return /[åäöøæÅÄÖØÆ]|(?<![\p{L}\d])(?:Nddc|Nudc|Ki6rn|tutai|suang|hqt|nhån|khoång|Trå|höp)(?![\p{L}\d])/iu.test(text);
 }

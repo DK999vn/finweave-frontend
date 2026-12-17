@@ -117,6 +117,10 @@
 }
 
 /* FR-DASH-01: ba con số chính. Chỉ bố cục; màu dùng lớp có sẵn (expense-text, notice, badge), tô ở M10. */
+.safe-hero { background: var(--color-surface); border: 1px solid var(--color-border); gap: 10px; }
+.safe-hero[data-tone='red'] { border-left: 4px solid var(--color-expense, #c83228); }
+.safe-hero[data-tone='yellow'] { border-left: 4px solid var(--color-warning, #d97706); }
+.safe-hero-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .safe-hero .safe-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; min-width: 0; }
 .safe-hero .safe-tile:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
 .safe-hero .hero-money { margin: 4px 0 0; }
@@ -124,6 +128,7 @@
 .safe-hero .safe-explain dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; margin: 0; }
 .safe-hero .safe-explain dd { margin: 0; text-align: right; white-space: nowrap; }
 .safe-hero .safe-payday { flex-wrap: wrap; align-items: center; gap: 8px; }
+@media (max-width: 480px) { .safe-hero { padding: 12px 14px; gap: 6px; } .safe-hero .hero-money { font-size: 1.65rem; } }
 
 /* Bộ lọc danh mục và #Tag ở Tổng quan: nền trắng gọn (phản hồi 01/12/2026) */
 .dashboard-filters {

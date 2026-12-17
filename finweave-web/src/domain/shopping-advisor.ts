@@ -36,6 +36,22 @@ const fold = (s: string): string =>
 const SHOP_RE =
   /\b(?:mua tai nghe|tim tai nghe|mua laptop|tim laptop|mua dien thoai|mua iphone|tim mua|tu van mua|co nen mua|chon mua|so sanh gia|bo qua, goi y luon)\b/u;
 
+export function budgetChoicesForQuery(foldedQuery: string): string[] {
+  if (/\b(?:o\s*to|xe\s*hoi|xe\s*may|vinfast|sh|vespa|lead|vision|exciter|vario|air\s*blade)\b/.test(foldedQuery)) {
+    return ['Dưới 30 triệu', '30–60 triệu', '60–120 triệu', 'Trên 120 triệu'];
+  }
+  if (/\b(?:laptop|macbook|pc|may\s*tinh|thinkpad|ultrabook|gaming\s*laptop)\b/.test(foldedQuery)) {
+    return ['Dưới 15 triệu', '15–25 triệu', '25–40 triệu', 'Trên 40 triệu'];
+  }
+  if (/\b(?:dien\s*thoai|iphone|samsung|galaxy|xiaomi|oppo|smartphone|ipad|may\s*tinh\s*bang|tablet)\b/.test(foldedQuery)) {
+    return ['Dưới 5 triệu', '5–12 triệu', '12–25 triệu', 'Trên 25 triệu'];
+  }
+  if (/\b(?:tai\s*nghe|headphone|earbud|airpods|chuot|ban\s*phim|loa|dong\s*ho|phu\s*kien)\b/.test(foldedQuery)) {
+    return ['Dưới 500 nghìn', '500 nghìn – 2 triệu', '2–5 triệu', 'Trên 5 triệu'];
+  }
+  return ['Dưới 2 triệu', '2–5 triệu', '5–15 triệu', 'Trên 15 triệu'];
+}
+
 export function tryBuildMockShoppingAdvisorResponse(
   question: string,
   store: Store,
@@ -80,7 +96,7 @@ export function tryBuildMockShoppingAdvisorResponse(
 
   const questions: ShoppingClarificationQuestion[] = [];
   if (!hasBudget) {
-    questions.push({ id: 'budget', label: 'Ngân sách dự kiến của bạn?', choices: ['Dưới 2 triệu', '2–5 triệu', '5–15 triệu'] });
+    questions.push({ id: 'budget', label: 'Ngân sách dự kiến của bạn?', choices: budgetChoicesForQuery(f) });
   }
   if (!hasPurpose) {
     questions.push({ id: 'purpose', label: 'Mục đích chính khi dùng?', choices: ['Đi làm / học tập', 'Giải trí / thể thao'] });

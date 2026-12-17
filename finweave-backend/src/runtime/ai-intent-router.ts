@@ -22,11 +22,28 @@
  *     trả null để luồng chuyên biệt phía sau xử lý bình thường.
  */
 
+import { aiProviderKey } from './openrouter-bridge.ts';
 import type { Tx } from './uow.ts';
 import type { AiAgentResponse, ChatHistoryTurn } from './ai-function-calling.ts';
 import { postGeminiChat } from './gemini-chain.ts';
 import { sanitizePiiForLlm, validateOutputGuardrails } from './ai-guardrails.ts';
 import { tryHandleNaturalRecording } from './ai-natural-record.ts';
+import { isPriorTransactionCorrectionRequest } from './ai-natural-parse.ts';
+import {
+  asksAvailableCash,
+  asksEndOfMonthForecast,
+  asksSafeToSpend,
+  buildAvailableCashResponse,
+  buildEndOfMonthForecastResponse,
+  buildSafeToSpendResponse,
+  formatIsoMonthsToVn,
+  hasClearFinancialSignal,
+  isInternalTransferOrAtmWithdrawal,
+  isThirdPartyTransferRequest,
+  tryBuildInternalTransferResponse,
+  tryBuildThirdPartyTransferRefusal,
+  vnTodayIso,
+} from './ai-routing-helpers.ts';
 import {
   answerPersonalLedgerQuestion,
   SKIP_QA_FASTPATH_RE,
@@ -45,19 +62,50 @@ export const TWO_STEP_CONFIDENCE_THRESHOLD = 0.8;
 
 export type TwoStepIntentLabel =
   | 'them_chi_tieu'
+  | 'chuyen_noi_bo'
   | 'hoi_tong_chi'
   | 'hoi_theo_danh_muc'
   | 'hoi_dong_tien'
+  | 'hoi_tien_hien_co'
+  | 'hoi_tieu_duoc'
+  | 'dat_ngan_sach'
+  | 'tao_muc_tieu'
+  | 'sua_xoa_giao_dich'
+  | 'mua_sam_so_sanh'
+  | 'phan_tich_bieu_do'
+  | 'du_bao'
+  | 'tu_van'
   | 'khong_ro_y_dinh'
   | 'chuc_nang_khac';
 
 const ALLOWED_INTENTS = new Set<TwoStepIntentLabel>([
   'them_chi_tieu',
+  'chuyen_noi_bo',
   'hoi_tong_chi',
   'hoi_theo_danh_muc',
   'hoi_dong_tien',
+  'hoi_tien_hien_co',
+  'hoi_tieu_duoc',
+  'dat_ngan_sach',
+  'tao_muc_tieu',
+  'sua_xoa_giao_dich',
+  'mua_sam_so_sanh',
+  'phan_tich_bieu_do',
+  'du_bao',
+  'tu_van',
   'khong_ro_y_dinh',
   'chuc_nang_khac',
+]);
+
+export const SPECIALIST_INTENTS = new Set<TwoStepIntentLabel>([
+  'chuc_nang_khac',
+  'dat_ngan_sach',
+  'tao_muc_tieu',
+  'sua_xoa_giao_dich',
+  'mua_sam_so_sanh',
+  'phan_tich_bieu_do',
+  'du_bao',
+  'tu_van',
 ]);
 
 export interface StructuredIntentClassification {
@@ -78,9 +126,19 @@ export const INTENT_ROUTER_RESPONSE_SCHEMA = {
       type: 'STRING',
       enum: [
         'them_chi_tieu',
+        'chuyen_noi_bo',
         'hoi_tong_chi',
         'hoi_theo_danh_muc',
         'hoi_dong_tien',
+        'hoi_tien_hien_co',
+        'hoi_tieu_duoc',
+        'dat_ngan_sach',
+        'tao_muc_tieu',
+        'sua_xoa_giao_dich',
+        'mua_sam_so_sanh',
+        'phan_tich_bieu_do',
+        'du_bao',
+        'tu_van',
         'khong_ro_y_dinh',
         'chuc_nang_khac',
       ],
@@ -127,14 +185,22 @@ const ROUTER_SYSTEM_PROMPT = [
   'Bạn là bộ phân loại ý định (Tầng 1) cho trợ lý tài chính cá nhân FinWeave.',
   'Chỉ phân loại dựa trên câu chat của người dùng và trả về đúng JSON theo schema.',
   'Quy tắc chọn nhãn `intent`:',
-  '- `them_chi_tieu`: Người dùng muốn GHI một khoản chi hoặc thu mới (VD: "trưa ăn phở 45k", "đổ xăng 80k", "ghi chi cà phê", "nhận lương 25 triệu"). KHÔNG dùng nhãn này cho câu hỏi chi tiêu.',
-  '- `hoi_tong_chi`: Người dùng hỏi tổng chi tiêu trong kỳ, kể cả văn nói thân mật hoặc thiếu dấu hỏi (VD: "Tháng này tôi tiêu nhiêu tiền rồi bạn ơiiii", "tháng này xài hết mấy triệu rồi", "tuần này chi hết bao nhiêu").',
-  '- `hoi_theo_danh_muc`: Người dùng hỏi tổng chi theo một danh mục/nhóm cụ thể (VD: "Tháng này mình tiêu ăn uống bao nhiêu?", "tiền đi lại tháng trước hết bao nhiêu").',
-  '- `hoi_dong_tien`: Người dùng hỏi tổng quan thu - chi - dòng tiền ròng (VD: "dòng tiền tháng này sao rồi", "thu chi tháng này thế nào").',
-  '- `khong_ro_y_dinh`: Dấu câu đơn lẻ ("?", "???", "..."), chuỗi ký tự vô nghĩa / gõ loạn bàn phím ("khuodtkmhgnfzghgrnae..."), câu trách móc/hỏi vặn không rõ yêu cầu tài chính ("không hiểu tao nói gì à?", "đùa sao?"), chào hỏi chung hoặc câu mơ hồ không rõ muốn làm gì.',
-  '- `chuc_nang_khac`: Các nghiệp vụ FinWeave khác như lập kế hoạch Plan & Aim (mua nhà, mua xe, tiết kiệm), so sánh tăng giảm % với tháng trước, khoản chi lớn nhất, ngân sách/hạn mức, mua sắm/so sánh sản phẩm, dự báo dòng tiền/hóa đơn sắp đến hạn, giá vàng/cổ phiếu/lãi suất, thuế TNCN/trả góp, sửa/xóa giao dịch, chuyển khoản, sổ nợ, ví ủy quyền.',
-  'Mọi câu hỏi tư vấn, kiến thức tài chính, cách tiết kiệm, hỏi về sản phẩm FinWeave hoặc câu nối tiếp ngữ cảnh cũng là `chuc_nang_khac`.',
-  'Khi phân vân giữa `khong_ro_y_dinh` và `chuc_nang_khac`, chọn `chuc_nang_khac`.',
+  '- `them_chi_tieu`: Người dùng muốn GHI một khoản chi hoặc thu mới (VD: "trưa ăn phở 45k", "đổ xăng 80k", "mẹ cho 500k", "nhận lương 25 triệu"). KHÔNG dùng cho đặt ngân sách, tạo mục tiêu, sửa/xóa giao dịch, rút ATM hoặc câu hỏi.',
+  '- `chuyen_noi_bo`: Rút tiền mặt ATM hoặc chuyển tiền giữa các tài khoản của chính người dùng (VD: "rút 1 triệu tiền mặt ở ATM", "chuyển 2 triệu từ TPBank sang ví MoMo").',
+  '- `hoi_tong_chi`: Hỏi tổng số tiền ĐÃ chi trong kỳ (VD: "Tháng này tôi tiêu nhiêu tiền rồi", "tuần này chi hết bao nhiêu").',
+  '- `hoi_theo_danh_muc`: Hỏi tổng chi theo một danh mục cụ thể (VD: "Tháng này mình tiêu ăn uống bao nhiêu?", "tháng 10 chi cho cà phê bao nhiêu").',
+  '- `hoi_tien_hien_co`: Hỏi tổng số dư / còn bao nhiêu tiền hiện có (VD: "mình còn bao nhiêu tiền", "tổng số dư các ví").',
+  '- `hoi_tieu_duoc`: Hỏi mức Tiêu được hôm nay hoặc còn tiêu được bao nhiêu (VD: "hôm nay mình tiêu được bao nhiêu").',
+  '- `hoi_dong_tien`: Hỏi tổng quan thu - chi - dòng tiền ròng đã qua trong kỳ (VD: "dòng tiền tháng này sao rồi", "tóm tắt tuần này").',
+  '- `dat_ngan_sach`: Đặt/tạo/xóa ngân sách hoặc hạn mức danh mục (VD: "đặt ngân sách ăn uống tháng này 3 triệu").',
+  '- `tao_muc_tieu`: Tạo mục tiêu hoặc lập kế hoạch tiết kiệm/mua tài sản (VD: "tạo mục tiêu mua xe máy 30 triệu trong 1 năm", "lên kế hoạch tiết kiệm mua laptop 25 triệu").',
+  '- `sua_xoa_giao_dich`: Sửa số tiền/danh mục, báo nhầm khoản vừa ghi, hoặc xóa/hoàn tác giao dịch (VD: "à nhầm cái cafe lúc nãy là 35k chứ không phải 25k", "xóa giao dịch vừa rồi").',
+  '- `mua_sam_so_sanh`: Tư vấn mua sản phẩm cụ thể, tìm/so sánh 2 sản phẩm (VD: "so sánh AirPods Pro 2 với Galaxy Buds 3 Pro", "tìm nồi chiên không dầu dưới 2 triệu").',
+  '- `phan_tich_bieu_do`: Vẽ biểu đồ, phân bổ, cơ cấu hoặc phân tích chi tiêu nhiều tháng (VD: "vẽ biểu đồ chi tiêu theo danh mục tháng này", "phân tích chi tiêu 3 tháng gần đây").',
+  '- `du_bao`: Dự báo cuối tháng, nguy cơ âm tiền, hóa đơn sắp đến hạn (VD: "tháng này mình có bị âm tiền không", "dự báo cuối tháng còn bao nhiêu").',
+  '- `tu_van`: Hỏi nên gửi tiết kiệm hay mua vàng, có đủ tiền đóng học phí không, mình có tiêu hoang không, quy tắc tài chính, giá vàng/cổ phiếu, thuế TNCN, chuyển tiền hộ.',
+  '- `khong_ro_y_dinh`: Dấu câu đơn lẻ ("?", "..."), chuỗi gõ loạn phím, câu trách móc vô nghĩa, chào hỏi chung.',
+  '- `chuc_nang_khac`: Nghiệp vụ khác hoặc câu nối tiếp ngữ cảnh ngắn.',
   'Không tự bịa `so_tien`: nếu người dùng không nói rõ số tiền thì bắt buộc để `so_tien: null`.',
 ].join('\n');
 
@@ -194,16 +260,16 @@ export async function classifyUserIntentWithGemini(params: {
   history?: ChatHistoryTurn[];
   fetcher?: typeof fetch;
 }): Promise<StructuredIntentClassification | null> {
-  const key = process.env.GEMINI_API_KEY?.trim();
+  const key = aiProviderKey();
   if (!key && !params.fetcher) return null;
   const apiKey = key || 'mock-router-key';
-  const curMonth = (params.clockIso || new Date().toISOString()).slice(0, 7);
+  const curMonth = vnTodayIso(params.clockIso).slice(0, 7);
   const recentContext = (params.history ?? [])
     .slice(-2)
     .map((t) => `${t.role === 'user' ? 'Người dùng' : 'FinWeave'}: ${t.content.slice(0, 140)}`)
     .join('\n');
   const userPrompt = [
-    `Ngày hiện tại: ${(params.clockIso || new Date().toISOString()).slice(0, 10)} (tháng hiện tại: ${curMonth}).`,
+    `Ngày hiện tại: ${vnTodayIso(params.clockIso)} (tháng hiện tại: ${curMonth}).`,
     recentContext ? `Ngữ cảnh gần nhất:\n${recentContext}` : '',
     `Câu chat gốc: ${params.sanitizedQuestion}`,
   ]
@@ -254,7 +320,7 @@ export async function generateFriendlyClarificationWithGemini(params: {
   history?: ChatHistoryTurn[];
   fetcher?: typeof fetch;
 }): Promise<{ text: string; model: string } | null> {
-  const key = process.env.GEMINI_API_KEY?.trim();
+  const key = aiProviderKey();
   const sysPrompt = [
     'Bạn là trợ lý tài chính cá nhân FinWeave, nói chuyện thân thiện, tự nhiên, ngắn gọn (2–3 câu tiếng Việt).',
     'Người dùng vừa nhắn một câu chưa rõ ý định, dấu câu đơn lẻ (như "?") hoặc chuỗi ký tự vô nghĩa/gõ nhầm.',
@@ -321,7 +387,7 @@ async function polishLedgerAnswerWithGemini(params: {
   authoritativeValues: Array<bigint | number | string>;
   fetcher?: typeof fetch;
 }): Promise<{ text: string; model: string } | null> {
-  const key = process.env.GEMINI_API_KEY?.trim();
+  const key = aiProviderKey();
   if (!key && !params.fetcher) return null;
   try {
     const deadline = Date.now() + 4500;
@@ -369,24 +435,13 @@ async function polishLedgerAnswerWithGemini(params: {
   }
 }
 
-function buildSyntheticRecordUtterance(cls: StructuredIntentClassification, rawQuestion: string): string {
-  const pieces: string[] = [];
-  if (cls.loai_giao_dich === 'income') pieces.push('thu');
-  else pieces.push('chi');
-  if (cls.mo_ta) pieces.push(cls.mo_ta);
-  else if (cls.danh_muc) pieces.push(cls.danh_muc);
-  else pieces.push(rawQuestion.trim());
-  if (cls.so_tien && cls.so_tien > 0) pieces.push(`${cls.so_tien}đ`);
-  return pieces.join(' ').trim();
+export interface TwoStepRoutingEvaluation {
+  response: AiAgentResponse | null;
+  intent: TwoStepIntentLabel | null;
+  classification: StructuredIntentClassification | null;
 }
 
-/**
- * Tầng 2: Điều hướng thông minh cho endpoint `/v2/ai/agent`.
- * - Trả về `AiAgentResponse` nếu đã xử lý dứt điểm (ghi giao dịch, hỏi tổng chi / danh mục / dòng tiền,
- *   hoặc phản hồi thân thiện cho câu vô nghĩa / không rõ ý định).
- * - Trả về `null` để luồng chuyên biệt phía sau (Shopping, Plan & Aim, RAG, Radar, ReAct...) tiếp tục.
- */
-export async function tryHandleTwoStepIntentRouting(params: {
+export async function evaluateTwoStepIntentRouting(params: {
   tx?: Tx | null;
   workspaceId: string;
   workspaceVersion: number;
@@ -401,19 +456,20 @@ export async function tryHandleTwoStepIntentRouting(params: {
   allowGemini?: boolean;
   routerFetcher?: typeof fetch;
   replyFetcher?: typeof fetch;
-}): Promise<AiAgentResponse | null> {
-  if (params.hasEditStep) return null;
+}): Promise<TwoStepRoutingEvaluation> {
+  if (params.hasEditStep) return { response: null, intent: null, classification: null };
   const turnId = `route-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const rawQuestion = String(params.question ?? '').trim();
   const effectiveQ = String(params.effectiveQuestion ?? rawQuestion).trim();
   const pii = sanitizePiiForLlm(rawQuestion, params.sensitiveNames ?? []);
 
-  // Nhánh bảo vệ nhanh: sáng tác ngoài phạm vi (thơ, truyện, viết code...)
   const oos = tryBuildOutOfScopeResponse(rawQuestion, turnId);
-  if (oos) return oos;
+  if (oos) return { response: oos, intent: 'chuc_nang_khac', classification: null };
 
-  // Nhánh bảo vệ nhanh: câu chỉ có dấu câu ("?"), chuỗi gõ loạn ("khuodtkmhgnfzghgrnae..."),
-  // hoặc câu hỏi vặn mơ hồ ("không hiểu tao nói gì à?") -> TUYỆT ĐỐI không chạy SQL / ghi giao dịch.
+  if (isThirdPartyTransferRequest(rawQuestion)) {
+    return { response: tryBuildThirdPartyTransferRefusal(turnId, pii), intent: 'tu_van', classification: null };
+  }
+
   if (isUnclearOrGibberishInput(rawQuestion)) {
     const friendly =
       params.allowGemini !== false
@@ -423,35 +479,91 @@ export async function tryHandleTwoStepIntentRouting(params: {
             fetcher: params.replyFetcher ?? params.routerFetcher,
           })
         : null;
-    return buildUnclearClarificationResponse(rawQuestion, turnId, {
-      narrative: friendly?.text,
-      model: friendly ? `${friendly.model} (Two-Step Clarification)` : 'FinWeave',
-      pii: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
-    });
+    return {
+      response: buildUnclearClarificationResponse(rawQuestion, turnId, {
+        narrative: friendly?.text,
+        model: friendly ? `${friendly.model} (Two-Step Clarification)` : 'FinWeave',
+        pii: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+      }),
+      intent: 'khong_ro_y_dinh',
+      classification: null,
+    };
   }
 
-  // Nếu không bật Gemini và không truyền mock fetcher -> để tầng deterministic phía sau (đã vá lỗi) xử lý.
   const canCallRouter =
-    params.allowGemini !== false && (Boolean(process.env.GEMINI_API_KEY?.trim()) || Boolean(params.routerFetcher));
-  if (!canCallRouter) return null;
+    params.allowGemini !== false && (Boolean(aiProviderKey()) || Boolean(params.routerFetcher));
+  if (!canCallRouter) return { response: null, intent: null, classification: null };
 
-  // Tầng 1: Phân loại & Trích xuất bằng Structured Outputs JSON Schema
   const cls = await classifyUserIntentWithGemini({
     sanitizedQuestion: pii.sanitized,
     clockIso: params.clockIso,
-    // Lịch sử chat cũng rời máy chủ sang Gemini: che thông tin định danh như câu hiện tại.
     history: params.history?.map((t) => ({ ...t, content: sanitizePiiForLlm(t.content, params.sensitiveNames ?? []).sanitized })),
     fetcher: params.routerFetcher,
   });
-  if (!cls) return null;
+  if (!cls) return { response: null, intent: null, classification: null };
 
-  // Tầng 2A: Ý định chuyên biệt khác (Plan & Aim, Shopping, Radar, RAG, xóa/sửa, so sánh %...) -> nhường luồng chuyên biệt.
-  if (cls.intent === 'chuc_nang_khac' && cls.confidence >= 0.55) {
-    return null;
+  if (isPriorTransactionCorrectionRequest(rawQuestion)) {
+    return { response: null, intent: 'sua_xoa_giao_dich', classification: cls };
   }
 
-  // Tầng 2B: Câu vô nghĩa / không rõ ý định / độ tự tin < 0.8 -> bỏ qua hàm tính toán, phản hồi thân thiện!
+  if (cls.intent === 'chuyen_noi_bo' || (cls.intent === 'them_chi_tieu' && isInternalTransferOrAtmWithdrawal(rawQuestion))) {
+    const xfer = tryBuildInternalTransferResponse({
+      question: rawQuestion,
+      factsPayload: params.factsPayload,
+      clockIso: params.clockIso,
+      isReadOnly: params.isReadOnly,
+      overrideAmountVnd: cls.so_tien,
+      turnId,
+      pii,
+    });
+    if (xfer) return { response: xfer, intent: 'chuyen_noi_bo', classification: cls };
+    return { response: null, intent: 'chuyen_noi_bo', classification: cls };
+  }
+
+  if (cls.intent === 'hoi_tien_hien_co' || (cls.intent === 'hoi_dong_tien' && asksAvailableCash(effectiveQ))) {
+    const res = await buildAvailableCashResponse({ tx: params.tx, workspaceId: params.workspaceId, factsPayload: params.factsPayload, clockIso: params.clockIso, turnId, pii });
+    return { response: res, intent: 'hoi_tien_hien_co', classification: cls };
+  }
+
+  if (cls.intent === 'hoi_tieu_duoc' || (cls.intent === 'hoi_tong_chi' && asksSafeToSpend(effectiveQ))) {
+    const res = await buildSafeToSpendResponse({ tx: params.tx, workspaceId: params.workspaceId, factsPayload: params.factsPayload, clockIso: params.clockIso, turnId, pii });
+    return { response: res, intent: 'hoi_tieu_duoc', classification: cls };
+  }
+
+  if (cls.intent === 'du_bao' || (cls.intent === 'hoi_dong_tien' && asksEndOfMonthForecast(effectiveQ))) {
+    const res = await buildEndOfMonthForecastResponse({ tx: params.tx, workspaceId: params.workspaceId, factsPayload: params.factsPayload, clockIso: params.clockIso, turnId, pii });
+    return { response: res, intent: 'du_bao', classification: cls };
+  }
+
+  if (SPECIALIST_INTENTS.has(cls.intent)) {
+    return { response: null, intent: cls.intent, classification: cls };
+  }
+
   if (cls.intent === 'khong_ro_y_dinh' || cls.confidence < TWO_STEP_CONFIDENCE_THRESHOLD) {
+    if (hasClearFinancialSignal(rawQuestion)) {
+      if (cls.intent === 'them_chi_tieu') {
+        const direct = await tryHandleNaturalRecording({
+          tx: params.tx,
+          workspaceId: params.workspaceId,
+          workspaceVersion: params.workspaceVersion,
+          clockIso: params.clockIso,
+          question: effectiveQ,
+          factsPayload: params.factsPayload,
+          isReadOnly: params.isReadOnly,
+          routerHints: {
+            amountVnd: cls.so_tien,
+            category: cls.danh_muc,
+            kind: cls.loai_giao_dich,
+            description: cls.mo_ta,
+            periodText: cls.thoi_gian,
+            forceRecord: true,
+          },
+        });
+        if (direct) return { response: direct, intent: cls.intent, classification: cls };
+      }
+      return { response: null, intent: 'chuc_nang_khac', classification: cls };
+    }
+
     const st = tryBuildSmallTalkResponse(rawQuestion, turnId);
     const friendly = await generateFriendlyClarificationWithGemini({
       sanitizedQuestion: pii.sanitized,
@@ -459,54 +571,48 @@ export async function tryHandleTwoStepIntentRouting(params: {
       fetcher: params.replyFetcher ?? params.routerFetcher,
     });
     if (friendly) {
-      return buildUnclearClarificationResponse(rawQuestion, turnId, {
-        narrative: friendly.text,
-        model: `${friendly.model} (Two-Step Clarification)`,
-        pii: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
-      });
+      return {
+        response: buildUnclearClarificationResponse(rawQuestion, turnId, {
+          narrative: friendly.text,
+          model: `${friendly.model} (Two-Step Clarification)`,
+          pii: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+        }),
+        intent: 'khong_ro_y_dinh',
+        classification: cls,
+      };
     }
-    if (st) return st;
-    return buildUnclearClarificationResponse(rawQuestion, turnId, {
-      pii: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
-    });
+    return {
+      response: st ?? buildUnclearClarificationResponse(rawQuestion, turnId, { pii: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes } }),
+      intent: 'khong_ro_y_dinh',
+      classification: cls,
+    };
   }
 
-  // Tầng 2C: `them_chi_tieu` (confidence >= 0.8) -> dựng preview giao dịch chờ xác nhận (không tự ghi DB).
   if (cls.intent === 'them_chi_tieu') {
     const direct = await tryHandleNaturalRecording({
       tx: params.tx,
       workspaceId: params.workspaceId,
       workspaceVersion: params.workspaceVersion,
       clockIso: params.clockIso,
-      question: rawQuestion,
+      question: effectiveQ,
       factsPayload: params.factsPayload,
       isReadOnly: params.isReadOnly,
+      routerHints: {
+        amountVnd: cls.so_tien,
+        category: cls.danh_muc,
+        kind: cls.loai_giao_dich,
+        description: cls.mo_ta,
+        periodText: cls.thoi_gian,
+        forceRecord: true,
+      },
     });
-    if (direct) return direct;
-    // Khi người dùng diễn đạt tự nhiên chưa khớp từ khóa cứng nhưng Tầng 1 đã trích đủ thông số
-    if (cls.so_tien && cls.so_tien > 0) {
-      const synthesized = buildSyntheticRecordUtterance(cls, rawQuestion);
-      const retry = await tryHandleNaturalRecording({
-        tx: params.tx,
-        workspaceId: params.workspaceId,
-        workspaceVersion: params.workspaceVersion,
-        clockIso: params.clockIso,
-        question: synthesized,
-        factsPayload: params.factsPayload,
-        isReadOnly: params.isReadOnly,
-      });
-      if (retry) return retry;
-    }
-    return null;
+    return { response: direct, intent: direct ? cls.intent : 'chuc_nang_khac', classification: cls };
   }
 
-  // Nếu câu hỏi thực tế cần so sánh MoM %, ngân sách, hoặc khoản chi lớn nhất -> nhường Text-to-SQL đầy đủ.
   if (SKIP_QA_FASTPATH_RE.test(fold(effectiveQ))) {
-    return null;
+    return { response: null, intent: 'chuc_nang_khac', classification: cls };
   }
 
-  // Tầng 2D: `hoi_tong_chi` / `hoi_theo_danh_muc` (confidence >= 0.8) -> tính bằng BigInt/SQL chuẩn xác,
-  // rồi để Gemini diễn đạt tự nhiên có khóa kiểm chứng số liệu (`verifyNarrativeNumbers`).
   if (cls.intent === 'hoi_tong_chi' || cls.intent === 'hoi_theo_danh_muc') {
     const qaRes = await answerPersonalLedgerQuestion({
       tx: params.tx,
@@ -536,23 +642,27 @@ export async function tryHandleTwoStepIntentRouting(params: {
       });
       if (polished) {
         return {
-          ...qaRes,
-          narrative: polished.text,
-          model: `${polished.model} (Two-Step Verified Ledger)`,
+          response: { ...qaRes, narrative: polished.text, model: `${polished.model} (Two-Step Verified Ledger)` },
+          intent: cls.intent,
+          classification: cls,
         };
       }
     }
-    return qaRes;
+    return { response: qaRes, intent: cls.intent, classification: cls };
   }
 
-  // Tầng 2E: `hoi_dong_tien` (confidence >= 0.8) -> truy vấn dòng tiền chuẩn xác rồi diễn đạt tự nhiên.
   if (cls.intent === 'hoi_dong_tien') {
-    const periodHint = cls.thoi_gian ? ` ${cls.thoi_gian}` : ' tháng này';
+    const normalizedHint = cls.thoi_gian
+      ? cls.thoi_gian.replace(/\b(20\d{2})-(0?[1-9]|1[0-2])\b/, (_m, y, mo) => `tháng ${Number(mo)}/${y}`)
+      : 'tháng này';
+    const periodHint = ` ${normalizedHint}`;
     const sqlQueryText = `tóm tắt thu nhập chi tiêu${periodHint}`;
     const sqlRes = params.tx
       ? await runTextToSqlQuery(params.tx, params.workspaceId, params.factsPayload, sqlQueryText, params.clockIso)
       : executeQueryOnFacts(params.factsPayload, sqlQueryText, params.clockIso);
 
+    const cleanSummary = formatIsoMonthsToVn(sqlRes.summary);
+    sqlRes.summary = cleanSummary;
     const authValues: Array<string | number> = [];
     for (const m of sqlRes.metrics ?? []) authValues.push(m.value);
     for (const row of sqlRes.rows ?? []) {
@@ -562,49 +672,73 @@ export async function tryHandleTwoStepIntentRouting(params: {
     }
     const polished = await polishLedgerAnswerWithGemini({
       sanitizedQuestion: pii.sanitized,
-      exactSummary: sqlRes.summary,
+      exactSummary: cleanSummary,
       authoritativeValues: authValues,
       fetcher: params.replyFetcher ?? params.routerFetcher,
     });
-    const finalText = polished?.text ?? sqlRes.summary;
+    const finalText = formatIsoMonthsToVn(polished?.text ?? cleanSummary);
     const checked = validateOutputGuardrails(finalText);
     return {
-      mode: 'text_to_sql',
-      turnId,
-      conclusion: sqlRes.summary,
-      narrative: checked.text,
-      model: polished ? `${polished.model} (Two-Step Verified Cashflow)` : 'FinWeave Text-to-SQL (Two-Step)',
-      piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
-      outputVerified: checked.verified,
-      sqlResult: sqlRes,
-      reasoningSteps: [
-        {
-          stepNo: 1,
-          toolName: 'two_step_intent_router',
-          title: 'Phân loại ý định bằng Structured Outputs',
-          thought: `Nhận diện intent=${cls.intent} (confidence=${cls.confidence.toFixed(2)}).`,
-          inputSummary: pii.sanitized.slice(0, 120),
-          outputSummary: `Điều hướng truy vấn dòng tiền (${cls.thoi_gian || 'tháng hiện tại'})`,
-          status: 'done',
-        },
-        {
-          stepNo: 2,
-          toolName: 'query_personal_ledger_sql',
-          title: 'Truy vấn dòng tiền chỉ đọc trên sổ cái',
-          thought: 'Tổng hợp thu nhập, chi tiêu và dòng tiền ròng thực tế.',
-          inputSummary: sqlQueryText,
-          outputSummary: sqlRes.summary,
-          status: 'done',
-        },
-      ],
-      toolsUsed: ['two_step_intent_router', 'query_personal_ledger_sql'],
-      toolCalls: [],
-      suggestedFollowUps: [
-        'Tháng này mình tiêu ăn uống bao nhiêu?',
-        'So sánh chi tiêu tháng này với tháng trước',
-      ],
+      response: {
+        mode: 'text_to_sql',
+        turnId,
+        conclusion: cleanSummary,
+        narrative: checked.text,
+        model: polished ? `${polished.model} (Two-Step Verified Cashflow)` : 'FinWeave Text-to-SQL (Two-Step)',
+        piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+        outputVerified: checked.verified,
+        sqlResult: sqlRes,
+        reasoningSteps: [
+          {
+            stepNo: 1,
+            toolName: 'two_step_intent_router',
+            title: 'Phân loại ý định bằng Structured Outputs',
+            thought: `Nhận diện intent=${cls.intent} (confidence=${cls.confidence.toFixed(2)}).`,
+            inputSummary: pii.sanitized.slice(0, 120),
+            outputSummary: `Điều hướng truy vấn dòng tiền (${normalizedHint})`,
+            status: 'done',
+          },
+          {
+            stepNo: 2,
+            toolName: 'query_personal_ledger_sql',
+            title: 'Truy vấn dòng tiền chỉ đọc trên sổ cái',
+            thought: 'Tổng hợp thu nhập, chi tiêu và dòng tiền ròng thực tế.',
+            inputSummary: sqlQueryText,
+            outputSummary: cleanSummary,
+            status: 'done',
+          },
+        ],
+        toolsUsed: ['two_step_intent_router', 'query_personal_ledger_sql'],
+        toolCalls: [],
+        suggestedFollowUps: [
+          'Tháng này mình tiêu ăn uống bao nhiêu?',
+          'So sánh chi tiêu tháng này với tháng trước',
+        ],
+      },
+      intent: cls.intent,
+      classification: cls,
     };
   }
 
-  return null;
+  return { response: null, intent: cls.intent, classification: cls };
+}
+
+export async function tryHandleTwoStepIntentRouting(params: {
+  tx?: Tx | null;
+  workspaceId: string;
+  workspaceVersion: number;
+  clockIso: string;
+  question: string;
+  effectiveQuestion?: string;
+  factsPayload: any;
+  sensitiveNames?: string[];
+  isReadOnly?: boolean;
+  history?: ChatHistoryTurn[];
+  hasEditStep?: boolean;
+  allowGemini?: boolean;
+  routerFetcher?: typeof fetch;
+  replyFetcher?: typeof fetch;
+}): Promise<AiAgentResponse | null> {
+  const evaluated = await evaluateTwoStepIntentRouting(params);
+  return evaluated.response;
 }

@@ -49,13 +49,13 @@ export function NotificationTestPanel() {
     <div className="op-actions">
       <Button disabled={busy || !status?.active} onClick={() => void run(() => postTestNotification('income'))}>Test tiền vào</Button>
       <Button disabled={busy || !status?.active} onClick={() => void run(() => postTestNotification('expense'))}>Test tiền ra</Button>
-      <Button disabled={busy || !status?.active} onClick={() => void run(() => postTestNotification('otp'))}>Test loại OTP</Button>
+      <Button disabled={busy || !status?.active} onClick={() => void run(() => postTestNotification('otp'))}>Test loại mã xác nhận</Button>
       <Button disabled={busy || !status?.active} onClick={() => void run(() => notificationTestAction('stop'))}>Dừng và xóa kết quả test</Button>
     </div>
     {status?.pending ? <p role="status">Đã phát {status.pending} thông báo, đang chờ Android gọi listener. Nếu không nhận được, kiểm tra kênh thông báo và quyền Android; chưa tính là PASS.</p> : null}
     {status?.results.map(r => <article className="notice info" key={r.id}>
-      <strong>Android đã gọi listener · {r.fixture === 'income' ? 'Tiền vào giả lập' : r.fixture === 'expense' ? 'Tiền ra giả lập' : 'OTP giả lập'}</strong>
-      <p>{r.outcome === 'PARSED_SYNTHETIC' ? `${r.direction === 'income' ? 'Tiền vào' : 'Tiền ra'}: ${Number(r.amount).toLocaleString('vi-VN')} VND · chờ kiểm tra, chưa ghi sổ` : r.outcome === 'OTP_DISCARDED' ? 'Đã loại bỏ OTP; không tạo giao dịch.' : r.outcome}</p>
+      <strong>Android đã gọi listener · {r.fixture === 'income' ? 'Tiền vào giả lập' : r.fixture === 'expense' ? 'Tiền ra giả lập' : 'Mã xác nhận giả lập'}</strong>
+      <p>{r.outcome === 'PARSED_SYNTHETIC' ? `${r.direction === 'income' ? 'Tiền vào' : 'Tiền ra'}: ${Number(r.amount).toLocaleString('vi-VN')} VND · chờ kiểm tra, chưa ghi sổ` : r.outcome === 'OTP_DISCARDED' ? 'Đã loại bỏ mã xác nhận; không tạo giao dịch.' : r.outcome}</p>
     </article>)}
     {(error || readError) && <p role="alert" className="notice error">{error || readError}</p>}
   </section>;

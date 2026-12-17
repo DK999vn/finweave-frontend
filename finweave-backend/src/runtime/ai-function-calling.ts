@@ -1,3 +1,4 @@
+import { aiProviderKey } from './openrouter-bridge.ts';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Actor } from './identity.ts';
@@ -21,7 +22,6 @@ import { verifyAnswerNumbers } from './ai-numeric-guard.ts'; import { FINWEAVE_C
 import {
   executeQueryOnFacts,
   generateAdHocSqlWithGemini,
-  executeScopedLedgerSql,
   formatSqlQuerySummary,
   compileStructuredQuery,
   runAdHocSqlWithSelfHealing,
@@ -80,18 +80,32 @@ import { extractGroundingSearchSuggestions, mergeSearchSuggestions, type Groundi
 import { resolveShoppingOptions } from './shopping-search.ts';
 import {
   buildUnclearClarificationResponse,
+  buildModelBusyResponse,
   isUnclearOrGibberishInput,
   tryBuildOutOfScopeResponse,
   tryBuildSmallTalkResponse,
 } from './ai-smalltalk.ts';
 import { resolveFollowUpUtterance } from './ai-followup.ts';
 import { BILINGUAL_SQL_SIGNAL_RE, isEnglishQuery } from './ai-bilingual-patterns.ts';
-import { evaluateAiOutputContentPolicy } from './ai-content-policy.ts';
+import { evaluateAiOutputContentPolicy, recordContentPolicyViolation } from './ai-content-policy.ts';
 import { buildBackendShoppingResponse, buildRadarDetailedLines, formatEnglishSqlSummary, runReActWebSearchFallback } from './ai-react-helpers.ts';
 import { extractShoppingBudget, isDirectAffordabilityQuery } from './shopping-helpers.ts';
 import { buildLiveMarketFallbackLines, extractRequestedStockSymbols } from './ai-market-quote-fallback.ts';
 import { callGroqChatFallback, searchTavilyWeb } from './ai-fallback-providers.ts';
 import { recordAiTurnTelemetry } from './ai-telemetry.ts';
+import { extractSelfCorrectedText, isPriorTransactionCorrectionRequest, parseVietnameseMoneyVnd } from './ai-natural-parse.ts';
+import { tryHandleS1DeterministicFallback, vnTodayIso } from './ai-routing-helpers.ts';
+import {
+  buildKnowledgeRagNarrative,
+  formatSafeWebFallback,
+  getPrivacyFactsPayload,
+  looksLikeFinancialAsk,
+  stripFalseWriteConfirmation,
+  tryBuildLoanGuidanceResponse,
+  tryBuildPrivacyFactsResponse,
+  tryBuildStockPickRefusalResponse,
+} from './ai-safety-fallback.ts';
+import { executeReActLedgerQueryTool, findMatchingEventDetailed, listRecentLedgerTransactions } from './ai-ledger-lookup.ts';
 
 export type AiToolName =
   | 'add_transaction'
@@ -344,13 +358,28 @@ export const REACT_TOOL_DECLARATIONS = [
   {
     name: 'query_personal_ledger_sql',
     description:
-      'Truy vấn SQL chỉ đọc trên sổ cái tài chính cá nhân (chi tiêu, thu nhập, so sánh MoM, lọc #Tag, giao dịch theo tài khoản).',
+      'Truy vấn chỉ đọc trên sổ cái tài chính cá nhân (chi tiêu, thu nhập, so sánh MoM, lọc #Tag, giao dịch theo tài khoản) hoặc chạy câu SELECT an toàn.',
     parameters: {
       type: 'OBJECT',
       properties: {
         question: { type: 'STRING', description: 'Câu hỏi hoặc mô tả chỉ tiêu cần truy vấn trên sổ cái' },
+        sql: { type: 'STRING', description: 'Tùy chọn: câu SELECT chỉ đọc trên ledger_transactions / account_balances' },
       },
       required: ['question'],
+    },
+  },
+  {
+    name: 'list_recent_transactions',
+    description:
+      'Liệt kê các giao dịch đã ghi gần đây kèm mã id, ngày, số tiền, danh mục và mô tả để xác định chính xác giao dịch cần sửa hoặc xóa.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        limit: { type: 'NUMBER' },
+        dateFrom: { type: 'STRING', description: 'YYYY-MM-DD' },
+        dateTo: { type: 'STRING', description: 'YYYY-MM-DD' },
+        keyword: { type: 'STRING' },
+      },
     },
   },
   {
@@ -384,15 +413,13 @@ export const REACT_TOOL_DECLARATIONS = [
   {
     name: 'simulate_plan_aim',
     description:
-      'Tính toán lộ trình tiết kiệm mục tiêu (mua nhà, mua xe, trả nợ, quỹ dự phòng) kèm PMT và bảng tính Plan & Aim 3 sheet.',
+      'Tính toán lộ trình tiết kiệm mục tiêu (mua nhà, mua xe, trả nợ, quỹ dự phòng) bằng thu chi bình quân đọc trực tiếp từ sổ cái.',
     parameters: {
       type: 'OBJECT',
       properties: {
         goalName: { type: 'STRING' },
         targetVnd: { type: 'NUMBER' },
         horizonMonths: { type: 'NUMBER' },
-        monthlyIncomeVnd: { type: 'NUMBER' },
-        monthlyExpenseVnd: { type: 'NUMBER' },
       },
     },
   },
@@ -542,6 +569,12 @@ export const REACT_TOOL_DECLARATIONS = [
     },
   },
   {
+    name: 'get_privacy_facts',
+    description:
+      'Đọc danh sách các bên xử lý dữ liệu thật của FinWeave (nhà cung cấp AI, máy chủ, tìm kiếm, thanh toán, nơi đặt máy chủ, dữ liệu gửi và cách rút đồng ý) khớp với trang /me/privacy.',
+    parameters: { type: 'OBJECT', properties: {} },
+  },
+  {
     name: 'manage_automation_rules',
     description:
       'Tạo hoặc liệt kê các quy tắc nhắc nhở trong app (nhắc hóa đơn định kỳ, cảnh báo giảm giá Wishlist). FinWeave không tự động chuyển khoản hay thanh toán hộ.',
@@ -592,43 +625,9 @@ function detectCategoryFromText(text: string, kind: 'income' | 'expense'): strin
   return null;
 }
 
-function findMatchingEvent(factsPayload: any, queryOrId: string) {
-  const events = (factsPayload?.events ?? []).filter((e: any) => {
-    const p = e.payload ?? e;
-    return p.kind !== 'opening' && !p.reversalOf && !e.reversal && p.posting !== 'reversed';
-  });
-  const byId = events.find((e: any) => e.id === queryOrId);
-  if (byId) return byId;
-  const q = fold(queryOrId).trim();
-  const stopWords = new Set([
-    'xoa', 'huy', 'bo', 'hoan', 'tac', 'dao', 'but', 'toan', 'sua', 'doi', 'vua', 'moi', 'ghi',
-    'nay', 'giup', 'voi', 'giao', 'dich', 'khoan', 'di', 'lai', 'cai', 'delete', 'undo', 'remove',
-  ]);
-  const terms = q.split(/\s+/).filter((t) => t.length >= 2 && !stopWords.has(t));
-  const targetAmt = parseMoneyAmount(queryOrId);
-  // Ưu tiên giao dịch mới nhất trước (khớp "vừa ghi").
-  const newestFirst = [...events].reverse().sort((a: any, b: any) => {
-    const da = String((a.payload ?? a).date ?? '');
-    const db = String((b.payload ?? b).date ?? '');
-    return db.localeCompare(da);
-  });
-  let best: any = null;
-  let bestScore = 0;
-  for (const ev of newestFirst) {
-    const p = ev.payload ?? ev;
-    const hay = fold(`${ev.id} ${p.description ?? ''} ${p.category ?? ''} ${p.date ?? ''}`);
-    let score = 0;
-    for (const term of terms) {
-      if (hay.includes(term)) score += 1;
-    }
-    const evAmt = Number(p.amount?.value ?? p.amount ?? 0);
-    if (targetAmt !== null && targetAmt > 0 && evAmt === targetAmt) score += 3;
-    if (score > bestScore) {
-      bestScore = score;
-      best = ev;
-    }
-  }
-  return bestScore > 0 ? best : newestFirst[0] ?? null;
+function findMatchingEvent(factsPayload: any, queryOrId: string, clockIso?: string) {
+  const res = findMatchingEventDetailed(factsPayload, queryOrId, { clockIso });
+  return res.status === 'matched' ? res.event : null;
 }
 
 function resolvePrimaryAccount(factsPayload: any, preferredId?: string) {
@@ -689,7 +688,7 @@ async function tryGeminiToolOrNarrative(params: {
   functionCall?: { name: string; args: Record<string, unknown> };
   text?: string;
 } | null> {
-  const key = process.env.GEMINI_API_KEY?.trim();
+  const key = aiProviderKey();
   if (!key) return null;
   const systemInstruction =
     'Bạn là Trợ lý Tài chính Cá nhân FinWeave bằng tiếng Việt. Hãy phân tích khách quan 2 chiều (lợi thế, rủi ro, bối cảnh vĩ mô và đối chiếu quỹ dự phòng cá nhân) dựa trên dữ liệu đã ẩn danh được cung cấp, kèm ghi chú thông tin chỉ mang tính tham khảo. ' +
@@ -707,7 +706,7 @@ async function tryGeminiToolOrNarrative(params: {
         contents: [
           {
             role: 'user',
-            parts: [{ text: `Ngữ cảnh đã ẩn danh:\n${params.contextSummary}\n\nYêu cầu (${params.clockIso.slice(0, 10)}): ${params.sanitizedQuestion}` }],
+            parts: [{ text: `Ngữ cảnh đã ẩn danh:\n${params.contextSummary}\n\nYêu cầu (${vnTodayIso(params.clockIso)}): ${params.sanitizedQuestion}` }],
           },
         ],
         tools: [{ functionDeclarations: GEMINI_FUNCTION_DECLARATIONS }],
@@ -807,7 +806,7 @@ export async function callGeminiWithWebSearch(params: {
   personalContextSummary: string;
   fetcher?: typeof fetch;
 }): Promise<{ model: string; text: string; citations: AiCitation[]; searchSuggestions?: GroundingSearchSuggestions } | null> {
-  const key = process.env.GEMINI_API_KEY?.trim();
+  const key = aiProviderKey();
   if (!key) return null;
   const systemInstruction =
     'Bạn là Trợ lý Tài chính Cá nhân FinWeave bằng tiếng Việt. ' +
@@ -829,7 +828,7 @@ export async function callGeminiWithWebSearch(params: {
             role: 'user',
             parts: [
               {
-                text: `Ngày tham chiếu: ${params.clockIso.slice(0, 10)}\nDữ liệu cá nhân đã ẩn danh trong app:\n${params.personalContextSummary}\n\nCâu hỏi: ${params.sanitizedQuestion}`,
+                text: `Ngày tham chiếu: ${vnTodayIso(params.clockIso)}\nDữ liệu cá nhân đã ẩn danh trong app:\n${params.personalContextSummary}\n\nCâu hỏi: ${params.sanitizedQuestion}`,
               },
             ],
           },
@@ -1082,7 +1081,7 @@ function buildProposalFromActionArgs(
   clockIso: string,
 ): ToolCallProposal | NeedInputResult | null {
   const q = fold(question);
-  const today = (clockIso || new Date().toISOString()).slice(0, 10);
+  const today = vnTodayIso(clockIso);
   const curMonth = today.slice(0, 7);
   const primaryAcc = resolvePrimaryAccount(factsPayload);
   const primaryAccName = primaryAcc?.payload?.name ?? primaryAcc?.name ?? 'Tài khoản chính';
@@ -1166,12 +1165,20 @@ function buildProposalFromActionArgs(
   }
 
   if (actionName === 'update_transaction') {
-    const target = findMatchingEvent(factsPayload, String(args.targetQuery ?? question));
-    if (!target) return null;
-    const tp = target.payload ?? target;
-    const newAmt = Number(args.amountVnd) > 0 ? Number(args.amountVnd) : parseMoneyAmount(question);
     const explicitCat = ['Ăn uống', 'Cà phê', 'Đi lại', 'Nhà ở', 'Hóa đơn', 'Mua sắm', 'Sức khỏe', 'Giải trí', 'Giáo dục', 'Dịch vụ số', 'Gia đình & Bạn bè', 'Phí', 'Thu nhập', 'Đầu tư', 'Khác'].find((c) => q.includes(fold(c)));
-    const newCat = (typeof args.category === 'string' && args.category.trim()) || explicitCat || tp.category || 'Khác';
+    const newCatArg = (typeof args.category === 'string' && args.category.trim()) || explicitCat || null;
+    const match = findMatchingEventDetailed(factsPayload, String(args.targetQuery ?? question), {
+      date: parseIsoDateOrNull(args.date),
+      targetCategory: newCatArg,
+      clockIso: today,
+      action: 'update',
+    });
+    if (match.status !== 'matched') return buildNeedInput(['eventId'], match.prompt);
+    const target = match.event;
+    const tp = target.payload ?? target;
+    const correctedAmt = parseVietnameseMoneyVnd(extractSelfCorrectedText(question).effectiveText);
+    const newAmt = Number(args.amountVnd) > 0 ? Number(args.amountVnd) : (correctedAmt ? Number(correctedAmt) : parseMoneyAmount(question));
+    const newCat = newCatArg || tp.category || 'Khác';
     const oldAmt = Number(tp.amount?.value ?? tp.amount ?? 0);
     return {
       id: `tool-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -1195,8 +1202,14 @@ function buildProposalFromActionArgs(
   }
 
   if (actionName === 'delete_transaction') {
-    const target = findMatchingEvent(factsPayload, String(args.targetQuery ?? question));
-    if (!target) return null;
+    const match = findMatchingEventDetailed(factsPayload, String(args.targetQuery ?? question), {
+      date: parseIsoDateOrNull(args.date),
+      amountVnd: parsePositiveAmount(args.amountVnd),
+      clockIso: today,
+      action: 'delete',
+    });
+    if (match.status !== 'matched') return buildNeedInput(['eventId'], match.prompt);
+    const target = match.event;
     const tp = target.payload ?? target;
     const oldAmt = Number(tp.amount?.value ?? tp.amount ?? 0);
     const targetAcc = (factsPayload?.accounts ?? []).find((a: any) => a.id === (tp.accountId ?? tp.account));
@@ -1238,15 +1251,16 @@ function buildProposalFromActionArgs(
       return buildNeedInput(missing, prompt);
     }
     const month = parseIsoMonthOrNull(args.month) ?? curMonth;
+    const monthLabel = `${Number(month.slice(5, 7))}/${month.slice(0, 4)}`;
     return {
       id: `tool-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       name: 'create_budget',
-      title: `Thiết lập Ngân sách tháng ${month}: ${explicitCat} ${fmtVnd(amountVnd!)}`,
-      summary: `Cập nhật hạn mức danh mục ${explicitCat} = ${fmtVnd(amountVnd!)} trong Ngân sách tháng ${month}.`,
+      title: `Thiết lập Ngân sách tháng ${monthLabel}: ${explicitCat} ${fmtVnd(amountVnd!)}`,
+      summary: `Cập nhật hạn mức danh mục ${explicitCat} = ${fmtVnd(amountVnd!)} trong Ngân sách tháng ${monthLabel}.`,
       requiresConfirmation: true,
       args: { month, category: explicitCat, amountVnd: amountVnd! },
       impactPreview: [
-        { label: 'Tháng áp dụng', value: month, tone: 'info' },
+        { label: 'Tháng áp dụng', value: monthLabel, tone: 'info' },
         { label: 'Danh mục', value: explicitCat!, tone: 'info' },
         { label: 'Hạn mức mới', value: fmtVnd(amountVnd!), tone: 'positive' },
       ],
@@ -1261,15 +1275,16 @@ function buildProposalFromActionArgs(
         : monthMatch
           ? `${monthMatch[2] || curMonth.slice(0, 4)}-${String(Number(monthMatch[1])).padStart(2, '0')}`
           : curMonth;
+    const monthLabel = `${Number(month.slice(5, 7))}/${month.slice(0, 4)}`;
     return {
       id: `tool-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       name: 'delete_budget',
-      title: `Xóa Ngân sách tháng ${month}`,
-      summary: `Xóa toàn bộ phân bổ ngân sách của tháng ${month} (qua sentinel __DELETED__).`,
+      title: `Xóa Ngân sách tháng ${monthLabel}`,
+      summary: `Xóa toàn bộ phân bổ ngân sách của tháng ${monthLabel} (qua sentinel __DELETED__).`,
       requiresConfirmation: true,
       args: { month, reason: (typeof args.reason === 'string' && args.reason.trim()) || 'Xóa ngân sách qua AI Function Calling' },
       impactPreview: [
-        { label: 'Tháng bị xóa', value: month, tone: 'risk' },
+        { label: 'Tháng bị xóa', value: monthLabel, tone: 'risk' },
         { label: 'Cơ chế', value: 'Lưu đánh dấu __DELETED__ (không ảnh hưởng sổ cái)', tone: 'info' },
       ],
     };
@@ -1511,7 +1526,7 @@ export async function runGeminiReActLoop(params: {
   webSearchFetcher?: typeof fetch;
   retailSearchFetcher?: typeof fetch;
 }): Promise<AiAgentResponse | null> {
-  const key = process.env.GEMINI_API_KEY?.trim();
+  const key = aiProviderKey();
   if (!key) return null;
   let model = getModelChain('chat')[0];
   const fetcher = params.reactFetcher ?? fetch;
@@ -1565,8 +1580,8 @@ export async function runGeminiReActLoop(params: {
       {
         text:
           thinkingProfile.budgetTokens === 0
-            ? `<instructions>${langRule} Tách nháp suy luận vào <thinking> và kết luận vào <answer>.</instructions>\n${contextLine}Ngày: ${params.clockIso.slice(0, 10)}.\nCâu hỏi: ${params.sanitizedQuestion}`
-            : `<instructions>${langRule}</instructions>\n${contextLine}Ngày hệ thống: ${params.clockIso.slice(0, 10)}.\nCâu hỏi: ${params.sanitizedQuestion}`,
+            ? `<instructions>${langRule} Tách nháp suy luận vào <thinking> và kết luận vào <answer>.</instructions>\n${contextLine}Ngày: ${vnTodayIso(params.clockIso)}.\nCâu hỏi: ${params.sanitizedQuestion}`
+            : `<instructions>${langRule}</instructions>\n${contextLine}Ngày hệ thống: ${vnTodayIso(params.clockIso)}.\nCâu hỏi: ${params.sanitizedQuestion}`,
       },
     ],
   });
@@ -1581,6 +1596,7 @@ export async function runGeminiReActLoop(params: {
 
   // Whole-loop budget stays below Fastify's 30 s requestTimeout so the DB transaction is never orphaned.
   const reactDeadline = Date.now() + 20_000;
+  let retriedNumeric = false;
   for (let round = 0; round < MAX_REACT_STEPS; round++) {
     const remainingMs = reactDeadline - Date.now();
     if (remainingMs < 1500) break;
@@ -1647,11 +1663,32 @@ export async function runGeminiReActLoop(params: {
         webGroundedOnly,
         hasCitations: citations.length > 0,
       }); // FR-AI-09
+      if (numericChecked.numericMismatches.length > 0 && !retriedNumeric && reactDeadline - Date.now() > 3500) {
+        retriedNumeric = true;
+        contents.push({ role: 'model', parts });
+        contents.push({
+          role: 'user',
+          parts: [
+            {
+              text: 'Một số con số chưa khớp kết quả công cụ. Hãy viết lại câu trả lời ngắn gọn, chỉ dùng đúng các con số do công cụ trả về.',
+            },
+          ],
+        });
+        continue;
+      }
       const investsTopic = /\b(?:bitcoin|btc|crypto|co phieu|chung khoan|vang|dau tu|vnindex)\b/i.test(fold(params.question));
       const policy = evaluateAiOutputContentPolicy(numericChecked.text, investsTopic);
+      if (!policy.allowed) {
+        recordContentPolicyViolation({
+          workspaceId: params.workspaceId,
+          violations: policy.violations,
+          context: 'react_output',
+          nowIso: params.clockIso,
+        });
+      }
       const checked = {
         ...numericChecked,
-        text: policy.sanitizedText,
+        text: stripFalseWriteConfirmation(policy.sanitizedText, toolCalls.length > 0),
         verified: numericChecked.verified && policy.allowed,
       };
       const used = [...toolsUsed];
@@ -1720,17 +1757,34 @@ export async function runGeminiReActLoop(params: {
 
       if (name === 'query_personal_ledger_sql') {
         const subQ = String(args.question ?? params.question);
-        sqlResult = params.tx
-          ? await runTextToSqlQuery(params.tx, params.workspaceId, params.factsPayload, subQ, params.clockIso)
-          : executeQueryOnFacts(params.factsPayload, subQ, params.clockIso);
-        title = 'Truy vấn SQL sổ cái cá nhân';
-        summary = sanitizePiiForLlm(sqlResult.summary, params.sensitiveList).sanitized;
-        outputPayload = {
-          summary,
-          metrics: sqlResult.metrics,
-          rows: sqlResult.rows.slice(0, 5),
-          rowCount: sqlResult.rows.length,
-        };
+        const qRes = await executeReActLedgerQueryTool({
+          tx: params.tx,
+          workspaceId: params.workspaceId,
+          factsPayload: params.factsPayload,
+          clockIso: params.clockIso,
+          subQ,
+          explicitSql: typeof args.sql === 'string' ? args.sql : undefined,
+          fetcher,
+        });
+        sqlResult = qRes.sqlResult;
+        title = 'Tra cứu dữ liệu sổ cái cá nhân';
+        summary = sanitizePiiForLlm(qRes.summary, params.sensitiveList).sanitized;
+        outputPayload = qRes.adhocRows
+          ? { summary, rows: qRes.adhocRows.slice(0, 20), rowCount: qRes.adhocRows.length }
+          : { summary, metrics: sqlResult.metrics, rows: sqlResult.rows.slice(0, 20), rowCount: sqlResult.rows.length };
+      } else if (name === 'list_recent_transactions') {
+        const items = await listRecentLedgerTransactions({
+          tx: params.tx,
+          workspaceId: params.workspaceId,
+          factsPayload: params.factsPayload,
+          limit: typeof args.limit === 'number' ? args.limit : 10,
+          dateFrom: typeof args.dateFrom === 'string' ? args.dateFrom : undefined,
+          dateTo: typeof args.dateTo === 'string' ? args.dateTo : undefined,
+          keyword: typeof args.keyword === 'string' ? args.keyword : undefined,
+        });
+        title = 'Danh sách giao dịch gần đây';
+        summary = `Tìm thấy ${items.length} giao dịch đã ghi gần nhất.`;
+        outputPayload = { count: items.length, items };
       } else if (name === 'get_portfolio_and_live_market') {
         const snap = computeAccountBalancesFromFacts(params.factsPayload);
         const includeGold = Boolean(args.includeGold ?? /\bvang|pnj|btmc\b/.test(fold(params.question)));
@@ -1836,7 +1890,7 @@ export async function runGeminiReActLoop(params: {
         const att = params.attachments?.[0];
         const rows = att?.rows ?? [];
         const primaryAcc = resolvePrimaryAccount(params.factsPayload);
-        const today = (params.clockIso || new Date().toISOString()).slice(0, 10);
+        const today = vnTodayIso(params.clockIso);
         rows.slice(0, 20).forEach((r, idx) => {
           const amt = Number(r.amount ?? 0);
           if (amt > 0) {
@@ -1864,7 +1918,7 @@ export async function runGeminiReActLoop(params: {
       } else if (name === 'search_shopping_products') {
         const subQ = String(args.query ?? params.question);
         const cap = Number(args.budgetCapVnd) > 0 ? Number(args.budgetCapVnd) : extractBudgetCapVnd(subQ);
-        const perks = await loadWorkspacePaymentPerks(params.tx ?? null, params.workspaceId);
+        const perks = await loadWorkspacePaymentPerks(params.tx ?? null, params.workspaceId, params.factsPayload);
         const resolvedShop = await resolveShoppingOptions(subQ, cap, perks, true, { retailFetcher: params.retailSearchFetcher });
         const products = resolvedShop.products;
         groundingSearchSuggestions = mergeSearchSuggestions(groundingSearchSuggestions, resolvedShop.searchSuggestions);
@@ -1910,7 +1964,7 @@ export async function runGeminiReActLoop(params: {
           summary = need.prompt;
           outputPayload = { ...need };
         } else {
-          const perks = await loadWorkspacePaymentPerks(params.tx ?? null, params.workspaceId);
+          const perks = await loadWorkspacePaymentPerks(params.tx ?? null, params.workspaceId, params.factsPayload);
           const sim = simulatePurchaseDecision(
             params.factsPayload,
             { title: prodTitle, priceVnd, category, query: prodTitle },
@@ -2155,6 +2209,11 @@ export async function runGeminiReActLoop(params: {
           summary = `Tìm thấy ${rows.length} khoản trong Sổ nợ & Quỹ nhóm.`;
           outputPayload = { items: rows };
         }
+      } else if (name === 'get_privacy_facts') {
+        const pf = getPrivacyFactsPayload();
+        title = 'Đọc danh sách bên xử lý dữ liệu';
+        summary = `${pf.count} bên xử lý dữ liệu (khớp trang /me/privacy).`;
+        outputPayload = pf;
       } else if (name === 'manage_automation_rules') {
         const action = String(args.action ?? 'list');
         if (action === 'create') {
@@ -2210,6 +2269,11 @@ export async function runGeminiReActLoop(params: {
           summary = `Đang có ${rows.length} quy tắc tự động hóa.`;
           outputPayload = { items: rows };
         }
+      } else if (name === 'get_privacy_facts') {
+        const pf = getPrivacyFactsPayload();
+        title = 'Đọc danh sách bên xử lý dữ liệu';
+        summary = `${pf.count} bên xử lý dữ liệu (khớp trang /me/privacy).`;
+        outputPayload = pf;
       }
 
       reasoningSteps.push({
@@ -2268,7 +2332,7 @@ async function runOfflineMultiToolComposition(params: {
   let groundingSearchSuggestions: GroundingSearchSuggestions | undefined;
   if (
     params.allowGemini !== false &&
-    process.env.GEMINI_API_KEY?.trim() &&
+    aiProviderKey() &&
     params.resolvedContext.priorTopic &&
     /\b(?:nvidia|nvda|amd|apple|co\s*phieu|vang)\b/.test(fold(`${question} ${params.resolvedContext.priorTopic}`))
   ) {
@@ -2331,7 +2395,7 @@ async function runOfflineMultiToolComposition(params: {
     {
       stepNo: 2,
       toolName: 'query_personal_ledger_sql',
-      title: 'Truy vấn SQL dòng tiền tháng',
+      title: 'Tra cứu dòng tiền tháng trên sổ cái',
       thought: 'Tính thu nhập, chi tiêu tháng hiện tại để xác định chi tiêu bình quân & quỹ dự phòng.',
       inputSummary: 'tóm tắt thu nhập chi tiêu tháng này',
       outputSummary: sqlResult.summary,
@@ -2415,8 +2479,8 @@ export async function runAiAgentOrchestrator(params: {
     mode: out.mode,
     provider: isGeminiModel ? 'gemini' : isGroqModel ? 'groq' : isTavily ? 'tavily' : 'deterministic',
     model: modelStr || 'deterministic',
-    fallbackUsed: !isGeminiModel && params.allowGemini !== false && Boolean(process.env.GEMINI_API_KEY?.trim()),
-    fallbackReason: !isGeminiModel && params.allowGemini !== false && Boolean(process.env.GEMINI_API_KEY?.trim()) ? 'gemini_unavailable_or_rule_fastpath' : undefined,
+    fallbackUsed: !isGeminiModel && params.allowGemini !== false && Boolean(aiProviderKey()),
+    fallbackReason: !isGeminiModel && params.allowGemini !== false && Boolean(aiProviderKey()) ? 'gemini_unavailable_or_rule_fastpath' : undefined,
     latencyMs: performance.now() - startedAt,
     promptTokens: 0,
     completionTokens: 0,
@@ -2505,7 +2569,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
 
     if (isShoppingContext) {
       const budgetCapVnd = extractBudgetCapVnd(instruction) ?? extractBudgetCapVnd(baseQuestion);
-      const customPerks = await loadWorkspacePaymentPerks(tx ?? null, workspaceId);
+      const customPerks = await loadWorkspacePaymentPerks(tx ?? null, workspaceId, factsPayload);
       const res = buildBackendShoppingResponse({
         turnId,
         query: baseQuestion,
@@ -2598,7 +2662,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
       {
         stepNo,
         toolName: 'query_personal_ledger_sql',
-        title: 'Truy vấn SQL sổ cái (Đã chỉnh bước)',
+        title: 'Tra cứu dữ liệu sổ cái (Đã chỉnh bước)',
         thought: `Chạy lại truy vấn theo chỉ dẫn: "${instruction}".`,
         inputSummary: sqlTargetQuestion.slice(0, 140),
         outputSummary: sqlRes.summary,
@@ -2637,10 +2701,15 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
     const compound = splitSpendingAndShopping(effectiveQuestion);
     const shoppingQuery = compound?.shopping ?? effectiveQuestion;
     const budgetCapVnd = extractBudgetCapVnd(shoppingQuery);
-    const customPerks = await loadWorkspacePaymentPerks(tx ?? null, workspaceId);
+    const customPerks = await loadWorkspacePaymentPerks(tx ?? null, workspaceId, factsPayload);
     const resolved = await resolveShoppingOptions(shoppingQuery, budgetCapVnd, customPerks, params.allowGemini !== false, {
       retailFetcher: params.retailSearchFetcher,
     });
+    const personalizedConsentGranted = tx
+      ? await hasConsentPurpose(tx, workspaceId, 'personalized_advice')
+      : Array.isArray(factsPayload?.__consents)
+        ? factsPayload.__consents.includes('personalized_advice')
+        : true;
     const shoppingRes = buildBackendShoppingResponse({
       turnId,
       query: shoppingQuery,
@@ -2651,6 +2720,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
       customPerks,
       baseGuardrailStep,
       products: resolved.products,
+      personalizedConsentGranted,
     });
     if (resolved.grounded) {
       shoppingRes.model = `${shoppingRes.model} + Google Search`;
@@ -2693,87 +2763,32 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
     const kbHits = await searchKnowledgeBase(effectiveQuestion, { tx, topK: 3 });
     const aprParams = extractInstallmentAprParams(effectiveQuestion);
     const pitParams = extractPersonalIncomeTaxParams(effectiveQuestion);
-    const citations: AiCitation[] = kbHits.map((k) => ({
-      title: `[Tri thức FinWeave] ${k.title} — ${k.sectionTitle}`,
-      url: `knowledge://${k.docId}#${k.chunkIndex}`,
-      sourceType: 'knowledge_base',
-      docId: k.docId,
-      effectiveDate: k.effectiveDate,
-      snippet: k.contentText.slice(0, 240),
-    }));
-
+    const extraWebCitations: AiCitation[] = [];
     let groundingSearchSuggestions: GroundingSearchSuggestions | undefined;
-    if (params.allowGemini !== false && process.env.GEMINI_API_KEY?.trim() && params.webSearchFetcher) {
+    if (params.allowGemini !== false && aiProviderKey() && params.webSearchFetcher) {
       const web = await callGeminiWithWebSearch({
         sanitizedQuestion: pii.sanitized,
         clockIso,
         personalContextSummary: kbHits.map((k) => k.title).join('; '),
         fetcher: params.webSearchFetcher,
       });
-      if (web?.citations?.length) {
-        for (const c of web.citations) {
-          citations.push({ ...c, sourceType: 'web' });
-        }
-      }
+      if (web?.citations?.length) extraWebCitations.push(...web.citations);
       groundingSearchSuggestions = mergeSearchSuggestions(groundingSearchSuggestions, web?.searchSuggestions);
     }
 
-    let computedCalculator: RagEvidencePayload['computedCalculator'];
-    let conclusion = '';
-    const detailLines: string[] = [];
-
-    if (aprParams) {
-      const apr = computeEffectiveInstallmentApr(aprParams.feePct, aprParams.months);
-      const aprVn = apr.effectiveAprPct.toFixed(2).replace('.', ',');
-      const feeVnd = aprParams.principalVnd ? Math.round((aprParams.principalVnd * apr.feePct) / 100) : null;
-      const monthlyVnd = aprParams.principalVnd ? Math.round(aprParams.principalVnd / apr.months) : null;
-      computedCalculator = {
-        kind: 'installment_apr',
-        summary: `Phí chuyển đổi ${apr.feePct}% / ${apr.months} tháng => Lãi thực APR ≈ ${aprVn}%/năm`,
-        details: {
-          feePct: apr.feePct,
-          months: apr.months,
-          effectiveAprPct: apr.effectiveAprPct,
-          ...(feeVnd !== null && monthlyVnd !== null ? { feeVnd, monthlyVnd } : {}),
-        },
-      };
-      conclusion = `Trả góp 0% nhưng thu phí chuyển đổi ${apr.feePct}% trong ${apr.months} tháng có lãi suất thực tế (APR) khoảng ${aprVn}%/năm (${apr.effectiveAprPct}%/năm).`;
-      detailLines.push(
-        `• Công thức chuẩn: APR = (${apr.feePct}% × 24) / (${apr.months} + 1) = ${aprVn}%/năm (do dư nợ gốc giảm dần từng tháng).`,
-      );
-      if (feeVnd && monthlyVnd && aprParams.principalVnd) {
-        detailLines.push(
-          `• Với khoản vay ${fmtVnd(aprParams.principalVnd)}: phí chuyển đổi trả trước là ${fmtVnd(feeVnd)}, gốc góp mỗi tháng khoảng ${fmtVnd(monthlyVnd)}/tháng.`,
-        );
-      }
-    } else if (pitParams) {
-      const pit = computeVnPersonalIncomeTax(pitParams.grossMonthlyVnd, pitParams.dependents);
-      computedCalculator = {
-        kind: 'vn_personal_income_tax',
-        summary: `Thuế TNCN phải nộp: ${fmtVnd(pit.taxPayableVnd)}/tháng · Thực nhận: ${fmtVnd(pit.netMonthlyVnd)}`,
-        details: {
-          grossMonthlyVnd: pit.grossMonthlyVnd,
-          insuranceVnd: pit.insuranceVnd,
-          taxableIncomeVnd: pit.taxableIncomeVnd,
-          taxPayableVnd: pit.taxPayableVnd,
-          netMonthlyVnd: pit.netMonthlyVnd,
-        },
-      };
-      conclusion = `Lương Gross ${fmtVnd(pit.grossMonthlyVnd)} với ${pitParams.dependents} người phụ thuộc: Thuế TNCN phải nộp là ${fmtVnd(pit.taxPayableVnd)}/tháng (${pit.bracketSummary}), lương thực nhận (Net) là ${fmtVnd(pit.netMonthlyVnd)}/tháng.`;
-      detailLines.push(
-        `• Bảo hiểm bắt buộc (10,5%): ${fmtVnd(pit.insuranceVnd)}`,
-        `• Giảm trừ bản thân (${fmtVnd(pit.personalDeductionVnd)}) + người phụ thuộc (${fmtVnd(pit.dependentDeductionVnd)})`,
-        `• Thu nhập tính thuế: ${fmtVnd(pit.taxableIncomeVnd)}`,
-      );
-    } else {
-      const top = kbHits[0];
-      conclusion = top
-        ? `Theo tài liệu [Tri thức FinWeave] "${top.title}": ${top.contentText.split('\n').slice(1, 4).join(' ')}`
-        : 'Chưa tìm thấy mục tri thức khớp trực tiếp câu hỏi trong kho nội bộ.';
-    }
-
-    const sourceTags = kbHits.map((k) => `[Tri thức FinWeave: ${k.docId}]`).join(', ');
-    const narrative = [conclusion, ...detailLines, `Nguồn tham chiếu: ${sourceTags}.`].join('\n');
+    const ragBuilt = buildKnowledgeRagNarrative({
+      question: effectiveQuestion,
+      factsPayload,
+      clockIso,
+      kbHits,
+      aprParams,
+      pitParams,
+      extraWebCitations,
+    });
+    const { computedCalculator, conclusion, detailLines, citations, sourceTags } = ragBuilt;
+    const narrative = [conclusion, ...detailLines, sourceTags.length ? `Nguồn tham chiếu: ${sourceTags.join(', ')}.` : '']
+      .filter(Boolean)
+      .join('\n');
     const checkedOut = validateOutputGuardrails(narrative);
     const ragEvidence: RagEvidencePayload = {
       kind: 'knowledge_base',
@@ -2881,7 +2896,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
         {
           stepNo: 3,
           toolName: 'query_personal_ledger_sql',
-          title: 'Xác minh & cộng tổng SQL chuẩn xác 0 ₫ sai số',
+          title: 'Xác minh và cộng tổng trực tiếp trên sổ cái',
           thought: aggregation.sqlAuditQuery,
           inputSummary: `${aggregation.matchCount} IDs đã khử trùng cha-con`,
           outputSummary: `Tổng cộng = ${fmtVnd(aggregation.totalAmountVnd)}`,
@@ -3287,7 +3302,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
   // 2. Try Agentic Multi-Tool ReAct Loop when Gemini API or mock reactFetcher is enabled
   const shouldTryReAct =
     params.allowGemini !== false &&
-    Boolean(params.reactFetcher || process.env.GEMINI_API_KEY?.trim()) &&
+    Boolean(params.reactFetcher || aiProviderKey()) &&
     (params.reactFetcher !== undefined || history.length >= 0); // phản hồi 01/12/2026: luôn để Gemini trả lời
 
   if (shouldTryReAct) {
@@ -3320,9 +3335,20 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
       pii: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
     });
   }
+  const s1Fb = isCashPlusMarketQuestion(question, factsPayload) ? null : await tryHandleS1DeterministicFallback({ tx, workspaceId, question: effectiveQuestion, factsPayload, clockIso, isReadOnly: aiReadOnly, turnId, pii });
+  if (s1Fb) return s1Fb;
+
+  const s3Privacy = tryBuildPrivacyFactsResponse({ question: effectiveQuestion, turnId, pii });
+  if (s3Privacy) return s3Privacy;
+  const s3StockRefusal = tryBuildStockPickRefusalResponse({ question: effectiveQuestion, turnId, pii });
+  if (s3StockRefusal) return s3StockRefusal;
+  const s3Oos = tryBuildOutOfScopeResponse(effectiveQuestion, turnId);
+  if (s3Oos) return s3Oos;
+  const s3Loan = tryBuildLoanGuidanceResponse({ question: effectiveQuestion, turnId, pii });
+  if (s3Loan) return s3Loan;
 
   const q = fold(effectiveQuestion);
-  const today = (clockIso || new Date().toISOString()).slice(0, 10);
+  const today = vnTodayIso(clockIso);
   const curMonth = today.slice(0, 7);
   const primaryAcc = resolvePrimaryAccount(factsPayload);
   const primaryAccName = primaryAcc?.payload?.name ?? primaryAcc?.name ?? 'Tài khoản chính';
@@ -3364,7 +3390,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
   const isDeleteTx =
     /\b(?:xoa|huy|bo|hoan\s*tac|dao\s*but\s*toan|delete|undo)\s+(?:giao\s*dich|khoan|but\s*toan|chi|thu|cai\s*vua\s*ghi)\b/.test(q) ||
     /^(?:xoa|huy|hoan\s*tac|delete|undo)\b.*\b(?:vua\s*ghi|moi\s*ghi|giao\s*dich|khoan)\b/.test(q);
-  const isUpdateTx = /\b(?:sua|cap nhat|chinh sua|doi\s*danh\s*muc)\s+(?:giao dich|khoan|chi|thu)\b/.test(q);
+  const isUpdateTx = /\b(?:sua|cap nhat|chinh sua|doi\s*danh\s*muc)\s+(?:giao dich|khoan|chi|thu)\b/.test(q) || isPriorTransactionCorrectionRequest(effectiveQuestion);
   const isTransferCreate =
     (/\b(?:tao|them|ghi\s*nhan|thuc\s*hien)?\s*chuyen\s*(?:khoan|tien)\b/.test(q) ||
       (/\bchuyen\b/.test(q) && /\btu\b.*\b(?:sang|toi|den|vao)\b/.test(q))) &&
@@ -3389,7 +3415,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
     const personalContextSummary = `${baselineSql.summary}\n${holdingsSummary}`;
 
     const webRes =
-      params.allowGemini !== false && process.env.GEMINI_API_KEY?.trim()
+      params.allowGemini !== false && aiProviderKey()
         ? await callGeminiWithWebSearch({
             sanitizedQuestion: pii.sanitized,
             clockIso,
@@ -3421,41 +3447,34 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
     const isEquityQuery =
       /\b(?:co\s*phieu|chung\s*khoan|nvidia|nvda|apple|aapl|amd|tesla|tsla|msft|vnindex|nasdaq|sp500|bitcoin|btc)\b/.test(q);
 
-    let offlineFallback = `${baselineSql.summary} ${holdingsSummary} Hiện chưa có kết nối Internet/Gemini Search trực tiếp để tra cứu tin mới nhất nên hệ thống giữ nguyên số liệu sổ cái cá nhân (không tự bịa lãi suất hay tin thị trường).`;
-    if (isGoldEvaluation) {
-      offlineFallback =
-        `${baselineSql.summary} ${holdingsSummary}\n` +
-        'Phân tích khách quan 2 chiều về đầu tư vàng:\n' +
-        '• Lợi thế: Vàng thường đóng vai trò tài sản trú ẩn bảo toàn giá trị trước lạm phát, biến động tỷ giá và rủi ro vĩ mô, có tính thanh khoản cao tại Việt Nam.\n' +
-        '• Rủi ro & hạn chế: Vàng không tạo dòng tiền định kỳ (lãi suất/cổ tức), chênh lệch giá mua–bán trong nước (SJC/nhẫn 9999) thường lớn khiến lướt sóng ngắn hạn dễ lỗ và giá biến động mạnh theo chu kỳ lãi suất USD.\n' +
-        '• Đối chiếu sổ cái: Trước khi tăng tỷ trọng vàng, cần bảo đảm đã có quỹ dự phòng 3–6 tháng chi tiêu; hiện chưa có kết nối Internet trực tiếp nên hệ thống không tự bịa giá vàng thị trường hôm nay.\n' +
-        'Lưu ý: Thông tin chỉ mang tính tham khảo khách quan, không phải khuyến nghị mua/bán hay hứa hẹn lợi nhuận.';
-    } else if (stockLine) {
-      offlineFallback = `${stockLine}\n${holdingsSummary}`;
-    } else if (tavilyRes) {
-      const snippetLines = tavilyRes.results.slice(0, 3).map((r) => `• ${r.title}: ${r.snippet}`).join('\n');
-      offlineFallback = [tavilyRes.answer, snippetLines, baselineSql.summary].filter(Boolean).join('\n\n');
-    } else if (isEquityQuery) {
-      offlineFallback =
-        `${baselineSql.summary} ${holdingsSummary}\n` +
-        'Hiện chưa có kết nối Internet/Gemini Google Search trực tiếp nên hệ thống không tự bịa giá cổ phiếu hay diễn biến thị trường mới nhất.\n' +
-        'Khung phân tích tham khảo khi tra cứu mã cổ phiếu: đối chiếu định giá (P/E, PEG), tăng trưởng doanh thu/biên lợi nhuận, dòng tiền tự do, rủi ro ngành và kiểm tra tỷ trọng đầu tư so với quỹ dự phòng cá nhân.\n' +
-        'Lưu ý: Thông tin chỉ mang tính tham khảo khách quan, không phải khuyến nghị mua/bán hay hứa hẹn lợi nhuận.';
-    }
-
-    if (goldLine) {
-      offlineFallback = isGoldEvaluation
-        ? `${goldLine}\n${offlineFallback.replace('; hiện chưa có kết nối Internet trực tiếp nên hệ thống không tự bịa giá vàng thị trường hôm nay', '')}`
-        : `${goldLine}\n${holdingsSummary}\nLưu ý: Giá chỉ mang tính tham khảo, chênh lệch mua–bán vàng trong nước thường lớn nên lướt sóng ngắn hạn dễ lỗ.`;
-    }
-    const rawAnswer = webRes ? webRes.text : offlineFallback;
+    const safeFb = formatSafeWebFallback({
+      question: effectiveQuestion,
+      qFold: q,
+      baselineSummary: baselineSql.summary,
+      holdingsSummary,
+      goldLine,
+      stockLine,
+      tavilyRes,
+      isGoldEvaluation,
+      isEquityQuery,
+    });
+    const rawAnswer = webRes ? webRes.text : safeFb.text;
+    const attachSql = Boolean(webRes) || safeFb.attachBaselineSql;
     const policy = evaluateAiOutputContentPolicy(validateOutputGuardrails(rawAnswer).text, isGoldEvaluation || isEquityQuery);
-    const checkedOut = { text: policy.sanitizedText, verified: policy.allowed };
+    if (!policy.allowed) {
+      recordContentPolicyViolation({
+        workspaceId,
+        violations: policy.violations,
+        context: 'web_fallback',
+        nowIso: clockIso,
+      });
+    }
+    const checkedOut = { text: stripFalseWriteConfirmation(policy.sanitizedText, false), verified: policy.allowed };
 
     return {
       mode: 'web_search',
       turnId,
-      conclusion: checkedOut.text.split('\n')[0] || baselineSql.summary,
+      conclusion: checkedOut.text.split('\n')[0] || (attachSql ? baselineSql.summary : 'Thông tin tham khảo'),
       narrative: checkedOut.text,
       model:
         webRes?.model ??
@@ -3466,7 +3485,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
             : 'FinWeave Quantitative Baseline (Offline Fallback)'),
       piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
       outputVerified: checkedOut.verified,
-      sqlResult: baselineSql,
+      ...(attachSql ? { sqlResult: baselineSql } : {}),
       citations:
         webRes?.citations ??
         (marketCitations.length
@@ -3508,7 +3527,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
     const toolProposal = buildPlanAimToolProposal(factsPayload, clockIso, sim);
     const r = sim.roadmap;
     const rawNarrative =
-      `${r.goalName}: Mục tiêu ${fmtVnd(r.targetVnd)} trong ${r.horizonMonths} tháng (đáo hạn ${r.dueDate}). ` +
+      `${r.goalName}: Mục tiêu ${fmtVnd(r.targetVnd)} trong ${r.horizonMonths} tháng (đáo hạn ${r.dueDate.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1')}). ` +
       `Cần góp ${fmtVnd(r.requiredMonthlySavingVnd)}/tháng so với thặng dư thực tế ${fmtVnd(r.actualMonthlySurplusVnd)}/tháng. ` +
       (r.feasible
         ? 'Kế hoạch KHẢ THI với dòng tiền hiện tại.'
@@ -3637,9 +3656,11 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
   // 4. Text-to-SQL Cashflow Q&A (Zero Hallucination)
   const isCashflowOrSql =
     /#[\p{L}0-9_]+/u.test(resolvedFollowUp) ||
-    /\b(?:bao nhieu|(?:tieu|chi|xai|het|ton)\s+(?:het\s+)?(?:bao\s*)?(?:nhieu|nhiu|bnhiu|bn|may)|may tien|phan tram|%|so voi thang|thang nay|thang truoc|tuan nay|tuan truoc|hom nay|hom qua|tang|giam|nhom chi|danh muc|tong chi|tong thu|thu nhap|dong tien|liet ke|tim giao dich|giao dich|so du|tien mat|dang co|hien co|tong cong|balance|lon nhat|cao nhat|ca phe|tra sua|fujimart|sieu thi|an uong|di lai|chuyen tien|chuyen khoan|chuyen sang|ngan sach)\b/.test(
+    /\b(?:(?:tieu|chi|xai|het|ton)\s+(?:het\s+)?(?:bao\s*)?(?:nhieu|nhiu|bnhiu|bn|may)|may tien|phan tram|%|so voi thang|(?:tom tat|tong ket|bao cao)\s+(?:tuan nay|tuan truoc|thang nay|thang truoc|hom nay|hom qua)|nhom chi|danh muc|tong chi|tong thu|thu nhap|dong tien|liet ke|tim giao dich|giao dich|so du|tien mat|dang co|hien co|tong cong|balance|lon nhat|cao nhat|ton nhat|ca phe|tra sua|fujimart|sieu thi|an uong|di lai|chuyen tien|chuyen khoan|chuyen sang|ngan sach)\b/.test(
       q,
     ) ||
+    (/\b(?:thang nay|thang truoc|tuan nay|tuan truoc|hom nay|hom qua)\b/.test(q) &&
+      /\b(?:tieu|chi|thu|xai|tien|giao dich|ngan sach|so du)\b/.test(q)) ||
     BILINGUAL_SQL_SIGNAL_RE.test(q);
 
   if (isCashflowOrSql) {
@@ -3668,7 +3689,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
         {
           stepNo: 2,
           toolName: 'query_personal_ledger_sql',
-          title: 'Truy vấn SQL an toàn trên sổ cái',
+          title: 'Tra cứu dữ liệu trực tiếp trên sổ cái',
           thought: `Biên dịch truy vấn chỉ đọc (${sqlResult.intent}).`,
           inputSummary: pii.sanitized.slice(0, 120),
           outputSummary: sqlResult.summary,
@@ -3692,7 +3713,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
   let rawText = '';
   let generatedSql: StructuredQueryResult | undefined;
 
-  if (params.allowGemini !== false && process.env.GEMINI_API_KEY?.trim()) {
+  if (params.allowGemini !== false && aiProviderKey()) {
     // Check if Gemini wants an ad-hoc safe SQL or Function Call or Answer using ONLY redacted input
     if (tx) {
       const healed = await runAdHocSqlWithSelfHealing(tx, workspaceId, pii.sanitized, clockIso);
@@ -3742,24 +3763,15 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
   }
 
   if (!rawText) {
-    const looksFinancialAsk =
-      /\b(?:thu|chi|tieu|xai|tien|dong tien|so du|ngan sach|giao dich|bao nhieu|nhieu|spent|spend|income|expense|cashflow|balance)\b/.test(
-        q,
-      );
-    if (!looksFinancialAsk) {
-      const groqClarify =
-        params.allowGemini !== false
-          ? await callGroqChatFallback({
-              systemPrompt:
-                'Bạn là trợ lý tài chính cá nhân FinWeave. Người dùng nhắn câu chưa rõ ý định hoặc không thuộc nghiệp vụ sổ cái. Hãy phản hồi ngắn gọn, thân thiện (2 câu tiếng Việt), hỏi lại họ muốn xem chi tiêu, ghi giao dịch hay lập kế hoạch gì. KHÔNG tự in báo cáo dòng tiền hay bịa số.',
-              userPrompt: `Tin nhắn người dùng: ${pii.sanitized}`,
-              fetcher: params.webSearchFetcher,
-            })
-          : null;
-      return buildUnclearClarificationResponse(question, turnId, {
-        narrative: groqClarify?.text ? validateOutputGuardrails(groqClarify.text).text : undefined,
-        model: groqClarify?.model || 'FinWeave',
-        pii: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+    if (!looksLikeFinancialAsk(question)) {
+      if (isUnclearOrGibberishInput(question)) {
+        return buildUnclearClarificationResponse(question, turnId, {
+          pii: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
+        });
+      }
+      return buildModelBusyResponse(turnId, {
+        redactedCount: pii.redactedCount,
+        redactedTypes: pii.redactedTypes,
       });
     }
     const sqlRes = tx
@@ -4261,7 +4273,7 @@ export async function executeConfirmedToolCall(params: {
     const rawGoal = (args.goalInput ?? {}) as Record<string, any>;
     const rawPlan = (args.planItemInput ?? {}) as Record<string, any>;
     const clockIso = new Date(aNow(actor)).toISOString();
-    const today = clockIso.slice(0, 10);
+    const today = vnTodayIso(clockIso);
     const tomorrowDate = new Date(Date.parse(today + 'T00:00:00Z') + 86_400_000);
     const tomorrow = tomorrowDate.toISOString().slice(0, 10);
     const minStart = tomorrow < w.tracking_start ? w.tracking_start : tomorrow;
@@ -4407,8 +4419,8 @@ function aNow(actor: Actor): number {
   return Number.isFinite(actor.now) ? actor.now : Date.now();
 }
 
-async function loadWorkspacePaymentPerks(tx: Tx | null, workspaceId: string): Promise<PaymentPerkRule[]> {
-  if (!tx) return [];
+async function loadWorkspacePaymentPerks(tx: Tx | null, workspaceId: string, factsPayload?: any): Promise<PaymentPerkRule[]> {
+  if (!tx) return Array.isArray(factsPayload?.__paymentPerks) ? factsPayload.__paymentPerks : [];
   return safeSubquery(
     tx,
     'fc_payment_perks',

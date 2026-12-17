@@ -15,8 +15,8 @@
 
 **Yêu cầu chi tiết:**
 1. Thông tin cốt lõi: ngân sách, mục đích dùng, tiêu chí bắt buộc, khi nào cần.
-2. Tối đa 3 câu mỗi lượt, tối đa 2 lượt; mỗi câu có lựa chọn nhanh.
-3. Có nút "Bỏ qua, gợi ý luôn".
+2. Tối đa 3 câu mỗi lượt, tối đa 2 lượt; mỗi câu có lựa chọn nhanh, trong đó ngưỡng ngân sách gợi ý phù hợp theo nhóm sản phẩm đang hỏi (tai nghe, laptop, điện thoại, xe máy/ô tô).
+3. Có nút "Bỏ qua, gợi ý luôn". Tìm kiếm sản phẩm phổ thông loại trừ phụ kiện không liên quan (như bộ chia / thiết bị kiểm âm chuyên dụng khi hỏi tai nghe nghe nhạc) và không tự bịa ưu đãi hoàn tiền từ thẻ/ví khi người dùng chưa khai báo.
 
 **Tiêu chí chấp nhận:** Given "mua tai nghe", Then hỏi ≤ 3 câu kèm lựa chọn nhanh; Given bấm "Bỏ qua", Then có 10 sản phẩm.
 

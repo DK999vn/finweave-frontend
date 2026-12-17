@@ -181,7 +181,7 @@ export async function computeFinancialForecastRadar(
       undefined,
     );
   }
-  const briefing = computeProactiveBriefing(factsPayload, clockIso, profileOpts);
+  const briefing = computeProactiveBriefing(factsPayload, clockIso, profileOpts ?? factsPayload?.__profile);
   const asOfDate = briefing.asOfDate;
 
   // 1 & 2. Cashflow Forecast (6-point fan chart) + Runway
@@ -213,7 +213,7 @@ export async function computeFinancialForecastRadar(
     briefing.runwayDays <= 21 ? 'critical' : briefing.runwayDays <= 45 ? 'watch' : 'safe';
 
   // 4. Repurchase Cycle from receipt_line_items (wrapped in SAVEPOINT)
-  let lineItems: ReceiptLineItemInput[] = [...(options.receiptLineItems ?? [])];
+  let lineItems: ReceiptLineItemInput[] = [...(options.receiptLineItems ?? factsPayload?.__receiptLineItems ?? [])];
   if (!lineItems.length && options.tx && options.workspaceId) {
     lineItems = await safeSubquery(
       options.tx,

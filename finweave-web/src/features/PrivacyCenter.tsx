@@ -21,7 +21,6 @@ import { PrivacyLineageSupportPanel } from '../components/PrivacyLineageSupportP
 import { loadLocalAgentWallet, saveLocalAgentWallet } from '../domain/agent-wallet';
 import { AGENT_PAYMENTS_ENABLED } from '../domain/product-scope';
 import {
-  CONSENT_PURPOSE_OPTIONS,
   addLearnedMerchantAlias,
   appendLocalAuditEntry,
   buildGovernanceExportJson,
@@ -166,25 +165,34 @@ export function PrivacyCenter() {
 
   if (!store || !hygiene || !lineage) return null;
 
+  const handleConsentsChange = async (nextList: ConsentPurpose[]) => {
+    if (isBackend) {
+      await refreshBackendOverview();
+      setToast('Đã đồng bộ đồng thuận Nghị định 356/2025/NĐ-CP lên máy chủ.');
+      return;
+    }
+    setGov(saveConsentPurposes(nextList));
+    setToast('Đã cập nhật đồng thuận xử lý dữ liệu theo Nghị định 356/2025/NĐ-CP.');
+  };
+
   const toggleConsent = async (purpose: ConsentPurpose) => {
     if (masked || busy) return;
-    const exists = activeConsents.includes(purpose);
-    const nextList = exists ? activeConsents.filter((c) => c !== purpose) : [...activeConsents, purpose];
+    const nextList = activeConsents.includes(purpose)
+      ? activeConsents.filter((c) => c !== purpose)
+      : [...activeConsents, purpose];
     if (isBackend) {
       setBusy(true);
       try {
         await syncBackendConsents(nextList);
-        await refreshBackendOverview();
-        setToast('Đã đồng bộ đồng thuận Nghị định 13/2023/NĐ-CP lên máy chủ.');
+        await handleConsentsChange(nextList);
       } catch (err: any) {
-        setToast(err?.message || 'Không thể cập nhật đồng thuận trên máy chủ.');
+        setToast(err?.message || 'Không thể đồng bộ đồng thuận lên máy chủ.');
       } finally {
         setBusy(false);
       }
       return;
     }
-    setGov(saveConsentPurposes(nextList));
-    setToast('Đã cập nhật đồng thuận xử lý dữ liệu theo Nghị định 13/2023/NĐ-CP.');
+    await handleConsentsChange(nextList);
   };
 
   const handlePermissionTier = async (tier: AiPermissionTier) => {
@@ -205,7 +213,7 @@ export function PrivacyCenter() {
     const res = setAiPermissionTier(tier, 30);
     setGov(res.state);
     setWallet(res.wallet);
-    setToast(`Đã chuyển mức quyền AI sang ${tier}${tier === 'read_only' ? ' (Ví AI đã tạm dừng)' : ''}.`);
+    setToast(`Đã chuyển mức quyền AI sang ${AI_TIER_LABELS[tier] ?? tier}${tier === 'read_only' ? ' (Ví AI đã tạm dừng)' : ''}.`);
   };
 
   const handleRevokeAi = async () => {
@@ -454,9 +462,9 @@ export function PrivacyCenter() {
         setConfirmForget(false);
         setForgetPhrase('');
         setExportNotice(
-          `Đã xóa ${res.deletedMemoryChunks} vector ký ức AI, thu hồi ${res.revokedConsents} đồng thuận & khóa Ví AI.`,
+          `Đã xóa ${res.deletedMemoryChunks} dữ liệu ghi nhớ AI, thu hồi ${res.revokedConsents} đồng thuận & khóa Ví AI.`,
         );
-        setToast('Đã thực thi Right to be Forgotten trên máy chủ theo Nghị định 13.');
+        setToast('Đã thực thi xóa dữ liệu theo yêu cầu trên máy chủ theo Nghị định 356/2025.');
       } catch (err: any) {
         setToast(err?.message || 'Không thể thực thi xóa dữ liệu AI.');
       } finally {
@@ -470,7 +478,7 @@ export function PrivacyCenter() {
     setConfirmForget(false);
     setForgetPhrase('');
     setExportNotice('Đã xóa vĩnh viễn bộ nhớ AI, Wishlist & thu hồi toàn bộ đồng thuận (Right to be Forgotten).');
-    setToast('Đã xóa bộ nhớ AI & khóa quyền tự động theo Nghị định 13.');
+    setToast('Đã xóa bộ nhớ AI & khóa quyền tự động theo Nghị định 356/2025.');
   };
 
   const displayAliases =
@@ -480,7 +488,7 @@ export function PrivacyCenter() {
       document.getElementById('processors')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }, []);
-  const AI_TIER_LABELS: Record<string, string> = { read_only: 'Chỉ đọc', propose_with_confirm: 'Đề xuất (chờ xác nhận)', auto_with_cap: 'Tự động trong hạn mức' };
+  const AI_TIER_LABELS: Record<string, string> = { read_only: 'Chỉ đọc', co_pilot: 'Cùng làm (xác nhận trước khi ghi)', propose_with_confirm: 'Cùng làm (xác nhận trước khi ghi)', auto_envelope: 'Tự động trong hạn mức', auto_with_cap: 'Tự động trong hạn mức' };
 
   return (
     <div className="stack privacy-center-page">
@@ -500,18 +508,23 @@ export function PrivacyCenter() {
           )}
         </div>
       </div>
-      <PrivacySections activeSection={typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('section') : null} />
+      <PrivacySections
+        activeSection={typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('section') : null}
+        activeConsents={activeConsents}
+        onConsentsChange={handleConsentsChange}
+        disabled={masked || busy}
+      />
 
       <div className="privacy-pillars-grid">
-        {/* PILLAR 1: Security & Privacy (Decree 13) */}
-        <section className="card stack" aria-label="Trụ cột 1: Bảo mật và Nghị định 13">
+        {/* PILLAR 1: Security & Privacy (Decree 356/2025) */}
+        <section className="card stack" aria-label="Trụ cột 1: Bảo mật và Nghị định 356/2025">
           <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
             <span className="row" style={{ gap: 8 }}>
               <Lock size={18} />
-              <h2>1. Bảo mật &amp; Nghị định 13/2023/NĐ-CP</h2>
+              <h2>1. Bảo mật &amp; Nghị định 356/2025/NĐ-CP</h2>
             </span>
-            <Badge tone="planned">
-              {activeConsents.filter((c) => CONSENT_PURPOSE_OPTIONS.some((o) => o.id === c)).length}/4 Đồng thuận
+            <Badge tone="positive">
+              {activeConsents.filter((c) => c !== 'age_18_plus' && c !== 'semantic_memory_rag').length}/6 Đồng thuận
             </Badge>
           </div>
 
@@ -520,32 +533,15 @@ export function PrivacyCenter() {
             <Badge>
               {isBackend && remoteOv?.securityAndPrivacy.encryption
                 ? remoteOv.securityAndPrivacy.encryption.fieldLevelActive
-                  ? 'AES-256-GCM Field Encryption (Active) + FORCE RLS'
-                  : 'PostgreSQL Storage + FORCE RLS (Field-Key chưa cấu hình)'
-                : 'AES-256-GCM + FORCE RLS'}
+                  ? 'Mã hóa trường dữ liệu & Cách ly từng tài khoản'
+                  : 'Lưu trữ chuẩn & Cách ly từng tài khoản (chưa bật khóa riêng)'
+                : 'Mã hóa dữ liệu & Cách ly từng tài khoản'}
             </Badge>
             <Badge>PII Gate (đã ẩn {totalPiiRedacted} PII)</Badge>
           </div>
-
-          <div className="stack" style={{ gap: 8 }}>
-            {CONSENT_PURPOSE_OPTIONS.map((opt) => {
-              const checked = activeConsents.includes(opt.id);
-              return (
-                <label key={opt.id} className="privacy-consent-row">
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    disabled={masked || busy}
-                    onChange={() => void toggleConsent(opt.id)}
-                  />
-                  <div className="stack" style={{ gap: 2 }}>
-                    <strong>{opt.label}</strong>
-                    <span className="small muted">{opt.description}</span>
-                  </div>
-                </label>
-              );
-            })}
-          </div>
+          <p className="small muted" style={{ margin: 0 }}>
+            Tất cả 6 mục đồng ý theo Nghị định 356/2025/NĐ-CP được quản lý tập trung tại khối &quot;Đồng ý theo mục đích&quot; ngay phía trên.
+          </p>
         </section>
 
         {/* PILLAR 2: Data Lineage & AI Audit Trail (Undo) */}
@@ -553,9 +549,9 @@ export function PrivacyCenter() {
           <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
             <span className="row" style={{ gap: 8 }}>
               <History size={18} />
-              <h2>2. Data Lineage &amp; AI Audit (Hoàn tác Undo)</h2>
+              <h2>2. Nguồn gốc dữ liệu &amp; Nhật ký AI (Hoàn tác)</h2>
             </span>
-            <Badge>{lineage.totalEvents} bút toán đã ghi</Badge>
+            <Badge>{lineage.totalEvents} giao dịch đã ghi</Badge>
           </div>
 
           <div className="privacy-lineage-list">
@@ -579,7 +575,7 @@ export function PrivacyCenter() {
                     <PrivateText replacement="Nhật ký AI đã ẩn">{a.summary}</PrivateText>
                   </strong>
                   <span className="meta muted">
-                    {a.actionType} · {a.createdAt.slice(0, 19).replace('T', ' ')}
+                    {a.actionType} · {new Date(a.createdAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}
                     {a.undoneAt ? ' · Đã hoàn tác' : ''}
                   </span>
                 </div>
@@ -603,7 +599,7 @@ export function PrivacyCenter() {
               <h2>3. Chất lượng Dữ liệu &amp; Merchant Aliases</h2>
             </span>
             <Badge tone={hygiene.healthScore >= 85 ? 'positive' : 'warning'}>
-              Health Score: {hygiene.healthScore}/100
+              Độ sạch dữ liệu: {hygiene.healthScore}/100
             </Badge>
           </div>
 
@@ -657,12 +653,12 @@ export function PrivacyCenter() {
           </div>
         </section>
 
-        {/* PILLAR 4: User Control (Open Banking, Tier Revoke, Export, Right to be Forgotten) */}
-        <section className="card stack" aria-label="Trụ cột 4: Kiểm soát người dùng Open Banking">
+        {/* PILLAR 4: User Control (Tier Revoke, Export, Right to be Forgotten) */}
+        <section className="card stack" aria-label="Trụ cột 4: Kiểm soát người dùng">
           <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
             <span className="row" style={{ gap: 8 }}>
               <UserCheck size={18} />
-              <h2>4. Kiểm soát Người dùng (Open Banking PSD2/3)</h2>
+              <h2>4. Kiểm soát Người dùng</h2>
             </span>
             <ShieldCheck size={18} />
           </div>
@@ -700,7 +696,7 @@ export function PrivacyCenter() {
                   disabled={masked || busy}
                   onClick={() => void handlePermissionTier(tier)}
                 >
-                  {tier === 'read_only' ? 'Read-Only' : tier === 'co_pilot' ? 'Co-Pilot' : 'Auto-Envelope'}
+                  {tier === 'read_only' ? 'Chỉ đọc' : tier === 'co_pilot' ? 'Cùng làm' : 'Tự động trong hạn mức'}
                 </Button>
               ))}
               {AGENT_PAYMENTS_ENABLED && (
@@ -722,7 +718,7 @@ export function PrivacyCenter() {
               <Download size={14} /> Export CSV
             </Button>
             <p className="small muted" style={{ flexBasis: '100%', margin: 0 }}>
-              Xóa bộ nhớ AI sẽ xóa vector ký ức, quy tắc tự học, wishlist, nội dung nhật ký AI và hủy lệnh thanh toán đang chờ; quyền AI về Chỉ đọc và Ví AI bị tạm dừng.
+              Xóa bộ nhớ AI sẽ xóa dữ liệu ghi nhớ AI, quy tắc tự học, wishlist, nội dung nhật ký AI và hủy lệnh thanh toán đang chờ; quyền AI về Chỉ đọc và Ví AI bị tạm dừng.
               Sổ cái giao dịch và các món hàng trên hóa đơn được giữ lại (hãy Export trước nếu cần).
             </p>
             {!confirmForget ? (

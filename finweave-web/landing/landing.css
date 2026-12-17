@@ -437,7 +437,6 @@ ul, ol { margin: 0; padding: 0; }
   .fw-hero-grid { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); align-items: start; gap: 8px; padding-top: 92px; }
   .fw-hero-copy h1 { font-size: clamp(36px, 10vw, 56px); }
   .fw-hero-copy .cta-row { margin-top: 18px; }
-  .fw-hero-copy .cta-row .ghost { display: none; }
   .fw-hero-stage { height: 100%; min-height: 260px; }
   .fw-mascot { left: 50%; right: auto; top: 0; width: min(76vw, 52svh, 400px); translate: -50% 0; }
   .fw-chip { font-size: 13px; padding: 8px 12px; }
@@ -460,7 +459,9 @@ ul, ol { margin: 0; padding: 0; }
 }
 @media (max-width: 479px) {
   .fw-wrap { width: calc(100% - 32px); }
-  .fw-nav-actions .ghost { display: none; }
+  .fw-brand { font-size: 17px; gap: 6px; }
+  .fw-nav-actions { gap: 4px; }
+  .fw-nav-actions .btn { min-height: 40px; padding: 0 11px; font-size: 13px; white-space: nowrap; }
   .fw-card { padding: 28px 22px 200px; min-height: 0; }
   .fw-mini { left: 16px; right: 16px; bottom: 16px; }
   .fw-card-art { height: 72px; max-width: 80px; top: 24px; bottom: auto; right: 14px; }

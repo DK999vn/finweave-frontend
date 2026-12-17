@@ -92,3 +92,26 @@
   outline: 3px solid var(--color-focus);
   outline-offset: -2px;
 }
+
+.quick-add--sidebar {
+  width: 100%;
+  margin-bottom: 12px;
+}
+
+.quick-add--sidebar .quick-add-btn {
+  width: 100%;
+  flex-direction: row;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 14px;
+  font-size: 14px;
+}
+
+.quick-add--sidebar .quick-add-menu {
+  top: calc(100% + 8px);
+  bottom: auto;
+  left: 0;
+  transform: none;
+  width: 100%;
+}

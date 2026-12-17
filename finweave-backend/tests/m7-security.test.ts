@@ -58,7 +58,7 @@ test('M7 real PostgreSQL: AI SQL role, read-only, kill-switch, webhook, sandbox 
     // Startup gate: the fw_ai_sql grant from migration 018 must not trip the combined-role check.
     await readiness(pool, cluster.configs.user);
     const sandbox = async () => {
-      const res = await app.inject({ method: 'POST', url: '/v2/demo/sandbox', headers: { origin, 'content-type': 'application/json', 'x-fw-contract-revision': revision, 'x-fw-client': 'web' }, payload: '{}' });
+      const res = await app.inject({ method: 'POST', url: '/v2/demo/sandbox', headers: { origin, 'content-type': 'application/json', 'x-fw-contract-revision': revision, 'x-fw-client': 'web' }, payload: JSON.stringify({ consents: ['transaction_analysis', 'ocr_receipts', 'personalized_advice'] }) }); // S4 (N1): người dùng tự tích đồng ý
       assert.equal(res.statusCode, 200, res.body);
       const cookies = (res.headers['set-cookie'] as string[]).map((c) => c.split(';')[0]);
       const csrf = (cookies.find((c) => /csrf/i.test(c.split('=')[0])) ?? '').split('=')[1] ?? '';

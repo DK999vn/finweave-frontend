@@ -139,6 +139,7 @@ Nguyên tắc: **code tính, AI diễn giải.** Mọi con số do engine tất 
 - **Nhập bằng chữ, giọng nói hoặc ảnh** trong cùng khung chat. Giọng nói: bấm giữ hoặc rảnh tay; chép lời bằng Groq Whisper, đọc to bằng Azure Speech; hiểu cách nói tiền kiểu Việt ("2 củ rưỡi", "trăm mốt", "5 lít"); ngắt được bất cứ lúc nào; ở chế độ rảnh tay giao dịch vào hàng "Chờ xác nhận" (FR-VOICE-01…07).
 - **Thẻ bằng chứng 4 mức** (không thẻ · chip nguồn · thẻ gọn · thẻ đầy đủ), code chọn mức theo bảng quyết định; chip dẫn tới đúng các giao dịch đã cộng (FR-AI-04).
 - **Kiểm số trước khi hiện:** mọi con số trong câu trả lời phải trùng kết quả tool (FR-AI-09).
+- **Hạn mức lượt AI** (FR-AI-10, từ 16/12/2026): mỗi tài khoản 15 lượt/ngày và 60 lượt/tuần (đổi được qua cấu hình); hết lượt thì chờ sang ngày hoặc tuần mới. Tài khoản admin dùng để thử không giới hạn. Mọi lượt đều được ghi nhật ký kèm chi phí.
 - **AI được thấy gì, được làm gì** (FR-AI-GOV): che dữ liệu định danh, ba mức quyền **Chỉ đọc · Cùng làm (mặc định) · Tự động trong hạn mức** (500.000 ₫/lần, 2.000.000 ₫/ngày, 7 ngày), đồng ý theo mục đích, bảng "dữ liệu của tôi đi đâu", nhãn AI.
 - **Lịch sử hội thoại và hủy lượt** (FR-AI-02); hội thoại giữ 90 ngày mặc định.
 
@@ -152,7 +153,7 @@ Nguyên tắc: **code tính, AI diễn giải.** Mọi con số do engine tất 
 **Cài đặt Trợ lý AI (`/ai/settings`, mở từ biểu tượng Cài đặt trên màn Trợ lý AI hoặc mục `Thêm`):** bật/tắt lời chào & lời chúc; bật/tắt từng loại cảnh báo và đánh dấu tối đa 3 loại Ưu tiên (mặc định: hóa đơn sắp đến hạn, sắp hết tiền, gói định kỳ tăng phí ẩn); khôi phục mặc định; lối tắt sang `Bảo mật & Quyền AI`. Cài đặt chỉ đổi cách trình bày ở màn mở đầu: không đổi mức quyền AI và không tắt cảnh báo bảo mật tài khoản. Loại cảnh báo bị tắt vẫn được tính, và AI vẫn trả lời khi người dùng hỏi trực tiếp.
 
 1. **Hỏi đáp** *(thông tin trên mạng, thông tin của người dùng, lọc nội dung)*
-   - **Truy cập dữ liệu cá nhân (Text-to-SQL — `ai-text-to-sql.ts`)**: Biên dịch truy vấn `SELECT` chỉ đọc bị ràng buộc nghiêm ngặt trên view `ledger_transactions` cô lập theo `workspace_id = $1`, cấm mọi từ khóa ghi/DDL (`INSERT/UPDATE/DELETE/DROP/...`), trả lời chính xác từng con số và biến động `%` so với tháng trước (`MoM`) — **Zero-Hallucination**. Câu hỏi ngữ nghĩa dùng **Hybrid RAG** theo nguyên tắc *"Vector tìm ID — SQL tính tổng"*.
+   - **Truy cập dữ liệu cá nhân (`ai-text-to-sql.ts`, `ai-ledger-lookup.ts`)**: Thực thi truy vấn `SELECT` chỉ đọc bị ràng buộc nghiêm ngặt trên view `ledger_transactions` (role không đặc quyền `fw_ai_sql`, cô lập theo `workspace_id = $1`, cấm mọi từ khóa ghi/DDL), kết hợp liệt kê giao dịch gần đây và kiểm số đầu ra so với dữ liệu thật từ sổ. Câu hỏi ngữ nghĩa dùng **Hybrid RAG** theo nguyên tắc *"Vector tìm ID — SQL tính tổng"*.
    - **Tìm kiếm thông tin mới nhất trên mạng có trích nguồn**: Khi câu hỏi cần dữ liệu thị trường, lãi suất ngân hàng, tỷ giá, chính sách thuế hoặc xu hướng vĩ mô ngoài sổ cái cá nhân, AI tra cứu web với **ưu tiên thời gian mới nhất trước** và **hiển thị nguồn trích dẫn rõ ràng (tên nguồn, URL, ngày cập nhật)**.
    - **Lọc nội dung, Guardrails & Ẩn danh PII (`ai-guardrails.ts`)**: Tự động thay thế PII (`[REDACTED_PHONE]`, `[REDACTED_EMAIL]`, `[REDACTED_ID]`, `[REDACTED_CARD]`, `[REDACTED_ACCT]`, `[REDACTED_KEY]`, `[CHỦ_TK/ĐỐI_TÁC]`) trước khi prompt rời backend ra Gemini; chặn cố ý vượt quyền `workspace_id` (`ACCESS_CONTROL_BLOCKED`); từ chối câu hỏi ngoài phạm vi hoặc có hại; coi nội dung từ web và ảnh là dữ liệu, không phải lệnh.
 2. **Ghi chép các khoản thu chi** *(tự nhập qua form, qua prompt/chat, qua OCR)*
@@ -265,7 +266,7 @@ Vận hành theo hồ sơ `FW_PROFILE=ops` trên backend `:4311`, giao diện Ad
 |---|---|---|
 | Landing page | UC-33 | FR-LAND-01…08 |
 | Xác thực | UC-01…UC-04 | FR-AUTH-01…15 |
-| Trợ lý AI — 6 năng lực | UC-19…UC-23, UC-28…UC-31, UC-34, UC-36 | FR-AI-01, 02, 04, 07, 08, 09; FR-AI-GOV-01…09; FR-VOICE-01…07; FR-QA-01…05, FR-REC-01…06, FR-ANA-01…06, FR-AGT-01…05, FR-ADV-01…05, FR-SHOP-01…11 |
+| Trợ lý AI — 6 năng lực | UC-19…UC-23, UC-28…UC-31, UC-34, UC-36 | FR-AI-01, 02, 04, 07, 08, 09, 10; FR-AI-GOV-01…09; FR-VOICE-01…07; FR-QA-01…05, FR-REC-01…06, FR-ANA-01…06, FR-AGT-01…05, FR-ADV-01…05, FR-SHOP-01…11 |
 | Dashboard | UC-09 | FR-DASH-01…08 |
 | Giao dịch & Dữ liệu | UC-05…UC-08, UC-13…UC-15 | FR-TXN-01…09 |
 | Plan | UC-10…UC-12, UC-16…UC-18 | FR-PLAN-01…05 |

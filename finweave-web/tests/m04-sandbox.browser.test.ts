@@ -17,12 +17,14 @@ test('FR-DEMO-01 & FR-DEMO-04: login enters /sandbox consent screen (sample noti
   await expect(consentForm).toBeVisible();
   await expect(page.getByTestId('sandbox-entry-page')).toContainText('Dữ liệu ở đây là dữ liệu mẫu');
 
-  await expect(page.getByTestId('consent-transaction-analysis')).toBeChecked();
-  await expect(page.getByTestId('consent-ocr-receipts')).toBeChecked();
+  await expect(page.getByTestId('consent-transaction-analysis')).not.toBeChecked(); // S4 / CON-L02: không tích sẵn
+  await expect(page.getByTestId('consent-ocr-receipts')).not.toBeChecked();
   await expect(page.getByTestId('consent-voice-recording')).not.toBeChecked();
   await expect(page.getByTestId('consent-age-18')).not.toBeChecked(); // CON-V03: không tích sẵn
 
   await page.getByTestId('consent-age-18').check();
+  await page.getByTestId('consent-transaction-analysis').check();
+  await page.getByTestId('consent-ocr-receipts').check();
   await page.getByTestId('sandbox-start-btn').click();
   await expect(page).toHaveURL(/\/ai/);
 

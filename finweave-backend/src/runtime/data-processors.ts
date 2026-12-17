@@ -60,7 +60,7 @@ export const DATA_PROCESSORS_REGISTRY: readonly DataProcessorEntry[] = [
     id: 'hibp_pwned',
     adapterKey: 'hibp-k-anonymity',
     name: 'Have I Been Pwned (k-anonymity)',
-    dataSent: 'Chỉ 5 ký tự đầu của mã băm SHA-1 mật khẩu (không bao giờ gửi mật khẩu gốc)',
+    dataSent: 'Chỉ 5 ký tự đầu của mã băm SHA-1 mật khẩu (không gửi mật khẩu thật)',
     location: 'Úc / CDN Cloudflare',
     retention: 'Không lưu truy vấn cá nhân',
     policyUrl: 'https://haveibeenpwned.com/Privacy',

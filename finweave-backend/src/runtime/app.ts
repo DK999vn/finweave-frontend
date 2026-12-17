@@ -1,3 +1,5 @@
+import { aiProviderKey } from './openrouter-bridge.ts';
+import { runAiTurnWithQuota } from './ai-quota.ts';
 import { geminiConversation, type ConversationModel } from './conversation-model.ts';
 import { goldQuote, marketCollector } from './market-data.ts';
 import Fastify from 'fastify';
@@ -26,6 +28,7 @@ import {
   executeRightToBeForgotten,
   exportWorkspaceDataBundle,
   getGovernanceOverview,
+  getWorkspaceConsents,
   hasConsentPurpose,
   isReadOnlyAiPermission,
   updateAiPermissionTier,
@@ -87,13 +90,11 @@ userOperations.push(...businessOperations, ...importOperations);
 userOperations.push(...assistantOperations);
 userOperations.push(...screenshotOperations);
 import { ownedWorkspaceIds } from './workspace.ts';
-import { tryHandleChatAnalytics } from './ai-analytics.ts';
-import { tryHandleWebSafetyFastpath } from './ai-web-safety.ts';
-import { registerAiProactiveRoutes, runProactiveTick, tryHandleProactiveRadarFastpath } from './ai-proactive.ts';
+import { executeAgentTurnThreePhase } from './ai-agent-pipeline.ts';
+import { registerAiProactiveRoutes, runProactiveTick } from './ai-proactive.ts';
 import { executeGatedToolRequest, registerAiAgentGatewayRoutes } from './ai-agent-gateway.ts';
-import { registerAiMultiStepPlanRoutes, tryHandleMultiStepPlanFastpath } from './ai-multi-step-plan.ts';
-import { registerAiFinancialAdvisorRoutes, tryHandleFinancialAdvisorFastpath } from './ai-financial-advisor.ts';
-import { tryHandleShoppingAdvisor } from './shopping-advisor.ts';
+import { registerAiMultiStepPlanRoutes } from './ai-multi-step-plan.ts';
+import { registerAiFinancialAdvisorRoutes } from './ai-financial-advisor.ts';
 import { registerAiChatStreamRoutes } from './ai-chat-stream.ts';
 import { registerAiVoiceTtsRoutes } from './ai-voice-tts.ts';
 import { registerDataProcessorRoutes } from './data-processors.ts';
@@ -111,11 +112,8 @@ import {
   savePlanAimWorkbookRecord,
   type AiToolName,
 } from './ai-function-calling.ts';
-import { checkProposalFreshness, tryHandleNaturalRecording } from './ai-natural-record.ts';
-import { tryHandleLedgerQa } from './ai-qa-engine.ts';
-import { tryHandleTwoStepIntentRouting } from './ai-intent-router.ts';
-import { persistAgentTurn, registerAiConversationRoutes } from './ai-conversations.ts';
-import { resolveFollowUpUtterance } from './ai-followup.ts';
+import { checkProposalFreshness } from './ai-natural-record.ts';
+import { registerAiConversationRoutes } from './ai-conversations.ts';
 import {
   buildWorkbookFromLedger,
   evaluateWorkbookFormulas,
@@ -374,6 +372,8 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       .filter((part) => part !== 'preview')
       .map((part) => (part === 'gemini' ? 'Gemini' : part === 'flash' ? 'Flash' : part === 'lite' ? 'Lite' : part === 'latest' ? 'Latest' : part))
       .join(' ');
+  const runMeteredAiTurn = <T>(http: FastifyRequest, endpoint: string, work: () => Promise<T>) =>
+    runAiTurnWithQuota(pool, endpoint, async (tx) => (await identity.actor(tx, endpointEnvelope(true), http)).identity, work);
   app.post('/v2/ai/chat', async (http, res) => {
     if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
     await unitOfWork(pool, async tx => {
@@ -383,11 +383,13 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       return actor.identity.id;
     });
     const body = http.body as { question?: string; groundedContext?: string };
+    if (!String(body?.question || '').trim()) fail('BAD_REQUEST', 400);
+    return runMeteredAiTurn(http, 'chat', async () => {
     const question = String(body?.question || '').trim().slice(0, 2000);
     const groundedContext = String(body?.groundedContext || '').trim().slice(0, 6000);
     if (!question) fail('BAD_REQUEST', 400);
-    const key = process.env.GEMINI_API_KEY?.trim();
-    if (!key) return res.code(200).send({ available: false, message: 'Server GEMINI_API_KEY not configured' });
+    const key = aiProviderKey();
+    if (!key) return res.code(200).send({ available: false, message: 'Server chưa cấu hình khóa AI (OPENROUTER_API_KEY hoặc GEMINI_API_KEY)' });
     const prompt = `Bạn là Cố vấn Tài chính Cá nhân FinWeave. Chỉ dùng đúng số liệu dưới đây (không bịa số), trả lời súc tích tiếng Việt theo 3 phần: (1) Chẩn đoán nhanh, (2) Phân tích rủi ro/cơ hội, (3) Khuyến nghị cụ thể.\n\nDỮ LIỆU SỔ SÁCH:\n${groundedContext}\n\nCÂU HỎI:\n${question}`;
     const hit = await postGeminiChat({
       key,
@@ -406,6 +408,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       if (text) return { available: true, text, engine: `${formatGeminiEngineLabel(hit.model)} (Server Proxy)`, model: hit.model };
     }
     return res.code(502).send({ available: false, upstreamStatus: 502, message: 'Upstream Gemini API unavailable' });
+    });
   });
   app.post('/v2/ai/agent', async (http) => {
     if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
@@ -447,69 +450,32 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       const limited = await identity.rate(tx, 'ai-agent:' + actor.identity.id, 30, 60);
       if (limited) throw limited;
     });
-    return unitOfWork(pool, async (tx) => {
-      const actor = await identity.actor(tx, endpointEnvelope(true), http);
-      const wsId = requestedWs || (await ownedWorkspaceIds(tx, actor.identity.id))[0] || '';
-      if (!wsId) fail('NOT_FOUND', 404);
-      const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
-      await tx.context(actor.identity.id, w.id);
-      if (!(await hasConsentPurpose(tx, w.id, 'transaction_analysis'))) fail('ACTION_NOT_ALLOWED', 403);
-      const nowIso = new Date(actor.now).toISOString();
-      const effectiveQuestion = !body?.editStep && history?.length ? resolveFollowUpUtterance(question, history) : question;
-      const requestedConvId = typeof body?.conversationId === 'string' ? body.conversationId.trim().slice(0, 80) : undefined;
-      const resolveResponse = async () => {
-        const safety = tryHandleWebSafetyFastpath({ workspaceId: w.id, question, clockIso: nowIso, sensitiveNames: [actor.identity.name, actor.identity.email] });
-        if (safety) return safety;
-        const factRow = await loadWorkspaceFacts(tx, w);
-        const isReadOnly = await isReadOnlyAiPermission(tx, w.id);
-        const routed = await tryHandleTwoStepIntentRouting({
-          tx,
-          workspaceId: w.id,
-          workspaceVersion: w.version,
-          clockIso: nowIso,
-          question,
-          effectiveQuestion,
-          factsPayload: factRow.payload,
-          sensitiveNames: [actor.identity.name, actor.identity.email],
-          isReadOnly,
-          history,
-          hasEditStep: Boolean(body?.editStep),
-        });
-        if (routed) return routed;
-        const natural = await tryHandleNaturalRecording({ tx, workspaceId: w.id, workspaceVersion: w.version, clockIso: nowIso, question, factsPayload: factRow.payload, isReadOnly });
-        if (natural) return natural;
-        const qa = await tryHandleLedgerQa({ tx, workspaceId: w.id, clockIso: nowIso, question: effectiveQuestion, factsPayload: factRow.payload, hasEditStep: Boolean(body?.editStep) });
-        if (qa) return qa;
-        const shop = await tryHandleShoppingAdvisor({ tx, workspaceId: w.id, clockIso: nowIso, question: effectiveQuestion, factsPayload: factRow.payload, hasEditStep: Boolean(body?.editStep) });
-        if (shop) return shop;
-        const analytics = await tryHandleChatAnalytics({ tx, workspaceId: w.id, clockIso: nowIso, question: effectiveQuestion, factsPayload: factRow.payload, hasEditStep: Boolean(body?.editStep) });
-        if (analytics) return analytics;
-        const proactive = tryHandleProactiveRadarFastpath({ workspaceId: w.id, question: effectiveQuestion, factsPayload: factRow.payload, clockIso: nowIso });
-        if (proactive) return proactive;
-        const multiPlan = tryHandleMultiStepPlanFastpath({ workspaceId: w.id, question: effectiveQuestion, factsPayload: factRow.payload });
-        if (multiPlan) return multiPlan;
-        const advisor = await tryHandleFinancialAdvisorFastpath({ tx, workspaceId: w.id, question: effectiveQuestion, factsPayload: factRow.payload, clockIso: nowIso });
-        if (advisor) return advisor;
-        return runAiAgentOrchestrator({
-          tx, workspaceId: w.id, actorId: actor.identity.id, clockIso: nowIso, question,
-          factsPayload: factRow.payload, sensitiveNames: [actor.identity.name, actor.identity.email],
-          retailSearchFetcher: fetch, conversationId: requestedConvId, history, selectedContext: body?.selectedContext,
-          editStep:
-            body?.editStep && Number.isFinite(Number(body.editStep.stepNo)) && typeof body.editStep.instruction === 'string'
-              ? {
-                  stepNo: Math.max(1, Math.min(10, Math.round(Number(body.editStep.stepNo)))),
-                  instruction: body.editStep.instruction.trim().slice(0, 600),
-                  ...(typeof body.editStep.baseTurnId === 'string' ? { baseTurnId: body.editStep.baseTurnId.slice(0, 80) } : {}),
-                  ...(typeof body.editStep.baseQuestion === 'string' ? { baseQuestion: body.editStep.baseQuestion.slice(0, 600) } : {}),
-                  ...(Array.isArray(body.editStep.priorSteps) ? { priorSteps: body.editStep.priorSteps.slice(0, 10) } : {}),
-                }
-              : undefined,
-        });
-      };
-      const result = await resolveResponse();
-      const conversationId = await persistAgentTurn(tx, { workspaceId: w.id, conversationId: requestedConvId, question, response: result, nowIso });
-      return { ...result, conversationId };
-    });
+    return runMeteredAiTurn(http, 'agent', () =>
+      executeAgentTurnThreePhase({
+        pool,
+        http,
+        identity,
+        endpointEnvelope,
+        ownedWorkspaceIds,
+        authorizeWorkspace,
+        loadWorkspaceFacts,
+        requestedWs,
+        question,
+        history,
+        requestedConvId: typeof body?.conversationId === 'string' ? body.conversationId.trim().slice(0, 80) : undefined,
+        selectedContext: body?.selectedContext,
+        editStep:
+          body?.editStep && Number.isFinite(Number(body.editStep.stepNo)) && typeof body.editStep.instruction === 'string'
+            ? {
+                stepNo: Math.max(1, Math.min(10, Math.round(Number(body.editStep.stepNo)))),
+                instruction: body.editStep.instruction.trim().slice(0, 600),
+                ...(typeof body.editStep.baseTurnId === 'string' ? { baseTurnId: body.editStep.baseTurnId.slice(0, 80) } : {}),
+                ...(typeof body.editStep.baseQuestion === 'string' ? { baseQuestion: body.editStep.baseQuestion.slice(0, 600) } : {}),
+                ...(Array.isArray(body.editStep.priorSteps) ? { priorSteps: body.editStep.priorSteps.slice(0, 10) } : {}),
+              }
+            : undefined,
+      }),
+    );
   });
   registerAiConversationRoutes(app, { config, pool, identity, endpointEnvelope, ownedWorkspaceIds });
   app.post('/v2/ai/tool-execute', async (http, res) => {
@@ -679,11 +645,13 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     const audioBase64 = typeof body?.audioBase64 === 'string' ? body.audioBase64.trim() : '';
     const mimeType = typeof body?.mimeType === 'string' ? body.mimeType.trim() : 'audio/webm';
     if (!audioBase64) fail('VALIDATION', 400);
-    try {
-      return await transcribeAudioWithGemini({ audioBase64, mimeType });
-    } catch {
-      fail('VALIDATION', 400);
-    }
+    return runMeteredAiTurn(http, 'transcribe', async () => {
+      try {
+        return await transcribeAudioWithGemini({ audioBase64, mimeType });
+      } catch {
+        fail('VALIDATION', 400);
+      }
+    });
   });
   app.get('/v2/commerce/wishlist', async (http) => {
     if (config.profile !== 'user' || (http.headers.origin !== undefined && http.headers.origin !== config.origin)) {
@@ -1416,21 +1384,26 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     return payload;
   });
   app.setErrorHandler((error, request, res) => {
-    if ((request.body as any)?.operationId === 'sendAssistantMessage') {
-      const internal = error as any, code = String(internal.code ?? '');
-      const frames = String(internal.stack ?? '').split('\n').slice(1, 4).map(line => line.match(/([a-zA-Z0-9_-]+\.ts:\d+:\d+)/)?.[1] ?? 'runtime');
-      console.error(JSON.stringify({ safeCode: 'CHAT_REQUEST_FAILED', requestId: /^[A-Za-z0-9_-]{1,80}$/.test(String((request.body as any)?.requestId ?? '')) ? (request.body as any).requestId : 'invalid_request', stage: (request as any).fwChatStage ?? 'validation', kind: internal.name, code: /^[A-Z0-9_]{1,80}$/.test(code) ? code : null, responseContract: String(internal.message ?? '').startsWith('RESPONSE_CONTRACT:'), frames }));
-    }
     const e = error instanceof ApiError ? error : error instanceof EngineInputError ? new ApiError('VALIDATION', 400) : new ApiError((error as any).code === 'FST_ERR_CTP_BODY_TOO_LARGE' ? 'PAYLOAD_TOO_LARGE' : (error as any).statusCode === 415 ? 'UNSUPPORTED_MEDIA_TYPE' : (error as any).statusCode === 400 ? 'BAD_REQUEST' : 'SERVICE_UNAVAILABLE', (error as any).statusCode === 413 ? 413 : (error as any).statusCode === 415 ? 415 : (error as any).statusCode === 400 ? 400 : 503);
+    const meta = (request as any).fwLogMeta as { requestId?: string; operationId?: string } | undefined;
+    const opId = meta?.operationId ?? (request.body as any)?.operationId ?? 'http';
+    const rawReqId = meta?.requestId ?? (request.body as any)?.requestId;
+    const safeReqId = /^[A-Za-z0-9_-]{1,80}$/.test(String(rawReqId ?? '')) ? String(rawReqId) : 'invalid_request';
+    if (e.status >= 500 || opId === 'sendAssistantMessage') {
+      const internal = error as any, code = String(internal?.code ?? '');
+      const frames = String(internal?.stack ?? '').split('\n').slice(1, 4).map(line => line.match(/([a-zA-Z0-9_-]+\.ts:\d+:\d+)/)?.[1] ?? 'runtime');
+      console.error(JSON.stringify({ safeCode: opId === 'sendAssistantMessage' ? 'CHAT_REQUEST_FAILED' : 'OPERATION_FAILED', operationId: String(opId).slice(0, 80), requestId: safeReqId, route: request.url?.split('?')[0] ?? '', stage: (request as any).fwChatStage ?? 'runtime', httpStatus: e.status, errorName: internal?.name ?? 'Error', errorCode: /^[A-Z0-9_]{1,80}$/.test(code) ? code : null, pgCode: /^[0-9A-Z]{5}$/.test(code) ? code : null, poolTotal: pool.totalCount, poolIdle: pool.idleCount, poolWaiting: pool.waitingCount, frames }));
+    }
     if ((request.body as any)?.operationId === 'opsGetCommandOutcome' && e.status === 503) e.outcome = 'unknown';
     const requestId = (request.body as any)?.requestId;
-    const body = { contractVersion: '2.0.0', requestId: typeof requestId === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(requestId) ? requestId : 'invalid_request', workspaceVersion: null, code: e.code, message: e.message, retryable: e.status === 503 || e.status === 429, retryAfterSeconds: e.status === 429 ? 60 : null, fieldErrors: [], outcome: e.outcome, ...(e.resultRef ? { resultRef: e.resultRef } : {}) };
+    const body = { contractVersion: '2.0.0', requestId: typeof requestId === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(requestId) ? requestId : 'invalid_request', workspaceVersion: null, code: e.code, message: e.message, retryable: e.status === 503 || e.status === 429, retryAfterSeconds: e.status === 429 ? (e.retryAfterSeconds ?? 60) : null, fieldErrors: [], outcome: e.outcome, ...(e.resultRef ? { resultRef: e.resultRef } : {}) };
     if (e.itemErrors) Object.assign(body, { itemErrors: e.itemErrors });
     if (!validator('Error')(body)) throw Error('INVALID_ERROR_ENVELOPE');
     if (['signOut', 'adminSignOut'].includes((request.body as any)?.operationId) && e.status === 401) {
       res.header('Set-Cookie', sessionCookies('', '', (request.body as any)?.operationId === 'adminSignOut', config.origin.startsWith('https://')));
     }
     if (e.status === 429) res.header('Retry-After', String(body.retryAfterSeconds ?? 60));
+    else if (e.status === 503) res.header('Retry-After', '5');
     res.code(e.status).send(body);
   });
   app.setNotFoundHandler(() => { fail('NOT_FOUND', 404); });
@@ -1559,8 +1532,10 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
   registerAiPiiShieldRoutes(app, { config, pool, identity, authorizeWorkspace, ownedWorkspaceIds });
   registerAiGovernanceExtendedRoutes(app, { config, pool, identity, authorizeWorkspace, ownedWorkspaceIds });
   registerPersonalDataPortRoutes(app, { config, pool, identity, authorizeWorkspace, loadWorkspaceFacts, ownedWorkspaceIds });
-  registerAdminAccessAndSloRoutes(app, { config, pool });
-  registerAdminGovernanceRoutes(app, { config });
-  registerAdminApprovalAndFlagRoutes(app, { config });
+  if (config.profile === 'ops') {
+    registerAdminAccessAndSloRoutes(app, { config, pool });
+    registerAdminGovernanceRoutes(app, { config });
+    registerAdminApprovalAndFlagRoutes(app, { config });
+  }
   return app;
 }

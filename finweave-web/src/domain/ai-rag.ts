@@ -464,15 +464,15 @@ const LOCAL_KNOWLEDGE_DOCS: Array<{
       'Sale Ảo là mức giá vượt trung vị 90 ngày từ +10% trở lên dù gắn nhãn giảm giá sâu. Đưa vào Wishlist canh giá hoặc áp dụng quy tắc chờ 48 giờ cho khoản Wants > 1 triệu.',
   },
   {
-    docId: 'data-privacy-decree-13',
-    title: 'Bảo vệ Dữ liệu Cá nhân theo Nghị định 13/2023/NĐ-CP & Ẩn danh hóa AI',
-    sectionTitle: 'Quyền chủ thể dữ liệu & Ẩn danh hóa PII trước LLM/Embedding',
+    docId: 'data-privacy-decree-356',
+    title: 'Bảo vệ Dữ liệu Cá nhân theo Nghị định 356/2025/NĐ-CP & Ẩn danh hóa AI',
+    sectionTitle: 'Quyền chủ thể dữ liệu & Che thông tin định danh trước khi gửi AI',
     category: 'An toàn Dữ liệu & Quản trị AI',
-    effectiveDate: '2023-07-01',
-    sourceReference: 'Nghị định 13/2023/NĐ-CP',
+    effectiveDate: '2026-01-01',
+    sourceReference: 'Nghị định 356/2025/NĐ-CP',
     chunkIndex: 0,
     contentText:
-      'Mọi dữ liệu SĐT, Email, Số tài khoản, CCCD và tên riêng phải được ẩn danh hóa qua sanitizePiiForLlm() trước khi tạo vector embedding hoặc gửi LLM; người dùng có quyền rút lại đồng thuận và xóa dữ liệu bất kỳ lúc nào.',
+      'Mọi dữ liệu SĐT, Email, Số tài khoản, CCCD và tên riêng đều được che trước khi lưu bộ nhớ trợ lý hoặc gửi AI; người dùng có quyền rút lại đồng thuận và xóa dữ liệu bất kỳ lúc nào.',
   },
 ];
 

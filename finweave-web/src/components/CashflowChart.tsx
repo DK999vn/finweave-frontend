@@ -17,7 +17,7 @@ export function CashflowChart({events,scope,period,onDrill}:{events:Event[];scop
  const[isDark,setIsDark]=useState(()=>typeof document!=='undefined'&&document.documentElement.dataset.theme==='dark');
  useEffect(()=>{if(typeof document==='undefined'||typeof MutationObserver==='undefined')return;const sync=()=>setIsDark(document.documentElement.dataset.theme==='dark');sync();const obs=new MutationObserver(sync);obs.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});return()=>obs.disconnect();},[]);
  const graph=useMemo(()=>cashflowGraph(events,scope,grouping),[events,scope,grouping]);
- const percentage=(value:string)=>D(graph.volume).isZero()?'—':D(value).div(graph.volume).mul(100).toFixed(1)+'%';
+ const percentage=(value:string)=>D(graph.volume).isZero()?'—':D(value).div(graph.volume).mul(100).toFixed(1).replace('.',',')+'%';
  useEffect(()=>{
   if(masked||view!=='flow'||!ref.current||!graph.nodes.length)return;
   const chart=echarts.init(ref.current,undefined,{renderer:'svg'});

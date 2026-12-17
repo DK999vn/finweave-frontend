@@ -46,8 +46,13 @@ test('M2 Unit: 3-tier classification, Sale-Ao price signal & payment perk select
   const overpriced = analyzePriceSignal(5_200_000, [4_300_000, 4_400_000, 4_250_000, 4_350_000]);
   assert.equal(overpriced.verdict, 'overpriced_wait');
 
-  const perk = pickBestPaymentPerk(4_000_000, 'Công nghệ & Âm thanh');
-  assert(perk.estimatedSavingVnd > 0);
+  // S10 (L-C8b): không có ưu đãi mặc định; chỉ tính ưu đãi của phương tiện người dùng đang có.
+  const noPerk = pickBestPaymentPerk(4_000_000, 'Công nghệ & Âm thanh');
+  assert.equal(noPerk.estimatedSavingVnd, 0);
+  assert.equal(noPerk.netPriceVnd, 4_000_000);
+  const ownCard = { id: 'own-card', providerName: 'Thẻ của bạn', title: 'Hoàn 5% điện tử (tối đa 300k)', categoryScope: 'Mua sắm', cashbackRate: 0.05, maxDiscountVnd: 300_000, minSpendVnd: 500_000 };
+  const perk = pickBestPaymentPerk(4_000_000, 'Mua sắm điện tử', [ownCard]);
+  assert.equal(perk.estimatedSavingVnd, 200_000);
   assert.equal(perk.netPriceVnd, 4_000_000 - perk.estimatedSavingVnd);
 });
 

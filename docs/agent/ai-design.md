@@ -39,7 +39,7 @@ Quy tắc: nếu luật, SQL hay engine làm được thì không dùng LLM, vì
 | Ghi nhanh bằng chữ ("ăn phở 45k") | Bộ phân tích luật trước (đã có `normalizeVietnameseMoneySpeech`); không hiểu thì gọi model nhẹ | Chỉ khi luật không hiểu | `Co-Pilot` (hiện form điền sẵn) | Người dùng sửa trước khi lưu |
 | Phân loại giao dịch | Quy tắc + bộ nhớ người bán đã học; người bán lạ mới gọi model nhẹ, kèm độ tin cậy | Chỉ với người bán lạ | `Auto-Envelope` khi độ tin cậy cao; thấp thì hỏi | Sửa một chạm, hệ thống học lại |
 | OCR chứng từ | Model nhẹ có thị giác, xuất JSON theo schema | Có | `Co-Pilot` | Trường không chắc được đánh dấu |
-| Hỏi đáp về chi tiêu | Tool truy vấn cố định trên `fw_semantic`; Text-to-SQL chỉ là đường dự phòng (đã chốt Q5) | Có (hiểu câu hỏi, diễn giải) | `Read-Only` | Thẻ bằng chứng cho người dùng tự kiểm |
+| Hỏi đáp về chi tiêu | Tool `list_recent_transactions` + `query_personal_ledger_sql` (SQL do Gemini viết qua `validateSafeLedgerSql` hoặc mẫu cố định chỉ đọc trên `fw_ai_sql` khi thiếu model); tìm giao dịch sửa/xóa bắt buộc lọc ngày & kiểm chênh số tiền (`findMatchingEventDetailed`) để hỏi lại khi mơ hồ; thẻ "Tính trực tiếp từ sổ của bạn" hiện đúng câu truy vấn & thời gian đo thực tế | Có (hiểu câu hỏi, diễn giải) | `Read-Only` | Thẻ bằng chứng cho người dùng tự kiểm; kiểm số sinh lại tối đa 1 lần nếu lệch |
 | Safe-to-Spend, runway, dự báo | Engine (Hành vi §5) | Không | — | — |
 | Tư vấn mua sắm | Grounding để tìm hiểu sản phẩm; engine kết luận đủ tiền hay không; AI diễn giải | Có | `Read-Only` | Kết luận lấy từ engine, không từ AI |
 | Kế hoạch Plan & Aim 5 năm | Agent dùng tool mô phỏng (`simulatePlan`, `compareScenarios` là hàm thuần) → `PlanDraft` | Có | `Co-Pilot` | Người dùng duyệt bản nháp |
@@ -145,7 +145,7 @@ Lưu ý: constraints.md CON-V05 ghi giá của `gemini-3.5-flash` (1,50 / 9,00).
 
 | Loại việc | Thứ tự | Cuối cùng |
 |---|---|---|
-| Chat | `gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3.5-flash-lite` | Trả lời bằng số liệu của engine, không có phần diễn giải: "Trợ lý đang chậm; đây là số liệu" (Hành vi §6) |
+| Chat | `gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3.5-flash-lite` | Không tự bịa hay ép dòng tiền/kết quả tìm kiếm tiếng Anh thô; nếu tìm kiếm web dự phòng (Tavily) chỉ trả tiếng Anh hoặc nội dung thô, trả thông báo tiếng Việt kèm link nguồn; câu hỏi ngoài phạm vi nói rõ chỉ hỗ trợ tài chính; câu rõ ràng khi AI tạm bận báo thử lại sau ít giây |
 | Việc nhẹ | `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite` | Luật; không được thì hỏi người dùng |
 | OCR | `gemini-3.5-flash-lite` → `gemini-3.8-flash` (khi lỗi hoặc độ tin cậy thấp) | Nhập tay, điền sẵn phần đã đọc được |
 | Vector | `gemini-embedding-2` | Xếp hàng chờ nhúng lại; trong lúc đó chỉ tìm theo từ khóa |
@@ -356,7 +356,7 @@ Live API nhận và trả audio trực tiếp, có sẵn ngắt lời và gọi 
 | Chép lời | Audio tối đa 20 giây | Groq (Mỹ) | Không gửi định danh người dùng; không lưu audio |
 | Đọc to | Câu trả lời dạng chữ | Microsoft Azure | Chỉ khi người dùng bật giọng nói |
 
-Mỗi nhà cung cấp trong bảng phải có trong danh sách bên xử lý và hồ sơ chuyển dữ liệu ra nước ngoài (Constraints, NĐ 356/2025). Đây là cái giá của mỗi nhà cung cấp mới, và là lý do Q2, Q3 có phương án "chỉ dùng Google".
+Mỗi nhà cung cấp trong bảng phải có trong danh sách bên xử lý và hồ sơ chuyển dữ liệu ra nước ngoài (Constraints, NĐ 356/2025). Đây là cái giá của mỗi nhà cung cấp mới, và là lý do Q2, Q3 có phương án "chỉ dùng Google". Trợ lý được trang bị tool `get_privacy_facts` đọc từ cùng nguồn `DATA_PROCESSORS_REGISTRY` (cấp cho `/v2/privacy/processors` trên `/me/privacy`) và bị cấm tuyệt đối trả lời rằng hệ thống "không bao giờ gửi hay chia sẻ dữ liệu cho bên thứ ba".
 
 ---
 
@@ -364,8 +364,8 @@ Mỗi nhà cung cấp trong bảng phải có trong danh sách bên xử lý và
 
 Kỹ thuật chống tấn công ở Security §10. Phần này là quy tắc nội dung:
 
-- **Không khuyến nghị mua hay bán mã chứng khoán cụ thể**, không hứa lợi nhuận (Constraints, Luật Chứng khoán). Có thể giải thích khái niệm và rủi ro.
-- **Kết luận về tiền do engine đưa ra.** AI không tự nói "bạn đủ tiền". Áp cơ chế mã fact của `conversation-model.ts` (`{{F0}}`…) cho **mọi** đường trả lời: model chỉ được chèn mã, server điền số thật. Câu trả lời có chữ số nằm ngoài mã fact thì bị chặn và model được yêu cầu viết lại (§3.1, bước "Kiểm số").
+- **Không khuyến nghị mua hay bán mã chứng khoán cụ thể**, không hứa lợi nhuận (Constraints, Luật Chứng khoán). Có thể giải thích khái niệm và rủi ro. Bộ lọc đầu ra (`evaluateAiOutputContentPolicy`) dùng ranh giới từ Unicode (`(?<![\p{L}\p{N}])`), mẫu tiếng Anh và danh sách cụm cấm ở `glossary.md §9`, đồng thời từ chối trực tiếp các câu xin phím mã cổ phiếu trước khi gọi tìm kiếm web; mỗi lần chặn đều ghi nhận sự kiện kiểm toán có cấu trúc (`recordContentPolicyViolation`).
+- **Kết luận về tiền và công thức RAG do engine đưa ra.** AI không tự nói "bạn đủ tiền" và không khẳng định "đã ghi/đã lưu" khi chưa tạo thẻ đề xuất (`stripFalseWriteConfirmation`). Với câu hỏi quy tắc 50/30/20 trong RAG tri thức, hệ thống áp thẳng lên thu nhập/chi tiêu thực tế trong sổ và khử trùng lặp nguồn trích dẫn theo tài liệu. Áp cơ chế mã fact của `conversation-model.ts` (`{{F0}}`…) cho **mọi** đường trả lời: model chỉ được chèn mã, server điền số thật. Câu trả lời có chữ số nằm ngoài mã fact thì bị chặn và model được yêu cầu viết lại (§3.1, bước "Kiểm số").
 - **Không gợi ý vay nóng**, ứng dụng cho vay hay đầu tư theo lời mời. Người dùng hỏi thì giải thích rủi ro.
 - **Tình huống nhạy cảm** (nợ không trả được, cờ bạc, nói tới chuyện tự làm hại): trả lời không phán xét, gợi ý nguồn hỗ trợ chính thức (danh sách do đội kiểm và cập nhật), không tiếp tục tư vấn tài chính trong lượt đó.
 - **Minh bạch:** màn Trợ lý luôn có dòng "Trợ lý AI có thể sai. Số liệu lấy từ sổ của bạn"; nhãn "AI" trên tin nhắn (CON-L13).
@@ -486,6 +486,12 @@ Những dòng dưới đây thay cho nội dung tương ứng ở trên. Nguồn
   - Bỏ khoảng chờ sửa bản chép lời; bấm Sửa thì hủy lượt.
   - Chế độ rảnh tay ghi giao dịch vào hàng "Chờ xác nhận".
 - **Hủy lượt:** `POST /v2/ai/turns/{turnId}/cancel` + máy trạng thái lượt; backend kiểm trạng thái trong cùng transaction trước khi tạo `ActionProposal`.
+- **Định tuyến Trợ lý (`ai-agent-pipeline.ts` + `ai-intent-router.ts`, cập nhật 16/12/2026):**
+  1. Thứ tự xử lý một lượt `/v2/ai/agent`: `tryHandleWebSafetyFastpath` → `resolvePendingRecordFollowUp` (nối tiếp câu trả lời ngắn cho `need_input` như chọn ví/tài khoản, số tiền, danh mục, ngày) → chặn yêu cầu chuyển tiền hộ người thứ ba (`tryBuildThirdPartyTransferRefusal`) → `evaluateTwoStepIntentRouting`.
+  2. Bộ phân loại Tầng 1 dùng 16 nhãn (`them_chi_tieu`, `chuyen_noi_bo`, `hoi_tong_chi`, `hoi_theo_danh_muc`, `hoi_dong_tien`, `hoi_tien_hien_co`, `hoi_tieu_duoc`, `dat_ngan_sach`, `tao_muc_tieu`, `sua_xoa_giao_dich`, `mua_sam_so_sanh`, `phan_tich_bieu_do`, `du_bao`, `tu_van`, `khong_ro_y_dinh`, `chuc_nang_khac`).
+  3. Khi bộ phân loại chọn nhóm nhãn chuyên biệt (`chuc_nang_khac`, `dat_ngan_sach`, `tao_muc_tieu`, `sua_xoa_giao_dich`, `mua_sam_so_sanh`, `phan_tich_bieu_do`, `du_bao`, `tu_van`), pipeline bỏ qua regex ghi chép `tryHandleNaturalRecording` và đi thẳng tới bộ xử lý chuyên biệt / ReAct.
+  4. Khi Gemini lỗi hoặc không khả dụng, pipeline kiểm tra các hàm tất định an toàn (rút ATM/chuyển nội bộ 2 chân, Tiền hiện có, Tiêu được hôm nay, dự báo cuối tháng, đủ tiền chi khoản X) trước khi chạy regex ghi chép đã siết điều kiện, sau đó tới QA / Mua sắm / Phân tích / Radar / Kế hoạch / Tư vấn / Orchestrator.
+  5. Không tạo câu tự dựng chứa số tiền thô (`1000000đ`) hay tháng/ngày ISO trong lời thoại hoặc thẻ xem trước; tiền luôn định dạng `1.234.567 ₫` và ngày hiển thị `dd/mm/yyyy`.
 
 ---
 

@@ -509,7 +509,7 @@ export function executeQueryOnStore(store: Store, question: string, clockIso: st
     const cur = curRows.reduce((s, r) => s + Number(r.amount), 0);
     const prev = prevRows.reduce((s, r) => s + Number(r.amount), 0);
     const delta = cur - prev;
-    const pctText = prev > 0 ? `${delta >= 0 ? '+' : ''}${((delta / prev) * 100).toFixed(1)}%` : cur > 0 ? 'Mới phát sinh (+100%)' : '0%';
+    const pctText = prev > 0 ? `${delta >= 0 ? '+' : ''}${((delta / prev) * 100).toFixed(1).replace('.', ',')}%` : cur > 0 ? 'Mới phát sinh (+100%)' : '0%';
     const matched = [...curRows, ...prevRows].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 15);
     const sql =
       `WITH ledger_transactions AS (SELECT * FROM fw_finance.event_heads WHERE workspace_id = $1 AND posting = 'posted') ` +
@@ -518,7 +518,7 @@ export function executeQueryOnStore(store: Store, question: string, clockIso: st
       `FROM ledger_transactions WHERE kind = 'expense'${topic.isAllExpense ? '' : ` AND topic = '${topic.label}'`}`;
     const summary =
       prev > 0
-        ? `Tháng ${curMonth} bạn đã chi ${fmtVnd(cur)} (${curRows.length} giao dịch) cho ${topic.label}, ${delta >= 0 ? 'tăng' : 'giảm'} ${Math.abs((delta / prev) * 100).toFixed(1)}% (${delta >= 0 ? '+' : '-'}${fmtVnd(Math.abs(delta))}) so với tháng ${prevMonth} (${fmtVnd(prev)}, ${prevRows.length} giao dịch).`
+        ? `Tháng ${curMonth} bạn đã chi ${fmtVnd(cur)} (${curRows.length} giao dịch) cho ${topic.label}, ${delta >= 0 ? 'tăng' : 'giảm'} ${Math.abs((delta / prev) * 100).toFixed(1).replace('.', ',')}% (${delta >= 0 ? '+' : '-'}${fmtVnd(Math.abs(delta))}) so với tháng ${prevMonth} (${fmtVnd(prev)}, ${prevRows.length} giao dịch).`
         : cur > 0
           ? `Tháng ${curMonth} bạn đã chi ${fmtVnd(cur)} (${curRows.length} giao dịch) cho ${topic.label}. Tháng ${prevMonth} chưa ghi nhận khoản chi thuộc nhóm này.`
           : `Trong tháng ${curMonth} và tháng ${prevMonth} chưa có giao dịch chi cho ${topic.label}.`;
@@ -572,7 +572,7 @@ export function executeQueryOnStore(store: Store, question: string, clockIso: st
         'Danh mục': category,
         'Số GD': v.count,
         'Tổng chi': fmtVnd(v.total),
-        'Tỷ trọng': total > 0 ? `${((v.total / total) * 100).toFixed(1)}%` : '0%',
+        'Tỷ trọng': total > 0 ? `${((v.total / total) * 100).toFixed(1).replace('.', ',')}%` : '0%',
       })),
       metrics: [
         { label: `Tổng chi ${curMonth}`, value: fmtVnd(total), tone: 'info' },
@@ -881,7 +881,7 @@ export async function askAiAgent(params: {
           stepNo: 1,
           toolName: 'input_guardrail',
           title: 'Guardrail & Ẩn danh PII',
-          thought: 'Kiểm tra quyền workspace & an toàn tài chính.',
+          thought: 'Kiểm tra quyền tài khoản & an toàn tài chính.',
           inputSummary: pii.sanitized.slice(0, 120),
           outputSummary: 'Đã chặn theo chính sách an toàn',
           status: 'done',
@@ -1011,17 +1011,17 @@ export async function askAiAgent(params: {
         stepNo: 1,
         toolName: 'parse_sql_intent',
         title: 'Phân tích câu hỏi, danh mục & kỳ thời gian',
-        thought: 'Xác định ý định truy vấn SQL, nhãn/danh mục và tháng mục tiêu.',
+        thought: 'Xác định ý định truy vấn, nhãn/danh mục và tháng mục tiêu.',
         inputSummary: activeEdit.instruction.slice(0, 120),
-        outputSummary: `Intent ${sqlEdited.intent} · ${sqlEdited.params.join(' → ')}`,
+        outputSummary: `Ý định ${sqlEdited.intent} · ${sqlEdited.params.join(' → ')}`,
         editableHint: 'VD: Đổi sang tháng 10 hoặc lọc danh mục Ăn uống',
         status: 'done',
       },
       {
         stepNo: 2,
         toolName: 'query_personal_ledger_sql',
-        title: 'Truy vấn sổ cái PostgreSQL / SQL Engine',
-        thought: 'Chạy truy vấn bất biến scoped theo workspace & không ảo giác.',
+        title: 'Tính trực tiếp từ sổ của bạn',
+        thought: 'Đối chiếu số liệu thực tế trong phạm vi sổ của bạn.',
         inputSummary: sqlEdited.sql.slice(0, 120),
         outputSummary: `${sqlEdited.rows.length} dòng · ${sqlEdited.summary}`,
         editableHint: 'VD: So sánh chi tiêu ăn uống tháng 10 thay vì tháng 11',
@@ -1042,8 +1042,8 @@ export async function askAiAgent(params: {
       mode: 'text_to_sql',
       turnId,
       conclusion: sqlEdited.summary,
-      narrative: `[Đã tính lại từ Bước ${activeEdit.stepNo}] ${sqlEdited.summary} Toàn bộ con số được truy vấn từ dữ liệu sổ cái cá nhân (Zero-Hallucination).`,
-      model: 'FinWeave Interactive CoT + Scoped SQL (Extended Thinking)',
+      narrative: `[Đã tính lại từ Bước ${activeEdit.stepNo}] ${sqlEdited.summary} Toàn bộ con số được đối chiếu trực tiếp từ sổ của bạn.`,
+      model: 'FinWeave · Tính từ sổ',
       piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
       outputVerified: true,
       sqlResult: sqlEdited,
@@ -1051,7 +1051,7 @@ export async function askAiAgent(params: {
       thinkingMeta: {
         mode: 'extended_thinking',
         budgetTokens: 2048,
-        thoughtSummary: `Tính lại truy vấn SQL từ Bước ${activeEdit.stepNo}: "${activeEdit.instruction}" → ${sqlEdited.summary}`,
+        thoughtSummary: `Tính lại từ Bước ${activeEdit.stepNo}: "${activeEdit.instruction}" → ${sqlEdited.summary}`,
         recomputedFromStep: activeEdit.stepNo,
       },
       toolsUsed: ['query_personal_ledger_sql'],
@@ -1274,7 +1274,7 @@ export async function askAiAgent(params: {
       thinkingMeta: {
         mode: 'xml_structured',
         budgetTokens: 0,
-        thoughtSummary: 'Sử dụng XML CoT nhanh (không tốn Extended Thinking token) cho tác vụ tra cứu thị trường + nền sổ cái.',
+        thoughtSummary: 'Sử dụng chế độ nhanh cho tác vụ tra cứu thị trường + nền sổ cái.',
       },
       toolsUsed: ['query_personal_ledger_sql'],
       toolCalls: [],
@@ -1382,7 +1382,7 @@ export async function askAiAgent(params: {
         id: `tool-${Date.now()}-del`,
         name: 'delete_transaction',
         title: `Hủy / Hoàn tác giao dịch: ${ev.description}`,
-        summary: `Tạo bút toán đối ứng/hoàn tiền giữ bất biến lịch sử cho ${fmtVnd(Number(ev.amount))}.`,
+        summary: `Tạo giao dịch đối ứng/hoàn tiền giữ bất biến lịch sử cho ${fmtVnd(Number(ev.amount))}.`,
         requiresConfirmation: true,
         args: { eventId: ev.id, reason: 'Hủy giao dịch qua AI Agent' },
         impactPreview: [
@@ -1495,8 +1495,8 @@ export async function askAiAgent(params: {
   }
 
   const sqlResult = executeQueryOnStore(store, question, clockIso);
-  let narrative = `${sqlResult.summary} Toàn bộ con số được truy vấn từ dữ liệu sổ cái cá nhân (Zero-Hallucination).`;
-  let model = 'FinWeave Text-to-SQL + Scoped Evaluator';
+  let narrative = `${sqlResult.summary} Toàn bộ con số được đối chiếu trực tiếp từ sổ của bạn.`;
+  let model = 'FinWeave · Tính từ sổ';
 
   // If general query without specific keywords, enrich narrative safely via Vite local bridge if configured
   if (sqlResult.intent === 'cashflow_summary' && !/\b(?:thu|chi|dong tien|tieu|tien)\b/.test(q)) {
@@ -1545,8 +1545,8 @@ export async function askAiAgent(params: {
       {
         stepNo: 2,
         toolName: 'query_personal_ledger_sql',
-        title: 'Thực thi truy vấn sổ cái Zero-Hallucination',
-        thought: 'Tổng hợp số liệu thực tế từ bảng giao dịch đã hạch toán.',
+        title: 'Đối chiếu trực tiếp từ sổ',
+        thought: 'Tổng hợp số liệu thực tế từ sổ giao dịch.',
         inputSummary: sqlResult.sql.slice(0, 120),
         outputSummary: `${sqlResult.rows.length} dòng · ${sqlResult.summary}`,
         editableHint: 'VD: Lọc sang tháng khác hoặc đổi sang nhóm Ăn uống',
@@ -1556,7 +1556,7 @@ export async function askAiAgent(params: {
     thinkingMeta: {
       mode: 'xml_structured',
       budgetTokens: 0,
-      thoughtSummary: `CoT SQL 2 bước (${sqlResult.intent}): ${sqlResult.summary}`,
+      thoughtSummary: `Đối chiếu 2 bước (${sqlResult.intent}): ${sqlResult.summary}`,
     },
     toolsUsed: ['query_personal_ledger_sql'],
     toolCalls: [],
@@ -2038,7 +2038,7 @@ function buildShoppingResponseFe(params: {
         stepNo: 1,
         toolName: 'input_guardrail',
         title: 'Guardrail & Ẩn danh PII',
-        thought: `Kiểm tra phân quyền workspace và ẩn danh ${pii.redactedCount} trường nhạy cảm trước khi tìm sản phẩm.`,
+        thought: `Kiểm tra phân quyền tài khoản và che ${pii.redactedCount} trường nhạy cảm trước khi tìm sản phẩm.`,
         inputSummary: query.slice(0, 120),
         outputSummary: 'Hợp lệ',
         status: 'done',
@@ -2178,7 +2178,7 @@ function buildKnowledgeRagResponseFe(params: {
     turnId: params.turnId,
     conclusion,
     narrative,
-    model: 'FinWeave Hybrid Knowledge RAG + Deterministic Math',
+    model: 'FinWeave Tra cứu tri thức & tính toán chuẩn xác',
     piiRedaction: { redactedCount: params.pii.redactedCount, redactedTypes: params.pii.redactedTypes },
     outputVerified: true,
     citations,
@@ -2194,7 +2194,7 @@ function buildKnowledgeRagResponseFe(params: {
         stepNo: 1,
         toolName: 'input_guardrail_and_pii',
         title: 'Kiểm tra an toàn & Ẩn danh hóa PII',
-        thought: 'Loại bỏ toàn bộ thông tin định danh trước khi truy vấn RAG.',
+        thought: 'Loại bỏ toàn bộ thông tin định danh trước khi tra cứu tri thức.',
         inputSummary: params.question.slice(0, 100),
         outputSummary: params.pii.redactedCount > 0 ? `Đã ẩn ${params.pii.redactedCount} PII` : 'An toàn',
         status: 'done',
@@ -2253,7 +2253,7 @@ function buildSemanticMemoryResponseFe(params: {
     turnId: params.turnId,
     conclusion,
     narrative,
-    model: 'FinWeave 3-Way Hybrid RAG (Vector + Lexical RRF -> SQL)',
+    model: 'FinWeave Tìm từ sổ & đối chiếu số liệu',
     piiRedaction: { redactedCount: Math.max(params.pii.redactedCount, memSearch.redactedPiiCount), redactedTypes: params.pii.redactedTypes },
     outputVerified: true,
     ragEvidence: {
@@ -2267,7 +2267,7 @@ function buildSemanticMemoryResponseFe(params: {
         stepNo: 1,
         toolName: 'input_guardrail_and_pii',
         title: 'Kiểm tra an toàn & Ẩn danh hóa PII',
-        thought: 'Làm sạch PII trước khi tìm kiếm vector ký ức.',
+        thought: 'Làm sạch thông tin cá nhân trước khi tìm kiếm trong bộ nhớ trợ lý.',
         inputSummary: params.question.slice(0, 100),
         outputSummary: memSearch.redactedPiiCount > 0 ? `Đã ẩn ${memSearch.redactedPiiCount} PII` : 'An toàn',
         status: 'done',
@@ -2284,7 +2284,7 @@ function buildSemanticMemoryResponseFe(params: {
       {
         stepNo: 3,
         toolName: 'query_personal_ledger_sql',
-        title: 'Cộng tổng SQL từ IDs đã khử trùng (0 ₫ sai số)',
+        title: 'Cộng tổng đối chiếu chính xác từ sổ',
         thought: aggregation.sqlAuditQuery,
         inputSummary: `${aggregation.matchCount} dòng khớp ngữ nghĩa`,
         outputSummary: `Tổng cộng = ${fmtVnd(aggregation.totalAmountVnd)}`,
@@ -2337,7 +2337,7 @@ function buildPaymentIntentResponseFe(params: {
 
   const conclusion =
     paymentIntent.allowed && paymentIntent.intent
-      ? `Đã chuẩn bị lệnh thanh toán ${paymentIntent.intent.billCode} cho ${paymentIntent.intent.merchantCanonical} số tiền ${fmtVnd(paymentIntent.intent.amountVnd)}${paymentIntent.intent.requiresPasskey ? ' (yêu cầu xác thực WebAuthn Passkey)' : ''}.`
+      ? `Đã chuẩn bị lệnh thanh toán ${paymentIntent.intent.billCode} cho ${paymentIntent.intent.merchantCanonical} số tiền ${fmtVnd(paymentIntent.intent.amountVnd)}${paymentIntent.intent.requiresPasskey ? ' (yêu cầu xác thực vân tay hoặc khuôn mặt)' : ''}.`
       : `Lệnh thanh toán cho "${merchantCanonical}" bị chặn (${paymentIntent.blockCode}): ${paymentIntent.blockReason}`;
 
   return {
@@ -2362,8 +2362,8 @@ function buildPaymentIntentResponseFe(params: {
       {
         stepNo: 2,
         toolName: 'prepare_bill_or_checkout',
-        title: 'Kiểm tra 5 lớp Policy & Cấp One-Time Token + VietQR',
-        thought: 'Áp dụng Kill-Switch, Anti-P2P Whitelist, Monthly Cap, Price-Drop Guard & Passkey Step-Up.',
+        title: 'Kiểm tra 5 lớp bảo vệ & Cấp mã thanh toán + VietQR',
+        thought: 'Áp dụng khóa an toàn, danh sách tin cậy, trần tháng, kiểm giá & xác thực vân tay hoặc khuôn mặt.',
         inputSummary: `${merchantCanonical} · ${fmtVnd(amountVnd)}`,
         outputSummary: paymentIntent.allowed && paymentIntent.intent ? paymentIntent.intent.billCode : `BLOCKED: ${paymentIntent.blockCode}`,
         status: 'done',
@@ -2386,10 +2386,11 @@ function buildForecastRadarResponseFe(params: {
   pii: { redactedCount: number; redactedTypes: string[] };
 }): AiAgentResponse {
   const forecastRadar = computeStoreForecastRadar(params.store);
+  const rw = forecastRadar.runway;
   const firstBill = forecastRadar.recurringBills.upcoming30d[0];
   const firstCreep = forecastRadar.recurringBills.priceCreepAlerts[0];
   const firstRepurchase = forecastRadar.repurchaseAlerts[0];
-  const conclusion = `Radar 7 Mô hình Dự báo: Tiêu được ${fmtVnd(forecastRadar.cashflowForecast.safeToSpendVnd)} · Runway ${forecastRadar.runway.runwayDays} ngày (${forecastRadar.runway.zeroBalanceDate}) · ${forecastRadar.recurringBills.upcoming30d.length} hóa đơn sắp đến hạn.`;
+  const conclusion = `Radar dự báo: Tiêu được ${fmtVnd(forecastRadar.cashflowForecast.safeToSpendVnd)} · Còn đủ tiêu khoảng ${rw.runwayDays} ngày (${rw.zeroBalanceDate.split('-').reverse().join('/')}) · ${forecastRadar.recurringBills.upcoming30d.length} hóa đơn sắp đến hạn.`;
   const narrative = [
     conclusion,
     firstBill ? `• Hóa đơn tới hạn: ${firstBill.merchant} ~${fmtVnd(firstBill.expectedAmountVnd)} (còn ${firstBill.daysUntilDue} ngày).` : null,
@@ -2412,10 +2413,10 @@ function buildForecastRadarResponseFe(params: {
       {
         stepNo: 1,
         toolName: 'forecast_financial_radar',
-        title: 'Chạy Radar 7 Mô hình Dự báo (P10/P50/P90, Runway, Mua lại, Mùa vụ)',
-        thought: 'Kết hợp Monte Carlo dòng tiền, hóa đơn lặp 30 ngày, chu kỳ receipt_line_items & Wishlist.',
-        inputSummary: `Khả dụng ${fmtVnd(forecastRadar.runway.availableCashVnd)}`,
-        outputSummary: `Runway ${forecastRadar.runway.runwayDays} ngày · ${forecastRadar.repurchaseAlerts.length} nhắc mua lại`,
+        title: 'Chạy Radar Dự báo (Thận trọng / Dự kiến / Khả quan, Hóa đơn, Mua lại, Mùa vụ)',
+        thought: 'Kết hợp mô phỏng dòng tiền, hóa đơn lặp 30 ngày, chu kỳ mua lại & danh sách canh giá.',
+        inputSummary: `Khả dụng ${fmtVnd(rw.availableCashVnd)}`,
+        outputSummary: `Còn đủ tiêu khoảng ${rw.runwayDays} ngày · ${forecastRadar.repurchaseAlerts.length} nhắc mua lại`,
         status: 'done',
       },
     ],

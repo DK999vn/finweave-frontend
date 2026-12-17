@@ -28,7 +28,7 @@ test('GATE M4: 7 Forecasting Models ECharts Radar, Agent Wallet 5-Layer Policy +
   const firstMsg = page.locator('article.message').first();
   const forecastCard = firstMsg.locator('.ai-forecast-card');
   await expect(forecastCard).toBeVisible();
-  await expect(forecastCard).toContainText('Runway:');
+  await expect(forecastCard).toContainText('Còn đủ tiêu khoảng');
   await expect(forecastCard).toContainText('EVN Điện lực');
   await expect(forecastCard).toContainText('VNPT Internet');
   await expect(forecastCard).toContainText('Nước khoáng');

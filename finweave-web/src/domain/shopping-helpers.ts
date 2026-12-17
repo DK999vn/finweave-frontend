@@ -154,15 +154,15 @@ export function buildShoppingNarrative(params: {
         `${narrativePrefix}${opening} ` +
         `Tiêu được hiện có ${fmtVnd(simulation.safeToSpendBeforeVnd)}; sau mua còn ${fmtVnd(simulation.safeToSpendAfterVnd)}` +
         `${simulation.goalDelayDays > 0 ? ` và có thể làm chậm mục tiêu ~${simulation.goalDelayDays} ngày` : ''}. ` +
-        `Phương án đối chiếu: trả thẳng ${fmtVnd(budgetCapVnd)}, hoặc dùng sản phẩm tham chiếu ${picked.title} (${fmtVnd(picked.priceVnd)} · tiết kiệm ${fmtVnd(picked.bestPerk.estimatedSavingVnd)} qua ${picked.bestPerk.providerName}).`,
+        `Phương án đối chiếu: trả thẳng ${fmtVnd(budgetCapVnd)}, hoặc dùng sản phẩm tham chiếu ${picked.title} (${fmtVnd(picked.priceVnd)}${picked.bestPerk.estimatedSavingVnd > 0 ? ` · tiết kiệm ${fmtVnd(picked.bestPerk.estimatedSavingVnd)} qua ${picked.bestPerk.providerName}` : ''}).`,
     };
   }
   return {
     conclusion: `${picked.title} (${fmtVnd(picked.priceVnd)}) — Điểm an toàn ${simulation.affordabilityScore}/100: ${simulation.verdictLabel}.`,
     narrative:
       `${narrativePrefix}Đã phân tích ${products.length} lựa chọn thuộc ${tierLabel}. ` +
-      `Lựa chọn nổi bật: ${picked.title} (${fmtVnd(picked.priceVnd)} · ${picked.priceSignal.label}), ` +
-      `tiết kiệm thêm ${fmtVnd(picked.bestPerk.estimatedSavingVnd)} qua ${picked.bestPerk.providerName}. ` +
+      `Lựa chọn nổi bật: ${picked.title} (${fmtVnd(picked.priceVnd)} · ${picked.priceSignal.label})` +
+      `${picked.bestPerk.estimatedSavingVnd > 0 ? `, tiết kiệm thêm ${fmtVnd(picked.bestPerk.estimatedSavingVnd)} qua ${picked.bestPerk.providerName}` : ''}. ` +
       `Tiêu được hiện có ${fmtVnd(simulation.safeToSpendBeforeVnd)}, điểm an toàn ${simulation.affordabilityScore}/100 (có thể làm chậm mục tiêu ~${simulation.goalDelayDays} ngày nếu trả thẳng).`,
   };
 }

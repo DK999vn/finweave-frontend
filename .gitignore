@@ -22,3 +22,6 @@ artifacts/android/*.zip
 artifacts/android/**/*.apk
 artifacts/releases/**/*.gz
 artifacts/releases/**/*.zip
+
+# Kết quả thô của tests/prod-bugs (bench-models.ts, FW_PROD_BUGS_OUT): có câu chat thử, không đưa vào git
+finweave-backend/tests/prod-bugs/out/

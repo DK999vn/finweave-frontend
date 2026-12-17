@@ -130,7 +130,11 @@ async function loadExpenseRows(
 }
 
 const ANALYTICS_TRIGGER_RE =
-  /\b(?:so sanh|phan bo|co cau|bieu do|xu huong|theo danh muc|theo tai khoan|theo cua hang|top \d+|nhom chi nao|chi tieu.*thang truoc|tang bao nhieu|giam bao nhieu|tang hay giam|giam hay tang|tien di dau)\b|#[a-z0-9_-]+/u;
+  /\b(?:phan bo|co cau|bieu do|xu huong|theo danh muc|theo tai khoan|theo cua hang|top \d+|nhom chi nao|chi tieu.*thang truoc|tang bao nhieu|giam bao nhieu|tang hay giam|giam hay tang|tien di dau)\b|#[a-z0-9_-]+/u;
+const ANALYTICS_LEDGER_COMPARE_RE =
+  /\b(?:chi tieu|chi|thu|an uong|ca phe|di lai|hoa don|mua sam|ngan sach|thang nay|thang truoc|thang\s*\d|tuan nay|tuan truoc|quy nay|nam nay|danh muc|tai khoan|vi|cua hang|dong tien|tien)\b|#[a-z0-9_-]+/u;
+const PRODUCT_COMPARE_BLOCK_RE =
+  /\b(?:airpods|galaxy|buds|pixel|sony|wf-|wh-|iphone|macbook|ipad|xe\s+(?:vision|lead|sh|may|air)|goi\s+cuoc|viettel|vinaphone|mobifone|san\s+pham|dien\s+thoai|tai\s+nghe|laptop)\b/u;
 
 export async function tryHandleChatAnalytics(params: {
   tx?: Tx | null;
@@ -142,7 +146,9 @@ export async function tryHandleChatAnalytics(params: {
 }): Promise<ChatAnalyticsResponse | null> {
   if (params.hasEditStep) return null;
   const f = fold(params.question);
-  if (!ANALYTICS_TRIGGER_RE.test(f)) return null;
+  const isStrongTrigger = ANALYTICS_TRIGGER_RE.test(f);
+  const isLedgerCompare = /\bso sanh\b/u.test(f) && ANALYTICS_LEDGER_COMPARE_RE.test(f) && !PRODUCT_COMPARE_BLOCK_RE.test(f);
+  if (!isStrongTrigger && !isLedgerCompare) return null;
   if (/\b(?:du bao|chay tui|mua noi|tai nghe|laptop|iphone|vi uy quyen|lap ke hoach|muc tieu)\b/u.test(f)) return null;
 
   const monthMatches = [...f.matchAll(/\bthang\s*(1[0-2]|0?[1-9])(?:\s*[/-]\s*(\d{4}))?\b/g)];

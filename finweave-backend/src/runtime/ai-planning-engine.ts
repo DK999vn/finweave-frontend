@@ -1,4 +1,5 @@
 import { computeMonthlyBaseline } from './monthly-baseline.ts';
+import { vnTodayIso } from './vn-date.ts';
 
 export type PlanAimSheetKey = 'goals' | 'fiveYear' | 'whatIf';
 
@@ -535,7 +536,7 @@ export function evaluateWorkbookFormulas(wb: PlanAimWorkbook): EvaluatedWorkbook
       formatted:
         typeof raw === 'number'
           ? isPct
-            ? `${(raw * 100).toFixed(1)}%`
+            ? `${(raw * 100).toFixed(1).replace('.', ',')}%`
             : fmtVnd(raw)
           : String(raw),
     };
@@ -936,20 +937,21 @@ export function computeGoalRoadmapAndWorkbook(
         )
       : 999;
 
-  const startDate = new Date((clockIso || new Date().toISOString()).slice(0, 10) + 'T00:00:00Z');
+  const startDate = new Date(vnTodayIso(clockIso) + 'T00:00:00Z');
   const dueDateObj = new Date(startDate);
   dueDateObj.setUTCMonth(dueDateObj.getUTCMonth() + horizonMonths);
   const dueDate = dueDateObj.toISOString().slice(0, 10);
 
   // Milestones at 25%, 50%, 75%, 100% of total target (aligned with cumulative amount & %)
-  const milestones: GoalMilestone[] = [0.25, 0.5, 0.75, 1].map((pct) => {
+  const pctSteps = horizonMonths <= 6 ? Array.from({ length: horizonMonths }, (_, i) => (i + 1) / horizonMonths) : [0.25, 0.5, 0.75, 1];
+  const milestones: GoalMilestone[] = pctSteps.map((pct) => {
     const mIdx = Math.max(1, Math.round(horizonMonths * pct));
     const d = new Date(startDate);
     d.setUTCMonth(d.getUTCMonth() + mIdx);
     const cumulativeSavedVnd = Math.round(currentSavingsVnd + (targetVnd - currentSavingsVnd) * pct);
     const actualPct = Math.min(100, Math.round((cumulativeSavedVnd / Math.max(1, targetVnd)) * 100));
     return {
-      label: pct === 1 ? 'Hoàn thành mục tiêu (100%)' : `Tháng ${mIdx} · ${actualPct}% mục tiêu`,
+      label: pct === 1 ? `Tháng ${mIdx} · Hoàn thành mục tiêu (100%)` : `Tháng ${mIdx} · ${actualPct}% mục tiêu`,
       monthIndex: mIdx,
       date: d.toISOString().slice(0, 10),
       cumulativeSavedVnd,
@@ -1008,8 +1010,8 @@ export function computeGoalRoadmapAndWorkbook(
     `Thu nhập tháng cơ sở: ${fmtVnd(monthlyIncomeActualVnd)} (${hypoIncome ? 'theo giả định' : 'theo sổ cái thực tế'}).`,
     `Chi tiêu tháng cơ sở: ${fmtVnd(monthlyExpenseActualVnd)} (${hypoExpense ? 'theo giả định' : 'theo sổ cái thực tế'}).`,
     goalType === 'debt'
-      ? `Lãi suất vay tham chiếu ${(annualRate * 100).toFixed(1)}%/năm tính theo công thức Excel PMT.`
-      : `Lãi suất tích lũy an toàn ${(annualRate * 100).toFixed(1)}%/năm (gửi tiết kiệm / quỹ dự phòng).`,
+      ? `Lãi suất vay tham chiếu ${(annualRate * 100).toFixed(1).replace('.', ',')}%/năm tính theo công thức Excel PMT.`
+      : `Lãi suất tích lũy an toàn ${(annualRate * 100).toFixed(1).replace('.', ',')}%/năm (gửi tiết kiệm / quỹ dự phòng).`,
   ];
 
   const recommendations = feasible

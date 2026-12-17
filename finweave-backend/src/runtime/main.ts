@@ -15,6 +15,7 @@ import { readiness } from './readiness.ts';
 import type { InlineWorkerRunners } from './internal-tick.ts';
 import { writeStdoutJson } from './logger.ts';
 import { prepareSecretFile } from './mounted-config.ts';
+import { installOpenRouterBridge } from './openrouter-bridge.ts';
 // Last-resort crash boundary: Node's default error inspection can print pg clients,
 // connection URLs or dependency messages. Supervisor sees only an opaque code,
 // plus a cause code when it is a stable identifier (pg SQLSTATE, Node errno, our own UPPER_CASE codes).
@@ -28,6 +29,8 @@ const secretMount=await prepareSecretFile().catch((e:unknown)=>{const message=e 
 if(secretMount.action==='copied')console.log(JSON.stringify({secretMount:'copied_to_tmp',reasons:secretMount.reasons}));
 const config=await loadConfig().catch((e:unknown)=>{const message=e instanceof Error?e.message:'';console.error(JSON.stringify({safeCode:/^[A-Z0-9_]{3,64}$/.test(message)?message:'CONFIG_INVALID'}));process.exit(78);}),pool=new Pool({connectionString:config.databaseUrl,max:config.profile==='user'?20:4,connectionTimeoutMillis:5000});
 pool.on('error',()=>console.error('{"safeCode":"DATABASE_CONNECTION_LOST"}'));
+// Có OPENROUTER_API_KEY thì mọi lời gọi Gemini đi qua OpenRouter (xem openrouter-bridge.ts).
+if(installOpenRouterBridge())console.log(JSON.stringify({aiProvider:'openrouter'}));
 try {await readiness(pool,config);}catch(e){await pool.end();throw e;}
 if(config.mode==='production'&&config.profile==='market')throw Error('SYNTHETIC_MARKET_WORKER_DISABLED: real collector runs in the user service');
 if(!['user','ops'].includes(config.profile)) {

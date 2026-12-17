@@ -15,7 +15,7 @@
 | FR-LAND-05 | Must | 🟨 code xong, chưa thử: JS 1,2 KB, CSS 1,1 KB sau nén, 360 px không tràn, vùng bấm ≥ 44 px, meta Open Graph; chưa đo Lighthouse | M01-T01 |
 | FR-LAND-06 | Should | 🟨 code xong, chưa thử: manifest, nút cài theo trình duyệt, ẩn khi đã cài; chưa có icon 192/512 riêng | M01-T02 |
 | FR-LAND-07 | Should | 🟨 code xong, chưa thử: `POST /e` không cookie, ghi log ẩn danh | M01-T02 |
-| FR-LAND-08 | Should | 🟨 tắt JavaScript vẫn đủ nội dung và lối sang app; chưa có trang offline của service worker | M01-T02 |
+| FR-LAND-08 | Should | 🟨 tắt JavaScript vẫn đủ nội dung và lối sang app; đã có `/sw.js` và `/offline.html` có nút "Thử lại" | M01-T02 |
 
 ---
 

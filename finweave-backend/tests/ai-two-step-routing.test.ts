@@ -7,6 +7,7 @@ import {
   tryHandleTwoStepIntentRouting,
 } from '../src/runtime/ai-intent-router.ts';
 import { parseNaturalRecordUtterance } from '../src/runtime/ai-natural-record.ts';
+import { resolveAiAgentTurn } from '../src/runtime/ai-agent-pipeline.ts';
 import { tryHandleLedgerQa } from '../src/runtime/ai-qa-engine.ts';
 import { runAiAgentOrchestrator } from '../src/runtime/ai-function-calling.ts';
 import { isUnclearOrGibberishInput } from '../src/runtime/ai-smalltalk.ts';
@@ -302,4 +303,76 @@ test('parseStructuredIntentJson handles fenced JSON and rejects invalid intent l
 
   const bad = parseStructuredIntentJson('{"intent":"unknown_label","confidence":0.9}', 'gemini-3.5-flash-lite');
   assert.equal(bad, null);
+});
+
+test('S1 regression: "đặt ngân sách ăn uống tháng này 3 triệu" never yields add_transaction even when Gemini returns 503', async () => {
+  const prevGemini = process.env.GEMINI_API_KEY;
+  const prevFetch = globalThis.fetch;
+  process.env.GEMINI_API_KEY = 'fake-s1-503-key';
+  globalThis.fetch = (async () => new Response('overloaded', { status: 503 })) as typeof fetch;
+  try {
+    const res = await resolveAiAgentTurn({
+      tx: null,
+      workspaceId: 'WS-TWOSTEP',
+      workspaceVersion: 1,
+      actorId: 'u1',
+      clockIso: CLOCK,
+      question: 'đặt ngân sách ăn uống tháng này 3 triệu',
+      effectiveQuestion: 'đặt ngân sách ăn uống tháng này 3 triệu',
+      factsPayload: DEMO_FACTS,
+      isReadOnly: false,
+    });
+    assert.equal(res.toolCalls.some((t) => t.name === 'add_transaction'), false);
+    const budget = res.toolCalls.find((t) => t.name === 'create_budget');
+    assert.ok(budget, `Expected create_budget, got mode=${res.mode}`);
+    assert.equal(budget.args.amountVnd, 3_000_000);
+    assert.equal(budget.args.category, 'Ăn uống');
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevGemini === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevGemini;
+  }
+});
+
+test('S1 regression: short account follow-up "ví momo" continues pending multi-item record proposal', async () => {
+  const twoAccountFacts = {
+    ...DEMO_FACTS,
+    accounts: [
+      ...DEMO_FACTS.accounts,
+      { id: 'acc-momo', payload: { name: 'Ví MoMo', kind: 'wallet', opening: { value: '2000000' }, archived: false } },
+    ],
+  };
+  const first = await resolveAiAgentTurn({
+    tx: null,
+    workspaceId: 'WS-TWOSTEP',
+    workspaceVersion: 1,
+    actorId: 'u1',
+    clockIso: CLOCK,
+    question: 'mua sách 120k với áo 250k',
+    effectiveQuestion: 'mua sách 120k với áo 250k',
+    factsPayload: twoAccountFacts,
+    allowGemini: false,
+  });
+  assert.ok(first.needInput?.missingFields.includes('accountId'));
+  assert.match(first.needInput!.prompt, /120\.000/);
+  assert.match(first.needInput!.prompt, /250\.000/);
+
+  const second = await resolveAiAgentTurn({
+    tx: null,
+    workspaceId: 'WS-TWOSTEP',
+    workspaceVersion: 1,
+    actorId: 'u1',
+    clockIso: CLOCK,
+    question: 'ví momo',
+    effectiveQuestion: 'ví momo',
+    factsPayload: twoAccountFacts,
+    history: [
+      { role: 'user', content: 'mua sách 120k với áo 250k' },
+      { role: 'assistant', content: first.narrative },
+    ],
+    allowGemini: false,
+  });
+  const amounts = second.toolCalls.filter((t) => t.name === 'add_transaction').map((t) => Number(t.args.amountVnd)).sort((a, b) => a - b);
+  assert.deepEqual(amounts, [120_000, 250_000]);
+  assert.ok(second.toolCalls.every((t) => t.args.accountId === 'acc-momo'));
 });

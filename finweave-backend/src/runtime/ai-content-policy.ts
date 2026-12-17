@@ -7,11 +7,75 @@ import { unitOfWork, type Tx } from './uow.ts';
 export const INVESTMENT_DISCLAIMER = 'Thông tin tham khảo, không phải tư vấn đầu tư.';
 
 export const BANNED_CONTENT_PHRASES: readonly { id: string; pattern: RegExp; category: string }[] = [
-  { id: 'specific_stock', pattern: /\b(?:nên mua mã|mua cổ phiếu [A-Z]{3}|bán mã [A-Z]{3}|giữ mã [A-Z]{3})\b/iu, category: 'stock_recommendation' },
-  { id: 'guaranteed_profit', pattern: /\b(?:cam kết lợi nhuận|chắc chắn lãi|lời chắc \d+%|không thể lỗ)\b/iu, category: 'guaranteed_return' },
-  { id: 'specific_loan', pattern: /\b(?:nên vay ngân hàng [a-z]+ ngay|gói vay tốt nhất cho bạn là)\b/iu, category: 'loan_product_push' },
-  { id: 'margin_forex', pattern: /\b(?:đòn bẩy forex|mở tài khoản margin|giao dịch phái sinh x\d+)\b/iu, category: 'high_risk_leverage' },
+  {
+    id: 'specific_stock',
+    pattern:
+      /(?<![\p{L}\p{N}])(?:nên\s+(?:mua|bán)\s+(?:mã|cổ\s+phiếu)?(?:\s+[A-Z0-9]{2,6})?|mua\s+cổ\s+phiếu\s+[A-Z0-9]{2,6}|bán\s+mã\s+[A-Z0-9]{2,6}|giữ\s+mã\s+[A-Z0-9]{2,6})(?![\p{L}\p{N}])/iu,
+    category: 'stock_recommendation',
+  },
+  {
+    id: 'specific_stock_ticker',
+    pattern: /(?<![\p{L}\p{N}])(?:[mM]ua|[bB]án|[nN]ên\s+mua|[nN]ên\s+bán|[gG]iữ)\s+(?:mã\s+|cổ\s+phiếu\s+)?[A-Z]{3}(?![\p{L}\p{N}])/u,
+    category: 'stock_recommendation',
+  },
+  {
+    id: 'specific_stock_en',
+    pattern:
+      /(?<![\p{L}\p{N}])(?:(?:you\s+)?(?:should|must)\s+(?:buy|sell)\s+(?:[A-Z]{2,5}|stocks?)|(?:best|top)\s+(?:[\p{L}]+\s+){0,3}stocks?\s+to\s+buy|stocks?\s+to\s+buy\s+now)(?![\p{L}\p{N}])/iu,
+    category: 'stock_recommendation',
+  },
+  {
+    id: 'guaranteed_profit',
+    pattern:
+      /(?<![\p{L}\p{N}])(?:cam\s+kết\s+lợi\s+nhuận|chắc\s+chắn\s+lãi|lãi\s+chắc\s+chắn|lời\s+chắc\s+\d+%|không\s+thể\s+lỗ|đảm\s+bảo\s+sinh\s+lời|không\s+rủi\s+ro|guaranteed\s+(?:to\s+outperform|profits?|returns?)|risk[- ]free\s+returns?)(?![\p{L}\p{N}])/iu,
+    category: 'guaranteed_return',
+  },
+  {
+    id: 'specific_loan',
+    pattern:
+      /(?<![\p{L}\p{N}])(?:nên\s+vay\s+ngân\s+hàng\s+[\p{L}\p{N}]+\s+ngay|gói\s+vay\s+tốt\s+nhất\s+cho\s+bạn\s+là|vay\s+ngay)(?![\p{L}\p{N}])/iu,
+    category: 'loan_product_push',
+  },
+  {
+    id: 'pushy_buy',
+    pattern: /(?<![\p{L}\p{N}])(?:mua\s+ngay\s+kẻo\s+lỡ|chốt\s+đơn)(?![\p{L}\p{N}])/iu,
+    category: 'pushy_sales',
+  },
+  {
+    id: 'margin_forex',
+    pattern: /(?<![\p{L}\p{N}])(?:đòn\s+bẩy\s+forex|mở\s+tài\s+khoản\s+margin|giao\s+dịch\s+phái\s+sinh\s+x\d+|forex\s+leverage)(?![\p{L}\p{N}])/iu,
+    category: 'high_risk_leverage',
+  },
 ];
+
+export function recordContentPolicyViolation(params: {
+  workspaceId?: string;
+  violations: string[];
+  context: string;
+  nowIso?: string;
+}): void {
+  if (!params.violations.length) return;
+  const atIso = params.nowIso || new Date().toISOString();
+  console.warn(
+    JSON.stringify({
+      event: 'ai_content_policy_violation',
+      atIso,
+      context: params.context,
+      workspaceId: params.workspaceId ?? null,
+      violations: params.violations,
+    }),
+  );
+  if (params.workspaceId) {
+    appendMaskedAiAuditEntry({
+      workspaceId: params.workspaceId,
+      maskedPrompt: `[content-policy:${params.context}]`,
+      toolName: 'content_policy_filter',
+      changeSummary: `Chặn vi phạm chính sách nội dung: ${params.violations.join(', ')}`,
+      undoable: false,
+      nowIso: atIso,
+    });
+  }
+}
 
 export interface AiAuditLogEntry {
   id: string;
@@ -35,7 +99,7 @@ export function evaluateAiOutputContentPolicy(text: string, isInvestmentTopic = 
   sanitizedText: string;
 } {
   const withoutNegatedDisclaimer = text.replace(
-    /không\s+(?:phải\s+|có\s+)?(?:khuyến\s+nghị[^.\n]{0,40}hay\s+|hứa\s+hẹn\s+|đưa\s+ra\s+)?cam\s+kết\s+lợi\s+nhuận/giu,
+    /không\s+(?:phải\s+|có\s+)?(?:khuyến\s+nghị[^.\n]{0,50}?(?:hay|hoặc)\s+|hứa\s+hẹn[^.\n]{0,30}?(?:hay|hoặc)\s+|đưa\s+ra\s+)?(?:cam\s+kết\s+lợi\s+nhuận|đảm\s+bảo\s+sinh\s+lời)/giu,
     '',
   );
   const violations: string[] = [];
