@@ -132,7 +132,7 @@ describe('Plan & Aim Excel Workbook Engine + Frontend AI Agent', () => {
     expect(sqlRes.mode).toBe('text_to_sql');
     expect(sqlRes.sqlResult?.intent).toBe('mom_compare');
     expect(sqlRes.conclusion).toMatch(/525\.000\s*₫/);
-    expect(sqlRes.conclusion).toMatch(/tăng 50\.0%/);
+    expect(sqlRes.conclusion).toMatch(/tăng 50,0%/); // glossary: số thập phân dùng dấu phẩy (S6, L-C4)
 
     const goalRes = await askAiAgent({
       mode: 'synthetic_mock',

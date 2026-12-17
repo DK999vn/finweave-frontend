@@ -109,11 +109,12 @@ test('FR-DEMO-01 & FR-DEMO-02 real PostgreSQL: POST /v2/demo/sandbox creates iso
     assert.equal(colCheck.rowCount, 2);
 
     // Two sandbox launches create two completely independent workspaces & sessions
+    // S4 (N1): Dùng thử mặc định chưa đồng ý; phiên A tự tích "Phân tích bằng AI" để hỏi sổ ở dưới.
     const resA = await app.inject({
       method: 'POST',
       url: '/v2/demo/sandbox',
       headers: { origin: config.origin, 'content-type': 'application/json' },
-      payload: {},
+      payload: { consents: ['transaction_analysis'] },
     });
     assert.equal(resA.statusCode, 200, resA.body);
     const bodyA: any = resA.json();

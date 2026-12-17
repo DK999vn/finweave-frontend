@@ -229,8 +229,10 @@ export function formatSafeWebFallback(params: {
   const personalPrefix = asksPersonalLedger ? `${params.baselineSummary} ${params.holdingsSummary}\n` : '';
 
   if (params.isGoldEvaluation) {
+    // Người dùng đang giữ vàng thì nêu số khoản vàng (liên quan trực tiếp), nhưng không kèm báo cáo dòng tiền.
+    const goldHoldings = !asksPersonalLedger && /(?:^|\D)[1-9]\d* khoản vàng/.test(params.holdingsSummary) ? `${params.holdingsSummary}\n` : '';
     const body =
-      `${personalPrefix}` +
+      `${personalPrefix}${goldHoldings}` +
       'Phân tích khách quan 2 chiều về đầu tư vàng:\n' +
       '• Lợi thế: Vàng thường đóng vai trò tài sản trú ẩn bảo toàn giá trị trước lạm phát, biến động tỷ giá và rủi ro vĩ mô, có tính thanh khoản cao tại Việt Nam.\n' +
       '• Rủi ro & hạn chế: Vàng không tạo dòng tiền định kỳ (lãi suất/cổ tức), chênh lệch giá mua–bán trong nước (SJC/nhẫn 9999) thường lớn khiến lướt sóng ngắn hạn dễ lỗ và giá biến động mạnh theo chu kỳ lãi suất USD.\n' +
@@ -472,6 +474,17 @@ export function buildKnowledgeRagNarrative(params: {
 
   const sourceTags = [...new Set(params.kbHits.map((k) => k.docId))];
   return { conclusion, detailLines, citations, sourceTags, computedCalculator };
+}
+
+/** Câu có hỏi về tiền của người dùng không. Không tính "thu" đứng một mình ("mùa thu") hay "nhiều"; câu có dấu thì "chỉ", "chị" không phải "chi". */
+export function looksLikeFinancialAsk(question: string): boolean {
+  const lower = String(question ?? '').normalize('NFC').toLowerCase();
+  const folded = foldVi(question);
+  if (/\b(?:spent|spend|income|expense|cashflow|balance)\b/.test(folded)) return true;
+  if (folded !== lower.trim()) {
+    return /(?:^|[^\p{L}])(?:chi|tiêu|xài|tiền|dòng tiền|số dư|ngân sách|giao dịch|thu nhập|khoản thu|thu chi|bao nhiêu)(?![\p{L}])/u.test(lower);
+  }
+  return /\b(?:chi|tieu|xai|tien|dong tien|so du|ngan sach|giao dich|thu nhap|khoan thu|thu chi|bao nhieu)\b/.test(folded);
 }
 
 export function stripFalseWriteConfirmation(text: string, hasWriteProposal: boolean): string {

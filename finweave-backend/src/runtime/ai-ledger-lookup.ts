@@ -126,7 +126,7 @@ export type MatchEventResult =
 const STOP_WORDS = new Set([
   'xoa', 'huy', 'bo', 'hoan', 'tac', 'dao', 'but', 'toan', 'sua', 'doi', 'thanh', 'vua', 'moi', 'ghi', 'luc',
   'nay', 'sang', 'trua', 'chieu', 'toi', 'hom', 'qua', 'giup', 'minh', 'voi', 'giao', 'dich', 'khoan', 'di', 'lai',
-  'cai', 'danh', 'muc', 'cap', 'nhat', 'chinh', 'delete', 'undo', 'remove', 'roi', 'gan', 'nhat',
+  'cai', 'danh', 'muc', 'cap', 'nhat', 'chinh', 'delete', 'undo', 'remove', 'roi', 'gan', 'nhat', 'tao', 'them', 'nhap',
 ]);
 
 function extractLookupAmountVnd(text: string): number | null {
@@ -201,7 +201,7 @@ export function findMatchingEventDetailed(
     .split(/\s+/)
     .filter((t) => t.length >= 2 && !STOP_WORDS.has(t) && !targetCatTokens.has(t));
   const targetAmt = opts.amountVnd && opts.amountVnd > 0 ? opts.amountVnd : extractLookupAmountVnd(queryOrId);
-  const asksRecent = /\b(?:vua roi|vua ghi|moi ghi|gan day|moi nhat|luc nay)\b/.test(q);
+  const asksRecent = /\b(?:vua roi|(?:vua|moi) (?:ghi|tao|them|nhap)|gan day|moi nhat|luc nay)\b/.test(q);
 
   if (asksRecent && terms.length === 0 && !targetAmt) {
     const todayTx = newestFirst.filter((e: any) => String((e.payload ?? e).date ?? '').slice(0, 10) === today);

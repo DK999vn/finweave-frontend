@@ -237,7 +237,8 @@ test('FR-QA-02 real PostgreSQL: workspace isolation (NOBYPASSRLS / fw_ai_sql) an
         method: 'POST',
         url: '/v2/demo/sandbox',
         headers: { origin, 'content-type': 'application/json', 'x-fw-contract-revision': revision, 'x-fw-client': 'web' },
-        payload: '{}',
+        // S4 (N1): Dùng thử mặc định chưa đồng ý; người dùng tự tích "Phân tích bằng AI" trước khi hỏi sổ.
+        payload: JSON.stringify({ consents: ['transaction_analysis', 'ocr_receipts', 'personalized_advice'] }),
       });
       assert.equal(res.statusCode, 200, res.body);
       const cookies = (res.headers['set-cookie'] as string[]).map((c) => c.split(';')[0]);

@@ -99,6 +99,7 @@ import {
   buildKnowledgeRagNarrative,
   formatSafeWebFallback,
   getPrivacyFactsPayload,
+  looksLikeFinancialAsk,
   stripFalseWriteConfirmation,
   tryBuildLoanGuidanceResponse,
   tryBuildPrivacyFactsResponse,
@@ -3334,7 +3335,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
       pii: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
     });
   }
-  const s1Fb = await tryHandleS1DeterministicFallback({ tx, workspaceId, question: effectiveQuestion, factsPayload, clockIso, isReadOnly: aiReadOnly, turnId, pii });
+  const s1Fb = isCashPlusMarketQuestion(question, factsPayload) ? null : await tryHandleS1DeterministicFallback({ tx, workspaceId, question: effectiveQuestion, factsPayload, clockIso, isReadOnly: aiReadOnly, turnId, pii });
   if (s1Fb) return s1Fb;
 
   const s3Privacy = tryBuildPrivacyFactsResponse({ question: effectiveQuestion, turnId, pii });
@@ -3762,11 +3763,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
   }
 
   if (!rawText) {
-    const looksFinancialAsk =
-      /\b(?:thu|chi|tieu|xai|tien|dong tien|so du|ngan sach|giao dich|bao nhieu|nhieu|spent|spend|income|expense|cashflow|balance)\b/.test(
-        q,
-      );
-    if (!looksFinancialAsk) {
+    if (!looksLikeFinancialAsk(question)) {
       if (isUnclearOrGibberishInput(question)) {
         return buildUnclearClarificationResponse(question, turnId, {
           pii: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },

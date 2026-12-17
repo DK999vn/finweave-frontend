@@ -3,7 +3,7 @@ import test from 'node:test';
 import { evaluateAiOutputContentPolicy } from '../src/runtime/ai-content-policy.ts';
 import { runAiAgentOrchestrator } from '../src/runtime/ai-function-calling.ts';
 import { DATA_PROCESSORS_REGISTRY } from '../src/runtime/data-processors.ts';
-import { stripFalseWriteConfirmation } from '../src/runtime/ai-safety-fallback.ts';
+import { looksLikeFinancialAsk, stripFalseWriteConfirmation } from '../src/runtime/ai-safety-fallback.ts';
 
 const CLOCK = '2026-12-16T10:00:00+07:00';
 
@@ -144,4 +144,13 @@ test('S3 offline safety fallbacks handle #61 privacy, #37 stock pick, #36 Englis
   assert.doesNotMatch(rule503020.narrative, /^#+ |\[\.\.\.\]/m);
   const docIds = (rule503020.citations ?? []).map((c) => c.docId).filter(Boolean);
   assert.equal(docIds.length, new Set(docIds).size);
+});
+
+test('L-A3: câu ngoài tài chính không bị coi là hỏi tiền chỉ vì trùng chữ ("mùa thu", "chỉ", "chị")', () => {
+  for (const q of ['Viết cho mình một bài thơ về mùa thu', 'Chỉ cho mình cách nấu phở', 'Chị gái mình sắp cưới', 'thời tiết hà nội hôm nay']) {
+    assert.equal(looksLikeFinancialAsk(q), false, q);
+  }
+  for (const q of ['tháng này thu nhập bao nhiêu', 'chi 50k ăn sáng', 'tien nha thang nay', 'Số dư còn lại', 'how much did I spend']) {
+    assert.equal(looksLikeFinancialAsk(q), true, q);
+  }
 });

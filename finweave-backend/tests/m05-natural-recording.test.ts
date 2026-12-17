@@ -247,7 +247,8 @@ test('FR-REC-03 real PostgreSQL: preview does not write DB, Read-Only blocks pro
       method: 'POST',
       url: '/v2/demo/sandbox',
       headers: { origin, 'content-type': 'application/json', 'x-fw-contract-revision': revision, 'x-fw-client': 'web' },
-      payload: '{}',
+      // S4 (N1): Dùng thử mặc định chưa đồng ý; người dùng tự tích "Phân tích bằng AI" trước khi hỏi sổ.
+      payload: JSON.stringify({ consents: ['transaction_analysis', 'ocr_receipts', 'personalized_advice'] }),
     });
     assert.equal(sbRes.statusCode, 200, sbRes.body);
     const sandbox = sbRes.json();
