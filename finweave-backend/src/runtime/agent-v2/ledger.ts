@@ -185,7 +185,13 @@ export interface LedgerFilter {
   minAmountVnd?: number;
 }
 
-export type FilterResult = { ok: true; rows: LedgerRow[] } | { ok: false; error: string };
+export type FilterResult = { ok: true; rows: LedgerRow[]; note?: string } | { ok: false; error: string };
+
+const KEYWORD_SYNONYMS: Array<[RegExp, string]> = [
+  [/\b(?:ca phe|cafe|caphe|cf|coffee)\b/g, 'caphe'],
+  [/\b(?:tra sua|trasua|milk tea)\b/g, 'trasua'],
+];
+const keywordFold = (s: string): string => KEYWORD_SYNONYMS.reduce((f, [re, to]) => f.replace(re, to), foldViText(s));
 
 /** Lọc theo kỳ và bộ lọc. Tên danh mục/tài khoản không khớp thì trả lỗi kèm danh sách đúng để model tự sửa. */
 export function filterRows(all: LedgerRow[], period: Period, f: LedgerFilter): FilterResult {
@@ -203,10 +209,18 @@ export function filterRows(all: LedgerRow[], period: Period, f: LedgerFilter): F
     rows = rows.filter((r) => wanted.some((w) => foldViText(r.accountName).includes(w) || foldViText(r.toAccountName).includes(w)));
   }
   if (f.keyword?.trim()) {
-    const k = foldViText(f.keyword);
-    rows = rows.filter((r) => foldViText(`${r.description} ${r.category}`).includes(k));
+    const k = keywordFold(f.keyword);
+    rows = rows.filter((r) => keywordFold(`${r.description} ${r.category}`).includes(k));
   }
   if (f.minAmountVnd && f.minAmountVnd > 0) rows = rows.filter((r) => r.amount >= BigInt(Math.round(f.minAmountVnd!)));
+  if (!rows.length && (f.keyword?.trim() || f.accounts?.length)) {
+    // Model hay thêm từ khóa thừa ("cafe" khi danh mục là "Cà phê"): báo bộ lọc nào loại hết để nó gọi lại, không kết luận "không có".
+    const loose = filterRows(all, period, { ...f, keyword: undefined, accounts: undefined });
+    if (loose.ok && loose.rows.length) {
+      const dropped = [f.keyword?.trim() ? `từ khóa "${f.keyword.trim()}"` : '', f.accounts?.length ? `tài khoản ${f.accounts.join(', ')}` : ''].filter(Boolean).join(' và ');
+      return { ok: true, rows, note: `0 giao dịch khớp đủ bộ lọc, nhưng bỏ ${dropped} thì có ${loose.rows.length} giao dịch. Nếu người dùng không nhắc tới ${dropped}, gọi lại không kèm bộ lọc đó trước khi trả lời.` };
+    }
+  }
   return { ok: true, rows };
 }
 

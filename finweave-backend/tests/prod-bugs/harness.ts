@@ -77,6 +77,12 @@ export interface FetchLogEntry {
   routerOut?: string;
 }
 
+/** Tên và tham số các lời gọi công cụ model trả về (dữ liệu thử, không có PII), để đọc lại vì sao một câu sai. */
+function toolCallsText(j: any): string {
+  const calls = (j?.choices?.[0]?.message?.tool_calls ?? []) as any[];
+  return calls.length ? ` calls=${calls.map((c) => `${c?.function?.name}(${String(c?.function?.arguments ?? '').slice(0, 240)})`).join(' ')}` : '';
+}
+
 export function installNetworkMock(mode: GeminiMode, routerTable: Map<string, RouterLabel>) {
   const original = globalThis.fetch;
   const log: FetchLogEntry[] = [];
@@ -121,7 +127,7 @@ export function installNetworkMock(mode: GeminiMode, routerTable: Map<string, Ro
       const j: any = await res.clone().json().catch(() => null);
       const detail = res.status >= 400 || j?.error
         ? JSON.stringify(j?.error ?? {}).slice(0, 400)
-        : `finish=${j?.choices?.[0]?.finish_reason} ms=${Date.now() - t0} model=${j?.model} tools=${j?.choices?.[0]?.message?.tool_calls?.length ?? 0} reasoning=${j?.usage?.completion_tokens_details?.reasoning_tokens ?? '?'}`;
+        : `finish=${j?.choices?.[0]?.finish_reason} ms=${Date.now() - t0} model=${j?.model} tools=${j?.choices?.[0]?.message?.tool_calls?.length ?? 0} reasoning=${j?.usage?.completion_tokens_details?.reasoning_tokens ?? '?'}${toolCallsText(j)}`;
       log.push({ host: url.hostname, kind: 'openrouter-v2', status: res.status, detail });
       return res;
     }

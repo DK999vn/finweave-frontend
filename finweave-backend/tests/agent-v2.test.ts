@@ -173,6 +173,15 @@ test('[v2] khối trạng thái có ngữ cảnh màn hình web (selectedContext
   assert.doesNotMatch(plain, /Người dùng đang xem/);
 });
 
+test('[v2] từ khóa đồng nghĩa và gợi ý khi bộ lọc loại hết', async () => {
+  // "cafe" khớp danh mục "Cà phê" (lần đo 2, #24: model thêm từ khóa rồi kết luận "không có khoản nào").
+  const syn = await call('ledger_transactions', { period: 'all_time', keyword: 'coffee' });
+  assert.ok(syn.out.tong_so > 0, JSON.stringify(syn.out).slice(0, 200));
+  const none = await call('ledger_metrics', { period: 'all_time', categories: ['Ăn uống'], keyword: 'netflix' });
+  assert.equal(none.out.so_giao_dich, 0);
+  assert.match(String(none.out.ghi_chu), /bỏ từ khóa "netflix" thì có \d+ giao dịch/);
+});
+
 test('[v2] propose_transaction_change: sửa đúng giao dịch theo id', async () => {
   const { art } = await call('propose_transaction_change', { action: 'update', event_id: 'e6', amount_vnd: 35_000 }, 'à nhầm cái cafe lúc nãy là 35k chứ không phải 25k');
   const p = art.proposals[0]!;

@@ -159,6 +159,7 @@ function ledgerMetrics(a: any, env: ToolEnv, art: ToolArtifacts) {
     chenh_lech_thu_tru_chi: moneyText(art, totals.net.vnd),
     so_giao_dich: totals.count,
   };
+  if (f.note) out.ghi_chu = f.note;
   if (groups.length) out.nhom = groups.map((g) => ({ ten: g.group, so_tien: moneyText(art, g.total.vnd), so_giao_dich: g.count, ty_trong: pctText(g.sharePct) }));
   let prev: { label: string; total: number; byGroup: Map<string, number> } | undefined;
   if (a.compare_previous) {
@@ -177,7 +178,7 @@ function ledgerMetrics(a: any, env: ToolEnv, art: ToolArtifacts) {
     }
   }
   if (a.chart && groups.length) art.analyticsChart = chartOf(groups, groupBy, metric, period.label, totals[metric].vnd, prev);
-  if (!f.rows.length) out.ghi_chu = 'Không có giao dịch nào khớp trong kỳ này.';
+  if (!f.rows.length) out.ghi_chu = f.note ?? 'Không có giao dịch nào khớp trong kỳ này.';
   return out;
 }
 
@@ -218,6 +219,7 @@ function ledgerTransactions(a: any, env: ToolEnv, art: ToolArtifacts) {
   return {
     ky: period.label,
     tong_so: f.rows.length,
+    ...(f.note ? { ghi_chu: f.note } : {}),
     giao_dich: rows.slice(0, a.limit ?? 10).map((r) => ({
       id: r.id,
       ngay: fmtVnDate(r.date),
