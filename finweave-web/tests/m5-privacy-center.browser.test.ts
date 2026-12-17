@@ -49,7 +49,7 @@ test('GATE M5: 4-Pillar Privacy & Governance Center (/privacy-center), AI Cleanu
   await p4.getByLabel('Cụm từ xác nhận xóa dữ liệu').fill('XOA DU LIEU');
   await expect(confirmForgetBtn).toBeEnabled();
   await confirmForgetBtn.click();
-  await expect(page.getByRole('region', { name: /Trụ cột 1/ })).toContainText('0/4 Đồng thuận');
+  await expect(page.getByRole('region', { name: /Trụ cột 1/ })).toContainText('0/6 Đồng thuận');
 
   // 6. Privacy Mask hides money & disables controls
   await page.getByRole('button', { name: 'Ẩn thông tin tài chính', exact: true }).click();
