@@ -111,7 +111,7 @@ function referenceFrom(text:string):{reference:string;remainder:string;overflow:
  return {reference:reference.slice(0,80).replace(/[.,;-]+$/,''),remainder:value.slice(reference.length).replace(/^[.\s]+/,''),overflow:reference.length>80};
 }
 
-interface HistoryBlock {lines:string[];sectionDate:string|null;beforeFirstHeader:boolean}
+interface HistoryBlock {lines:string[];sectionDate:string|null;sectionYear:string|null;beforeFirstHeader:boolean}
 const isStandaloneDateHeader=(line:string):string|null=>{
  const n=fold(line).trim();
  if(/\b\d{2}:\d{2}\b/.test(n))return null;
@@ -159,8 +159,21 @@ function cleanHistoryDescription(lines:string[],amountTokens:string[]):string {
  return (joined||'Biến động số dư từ ảnh').slice(0,500);
 }
 
+/** OCB: số tiền ở cuối (hoặc đầu) dòng tên, chữ VND nằm ở một trong hai dòng dưới. Gắn VND ngay sau số tiền để nhận là tiền. */
+function attachDetachedCurrency(lines:string[]):string[] {
+ const vndLine=(l:string|undefined)=>!!l&&/(?:^|\s)VN[DĐ](?:\s|$)/i.test(l);
+ return lines.map((l,i)=>vndLine(lines[i+1])||vndLine(lines[i+2])?l.replace(/(^|\s)([+\-]\s?\d{1,3}(?:[.,]\d{3})+)(?=\s*$|\s{2,})/,'$1$2 VND'):l);
+}
+/** Ngày "dd/mm" không có năm (MoMo): năm lấy từ tiêu đề "Tháng mm/yyyy", hoặc từ khoảng ngày của lượt nhập; không có thì để trống. */
+function yearlessDate(dd:string,mm:string,year:string|null,context?:{startDate:string;endDate:string}):string {
+ let y=year;
+ if(!y&&context&&validDate(context.endDate)){y=context.endDate.slice(0,4);if(`${y}-${mm}-${dd}`>context.endDate)y=String(Number(y)-1);}
+ const iso=y?`${y}-${mm}-${dd}`:'';
+ return iso&&validDate(iso)?iso:'';
+}
+
 function tryParseHistoryList(text:string,context?:{startDate:string;endDate:string}):ScreenshotRow[]|null {
- const lines=text.split('\n').map(l=>l.trim()).filter(Boolean);
+ const lines=attachDetachedCurrency(text.split('\n').map(l=>l.trim()).filter(Boolean));
  const signedLines=lines.filter(l=>{
   const mc=moneyCandidates(l).filter(c=>c.amount&&(c.sign==='+'||c.sign==='-'));
   return mc.length===1;
@@ -184,6 +197,7 @@ function tryParseHistoryList(text:string,context?:{startDate:string;endDate:stri
 
  const blocks:HistoryBlock[]=[];
  let currentSectionDate:string|null=null;
+ let currentYear:string|null=null;
  let firstSectionDate:string|null=null;
  let current:HistoryBlock|null=null;
  let pendingTitle:string|null=null;
@@ -191,6 +205,8 @@ function tryParseHistoryList(text:string,context?:{startDate:string;endDate:stri
 
  for(let idx=0;idx<lines.length;idx++){
   const line=lines[idx];
+  const monthHeader=fold(line).trim().match(/^(?:\S{3,6}\s+)?(0?[1-9]|1[0-2])\/(20\d{2})$/);
+  if(monthHeader){currentYear=monthHeader[2];pendingTitle=null;continue;}
   const headerDate=isStandaloneDateHeader(line);
   if(headerDate){
    currentSectionDate=headerDate;
@@ -206,7 +222,7 @@ function tryParseHistoryList(text:string,context?:{startDate:string;endDate:stri
    if(!withoutAmt&&pendingTitle){itemLines.push(pendingTitle);pendingTitle=null;}
    else if(pendingTitle&&!current){itemLines.push(pendingTitle);pendingTitle=null;}
    itemLines.push(line);
-   current={lines:itemLines,sectionDate:currentSectionDate,beforeFirstHeader:firstSectionDate===null};
+   current={lines:itemLines,sectionDate:currentSectionDate,sectionYear:currentYear,beforeFirstHeader:firstSectionDate===null};
    blocks.push(current);
    pendingTitle=null;
    continue;
@@ -252,7 +268,9 @@ function tryParseHistoryList(text:string,context?:{startDate:string;endDate:stri
 
   const dtMatch=blockText.match(/\b([01]\d|2[0-3])[:.]?([0-5]\d)(?::([0-5]\d))?\s*-\s*(\d{2})\/(\d{2})\/(\d{4})\b/);
   const inlineDates=[...n.matchAll(/\b(?:(\d{4})[/.\-](\d{2})[/.\-](\d{2})|(\d{2})[/.\-](\d{2})[/.\-](\d{4}))\b/g)].map(m=>m[1]?`${m[1]}-${m[2]}-${m[3]}`:`${m[6]}-${m[5]}-${m[4]}`).filter(validDate);
-  const date=(dtMatch&&validDate(`${dtMatch[6]}-${dtMatch[5]}-${dtMatch[4]}`)?`${dtMatch[6]}-${dtMatch[5]}-${dtMatch[4]}`:inlineDates[0])??b.sectionDate??(b.beforeFirstHeader?inferredTopDate:'');
+  const dm=dtMatch?null:blockText.match(/\b([01]\d|2[0-3]):([0-5]\d)\s*-\s*(\d{2})\/(\d{2})(?![\/\d])/);
+  const dmDate=dm?yearlessDate(dm[3],dm[4],b.sectionYear,context):'';
+  const date=(dtMatch&&validDate(`${dtMatch[6]}-${dtMatch[5]}-${dtMatch[4]}`)?`${dtMatch[6]}-${dtMatch[5]}-${dtMatch[4]}`:inlineDates[0])??(dmDate||undefined)??b.sectionDate??(b.beforeFirstHeader?inferredTopDate:'');
   if(!date)warnings.push('Ngày giao dịch thiếu, không hợp lệ hoặc có nhiều ngày.');
 
   const timeMatch=blockText.match(/\b([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?\b/);
