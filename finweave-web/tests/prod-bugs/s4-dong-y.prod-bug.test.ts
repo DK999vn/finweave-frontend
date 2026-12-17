@@ -67,3 +67,21 @@ describe('[S4][N2] /me/privacy: khối "Đồng ý theo mục đích" phải có
     expect(notices.length === 0 || awaitsServer, `Câu báo "${notices[0]?.text}" hiện ngay khi bấm, không chờ máy chủ`).toBe(true);
   });
 });
+
+// Quyết định 16/12/2026: đồng ý theo mục đích hỏi ở ConsentGate (lần đầu vào app), không ở trang đăng ký (FR-AUTH-01 đã sửa theo).
+// ConsentGate chỉ chạy với backend thật nên bản giả lập của Playwright không thấy; kiểm ở mã nguồn.
+describe('[S4][L-B7] Đồng ý theo mục đích ở ConsentGate (FR-AUTH-01, FR-PRIV-02)', () => {
+  const gate = () => read('finweave-web/src/components/ConsentGate.tsx');
+  it('[S4][L-B7] ConsentGate có đủ 6 mục đích của FR-PRIV-02, mỗi mục đích một ô', () => {
+    for (const id of ['transaction_analysis', 'ocr_receipts', 'voice_recording', 'ai_memory', 'personalized_advice', 'analytics_per_user']) {
+      expect(gate(), `ConsentGate thiếu mục đích "${id}"`).toMatch(new RegExp(`id:\\s*'${id}'`));
+    }
+  });
+  it('[S4][L-B7] mọi ô của ConsentGate mặc định chưa tích, kể cả đủ 18 tuổi (CON-L02, CON-V03)', () => {
+    expect(gate()).toMatch(/useState<ConsentPurpose\[\]>\(\[\]\)/);
+    expect(gate()).toMatch(/\[adult,\s*setAdult\]\s*=\s*useState\(false\)/);
+  });
+  it('[S4][L-B7] App gắn ConsentGate cho mọi màn sau đăng nhập', () => {
+    expect(read('finweave-web/src/app/App.tsx')).toMatch(/<ConsentGate\s*\/>/);
+  });
+});

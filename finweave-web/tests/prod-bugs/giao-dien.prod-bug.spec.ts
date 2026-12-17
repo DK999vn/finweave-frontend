@@ -5,6 +5,7 @@ import { test as base, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, expect } from '../authenticated-fixture';
+import { injectFault } from '../fault-harness';
 import { glossaryBannedTerms, wordRegex, WEB } from './ui-scan';
 
 const MONEY = /\d{1,3}(?:\.\d{3})+\s?₫/g;
@@ -64,12 +65,17 @@ base('[S4][N1] /sandbox trên trình duyệt: 3 ô đồng ý xử lý dữ li�
   expect(ticked, 'Ô tích sẵn không được tính là đồng ý (CON-L02)').toEqual([]);
 });
 
-base('[S4][L-B7] Trang đăng ký có ô đồng ý riêng cho từng mục đích (FR-AUTH-01)', async ({ page }) => {
+// Quyết định 16/12/2026: đồng ý theo mục đích hỏi ở ConsentGate (lần đầu vào app); FR-AUTH-01 đã sửa theo.
+// Phần ConsentGate kiểm ở tests/prod-bugs/s4-dong-y.prod-bug.test.ts. Ở đây kiểm trang đăng ký không tích sẵn ô nào.
+base('[S4][L-B7] Trang đăng ký không tích sẵn ô nào; đồng ý theo mục đích hỏi ở ConsentGate (FR-AUTH-01)', async ({ page }) => {
   await page.goto('/auth/register');
   await expect(page.locator('form').first()).toBeVisible();
-  const labels = await page.locator('label:has(input[type=checkbox])').allInnerTexts();
-  const purposes = labels.filter(l => /phân tích|hóa đơn|cá nhân hóa|giọng nói|ghi nhớ|ký ức/i.test(l));
-  expect(purposes.length, `Chỉ thấy các ô: ${JSON.stringify(labels)}. FR-AUTH-01 cần mỗi mục đích một ô (nếu chốt hỏi ở ConsentGate thì sửa FR rồi đổi test này).`).toBeGreaterThanOrEqual(2);
+  const boxes = page.locator('form input[type=checkbox]');
+  const n = await boxes.count();
+  expect(n, 'Trang đăng ký phải có ô xác nhận').toBeGreaterThan(0);
+  const ticked: string[] = [];
+  for (let i = 0; i < n; i++) if (await boxes.nth(i).isChecked()) ticked.push((await boxes.nth(i).getAttribute('id')) ?? `#${i}`);
+  expect(ticked, 'Ô tích sẵn không được tính là đồng ý (CON-L02)').toEqual([]);
 });
 
 // ---------------- S5 · Con số và Ẩn số ----------------
@@ -207,21 +213,21 @@ test('[MP][L-C12][gác] Điện thoại: có "Ghi nhanh"', async ({ page }) => {
 
 // ---------------- S7 · Dừng trả lời ----------------
 
-test('[S7][L-A17] Bấm "Dừng trả lời": câu hỏi còn trong khung chat hoặc được trả lại ô nhập', async ({ page }) => {
+// Trên bản giả lập chạy tự động, ô nhập chỉ xóa sau khi máy chủ nhận câu hỏi, nên test này chỉ canh giữ luồng đó.
+// L-A17 (ô nhập đã xóa rồi mới Dừng) kiểm ở tests/prod-bugs/s7-dung-tra-loi.prod-bug.test.ts và trên bản có backend.
+test('[S7][gác] Bấm "Dừng trả lời" trên bản giả lập: nút Dừng hiện khi chờ, câu hỏi còn trong ô nhập', async ({ page }) => {
   await page.goto('/ai');
   const box = page.locator('textarea').first();
   await expect(box).toBeVisible();
-  // Bản giả lập trả lời gần như ngay; làm chậm CPU để kịp bấm Dừng (chỉ Chromium/Edge có CDP).
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 20 });
+  // Bản giả lập trả lời gần như ngay. Giữ lượt đang chờ bằng cách làm chậm đúng yêu cầu tạo hội thoại
+  // (như S6-E09), thay cho làm chậm CPU: cách cũ phụ thuộc tải máy nên test hay bị bỏ qua hoặc quá giờ.
+  await injectFault(page, 'createConversation', 'delay', 500, 'SERVICE_UNAVAILABLE', 4000);
   const question = 'phân tích giúp mình chi tiêu ba tháng gần đây và gợi ý chỗ cắt giảm hợp lý';
   await box.fill(question);
   await page.getByRole('button', { name: 'Gửi câu hỏi' }).click();
-  const stop = page.getByRole('button', { name: 'Dừng trả lời' });
-  const stopShown = await stop.isVisible({ timeout: 3000 }).catch(() => false);
-  test.skip(!stopShown, 'Không kịp thấy nút Dừng trên bản giả lập; cần chạy với backend thật (S0 §2.3)');
+  const stop = page.getByRole('button', { name: 'Dừng trả lời', exact: true });
+  await expect(stop, 'Nút Dừng ở ô nhập phải hiện khi đang chờ trả lời').toBeVisible({ timeout: 3000 });
   await stop.click();
-  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
   await page.waitForTimeout(1500);
   const inBox = await box.inputValue();
   const inChat = (await page.locator('#main').innerText()).includes(question);
