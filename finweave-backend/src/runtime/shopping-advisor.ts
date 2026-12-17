@@ -1,4 +1,5 @@
 import type { Tx } from './uow.ts';
+import { vnTodayIso } from './vn-date.ts';
 import type { AiAgentResponse } from './ai-function-calling.ts';
 import { safeSubquery } from './uow.ts';
 import { computeProactiveBriefing } from './ai-briefing.ts';
@@ -118,7 +119,7 @@ export async function loadShoppingFinancialContext(
   clockIso: string,
   factsPayload: any,
 ): Promise<ShoppingFinancialContext> {
-  const todayIso = (clockIso || new Date().toISOString()).slice(0, 10);
+  const todayIso = vnTodayIso(clockIso);
   let consentGranted = Boolean(
     factsPayload?.__consents?.includes?.('personalized_advice') || factsPayload?.consents?.includes?.('personalized_advice'),
   );

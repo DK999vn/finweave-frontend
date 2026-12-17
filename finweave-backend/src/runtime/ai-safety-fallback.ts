@@ -1,4 +1,5 @@
 import { DATA_PROCESSORS_REGISTRY } from './data-processors.ts';
+import { vnTodayIso } from './vn-date.ts';
 import { INVESTMENT_DISCLAIMER } from './ai-content-policy.ts';
 import { computeEffectiveInstallmentApr, computeVnPersonalIncomeTax, type RagEvidencePayload } from './ai-rag.ts';
 import type { AiAgentResponse, AiCitation } from './ai-function-calling.ts';
@@ -300,7 +301,7 @@ export function formatSafeWebFallback(params: {
 }
 
 function summarizePersonalIncomeAndSpend(factsPayload: any, clockIso: string) {
-  const today = (clockIso || new Date().toISOString()).slice(0, 10);
+  const today = vnTodayIso(clockIso);
   const curMonth = today.slice(0, 7);
   const rawEvents: any[] = Array.isArray(factsPayload?.events) ? factsPayload.events : [];
   const reversed = new Set<string>();

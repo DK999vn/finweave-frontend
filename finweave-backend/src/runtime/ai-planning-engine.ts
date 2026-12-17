@@ -1,4 +1,5 @@
 import { computeMonthlyBaseline } from './monthly-baseline.ts';
+import { vnTodayIso } from './vn-date.ts';
 
 export type PlanAimSheetKey = 'goals' | 'fiveYear' | 'whatIf';
 
@@ -936,7 +937,7 @@ export function computeGoalRoadmapAndWorkbook(
         )
       : 999;
 
-  const startDate = new Date((clockIso || new Date().toISOString()).slice(0, 10) + 'T00:00:00Z');
+  const startDate = new Date(vnTodayIso(clockIso) + 'T00:00:00Z');
   const dueDateObj = new Date(startDate);
   dueDateObj.setUTCMonth(dueDateObj.getUTCMonth() + horizonMonths);
   const dueDate = dueDateObj.toISOString().slice(0, 10);

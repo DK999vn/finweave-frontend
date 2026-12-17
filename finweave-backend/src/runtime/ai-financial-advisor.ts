@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { vnTodayIso } from './vn-date.ts';
 import type { Pool } from 'pg';
 import { unwrapMoneyVnd } from './ai-briefing.ts';
 import { hasConsentPurpose } from './data-governance.ts';
@@ -313,7 +314,7 @@ export async function tryHandleFinancialAdvisorFastpath(params: {
     const depsCount = depM ? Number(depM[1]) : 0;
     const tax = calcVnPersonalIncomeTax(amt, depsCount);
     const cit = VN_KNOWLEDGE_CATALOG[0];
-    const expiredNotice = params.clockIso.slice(0, 10) > cit.validUntil ? ' (Lưu ý: văn bản nguồn đã qua mốc rà soát, hãy tra web kiểm tra bản cập nhật).' : '';
+    const expiredNotice = vnTodayIso(params.clockIso) > cit.validUntil ? ' (Lưu ý: văn bản nguồn đã qua mốc rà soát, hãy tra web kiểm tra bản cập nhật).' : '';
     return {
       mode: 'qa_general' as const,
       turnId: `adv-pit-${Date.now()}`,

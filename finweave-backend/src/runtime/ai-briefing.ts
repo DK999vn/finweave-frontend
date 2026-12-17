@@ -1,4 +1,5 @@
 import { normalizeMerchantName, type NeedTier } from './data-hygiene.ts';
+import { vnTodayIso } from './vn-date.ts';
 import { computeSafeToSpend } from '../../../packages/domain/src/safe-to-spend.ts';
 
 /** Danh mục thiết yếu để ước lượng E, giống finweave-web/src/domain/safe-to-spend.ts (glossary §3). */
@@ -193,11 +194,6 @@ function computeDaysUntilDom(asOfDate: string, dom: number): number {
   return diffDaysIso(asOfDate, nextMonth.toISOString().slice(0, 10));
 }
 
-/** Ngày lịch theo giờ Việt Nam. Cắt chuỗi giờ UTC thì 0–7 giờ sáng ra ngày hôm trước, làm khoản vừa ghi bị coi là ngày tương lai. */
-function vnCalendarDate(clockIso: string): string {
-  const ms = Date.parse(clockIso || '');
-  return new Date((Number.isFinite(ms) ? ms : Date.now()) + 7 * 3600_000).toISOString().slice(0, 10);
-}
 
 /**
  * Computes Safe-to-Spend, Runway, Recurring Bills, Subscription Price Creep alerts,
@@ -208,7 +204,7 @@ export function computeProactiveBriefing(
   clockIso: string,
   profileOpts?: BriefingProfileOptions,
 ): ProactiveBriefingData {
-  const asOfDate = vnCalendarDate(clockIso);
+  const asOfDate = vnTodayIso(clockIso);
   const currentMonth = asOfDate.slice(0, 7);
   const { accounts, events, budgets, goals, plans } = normalizeLedgerShape(factsOrStore);
 

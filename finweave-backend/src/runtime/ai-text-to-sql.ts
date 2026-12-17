@@ -1,4 +1,5 @@
 import { aiProviderKey } from './openrouter-bridge.ts';
+import { vnTodayIso } from './vn-date.ts';
 import type { Tx } from './uow.ts';
 import { postGeminiChat } from './gemini-chain.ts';
 import {
@@ -373,7 +374,7 @@ export async function generateAdHocSqlWithGemini(
     `- account_balances(account_id, account_name, account_kind, balance_vnd)\n` +
     `- monthly_budgets(month, income_vnd, reserve_vnd, categories_json)\n` +
     `- receipt_line_items(id, event_id, date, line_no, sku_code, item_name, normalized_item, category, need_tier, quantity, unit_price_vnd, line_total_vnd, order_status)\n` +
-    `Hôm nay là ${clockIso.slice(0, 10)}. Chỉ dùng SELECT ... LIMIT 50.${errorHint}\nCâu hỏi: ${sanitizedQuestion}`;
+    `Hôm nay là ${vnTodayIso(clockIso)}. Chỉ dùng SELECT ... LIMIT 50.${errorHint}\nCâu hỏi: ${sanitizedQuestion}`;
   try {
     const hit = await postGeminiChat({
       key,

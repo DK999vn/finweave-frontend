@@ -94,7 +94,7 @@ import { buildLiveMarketFallbackLines, extractRequestedStockSymbols } from './ai
 import { callGroqChatFallback, searchTavilyWeb } from './ai-fallback-providers.ts';
 import { recordAiTurnTelemetry } from './ai-telemetry.ts';
 import { extractSelfCorrectedText, isPriorTransactionCorrectionRequest, parseVietnameseMoneyVnd } from './ai-natural-parse.ts';
-import { tryHandleS1DeterministicFallback } from './ai-routing-helpers.ts';
+import { tryHandleS1DeterministicFallback, vnTodayIso } from './ai-routing-helpers.ts';
 import {
   buildKnowledgeRagNarrative,
   formatSafeWebFallback,
@@ -706,7 +706,7 @@ async function tryGeminiToolOrNarrative(params: {
         contents: [
           {
             role: 'user',
-            parts: [{ text: `Ngữ cảnh đã ẩn danh:\n${params.contextSummary}\n\nYêu cầu (${params.clockIso.slice(0, 10)}): ${params.sanitizedQuestion}` }],
+            parts: [{ text: `Ngữ cảnh đã ẩn danh:\n${params.contextSummary}\n\nYêu cầu (${vnTodayIso(params.clockIso)}): ${params.sanitizedQuestion}` }],
           },
         ],
         tools: [{ functionDeclarations: GEMINI_FUNCTION_DECLARATIONS }],
@@ -828,7 +828,7 @@ export async function callGeminiWithWebSearch(params: {
             role: 'user',
             parts: [
               {
-                text: `Ngày tham chiếu: ${params.clockIso.slice(0, 10)}\nDữ liệu cá nhân đã ẩn danh trong app:\n${params.personalContextSummary}\n\nCâu hỏi: ${params.sanitizedQuestion}`,
+                text: `Ngày tham chiếu: ${vnTodayIso(params.clockIso)}\nDữ liệu cá nhân đã ẩn danh trong app:\n${params.personalContextSummary}\n\nCâu hỏi: ${params.sanitizedQuestion}`,
               },
             ],
           },
@@ -1081,7 +1081,7 @@ function buildProposalFromActionArgs(
   clockIso: string,
 ): ToolCallProposal | NeedInputResult | null {
   const q = fold(question);
-  const today = (clockIso || new Date().toISOString()).slice(0, 10);
+  const today = vnTodayIso(clockIso);
   const curMonth = today.slice(0, 7);
   const primaryAcc = resolvePrimaryAccount(factsPayload);
   const primaryAccName = primaryAcc?.payload?.name ?? primaryAcc?.name ?? 'Tài khoản chính';
@@ -1580,8 +1580,8 @@ export async function runGeminiReActLoop(params: {
       {
         text:
           thinkingProfile.budgetTokens === 0
-            ? `<instructions>${langRule} Tách nháp suy luận vào <thinking> và kết luận vào <answer>.</instructions>\n${contextLine}Ngày: ${params.clockIso.slice(0, 10)}.\nCâu hỏi: ${params.sanitizedQuestion}`
-            : `<instructions>${langRule}</instructions>\n${contextLine}Ngày hệ thống: ${params.clockIso.slice(0, 10)}.\nCâu hỏi: ${params.sanitizedQuestion}`,
+            ? `<instructions>${langRule} Tách nháp suy luận vào <thinking> và kết luận vào <answer>.</instructions>\n${contextLine}Ngày: ${vnTodayIso(params.clockIso)}.\nCâu hỏi: ${params.sanitizedQuestion}`
+            : `<instructions>${langRule}</instructions>\n${contextLine}Ngày hệ thống: ${vnTodayIso(params.clockIso)}.\nCâu hỏi: ${params.sanitizedQuestion}`,
       },
     ],
   });
@@ -1890,7 +1890,7 @@ export async function runGeminiReActLoop(params: {
         const att = params.attachments?.[0];
         const rows = att?.rows ?? [];
         const primaryAcc = resolvePrimaryAccount(params.factsPayload);
-        const today = (params.clockIso || new Date().toISOString()).slice(0, 10);
+        const today = vnTodayIso(params.clockIso);
         rows.slice(0, 20).forEach((r, idx) => {
           const amt = Number(r.amount ?? 0);
           if (amt > 0) {
@@ -3348,7 +3348,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
   if (s3Loan) return s3Loan;
 
   const q = fold(effectiveQuestion);
-  const today = (clockIso || new Date().toISOString()).slice(0, 10);
+  const today = vnTodayIso(clockIso);
   const curMonth = today.slice(0, 7);
   const primaryAcc = resolvePrimaryAccount(factsPayload);
   const primaryAccName = primaryAcc?.payload?.name ?? primaryAcc?.name ?? 'Tài khoản chính';
@@ -4273,7 +4273,7 @@ export async function executeConfirmedToolCall(params: {
     const rawGoal = (args.goalInput ?? {}) as Record<string, any>;
     const rawPlan = (args.planItemInput ?? {}) as Record<string, any>;
     const clockIso = new Date(aNow(actor)).toISOString();
-    const today = clockIso.slice(0, 10);
+    const today = vnTodayIso(clockIso);
     const tomorrowDate = new Date(Date.parse(today + 'T00:00:00Z') + 86_400_000);
     const tomorrow = tomorrowDate.toISOString().slice(0, 10);
     const minStart = tomorrow < w.tracking_start ? w.tracking_start : tomorrow;

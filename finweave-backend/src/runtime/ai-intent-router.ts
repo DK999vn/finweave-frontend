@@ -42,6 +42,7 @@ import {
   isThirdPartyTransferRequest,
   tryBuildInternalTransferResponse,
   tryBuildThirdPartyTransferRefusal,
+  vnTodayIso,
 } from './ai-routing-helpers.ts';
 import {
   answerPersonalLedgerQuestion,
@@ -262,13 +263,13 @@ export async function classifyUserIntentWithGemini(params: {
   const key = aiProviderKey();
   if (!key && !params.fetcher) return null;
   const apiKey = key || 'mock-router-key';
-  const curMonth = (params.clockIso || new Date().toISOString()).slice(0, 7);
+  const curMonth = vnTodayIso(params.clockIso).slice(0, 7);
   const recentContext = (params.history ?? [])
     .slice(-2)
     .map((t) => `${t.role === 'user' ? 'Người dùng' : 'FinWeave'}: ${t.content.slice(0, 140)}`)
     .join('\n');
   const userPrompt = [
-    `Ngày hiện tại: ${(params.clockIso || new Date().toISOString()).slice(0, 10)} (tháng hiện tại: ${curMonth}).`,
+    `Ngày hiện tại: ${vnTodayIso(params.clockIso)} (tháng hiện tại: ${curMonth}).`,
     recentContext ? `Ngữ cảnh gần nhất:\n${recentContext}` : '',
     `Câu chat gốc: ${params.sanitizedQuestion}`,
   ]
