@@ -330,7 +330,7 @@ export async function executeAgentTurnThreePhase(params: {
   const effectiveQuestion = !params.editStep && params.history?.length
     ? resolveFollowUpUtterance(params.question, params.history)
     : params.question;
-  const v2 = agentV2Enabled() && snap.hasAnalysisConsent && !params.editStep && !params.selectedContext
+  const v2 = agentV2Enabled() && snap.hasAnalysisConsent && !params.editStep
     ? await runAgentV2({
         workspaceId: snap.w.id,
         clockIso: nowIso,
@@ -341,6 +341,7 @@ export async function executeAgentTurnThreePhase(params: {
         hasPersonalizedAdviceConsent: snap.hasPersonalizedConsent,
         history: params.history,
         recentTurns: recentTurnsFromMessages(snap.recentMessages),
+        screen: params.selectedContext,
         retailFetcher: fetch,
       })
     : null;

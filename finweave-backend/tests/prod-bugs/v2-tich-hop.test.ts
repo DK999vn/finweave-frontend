@@ -51,7 +51,10 @@ if (!canRunCluster) {
       throw new TypeError('fetch failed (network disabled in v2 integration test)');
     }) as typeof fetch;
     app = await startProdLikeApp('pb-v2');
-    conv = app.conversation();
+    // Web luôn gửi selectedContext (Assistant.tsx); v2 phải chạy cả khi có nó.
+    const month = vnToday().slice(0, 7);
+    const next = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1)).toISOString().slice(0, 10);
+    conv = app.conversation({ selectedContext: { route: '/tong-quan', period: { start: month + '-01', end: next } } });
   }, { timeout: 300_000 });
 
   after(async () => {
@@ -81,6 +84,7 @@ if (!canRunCluster) {
     assert.equal(res.status, 200, res.raw.slice(0, 300));
     const state = String(modelBodies.filter((b) => b.messages.at(-1).role === 'user').at(-1).messages.at(-1).content);
     assert.match(state, /Thẻ đề xuất ở lượt trước[\s\S]*45\.000 ₫[\s\S]*ĐÃ có trong sổ/);
+    assert.match(state, /Người dùng đang xem: màn \/tong-quan, kỳ /);
     assert.deepEqual(writeProposals(res.body).map((t) => Number(t.args.amountVnd)), [120_000, 250_000]);
   });
 

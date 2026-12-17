@@ -17,6 +17,15 @@ export interface StateInput {
   readOnly: boolean;
   personalizedAdviceConsent: boolean;
   recentTurns: RecentTurn[];
+  /** Màn hình web đang mở khi hỏi (selectedContext của /v2/ai/agent). */
+  screen?: ScreenContext;
+}
+
+export interface ScreenContext {
+  route?: string;
+  /** Kỳ đang xem; end là ngày kế sau ngày cuối (như web gửi). */
+  period?: { start: string; end: string };
+  selected?: { type: string; id: string } | null;
 }
 
 const WEEKDAY = ['Chủ nhật', 'thứ Hai', 'thứ Ba', 'thứ Tư', 'thứ Năm', 'thứ Sáu', 'thứ Bảy'];
@@ -53,6 +62,39 @@ function rowLine(r: LedgerRow, art: ToolArtifacts): string {
   return `- id ${r.id} · ${fmtVnDate(r.date)} · ${KIND_VI[r.kind] ?? r.kind} ${moneyText(art, r.amount)} · ${r.description || r.category} (${r.category}) · ${acc}`;
 }
 
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Màn hình, kỳ và đối tượng người dùng đang chọn trên web: để hiểu "kỳ này", "ở đây", "giao dịch này". */
+function screenLines(s: ScreenContext | undefined, rows: LedgerRow[], accName: Map<string, string>, art: ToolArtifacts): string[] {
+  if (!s) return [];
+  let path = '';
+  let sel = s.selected ?? null;
+  try {
+    const url = new URL(String(s.route ?? '/'), 'http://local');
+    path = url.pathname.slice(0, 60);
+    const q = url.searchParams.get('selected')?.split(':');
+    if (!sel && q && q.length > 1) sel = { type: q[0], id: q.slice(1).join(':') };
+  } catch {
+    /* route lạ: bỏ qua */
+  }
+  const parts: string[] = [];
+  if (path && path !== '/') parts.push(`màn ${path}`);
+  const start = s.period?.start ?? '', end = s.period?.end ?? '';
+  if (ISO_DAY.test(start) && ISO_DAY.test(end) && end > start) {
+    const last = new Date(Date.parse(end + 'T00:00:00Z') - 86_400_000).toISOString().slice(0, 10);
+    parts.push(`kỳ ${fmtVnDate(start)} – ${fmtVnDate(last)} (từ ${start} đến ${last})`);
+  }
+  const out: string[] = [];
+  if (parts.length) out.push(`Người dùng đang xem: ${parts.join(', ')}. Chỉ dùng kỳ này khi câu nói "kỳ này", "ở đây", "màn này"; câu nêu kỳ khác thì theo câu.`);
+  if (sel?.type === 'event') {
+    const r = rows.find((x) => x.id === sel.id);
+    if (r) out.push('Giao dịch đang chọn trên màn hình ("giao dịch này", "cái này"):', rowLine(r, art));
+  } else if (sel?.type === 'account' && accName.has(sel.id)) {
+    out.push(`Tài khoản đang chọn trên màn hình: ${accName.get(sel.id)}.`);
+  }
+  return out;
+}
+
 export function buildStateBlock(inp: StateInput, art: ToolArtifacts): string {
   art.stateMode = true;
   try {
@@ -78,6 +120,7 @@ function stateLines(inp: StateInput, art: ToolArtifacts): string {
   const recent = [...rows].sort((a, b) => b.recordedAt.localeCompare(a.recordedAt) || b.date.localeCompare(a.date) || b.id.localeCompare(a.id)).slice(0, 6);
   if (rows.length) lines.push('Giao dịch ghi vào sổ gần nhất (dòng đầu là khoản vừa ghi; "vừa rồi", "lúc nãy", "vừa ghi" là dòng đầu):', ...recent.map((r) => rowLine(r, art)));
   else lines.push('Sổ chưa có giao dịch nào.');
+  lines.push(...screenLines(inp.screen, rows, accName, art));
 
   const last = inp.recentTurns[0];
   if (last?.toolCalls.length) {

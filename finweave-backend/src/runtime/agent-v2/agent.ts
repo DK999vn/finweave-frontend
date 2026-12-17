@@ -10,7 +10,7 @@ import type { PaymentPerkRule } from '../shopping-decision.ts';
 import { newArtifacts, type ToolArtifacts } from './artifacts.ts';
 import { callAgentModel, isAgentLlmConfigured, LlmError, type LlmMessage, type ReasoningEffort } from './llm.ts';
 import { AGENT_SYSTEM_PROMPT } from './prompt.ts';
-import { buildStateBlock, type RecentTurn, pendingCards } from './state.ts';
+import { buildStateBlock, type RecentTurn, type ScreenContext, pendingCards } from './state.ts';
 import { AGENT_TOOLS } from './tool-specs.ts';
 import { runTool, type ToolEnv } from './tools.ts';
 import { claimsWrite, digestOf, dropSentencesWith, dropWriteClaims, firstSentence, normalizeAnswer, unverifiedAmounts, userStatedAmounts } from './verify.ts';
@@ -25,6 +25,7 @@ export interface AgentV2Params {
   hasPersonalizedAdviceConsent?: boolean;
   history?: ChatHistoryTurn[];
   recentTurns?: RecentTurn[];
+  screen?: ScreenContext;
   allowWebSearch?: boolean;
   fetcher?: typeof fetch;
   retailFetcher?: typeof fetch;
@@ -85,7 +86,7 @@ export async function runAgentV2(p: AgentV2Params): Promise<AiAgentResponse | nu
   };
   const redact = (s: string) => sanitizePiiForLlm(s, names).sanitized;
   const state = buildStateBlock(
-    { facts: p.factsPayload, clockIso: p.clockIso, readOnly: Boolean(p.isReadOnly), personalizedAdviceConsent: p.hasPersonalizedAdviceConsent !== false, recentTurns: p.recentTurns ?? [] },
+    { facts: p.factsPayload, clockIso: p.clockIso, readOnly: Boolean(p.isReadOnly), personalizedAdviceConsent: p.hasPersonalizedAdviceConsent !== false, recentTurns: p.recentTurns ?? [], screen: p.screen },
     art,
   );
   const history = (p.history ?? []).slice(-12).filter((h) => h.content?.trim());

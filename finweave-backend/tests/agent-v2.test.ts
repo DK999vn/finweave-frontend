@@ -163,6 +163,16 @@ test('[v2] số trong khối trạng thái không hợp lệ cho thẻ ghi; câu
   void bun;
 });
 
+test('[v2] khối trạng thái có ngữ cảnh màn hình web (selectedContext)', () => {
+  const art = newArtifacts();
+  const text = buildStateBlock({ facts: FACTS, clockIso: CLOCK, readOnly: false, personalizedAdviceConsent: true, recentTurns: [], screen: { route: '/giao-dich?selected=event:e4', period: { start: '2026-11-01', end: '2026-12-01' } } }, art);
+  assert.match(text, /Người dùng đang xem: màn \/giao-dich, kỳ 01\/11\/2026 – 30\/11\/2026 \(từ 2026-11-01 đến 2026-11-30\)/);
+  assert.match(text, /Giao dịch đang chọn trên màn hình[^\n]*\n- id e4 /);
+  // route lạ hoặc kỳ sai dạng: không thêm dòng nào, không lỗi.
+  const plain = buildStateBlock({ facts: FACTS, clockIso: CLOCK, readOnly: false, personalizedAdviceConsent: true, recentTurns: [], screen: { route: 'http://[bad', period: { start: 'x', end: 'y' } } }, newArtifacts());
+  assert.doesNotMatch(plain, /Người dùng đang xem/);
+});
+
 test('[v2] propose_transaction_change: sửa đúng giao dịch theo id', async () => {
   const { art } = await call('propose_transaction_change', { action: 'update', event_id: 'e6', amount_vnd: 35_000 }, 'à nhầm cái cafe lúc nãy là 35k chứ không phải 25k');
   const p = art.proposals[0]!;

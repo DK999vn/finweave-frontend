@@ -295,6 +295,7 @@ export async function startProdLikeApp(label: string, opts: { consents?: string[
     question: string,
     history?: Array<{ role: 'user' | 'assistant'; content: string }>,
     conversationId?: string,
+    selectedContext?: { route: string; period: { start: string; end: string } },
   ) => {
     resetGeminiChainState();
     await clearRates();
@@ -305,6 +306,7 @@ export async function startProdLikeApp(label: string, opts: { consents?: string[
       question,
       ...(conversationId ? { conversationId } : {}),
       ...(history?.length ? { history } : {}),
+      ...(selectedContext ? { selectedContext } : {}),
     });
     const ms = Date.now() - started;
     let body: AgentResponse = {};
@@ -377,7 +379,7 @@ export async function startProdLikeApp(label: string, opts: { consents?: string[
   };
 
   /** Một cuộc trò chuyện như trên web: gửi lại 6 lượt gần nhất và conversationId (Assistant.tsx, buildAgentHistory). */
-  const conversation = () => {
+  const conversation = (opts: { selectedContext?: { route: string; period: { start: string; end: string } } } = {}) => {
     const turns: Array<{ question: string; answer: AgentResponse }> = [];
     let conversationId: string | undefined;
     return {
@@ -390,7 +392,7 @@ export async function startProdLikeApp(label: string, opts: { consents?: string[
             { role: 'assistant' as const, content: String(t.answer.narrative || t.answer.conclusion || '') },
           ])
           .filter((h) => h.content.trim().length > 0);
-        const out = await ask(question, history, conversationId);
+        const out = await ask(question, history, conversationId, opts.selectedContext);
         if (out.body.conversationId) conversationId = out.body.conversationId;
         turns.push({ question, answer: out.body });
         return out;
