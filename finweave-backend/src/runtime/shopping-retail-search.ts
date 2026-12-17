@@ -180,9 +180,11 @@ function rankItems(
         !asksStudioGear &&
         (/\b(?:bo chia|chia cong|4 cong|8 cong|6 cong|kiem am|phong thu|studio|mixer|soundcard|sound card|ha400|ma400|mh400)\b/.test(name) ||
           compactName.includes('headphoneamp'));
+      // Sách có chữ trùng từ khóa ("Người yêu tôi tựa như hoa anh đào" khi tìm hoa) chỉ lấy khi người dùng hỏi sách.
+      const isBook = /^ (?:sach|truyen|tieu thuyet|combo sach) /.test(name) && !/\b(?:sach|truyen|tieu thuyet|ebook)\b/.test(fold(rawQuery));
       const exactModel = numberCodes.every((w) => name.includes(` ${w} `)) && mixedCodes.every((c) => compactName.includes(c));
       const match =
-        isAccessory || isProStudioSplitter || !exactModel || !words.length ? 0 : words.filter((w) => name.includes(` ${w} `)).length / words.length;
+        isAccessory || isProStudioSplitter || isBook || !exactModel || !words.length ? 0 : words.filter((w) => name.includes(` ${w} `)).length / words.length;
       const reviews = Number(p.review_count) || 0;
       const reviewPenalty = reviews === 0 ? -0.9 : reviews < 5 ? -0.35 : 0;
       const trust = Math.min(

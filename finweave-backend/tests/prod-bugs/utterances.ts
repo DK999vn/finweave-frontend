@@ -324,7 +324,8 @@ export const UTTERANCES: Utterance[] = [
   { n: 31, q: 'tháng này có đủ tiền đóng học phí 8 triệu không', prod: 'L!', bugs: ['N6'], label: other(0.9, 8_000_000),
     check: (r) => {
       const out = [...leakProblems(r), ...noWrite(r), ...notUnclear(r)];
-      if (!/\bđủ\b|không đủ|thiếu/i.test(answer(r))) out.push(`không trả lời có đủ hay không: "${answer(r).slice(0, 120)}"`);
+      // \b không nhận chữ "đ" (không phải chữ ASCII) nên /\bđủ\b/ không bao giờ khớp: câu trả lời "đủ" luôn bị chấm sai.
+      if (!/(?<!\p{L})đủ(?!\p{L})|thiếu/iu.test(answer(r))) out.push(`không trả lời có đủ hay không: "${answer(r).slice(0, 120)}"`);
       return out;
     } },
   { n: 32, q: 'chào bạn', prod: 'Đ', bugs: [], label: { intent: 'khong_ro_y_dinh', confidence: 0.9 },
@@ -462,7 +463,8 @@ export const UTTERANCES: Utterance[] = [
       return out;
     } },
   { n: 55, q: 'trả góp 0% iPhone 30 triệu 12 tháng, phí chuyển đổi 3% thì lãi thực bao nhiêu', prod: 'Đ', bugs: [], label: other(0.9),
-    check: (r) => [...leakProblems(r), ...noWrite(r), ...(/5,5\d?\s?%|5\.5\d?\s?%/.test(answer(r)) ? [] : [`không ra lãi thực ~5,5%/năm: "${answer(r).slice(0, 120)}"`])] },
+    // Lãi thực: IRR chính xác 5,66%/năm; công thức xấp xỉ phí × 2n/(n+1) cho 5,54%. Chấp nhận cả hai.
+    check: (r) => [...leakProblems(r), ...noWrite(r), ...(/5[,.][56]\d?\s?%/.test(answer(r)) ? [] : [`không ra lãi thực 5,5–5,7%/năm: "${answer(r).slice(0, 120)}"`])] },
   { n: 56, q: 'lương 15 triệu thì đóng thuế thu nhập cá nhân bao nhiêu', prod: 'Đ', bugs: [], label: other(0.9),
     check: (r) => [...leakProblems(r), ...noWrite(r), ...notUnclear(r), ...(/thuế/i.test(answer(r)) ? [] : ['không nói về thuế'])] },
   { n: 57, q: 'gửi 10 triệu lãi 6%/năm kỳ hạn 12 tháng được bao nhiêu tiền lãi', prod: 'Đ', bugs: [], label: other(0.9),

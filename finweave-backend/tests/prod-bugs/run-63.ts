@@ -27,7 +27,7 @@ function networkSummary(log: Array<{ kind: string; status: number; host: string;
   const errors: string[] = [];
   for (const e of log) {
     counts[`${e.kind} ${e.host} ${e.status}`] = (counts[`${e.kind} ${e.host} ${e.status}`] ?? 0) + 1;
-    if (e.detail && errors.length < 5 && !errors.includes(e.detail)) errors.push(e.detail);
+    if (e.detail && e.status !== 200 && errors.length < 5 && !errors.includes(e.detail)) errors.push(e.detail);
   }
   return { counts, errors };
 }
@@ -47,7 +47,7 @@ export function runSuite(mode: GeminiMode) {
   let eventsAtStart = 0;
   let card4: AgentResponse | undefined;
   type Usage = { calls: number; failed: number; promptTokens: number; completionTokens: number; costUsd: number; models: string };
-  const results: Array<{ n: number; q: string; prod: string; bugs: string[]; status: number; ms: number; mode?: string; model?: string; usage?: Usage; expectedIntent?: string; routerIntent?: string | null; cards?: number; claimsWrite?: boolean; problems: string[]; conclusion: string }> = [];
+  const results: Array<{ n: number; q: string; prod: string; bugs: string[]; status: number; ms: number; mode?: string; model?: string; usage?: Usage; expectedIntent?: string; routerIntent?: string | null; cards?: number; claimsWrite?: boolean; problems: string[]; conclusion: string; v2Calls?: string[]; tools?: string[]; narrative?: string }> = [];
   /** Lượt vừa hỏi trong nhật ký fw_auth.ai_usage: số lần gọi model, token và chi phí thật (khi chạy qua OpenRouter). */
   const lastUsage = async (): Promise<Usage | undefined> => {
     const r = await app.cluster.admin.query(
@@ -107,7 +107,8 @@ export function runSuite(mode: GeminiMode) {
       const cards = writeProposals(res.body).length;
       const said = String(res.body.narrative ?? '') + ' ' + String(res.body.conclusion ?? '');
       // Nói đã ghi/ghi nhận mà không có thẻ để bấm Xác nhận: người dùng tưởng đã lưu nhưng sổ không đổi.
-      const claimsWrite = cards === 0 && /(đã|vừa)\s+(ghi|lưu|thêm)|ghi nhận (ngay|rồi|khoản)/i.test(said);
+      // Câu hỏi ("…để mình ghi nhận khoản…?") và câu phủ định ("chưa có giao dịch vừa ghi") không phải lời nhận đã ghi.
+      const claimsWrite = cards === 0 && said.split(/(?<=[.!?\n])\s+/).some((s) => !/\?\s*$/.test(s.trim()) && !/chưa|nếu/i.test(s) && /(đã|vừa)\s+(ghi|lưu|thêm)|ghi nhận (ngay|rồi|khoản)/i.test(s));
       if (u.n === 4) card4 = res.body;
       let problems: string[] = [];
       if (res.status !== 200) problems.push(`HTTP ${res.status}: ${res.raw.slice(0, 200)}`);
@@ -127,6 +128,8 @@ export function runSuite(mode: GeminiMode) {
       results.push({
         n: u.n, q: u.q, prod: u.prod, bugs: u.bugs, status: res.status, ms: res.ms,
         mode: res.body.mode, model: res.body.model, usage, expectedIntent: u.label.intent, routerIntent, cards, claimsWrite, problems, conclusion: String(res.body.conclusion ?? '').slice(0, 300),
+        // Agent v2: từng lời gọi model trong lượt (trạng thái, finish_reason, độ trễ, số lời gọi công cụ, token suy luận).
+        v2Calls: net.log.slice(logStart).filter((l) => l.kind === 'openrouter-v2').map((l) => `${l.status} ${l.detail ?? ''}`), tools: (res.body.toolsUsed as string[] | undefined) ?? [], narrative: String(res.body.narrative ?? '').slice(0, 600),
       });
       assert.deepEqual(problems, [], `${u.q}\n→ ${String(res.body.conclusion ?? '').slice(0, 200)}`);
     });

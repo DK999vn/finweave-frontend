@@ -68,13 +68,19 @@ function tavilyAnswerFor(query: string) {
 
 export interface FetchLogEntry {
   host: string;
-  kind: 'gemini-router' | 'gemini-other' | 'gemini-real' | 'tavily' | 'other';
+  kind: 'gemini-router' | 'gemini-other' | 'gemini-real' | 'tavily' | 'openrouter-v2' | 'other';
   detail?: string;
   status: number;
   /** Câu router nhận được (sau khi che PII), để biết câu nào không có trong bảng nhãn. */
   q?: string;
   /** Chế độ real: đoạn đầu câu trả lời JSON của bước phân loại ý định (dữ liệu thử, không có PII). */
   routerOut?: string;
+}
+
+/** Tên và tham số các lời gọi công cụ model trả về (dữ liệu thử, không có PII), để đọc lại vì sao một câu sai. */
+function toolCallsText(j: any): string {
+  const calls = (j?.choices?.[0]?.message?.tool_calls ?? []) as any[];
+  return calls.length ? ` calls=${calls.map((c) => `${c?.function?.name}(${String(c?.function?.arguments ?? '').slice(0, 240)})`).join(' ')}` : '';
 }
 
 export function installNetworkMock(mode: GeminiMode, routerTable: Map<string, RouterLabel>) {
@@ -107,6 +113,24 @@ export function installNetworkMock(mode: GeminiMode, routerTable: Map<string, Ro
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url);
     if (url.hostname === '127.0.0.1' || url.hostname === 'localhost') return original(input, init);
+    // Agent v2 gọi thẳng OpenRouter theo kiểu OpenAI (không qua lớp nối Gemini): cho đi thật ở chế độ real và ghi
+    // finish_reason, độ trễ, token suy luận của từng lời gọi để biết câu bị cắt hay model chậm.
+    if (mode === 'real' && url.hostname === 'openrouter.ai') {
+      const t0 = Date.now();
+      let res: Response;
+      try {
+        res = await original(input, init);
+      } catch (error) {
+        log.push({ host: url.hostname, kind: 'openrouter-v2', status: -1, detail: `fetch lỗi: ${String((error as Error)?.message ?? error).slice(0, 160)}` });
+        throw error;
+      }
+      const j: any = await res.clone().json().catch(() => null);
+      const detail = res.status >= 400 || j?.error
+        ? JSON.stringify(j?.error ?? {}).slice(0, 400)
+        : `finish=${j?.choices?.[0]?.finish_reason} ms=${Date.now() - t0} model=${j?.model} tools=${j?.choices?.[0]?.message?.tool_calls?.length ?? 0} reasoning=${j?.usage?.completion_tokens_details?.reasoning_tokens ?? '?'}${toolCallsText(j)}`;
+      log.push({ host: url.hostname, kind: 'openrouter-v2', status: res.status, detail });
+      return res;
+    }
     if (mode === 'real' && (url.hostname === 'generativelanguage.googleapis.com' || url.hostname === 'api.tavily.com')) {
       let res: Response;
       try {
@@ -277,6 +301,7 @@ export async function startProdLikeApp(label: string, opts: { consents?: string[
     question: string,
     history?: Array<{ role: 'user' | 'assistant'; content: string }>,
     conversationId?: string,
+    selectedContext?: { route: string; period: { start: string; end: string } },
   ) => {
     resetGeminiChainState();
     await clearRates();
@@ -287,6 +312,7 @@ export async function startProdLikeApp(label: string, opts: { consents?: string[
       question,
       ...(conversationId ? { conversationId } : {}),
       ...(history?.length ? { history } : {}),
+      ...(selectedContext ? { selectedContext } : {}),
     });
     const ms = Date.now() - started;
     let body: AgentResponse = {};
@@ -359,7 +385,7 @@ export async function startProdLikeApp(label: string, opts: { consents?: string[
   };
 
   /** Một cuộc trò chuyện như trên web: gửi lại 6 lượt gần nhất và conversationId (Assistant.tsx, buildAgentHistory). */
-  const conversation = () => {
+  const conversation = (opts: { selectedContext?: { route: string; period: { start: string; end: string } } } = {}) => {
     const turns: Array<{ question: string; answer: AgentResponse }> = [];
     let conversationId: string | undefined;
     return {
@@ -372,7 +398,7 @@ export async function startProdLikeApp(label: string, opts: { consents?: string[
             { role: 'assistant' as const, content: String(t.answer.narrative || t.answer.conclusion || '') },
           ])
           .filter((h) => h.content.trim().length > 0);
-        const out = await ask(question, history, conversationId);
+        const out = await ask(question, history, conversationId, opts.selectedContext);
         if (out.body.conversationId) conversationId = out.body.conversationId;
         turns.push({ question, answer: out.body });
         return out;

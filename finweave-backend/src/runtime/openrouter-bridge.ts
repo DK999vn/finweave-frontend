@@ -7,7 +7,8 @@
 // Không có OPENROUTER_API_KEY thì không cài gì; code chạy như cũ với GEMINI_API_KEY.
 //
 // Giới hạn đã biết:
-// - Công cụ `google_search` (grounding) không có trên OpenRouter: trả 503 để code dùng nhánh dự phòng (Tavily, Tiki, dữ liệu tuyển chọn).
+// - Công cụ `google_search` (grounding) không có trên OpenRouter: dịch sang công cụ tìm web của OpenRouter (`plugins: [{ id: 'web' }]`),
+//   nguồn trích (`annotations` url_citation) trả về thành `groundingMetadata.groundingChunks` như Gemini (17/12/2026).
 // - Yêu cầu gửi kèm `provider.data_collection = "deny"`: OpenRouter chỉ chọn nhà cung cấp không lưu hoặc huấn luyện trên dữ liệu.
 import { AsyncLocalStorage } from 'node:async_hooks';
 
@@ -99,10 +100,10 @@ function userContent(parts: Json[]): Json {
   return out;
 }
 
-/** Dịch thân yêu cầu `generateContent` sang `chat/completions`. Trả null nếu yêu cầu dùng thứ OpenRouter không có. */
+/** Dịch thân yêu cầu `generateContent` sang `chat/completions`. */
 export function geminiRequestToOpenAi(model: string, body: Json, chatModelOverride?: string): Json | null {
   const tools: Json[] = Array.isArray(body?.tools) ? body.tools : [];
-  if (tools.some((t) => t && ('google_search' in t || 'googleSearch' in t || 'googleSearchRetrieval' in t))) return null;
+  const webSearch = tools.some((t) => t && ('google_search' in t || 'googleSearch' in t || 'googleSearchRetrieval' in t));
 
   const messages: Json[] = [];
   const system = partsToText(body?.systemInstruction?.parts);
@@ -177,6 +178,12 @@ export function geminiRequestToOpenAi(model: string, body: Json, chatModelOverri
     else if (mode === 'ANY') out.tool_choice = allowed.length === 1 ? { type: 'function', function: { name: allowed[0] } } : 'required';
     else out.tool_choice = 'auto';
   }
+  // Tìm web của OpenRouter (tính phí theo số kết quả, khoảng 0,01 USD một lần). Bật suy luận thấp ngay từ đầu:
+  // Gemini 3.x không cho tắt, lượt bị từ chối phí 1,5 s và lượt gửi lại (tìm web 5–10 s) hết giờ.
+  if (webSearch) {
+    out.plugins = [{ id: 'web', max_results: 6 }];
+    out.reasoning = { effort: 'low', exclude: true };
+  }
   return out;
 }
 
@@ -200,8 +207,13 @@ export function openAiResponseToGemini(json: Json, model: string): Json {
     parts.push({ functionCall: { name: call?.function?.name, args } });
   }
   const usage = json?.usage ?? {};
+  // Nguồn trích của công cụ tìm web (chỉ https) theo dạng grounding của Gemini.
+  const chunks = (Array.isArray(message.annotations) ? message.annotations : [])
+    .map((a: Json) => a?.url_citation)
+    .filter((c: Json) => c && /^https:\/\//.test(String(c.url ?? '')))
+    .map((c: Json) => ({ web: { uri: String(c.url), title: String(c.title ?? '') } }));
   return {
-    candidates: [{ content: { role: 'model', parts }, finishReason: FINISH[String(choice?.finish_reason)] ?? 'STOP', index: 0 }],
+    candidates: [{ content: { role: 'model', parts }, finishReason: FINISH[String(choice?.finish_reason)] ?? 'STOP', index: 0, ...(chunks.length ? { groundingMetadata: { groundingChunks: chunks } } : {}) }],
     usageMetadata: {
       promptTokenCount: Number(usage.prompt_tokens ?? 0) || 0,
       candidatesTokenCount: Number(usage.completion_tokens ?? 0) || 0,
@@ -221,6 +233,11 @@ const geminiError = (status: number, message: string) =>
 
 /** OpenRouter trả 402 khi hết tiền nạp: báo như hết hạn mức (429) để code ngắt mạch đúng cách. */
 const mapStatus = (status: number) => (status === 402 ? 429 : status);
+
+/** Cộng một lời gọi model không đi qua lớp bọc fetch (VD vòng Agent v2 gọi thẳng OpenRouter) vào bộ đếm của lượt. */
+export function recordAiCallUsage(ok: boolean, model: string, usage?: Json): void {
+  meterRecord(meterStore.getStore(), ok, model, usage);
+}
 
 function meterRecord(meter: AiCallMeter | undefined, ok: boolean, model: string, usage?: Json) {
   if (!meter) return;

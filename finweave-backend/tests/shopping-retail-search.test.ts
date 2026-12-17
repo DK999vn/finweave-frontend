@@ -158,3 +158,17 @@ test('postGeminiChat: Google Search out of quota does not block chat on the same
     resetGeminiChainState();
   }
 });
+
+test('[B5] tìm hoa trên Tiki không trả về sách có chữ "hoa" trong tên; hỏi mua sách thì vẫn lấy sách', async () => {
+  const items = [
+    tikiItem({ name: 'Sách - Người yêu tôi tựa như hoa anh đào', price: 193_500, review_count: 40, rating_average: 4.8, url_path: 'sach1-p1.html' }),
+    tikiItem({ name: 'Sách Người Yêu Tôi Tựa Như Hoa Anh Đào - Bản đặc biệt kèm postcard', price: 161_250, review_count: 30, rating_average: 4.7, url_path: 'sach2-p2.html' }),
+    tikiItem({ name: 'Bó hoa hồng sáp thơm tặng người yêu', price: 250_000, review_count: 12, rating_average: 4.6, url_path: 'hoa1-p3.html' }),
+    tikiItem({ name: 'Hộp hoa hồng sáp tặng người yêu kèm thiệp', price: 279_000, review_count: 8, rating_average: 4.5, url_path: 'hoa2-p4.html' }),
+  ];
+  const flowers = await searchTikiProducts('tìm hoa tặng người yêu tầm 300k', 300_000, { fetcher: tikiFetcher(items) });
+  assert.ok(flowers, 'vẫn còn 2 sản phẩm hoa');
+  assert.ok(flowers!.products.every((p) => !/^sách/i.test(p.title)), flowers!.products.map((p) => p.title).join(' | '));
+  const books = await searchTikiProducts('mua sách người yêu tôi tựa như hoa anh đào', null, { fetcher: tikiFetcher(items) });
+  assert.ok(books && books.products.some((p) => /^sách/i.test(p.title)));
+});

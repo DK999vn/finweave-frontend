@@ -87,8 +87,22 @@ test('dịch yêu cầu: responseSchema thành json_schema, ảnh thành image_u
   assert.deepEqual(out.messages[0].content[1], { type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } });
 });
 
-test('google_search không có trên OpenRouter: dịch trả null để lớp bọc báo 503', () => {
-  assert.equal(geminiRequestToOpenAi('gemini-3.5-flash-lite', { contents: [], tools: [{ google_search: {} }] }), null);
+test('google_search dịch sang công cụ tìm web của OpenRouter (plugins web), không gửi tools rỗng', () => {
+  const out = geminiRequestToOpenAi('gemini-3.5-flash-lite', { contents: [{ role: 'user', parts: [{ text: 'tìm hoa' }] }], tools: [{ google_search: {} }] });
+  assert.ok(out, 'không được trả null nữa');
+  assert.deepEqual(out!.plugins, [{ id: 'web', max_results: 6 }]);
+  // Gemini 3.x bắt buộc suy luận: tắt đi thì bị từ chối 400, phí một lượt 1,5 s và lượt gửi lại hết giờ (chạy thật 17/12).
+  assert.deepEqual(out!.reasoning, { effort: 'low', exclude: true });
+  assert.equal(out!.tools, undefined);
+  assert.equal(out!.provider.data_collection, 'deny');
+});
+
+test('dịch phản hồi tìm web: annotations url_citation thành groundingMetadata.groundingChunks', () => {
+  const g = openAiResponseToGemini({ choices: [{ message: { content: '[]', annotations: [
+    { type: 'url_citation', url_citation: { url: 'https://flosa.vn/a', title: 'Bó hồng' } },
+    { type: 'url_citation', url_citation: { url: 'http://khong-an-toan.vn/b', title: 'x' } },
+  ] } }] }, 'm');
+  assert.deepEqual(g.candidates[0].groundingMetadata.groundingChunks, [{ web: { uri: 'https://flosa.vn/a', title: 'Bó hồng' } }]);
 });
 
 test('dịch phản hồi: văn bản, gọi hàm và token về đúng dạng Gemini', () => {
@@ -127,15 +141,15 @@ test('lớp bọc: chỉ chặn địa chỉ Gemini, gửi tới OpenRouter vớ
   assert.equal(calls[1]!.url, 'https://example.com/x', 'địa chỉ khác đi thẳng');
 });
 
-test('lớp bọc: hết tiền (402) báo như hết hạn mức (429); google_search trả 503; lỗi được đếm', async () => {
+test('lớp bọc: hết tiền (402) báo như hết hạn mức (429), cả khi có google_search; lỗi được đếm', async () => {
   const { base } = fakeBase(() => ({ status: 402, json: { error: { message: 'Insufficient credits' } } }));
   const f = createOpenRouterFetch(base, 'sk-or-test');
   const meter = newAiCallMeter();
   const r1 = await withAiCallMeter(meter, () => f(GEMINI, { method: 'POST', body: JSON.stringify({ contents: [] }) }));
   assert.equal(r1.status, 429);
   const r2 = await f(GEMINI, { method: 'POST', body: JSON.stringify({ contents: [], tools: [{ google_search: {} }] }) });
-  assert.equal(r2.status, 503);
-  assert.equal(meter.failedCalls, 1);
+  assert.equal(r2.status, 429);
+  assert.equal(meter.failedCalls, 1, 'chỉ lượt trong meter được đếm');
 });
 
 test('lớp bọc: embedContent dùng /embeddings và trả { embedding: { values } }', async () => {
