@@ -94,6 +94,8 @@ export function AiShoppingDecisionCard({
       : payload.simulation;
 
   const fmt = (n: number) => (masked ? '•••••• ₫' : fmtVnd(n));
+  // Ghi chú phương án là chữ tự do có số tiền ("Sau mua còn … ₫"): che luôn khi ẩn số liệu.
+  const maskText = (text: string) => (masked ? text.replace(/\d{1,3}(?:\.\d{3})+\s?₫/g, '•••••• ₫') : text);
   const maxMonths = selected.tier === 'tier3_major_asset' ? 60 : 24;
   const verdictTone =
     sim.verdictTone === 'positive' ? 'planned' : sim.verdictTone === 'warning' ? 'warning' : 'error';
@@ -375,7 +377,7 @@ export function AiShoppingDecisionCard({
                 : `Tổng chi: ${fmt(opt.totalCostVnd)} · APR thực: ${String(opt.effectiveAprPct).replace('.', ',')}%`}
             </span>
             <span className="small">Trễ mục tiêu: {opt.goalDelayDays} ngày</span>
-            <span className="meta muted">{opt.note}</span>
+            <span className="meta muted">{maskText(opt.note)}</span>
           </div>
         ))}
       </div>
