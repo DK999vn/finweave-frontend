@@ -280,8 +280,8 @@ function evaluatePurchase(a: any, env: ToolEnv, art: ToolArtifacts) {
 async function searchProducts(a: any, env: ToolEnv, art: ToolArtifacts) {
   const cap = a.max_price_vnd && a.max_price_vnd > 0 ? Number(a.max_price_vnd) : null;
   const res = await withTimeout(
-    resolveShoppingOptions(a.query, cap, env.perks, env.allowWebSearch, { timeoutMs: 8000, ...(env.retailFetcher ? { retailFetcher: env.retailFetcher } : {}) }),
-    12_000,
+    resolveShoppingOptions(a.query, cap, env.perks, env.allowWebSearch, { timeoutMs: 14_000, ...(env.retailFetcher ? { retailFetcher: env.retailFetcher } : {}) }),
+    20_000, // tìm web thật mất 5–10 s; còn chỗ cho Tiki dự phòng
     'Tìm sản phẩm',
   );
   const products = res.products.filter((p) => !cap || p.priceVnd <= cap).slice(0, MAX_SHOPPING_PRODUCTS);

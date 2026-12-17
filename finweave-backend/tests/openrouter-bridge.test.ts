@@ -90,7 +90,9 @@ test('dịch yêu cầu: responseSchema thành json_schema, ảnh thành image_u
 test('google_search dịch sang công cụ tìm web của OpenRouter (plugins web), không gửi tools rỗng', () => {
   const out = geminiRequestToOpenAi('gemini-3.5-flash-lite', { contents: [{ role: 'user', parts: [{ text: 'tìm hoa' }] }], tools: [{ google_search: {} }] });
   assert.ok(out, 'không được trả null nữa');
-  assert.deepEqual(out!.plugins, [{ id: 'web', max_results: 10 }]);
+  assert.deepEqual(out!.plugins, [{ id: 'web', max_results: 6 }]);
+  // Gemini 3.x bắt buộc suy luận: tắt đi thì bị từ chối 400, phí một lượt 1,5 s và lượt gửi lại hết giờ (chạy thật 17/12).
+  assert.deepEqual(out!.reasoning, { effort: 'low', exclude: true });
   assert.equal(out!.tools, undefined);
   assert.equal(out!.provider.data_collection, 'deny');
 });

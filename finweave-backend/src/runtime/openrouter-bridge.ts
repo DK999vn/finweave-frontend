@@ -178,8 +178,12 @@ export function geminiRequestToOpenAi(model: string, body: Json, chatModelOverri
     else if (mode === 'ANY') out.tool_choice = allowed.length === 1 ? { type: 'function', function: { name: allowed[0] } } : 'required';
     else out.tool_choice = 'auto';
   }
-  // Tìm web của OpenRouter (tính phí theo số kết quả, khoảng 0,01 USD một lần).
-  if (webSearch) out.plugins = [{ id: 'web', max_results: 10 }];
+  // Tìm web của OpenRouter (tính phí theo số kết quả, khoảng 0,01 USD một lần). Bật suy luận thấp ngay từ đầu:
+  // Gemini 3.x không cho tắt, lượt bị từ chối phí 1,5 s và lượt gửi lại (tìm web 5–10 s) hết giờ.
+  if (webSearch) {
+    out.plugins = [{ id: 'web', max_results: 6 }];
+    out.reasoning = { effort: 'low', exclude: true };
+  }
   return out;
 }
 
