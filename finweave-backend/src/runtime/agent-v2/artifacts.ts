@@ -35,3 +35,7 @@ export function moneyText(art: ToolArtifacts, v: bigint | number): string {
 }
 
 export const pctText = (n: number): string => `${n.toLocaleString('vi-VN', { maximumFractionDigits: 2 })}%`;
+
+/** Tỷ lệ phần trăm, làm tròn một chữ số thập phân (chia bigint thì cắt bỏ phần lẻ: 10,99% thành 10,9%). */
+export const pctOf = (part: bigint | number, whole: bigint | number): number =>
+  Number(whole) === 0 ? 0 : Math.round((Number(part) * 1000) / Number(whole)) / 10;

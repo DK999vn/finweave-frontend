@@ -2,7 +2,7 @@
 // Model có thể đọc sai đơn vị, đoán ngày hay đề xuất lại thẻ cũ; ba việc này không để model tự quyết.
 import { fmtVnd, foldViText } from '../ai-routing-helpers.ts';
 import type { ToolCallProposal } from '../ai-function-calling.ts';
-import { userStatedAmounts } from './verify.ts';
+import { moneyFigures, userStatedAmounts } from './verify.ts';
 
 /** Ngày mơ hồ: không có cách nào biết ngày cụ thể, phải hỏi lại (L-A4). So trên chữ đã bỏ dấu. */
 const VAGUE_DATE = /\b(?:hom|bua) (?:truoc|no|bua)\b|\bmay (?:hom|bua|ngay) (?:truoc|nay)\b|\b(?:hoi|luc|dao) truoc\b|\btuan truoc\b/;
@@ -18,6 +18,20 @@ export function vagueDateIn(question: string): string | null {
 export function sameCard(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
   const k = (x: Record<string, unknown>) => [x.kind, Number(x.amountVnd), x.date, x.accountId, x.toAccountId ?? '', x.category].join('|');
   return k(a) === k(b);
+}
+
+/** Câu kể từng khoản rồi nói "tổng ...": trả về các khoản cộng lại đúng bằng số tiền này (thẻ gộp), không có thì null. */
+export function statedPartsOfTotal(question: string, amount: number): number[] | null {
+  const q = foldViText(question);
+  if (!/\b(?:tong|ca thay|tat ca|cong lai)\b/.test(q) || /\b(?:gop|ghi chung|chung mot)\b/.test(q)) return null;
+  const figures = moneyFigures(question);
+  if (!figures.includes(amount)) return null;
+  const parts = figures.filter((n) => n > 0 && n < amount).slice(0, 10);
+  for (let mask = 1; mask < 1 << parts.length; mask++) {
+    const pick = parts.filter((_, i) => mask & (1 << i));
+    if (pick.length >= 2 && pick.reduce((s, n) => s + n, 0) === amount) return pick;
+  }
+  return null;
 }
 
 export type TxGuard =
@@ -44,6 +58,13 @@ export function guardTxProposal(p: ToolCallProposal, ctx: TxGuardCtx): TxGuard {
   const stated = userStatedAmounts([ctx.question]);
   if (ctx.pending.some((x) => sameCard(x, a)) && !stated.has(amount))
     return { ok: false, skip: true, note: 'Thẻ này vẫn đang hiện trên màn hình từ lượt trước; không tạo lại. Chỉ nhắc người dùng bấm Xác nhận trên thẻ đó nếu cần.' };
+
+  const parts = statedPartsOfTotal(ctx.question, amount);
+  if (parts)
+    return {
+      ok: false,
+      error: `${fmtVnd(amount)} là tổng của các khoản người dùng đã kể (${parts.map((n) => fmtVnd(n)).join(' + ')}). Đề xuất mỗi khoản một item (${parts.map((n) => fmtVnd(n)).join(', ')}), không ghi khoản tổng.`,
+    };
 
   const allowed = new Set([...stated, ...ctx.toolAmounts, ...ctx.pending.map((x) => Number(x.amountVnd))]);
   if (allowed.has(amount)) return { ok: true };

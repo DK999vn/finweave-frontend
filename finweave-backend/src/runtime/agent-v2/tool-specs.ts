@@ -94,13 +94,13 @@ export const AGENT_TOOLS: LlmToolSpec[] = [
     type: 'function',
     function: {
       name: 'finance_calculator',
-      description: 'Máy tính tài chính chính xác: lãi đơn, lãi kép, trả góp đều, lãi thực của trả góp 0% có phí, thuế TNCN Việt Nam, tiền cần để dành mỗi tháng, quỹ dự phòng.',
+      description: 'Máy tính tài chính chính xác: lãi đơn, lãi kép, trả góp đều, lãi thực của trả góp 0% có phí, thuế TNCN Việt Nam, tiền cần để dành mỗi tháng, quỹ dự phòng, phần trăm của một số tiền (percent_of).',
       parameters: {
         type: 'object',
         properties: {
           formula: {
             type: 'string',
-            enum: ['simple_interest', 'compound_interest', 'loan_payment', 'installment_real_rate', 'personal_income_tax', 'monthly_savings_target', 'emergency_fund'],
+            enum: ['simple_interest', 'compound_interest', 'loan_payment', 'installment_real_rate', 'personal_income_tax', 'monthly_savings_target', 'emergency_fund', 'percent_of'],
           },
           principal_vnd: { type: 'integer' },
           annual_rate_pct: { type: 'number' },
@@ -111,6 +111,8 @@ export const AGENT_TOOLS: LlmToolSpec[] = [
           dependents: { type: 'integer' },
           target_vnd: { type: 'integer' },
           monthly_essential_vnd: { type: 'integer' },
+          base_vnd: { type: 'integer', description: 'percent_of: số tiền gốc lấy từ công cụ (ví dụ luong_gan_nhat)' },
+          pct: { type: 'number', description: 'percent_of: số phần trăm, ví dụ 10' },
         },
         required: ['formula'],
         additionalProperties: false,

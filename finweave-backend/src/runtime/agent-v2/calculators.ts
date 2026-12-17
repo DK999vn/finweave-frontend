@@ -18,6 +18,7 @@ const NEED: Record<string, string[]> = {
   personal_income_tax: ['gross_income_vnd'],
   monthly_savings_target: ['target_vnd', 'months'],
   emergency_fund: ['monthly_essential_vnd'],
+  percent_of: ['base_vnd', 'pct'],
 };
 
 /** Đổi đầu ra của hàm tính: khóa *Vnd thành chuỗi tiền, khóa *Pct thành phần trăm. */
@@ -71,6 +72,7 @@ export function runCalculator(a: any, art: ToolArtifacts): unknown {
           art,
         ),
         bac_thue: x.bracketSummary,
+        gia_dinh: `Coi ${moneyText(art, x.grossMonthlyVnd)} là lương gộp (trước bảo hiểm và thuế), ${Number(a.dependents ?? 0)} người phụ thuộc. Khoản lương về tài khoản thường là lương thực nhận (đã trừ bảo hiểm, thuế), khi đó thuế thật khác số này. Nói rõ hai giả định này với người dùng.`,
       };
     }
     case 'monthly_savings_target': {
@@ -84,6 +86,13 @@ export function runCalculator(a: any, art: ToolArtifacts): unknown {
       return {
         cong_thuc: x.formulaDescription,
         ket_qua: present({ quy3ThangVnd: three.outputs.targetFundVnd, [`quy${months}ThangVnd`]: x.outputs.targetFundVnd }, art),
+      };
+    }
+    case 'percent_of': {
+      const pct = Number(a.pct);
+      return {
+        cong_thuc: `Kết quả = số gốc × ${pctText(pct)}`,
+        ket_qua: present({ soGocVnd: Number(a.base_vnd), ketQuaVnd: Math.round((Number(a.base_vnd) * pct) / 100) }, art),
       };
     }
     default:

@@ -3,7 +3,7 @@
 // Trả null khi model không dùng được: lớp gọi chuyển sang luồng cũ (có các bộ trả lời tất định) thay vì báo lỗi.
 import type { AiAgentResponse, ChatHistoryTurn, ReasoningStep } from '../ai-function-calling.ts';
 import { sanitizePiiForLlm } from '../ai-guardrails.ts';
-import { isThirdPartyTransferRequest, tryBuildThirdPartyTransferRefusal } from '../ai-routing-helpers.ts';
+import { fmtVnd, isThirdPartyTransferRequest, tryBuildThirdPartyTransferRefusal } from '../ai-routing-helpers.ts';
 import { tryBuildStockPickRefusalResponse } from '../ai-safety-fallback.ts';
 import { tryHandleWebSafetyFastpath } from '../ai-web-safety.ts';
 import type { PaymentPerkRule } from '../shopping-decision.ts';
@@ -171,6 +171,10 @@ export async function runAgentV2(p: AgentV2Params): Promise<AiAgentResponse | nu
   let narrative = normalizeAnswer(text);
   if (art.endTurn && art.needInput) narrative = narrative || art.needInput.prompt;
   if (!narrative) narrative = fallbackText(art);
+  if (art.shoppingDecision) {
+    const safe = fmtVnd(art.shoppingDecision.simulation.safeToSpendBeforeVnd);
+    if (!narrative.includes(safe)) narrative += `\n\nTiêu được của bạn trước khi mua: ${safe}.`;
+  }
   if (art.proposals.length && !/xác nhận/i.test(narrative)) {
     narrative += `\n\nMình chưa lưu gì vào sổ. Bạn kiểm tra rồi bấm Xác nhận trên ${art.proposals.length > 1 ? `từng thẻ (${art.proposals.length} thẻ)` : 'thẻ'} để lưu.`;
   }

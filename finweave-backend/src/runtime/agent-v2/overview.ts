@@ -2,9 +2,9 @@
 // phần thu nhập và quỹ dự phòng tính trên tháng TRỌN, không lấy chi nửa tháng làm chi cả tháng.
 import type { ProactiveBriefingData } from '../ai-briefing.ts';
 import { unwrapMoneyVnd } from '../ai-briefing.ts';
-import { fmtVnDate } from '../ai-routing-helpers.ts';
+import { fmtVnDate, foldViText } from '../ai-routing-helpers.ts';
 import { ledgerRows } from './ledger.ts';
-import { moneyText, pctText, type ToolArtifacts } from './artifacts.ts';
+import { moneyText, pctOf, pctText, type ToolArtifacts } from './artifacts.ts';
 
 export interface OverviewInput {
   facts: any;
@@ -88,7 +88,7 @@ function budgets(inp: OverviewInput, curYm: string, art: ToolArtifacts) {
         han_muc: moneyText(art, limit),
         da_chi: moneyText(art, used),
         con_lai: used > limit ? `vượt ${moneyText(art, used - limit)}` : moneyText(art, limit - used),
-        da_dung: pctText(limit > 0n ? Number((used * 1000n) / limit) / 10 : 0),
+        da_dung: pctText(pctOf(used, limit)),
       };
     }),
   };
@@ -131,9 +131,14 @@ function incomeProfile(inp: OverviewInput, curYm: string, art: ToolArtifacts) {
   const fallbackAvg = BigInt(Math.round(inp.briefing.weightedDailyBurnVnd * 30));
   const baseAvg = avg > 0n ? avg : fallbackAvg;
   const target = BigInt(inp.briefing.cycleInsights?.emergencyMonthsTarget ?? 3);
+  // "10% lương": khoản lương gần nhất, tách khỏi tổng thu nhập tháng (có thể gồm hoàn tiền, thưởng...).
+  const salary = ledgerRows(inp.facts)
+    .filter((r) => r.kind === 'income' && /\bluong\b/.test(foldViText(`${r.description} ${r.category}`)))
+    .sort((a, b) => b.date.localeCompare(a.date))[0];
   const out: Record<string, unknown> = {
     thu_nhap_thang: monthly > 0n ? moneyText(art, monthly) : 'chưa có khoản thu nào',
     ...(incomeYm ? { thu_nhap_cua: monthLabel(incomeYm) } : {}),
+    ...(salary ? { luong_gan_nhat: { so_tien: moneyText(art, salary.amount), ngay: fmtVnDate(salary.date), mo_ta: salary.description } } : {}),
     chi_tu_dau_thang_den_nay: moneyText(art, expense.get(curYm) ?? 0n),
     chi_binh_quan_mot_thang: moneyText(art, baseAvg),
     chi_binh_quan_tinh_tren: full.length ? full.map(monthLabel).join(', ') : 'nhịp chi 30 ngày gần đây (chưa có tháng trọn)',

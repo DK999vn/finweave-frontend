@@ -2,7 +2,7 @@
 // `art.amounts` để đối chiếu với câu trả lời cuối. Công cụ ghi chỉ tạo thẻ đề xuất (luật 10).
 import { Ajv } from 'ajv';
 import type { AnalyticsChartPayload } from '../ai-analytics.ts';
-import { moneyText, pctText, type ToolArtifacts } from './artifacts.ts';
+import { moneyText, pctOf, pctText, type ToolArtifacts } from './artifacts.ts';
 import { computeAccountBalances, fmtVnd, fmtVnDate, loadBriefingWithProfile } from '../ai-routing-helpers.ts';
 import type { ToolCallProposal } from '../ai-function-calling.ts';
 import { simulatePurchaseDecision, tierDisplayLabel, type PaymentPerkRule, type ShoppingDecisionPayload } from '../shopping-decision.ts';
@@ -15,7 +15,8 @@ import { filterRows, groupTotals, ledgerRows, previousPeriod, resolvePeriod, tot
 import { proposePlanChange, proposeTransactionChange, proposeTransactionItem, type ProposalOutcome } from './proposals.ts';
 import { runCalculator } from './calculators.ts';
 import { overviewSections } from './overview.ts';
-import { amountOnlyAnswer, guardTxProposal } from './guards.ts';
+import { amountOnlyAnswer, guardTxProposal, sameCard } from './guards.ts';
+import { moneyFigures } from './verify.ts';
 
 export interface ToolEnv {
   facts: any;
@@ -107,7 +108,14 @@ function txItem(it: any, env: ToolEnv, art: ToolArtifacts) {
   const out = proposeTransactionItem(it, ctxOf(env));
   if (out.kind !== 'proposal') return collect(out, art);
   const g = guardTxProposal(out.proposal, { question: env.question, pending: env.pending ?? [], toolAmounts: art.toolAmounts });
-  if (g.ok) return collect(out, art);
+  if (g.ok) {
+    // Model hay đề xuất cùng một khoản hai lần với mô tả khác nhau. Chỉ giữ nhiều thẻ giống hệt khi người dùng nói số đó từng ấy lần.
+    const a = out.proposal.args as Record<string, unknown>;
+    const same = art.proposals.filter((p) => p.name === out.proposal.name && sameCard(p.args as Record<string, unknown>, a)).length;
+    const said = moneyFigures(env.question).filter((n) => n === Number(a.amountVnd)).length;
+    if (same > 0 && same >= Math.max(1, said)) return { trang_thai: 'không tạo lại', ghi_chu: 'Lượt này đã có thẻ giống hệt; không tạo thẻ thứ hai.' };
+    return collect(out, art);
+  }
   if ('skip' in g) return { trang_thai: 'không tạo lại', ghi_chu: g.note };
   if ('needInput' in g) return collect({ kind: 'need_input', ...g.needInput }, art);
   return { trang_thai: 'lỗi', loi: g.error };
@@ -137,7 +145,7 @@ function filtersOf(a: any) {
 function changeText(art: ToolArtifacts, cur: number, prev: number): string {
   if (prev === 0) return cur === 0 ? 'không đổi' : `kỳ trước là 0 ₫`;
   const diff = BigInt(cur) - BigInt(prev);
-  const pct = Number((diff * 1000n) / BigInt(prev)) / 10;
+  const pct = pctOf(diff, prev);
   if (diff === 0n) return 'không đổi';
   return `${diff > 0n ? 'tăng' : 'giảm'} ${pctText(Math.abs(pct))} (${diff > 0n ? 'thêm' : 'bớt'} ${moneyText(art, diff > 0n ? diff : -diff)})`;
 }
