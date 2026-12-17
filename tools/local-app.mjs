@@ -10,7 +10,8 @@ import { parseEnv } from 'node:util';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..'),backend=resolve(root,'finweave-backend'),web=resolve(root,'finweave-web');
 const run=promisify(execFile),children=[],streams=[],logs=resolve(root,'.local/app-logs',String(Date.now()));
-const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.startsWith('FW_')&&key!=='FINWEAVE_TEST_RUNTIME_STATE'));
+// FW_AI_AGENT (v2|legacy) là cờ chọn luồng Trợ lý AI, không phải cấu hình production: cho đi qua để thử Agent v2 trên máy.
+const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>(!key.startsWith('FW_')||key==='FW_AI_AGENT')&&key!=='FINWEAVE_TEST_RUNTIME_STATE'));
 // FINWEAVE_LOCAL_PORT_OFFSET (e.g. 100) runs this synthetic-local stack beside another FinWeave on the default ports:
 // backend 4310+N, ops 4311+N, web 5173+N, admin 4183+N. Default 0 keeps the historical ports.
 const offset=Number(process.env.FINWEAVE_LOCAL_PORT_OFFSET||0);
