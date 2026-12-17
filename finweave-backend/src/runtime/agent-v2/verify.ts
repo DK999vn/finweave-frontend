@@ -38,6 +38,21 @@ export function unverifiedAmounts(answer: string, known: Set<number>, user: Set<
 // "đã ghi", "vừa lưu", "đã được xóa"... nhưng không bắt "bạn đã ghi 5 giao dịch" (nói về sổ của người dùng).
 const WRITE_CLAIM = /(?<!bạn\s)(?<!bạn\s\s)(?<![\p{L}])(?:đã|vừa)\s+(?:được\s+)?(?:ghi(?:\s+(?:lại|nhận|vào))?|lưu|thêm|xóa|xoá|cập\s+nhật|sửa|hoàn\s+tác|chuyển)(?![\p{L}])/iu;
 
+// "đã chuẩn bị thẻ", "mình tạo 2 thẻ": chỉ đúng khi lượt này thật sự có thẻ.
+const CARD_CLAIM = /(?:đã|vừa)\s+(?:chuẩn bị|tạo|soạn|lập)\s+(?:sẵn\s+)?(?:\d+\s+|các\s+|hai\s+|ba\s+)?thẻ/i;
+
+export function claimsCard(answer: string): boolean {
+  return CARD_CLAIM.test(answer);
+}
+
+export function dropCardClaims(answer: string): string {
+  return answer
+    .split(/(?<=[.!?])\s+|\n/)
+    .filter((s) => !CARD_CLAIM.test(s))
+    .join(' ')
+    .trim();
+}
+
 export function claimsWrite(answer: string): boolean {
   return WRITE_CLAIM.test(answer);
 }

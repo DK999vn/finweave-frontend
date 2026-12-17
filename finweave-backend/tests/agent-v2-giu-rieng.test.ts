@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { runAgentV2 } from '../src/runtime/agent-v2/agent.ts';
 import { newArtifacts, pctOf } from '../src/runtime/agent-v2/artifacts.ts';
 import { runTool, type ToolEnv } from '../src/runtime/agent-v2/tools.ts';
+import { claimsCard } from '../src/runtime/agent-v2/verify.ts';
 import { fmtVnd } from '../src/runtime/ai-routing-helpers.ts';
 
 const CLOCK = '2026-12-17T03:00:00.000Z'; // 10:00 ngày 17/12/2026 giờ Việt Nam
@@ -98,4 +99,71 @@ test('[v2][giữ riêng #7] gợi ý mua sắm luôn nhắc "Tiêu được" c�
   const safe = Number(r.shoppingDecision.simulation.safeToSpendBeforeVnd);
   assert.match(r.narrative, /Tiêu được/);
   assert.ok(r.narrative.includes(fmtVnd(safe)), `không nêu Tiêu được ${fmtVnd(safe)}: ${r.narrative}`);
+});
+
+// ---------- #2: nói đã chuẩn bị thẻ cho một khoản mà không có thẻ (lần đo 3, 17/12 14:38) ----------
+
+function scriptedModel(replies: any[]) {
+  return (async () => {
+    const r = replies.shift();
+    if (!r) throw new Error('model giả hết câu trả lời');
+    const message: any = { role: 'assistant', content: r.content ?? null };
+    if (r.tool_calls) message.tool_calls = r.tool_calls.map((t: any) => ({ id: t.id, type: 'function', function: { name: t.name, arguments: JSON.stringify(t.args) } }));
+    return new Response(JSON.stringify({ model: 'google/gemini-test', choices: [{ message, finish_reason: r.tool_calls ? 'tool_calls' : 'stop' }], usage: {} }), { status: 200 });
+  }) as unknown as typeof fetch;
+}
+const AGENT_ENV = { OPENROUTER_API_KEY: 'khoa-gia-cho-test', OPENROUTER_MODEL: 'google/gemini-test' } as NodeJS.ProcessEnv;
+const ask = (question: string, replies: any[]) =>
+  runAgentV2({ workspaceId: 'ws-test', clockIso: CLOCK, question, factsPayload: FACTS, fetcher: scriptedModel(replies), allowWebSearch: false, env: AGENT_ENV }) as Promise<any>;
+
+test('[v2][giữ riêng #2] nói "đã chuẩn bị thẻ ... và bao thuốc lá" mà không có thẻ thuốc lá: bỏ câu đó, hỏi lại giá', async () => {
+  const r = await ask(XOI, [
+    { tool_calls: [{ id: 'c1', name: 'propose_transactions', args: { items: [item(10_000, 'xôi'), item(5_000, 'trà đá', 'Cà phê')] } }] },
+    { content: 'Mình đã chuẩn bị thẻ cho bữa sáng (xôi 10.000 ₫, trà đá 5.000 ₫) và bao thuốc lá, bạn kiểm tra rồi bấm Xác nhận để lưu nhé.' },
+  ]);
+  assert.deepEqual(r.toolCalls.map((t: any) => t.args.amountVnd), [10_000, 5_000]);
+  assert.doesNotMatch(r.narrative, /thẻ[^.?!\n]*thuốc lá/, `vẫn nói có thẻ thuốc lá: ${r.narrative}`);
+  assert.match(r.narrative, /thuốc lá[^.?!\n]*\?/, 'phải hỏi giá bao thuốc lá');
+  assert.ok(r.needInput?.missingFields?.includes('amountVnd'), 'phải đánh dấu đang chờ số tiền');
+});
+
+test('[v2][giữ riêng #2] câu nhắc đúng các khoản đã có thẻ thì giữ nguyên, không hỏi lại', async () => {
+  const q = 'hôm qua đổ xăng 80k với gửi xe 5k';
+  const said = 'Mình đã chuẩn bị 2 thẻ cho đổ xăng và gửi xe hôm qua, bạn kiểm tra rồi bấm Xác nhận để lưu nhé.';
+  const r = await ask(q, [
+    { tool_calls: [{ id: 'c1', name: 'propose_transactions', args: { items: [{ ...item(80_000, 'Đổ xăng', 'Đi lại'), date: '2026-12-16' }, { ...item(5_000, 'Gửi xe', 'Đi lại'), date: '2026-12-16' }] } }] },
+    { content: said },
+  ]);
+  assert.equal(r.toolCalls.length, 2);
+  assert.ok(r.narrative.startsWith(said), r.narrative);
+  assert.equal(r.needInput, undefined);
+});
+
+test('[v2][giữ riêng #2] nói "đã chuẩn bị thẻ" mà chưa gọi công cụ nào: nhắc model gọi thật một lần', async () => {
+  const replies: any[] = [
+    { content: 'Mình đã chuẩn bị thẻ đề xuất ghi các khoản: ăn xôi 10.000 ₫, trà đá 5.000 ₫ và mua thuốc lá.' },
+    { tool_calls: [{ id: 'c1', name: 'propose_transactions', args: { items: [item(10_000, 'xôi'), item(5_000, 'trà đá', 'Cà phê')] } }] },
+    { content: 'Mình đã chuẩn bị 2 thẻ cho xôi và trà đá. Bao thuốc lá bao nhiêu tiền vậy bạn?' },
+  ];
+  const bodies: any[] = [];
+  const base = scriptedModel(replies);
+  const fetcher = (async (url: string, init: any) => { bodies.push(JSON.parse(init.body)); return base(url, init); }) as unknown as typeof fetch;
+  const r: any = await runAgentV2({ workspaceId: 'ws-test', clockIso: CLOCK, question: XOI, factsPayload: FACTS, fetcher, allowWebSearch: false, env: AGENT_ENV });
+  assert.deepEqual(r.toolCalls?.map((t: any) => t.args.amountVnd), [10_000, 5_000]);
+  assert.match(JSON.stringify(bodies[1].messages.at(-1)), /kiem_tra/, 'lần gọi thứ hai phải có lời nhắc');
+});
+
+test('[v2][giữ riêng #2] model vẫn không tạo thẻ sau lời nhắc: không để câu "đã chuẩn bị thẻ" tới người dùng', async () => {
+  const claim = 'Mình đã chuẩn bị thẻ đề xuất ghi các khoản: ăn xôi 10.000 ₫, trà đá 5.000 ₫ và mua thuốc lá.';
+  const r: any = await ask(XOI, [{ content: claim }, { content: claim }, { content: claim }, { content: claim }]);
+  assert.equal(r.toolCalls?.length ?? 0, 0);
+  assert.doesNotMatch(r.narrative, /chuẩn bị[^.?!\n]*thẻ/, r.narrative);
+  assert.match(r.narrative, /chưa tạo được thẻ/);
+});
+
+test('[v2][giữ riêng #2] lời đề nghị tạo thẻ không bị coi là nói đã có thẻ', () => {
+  assert.equal(claimsCard('Mình đã chuẩn bị thẻ đề xuất ghi các khoản: ăn xôi 10.000 ₫.'), true);
+  assert.equal(claimsCard('Mình vừa tạo 2 thẻ cho bạn.'), true);
+  assert.equal(claimsCard('Mình có thể tạo thẻ mục tiêu nếu bạn muốn.'), false);
+  assert.equal(claimsCard('Bạn muốn mình chuẩn bị thẻ ghi khoản này không?'), false);
 });

@@ -100,6 +100,27 @@ export function amountOnlyAnswer(question: string): boolean {
   return userStatedAmounts([question]).size > 0 && contentWords(question.replace(/\d[\d.,]*\s*(?:k|nghìn|ngàn|cành|củ|triệu|tr|đ|₫|vnd)?/giu, ' ')).filter((w) => !/^(?:nghin|ngan|canh|cu|trieu|tr|tram|muoi|mot|hai|ba|bon|lam|nam|sau|bay|tam|chin|rui|ruoi)$/.test(w)).length === 0;
 }
 
+/**
+ * Câu trả lời nói đã chuẩn bị thẻ cho một khoản người dùng nhắc tới nhưng lượt này không có thẻ nào khớp
+ * (ví dụ "đã chuẩn bị thẻ cho xôi, trà đá và bao thuốc lá" khi thuốc lá chưa có giá). Trả về câu sai và tên khoản.
+ */
+export function claimedItemsWithoutCard(answer: string, question: string, cards: Array<Record<string, unknown>>): Array<{ sentence: string; item: string }> {
+  const asked = new Set(contentWords(question));
+  const have = new Set(cards.flatMap((c) => contentWords(`${String(c.description ?? '')} ${String(c.category ?? '')}`)));
+  const out: Array<{ sentence: string; item: string }> = [];
+  for (const sentence of answer.split(/(?<=[.!?])\s+|\n+/)) {
+    if (!/thẻ/i.test(sentence) || !/chuẩn bị|tạo|lập|soạn/i.test(sentence)) continue;
+    for (const seg of sentence.split(/[,;]|\s(?:và|với|cùng|cả)\s/)) {
+      if (/xác nhận|kiểm tra|bấm/i.test(seg)) continue;
+      const words = contentWords(seg).filter((w) => asked.has(w));
+      if (!words.length || words.some((w) => have.has(w))) continue;
+      const item = seg.replace(/\([^)]*\)?|\d[\d.,]*\s*₫?/g, ' ').replace(/^[\s(]*(?:cho|khoản|thêm)\s+/i, '').replace(/[\s().!?]+$/g, '').trim();
+      if (item) out.push({ sentence, item });
+    }
+  }
+  return out;
+}
+
 export function changeTargetMismatch(question: string, row: { description: string; category: string; amount: bigint }): string | null {
   const refPart = foldViText(question).split(/\s(?:thanh|sang|la|thay bang)\s/)[0] ?? '';
   const want = contentWords(refPart);

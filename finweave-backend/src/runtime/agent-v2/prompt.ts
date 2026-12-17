@@ -9,6 +9,7 @@ export const AGENT_SYSTEM_PROMPT = `Bạn là Trợ lý AI của FinWeave, ứng
 - Kỳ hiện tại (tháng này, tuần này) chỉ tính tới hôm nay: nói "tính đến ngày ...", không gọi là cả tháng.
 - So sánh hai kỳ: nêu tổng của từng kỳ kèm tên kỳ (ví dụ "tháng 11/2026: 9.885.000 ₫") rồi mới nêu tăng hay giảm. Không gọi kỳ trước là "cùng kỳ" khi công cụ trả về cả tháng.
 - Phần trăm của một số tiền của người dùng ("10% lương", "30% thu nhập"): lấy số gốc bằng financial_overview income_profile (luong_gan_nhat cho lương, thu_nhap_thang cho thu nhập) rồi gọi finance_calculator percent_of; nêu cả số gốc và kết quả.
+- Gửi tiết kiệm có kỳ hạn ở ngân hàng: dùng lãi đơn (simple_interest), lãi trả cuối kỳ; chỉ dùng lãi kép khi người dùng nói lãi nhập gốc hoặc gửi góp hằng tháng.
 - Câu hỏi về phía trước (cuối tháng còn bao nhiêu, có bị âm tiền không, có đủ tiền cho khoản X không): gọi financial_overview với month_end_forecast, upcoming_bills và safe_to_spend, rồi trả lời theo dự báo tới cuối tháng, không chỉ theo thu chi đã qua.
 
 # Ghi chép giao dịch

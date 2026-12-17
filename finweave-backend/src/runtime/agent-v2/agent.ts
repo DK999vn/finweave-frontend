@@ -10,10 +10,11 @@ import type { PaymentPerkRule } from '../shopping-decision.ts';
 import { newArtifacts, type ToolArtifacts } from './artifacts.ts';
 import { callAgentModel, isAgentLlmConfigured, LlmError, type LlmMessage, type ReasoningEffort } from './llm.ts';
 import { AGENT_SYSTEM_PROMPT } from './prompt.ts';
+import { claimedItemsWithoutCard } from './guards.ts';
 import { buildStateBlock, type RecentTurn, type ScreenContext, pendingCards } from './state.ts';
 import { AGENT_TOOLS } from './tool-specs.ts';
 import { runTool, type ToolEnv } from './tools.ts';
-import { claimsWrite, digestOf, dropSentencesWith, dropWriteClaims, firstSentence, normalizeAnswer, unverifiedAmounts, userStatedAmounts } from './verify.ts';
+import { claimsCard, claimsWrite, digestOf, dropCardClaims, dropSentencesWith, dropWriteClaims, firstSentence, normalizeAnswer, unverifiedAmounts, userStatedAmounts } from './verify.ts';
 
 export interface AgentV2Params {
   workspaceId: string;
@@ -107,6 +108,7 @@ export async function runAgentV2(p: AgentV2Params): Promise<AiAgentResponse | nu
   let text = '';
   let model = '';
   let calls = 0;
+  let nudged = false;
   try {
     while (calls < MAX_MODEL_CALLS && !art.endTurn) {
       const res = await call(calls === MAX_MODEL_CALLS - 1 ? 'none' : 'auto');
@@ -116,6 +118,16 @@ export async function runAgentV2(p: AgentV2Params): Promise<AiAgentResponse | nu
       const toolCalls = res.message.tool_calls ?? [];
       if (!toolCalls.length) {
         text = String(res.message.content ?? '').trim();
+        // Nói đã chuẩn bị thẻ mà chưa gọi công cụ tạo thẻ nào: nhắc một lần để model gọi thật.
+        if (!nudged && !art.proposals.length && !art.needInput && !toolEnv.readOnly && claimsCard(text) && calls < MAX_MODEL_CALLS - 1) {
+          nudged = true;
+          messages.push({
+            role: 'user',
+            content: '<kiem_tra>Bạn nói đã chuẩn bị thẻ nhưng chưa gọi công cụ nào nên người dùng không có thẻ. Gọi propose_transactions cho các khoản đã có số tiền và ask_user cho khoản chưa có giá.</kiem_tra>',
+          });
+          text = '';
+          continue;
+        }
         break;
       }
       for (const [i, tc] of toolCalls.entries()) {
@@ -157,6 +169,11 @@ export async function runAgentV2(p: AgentV2Params): Promise<AiAgentResponse | nu
     }
   }
   if (claimsWrite(text)) text = dropWriteClaims(text);
+  if (!art.proposals.length && claimsCard(text)) {
+    text = dropCardClaims(text);
+    if (!text) text = 'Mình chưa tạo được thẻ nào cho các khoản này. Bạn nhắn lại từng khoản kèm số tiền giúp mình nhé.';
+    else text = `Mình chưa tạo được thẻ nào. ${text}`;
+  }
   // FR-AI-09: vẫn còn số không có nguồn thì bỏ câu chứa số đó; không còn gì thì dùng câu mẫu điền số từ công cụ.
   const stillBad = text ? unverifiedAmounts(text, art.amounts, userAmounts) : [];
   if (stillBad.length) {
@@ -171,6 +188,17 @@ export async function runAgentV2(p: AgentV2Params): Promise<AiAgentResponse | nu
   let narrative = normalizeAnswer(text);
   if (art.endTurn && art.needInput) narrative = narrative || art.needInput.prompt;
   if (!narrative) narrative = fallbackText(art);
+  // Model nói đã chuẩn bị thẻ cho một khoản không có thẻ (thường là khoản chưa có giá): bỏ câu đó, hỏi lại số tiền.
+  const adds = art.proposals.filter((x) => x.name === 'add_transaction');
+  const unbacked = adds.length && !art.needInput ? claimedItemsWithoutCard(narrative, p.question, adds.map((x) => x.args as Record<string, unknown>)) : [];
+  if (unbacked.length) {
+    for (const s of new Set(unbacked.map((u) => u.sentence))) narrative = narrative.replace(s, '').trim();
+    const items = [...new Set(unbacked.map((u) => u.item))].join(', ');
+    const prompt = `${items.charAt(0).toUpperCase()}${items.slice(1)} bao nhiêu tiền vậy bạn? Mình chưa tạo thẻ cho khoản này.`;
+    const descs = adds.map((x) => String((x.args as Record<string, unknown>).description ?? '').trim()).filter(Boolean).join(', ');
+    narrative = `Mình đã chuẩn bị ${adds.length} thẻ${descs ? ` (${descs})` : ''}. ${prompt}${narrative ? `\n\n${narrative}` : ''}`;
+    art.needInput = { code: 'NEED_INPUT', missingFields: ['amountVnd'], prompt };
+  }
   if (art.shoppingDecision) {
     const safe = fmtVnd(art.shoppingDecision.simulation.safeToSpendBeforeVnd);
     if (!narrative.includes(safe)) narrative += `\n\nTiêu được của bạn trước khi mua: ${safe}.`;
