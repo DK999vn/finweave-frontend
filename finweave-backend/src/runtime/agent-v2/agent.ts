@@ -10,7 +10,7 @@ import type { PaymentPerkRule } from '../shopping-decision.ts';
 import { newArtifacts, type ToolArtifacts } from './artifacts.ts';
 import { callAgentModel, isAgentLlmConfigured, LlmError, type LlmMessage, type ReasoningEffort } from './llm.ts';
 import { AGENT_SYSTEM_PROMPT } from './prompt.ts';
-import { claimedItemsWithoutCard } from './guards.ts';
+import { asksToFindProducts, claimedItemsWithoutCard } from './guards.ts';
 import { buildStateBlock, type RecentTurn, type ScreenContext, pendingCards } from './state.ts';
 import { AGENT_TOOLS } from './tool-specs.ts';
 import { runTool, type ToolEnv } from './tools.ts';
@@ -109,6 +109,9 @@ export async function runAgentV2(p: AgentV2Params): Promise<AiAgentResponse | nu
   let model = '';
   let calls = 0;
   let nudged = false;
+  let searched = false;
+  let nudgedSearch = false;
+  const findProducts = asksToFindProducts(p.question);
   try {
     while (calls < MAX_MODEL_CALLS && !art.endTurn) {
       const res = await call(calls === MAX_MODEL_CALLS - 1 ? 'none' : 'auto');
@@ -128,9 +131,17 @@ export async function runAgentV2(p: AgentV2Params): Promise<AiAgentResponse | nu
           text = '';
           continue;
         }
+        // Xin tìm shop mà trả lời luôn (tên shop từ trí nhớ, không giá, không link): nhắc gọi search_products một lần.
+        if (findProducts && !searched && !nudgedSearch && calls < MAX_MODEL_CALLS - 1) {
+          nudgedSearch = true;
+          messages.push({ role: 'user', content: '<kiem_tra>Người dùng xin tìm sản phẩm hoặc cửa hàng. Gọi search_products để lấy sản phẩm thật (tên, giá, nguồn); không liệt kê cửa hàng từ trí nhớ.</kiem_tra>' });
+          text = '';
+          continue;
+        }
         break;
       }
       for (const [i, tc] of toolCalls.entries()) {
+        if (tc.function.name === 'search_products') searched = true;
         // Mỗi lời gọi phải có đúng một kết quả cùng id, kể cả lời gọi bị bỏ qua.
         const out = i < MAX_TOOL_CALLS_PER_STEP ? await runTool(tc.function.name, tc.function.arguments, toolEnv, art) : { error: 'Bỏ qua: quá nhiều lời gọi trong một bước.' };
         messages.push({ role: 'tool', tool_call_id: tc.id, content: redact(JSON.stringify(out)).slice(0, 12_000) });
@@ -169,6 +180,8 @@ export async function runAgentV2(p: AgentV2Params): Promise<AiAgentResponse | nu
     }
   }
   if (claimsWrite(text)) text = dropWriteClaims(text);
+  // Vẫn không tìm thật: không đưa danh sách cửa hàng chưa kiểm chứng cho người dùng.
+  if (findProducts && !searched) text = 'Mình chưa tìm được sản phẩm nào để gợi ý lúc này (chưa lấy được kết quả tìm kiếm). Bạn thử hỏi lại sau ít phút nhé.';
   if (!art.proposals.length && claimsCard(text)) {
     text = dropCardClaims(text);
     if (!text) text = 'Mình chưa tạo được thẻ nào cho các khoản này. Bạn nhắn lại từng khoản kèm số tiền giúp mình nhé.';

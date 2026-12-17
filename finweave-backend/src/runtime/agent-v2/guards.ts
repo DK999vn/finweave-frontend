@@ -1,6 +1,7 @@
 // Agent v2: chốt chặn tất định cho thẻ ghi giao dịch, chạy sau khi model gọi propose_transactions.
 // Model có thể đọc sai đơn vị, đoán ngày hay đề xuất lại thẻ cũ; ba việc này không để model tự quyết.
 import { fmtVnd, foldViText } from '../ai-routing-helpers.ts';
+import { isShoppingDecisionQuery } from '../shopping-decision.ts';
 import type { ToolCallProposal } from '../ai-function-calling.ts';
 import { moneyFigures, userStatedAmounts } from './verify.ts';
 
@@ -128,4 +129,12 @@ export function changeTargetMismatch(question: string, row: { description: strin
   const have = new Set(contentWords(`${row.description} ${row.category}`));
   if (want.some((w) => have.has(w))) return null;
   return `Giao dịch "${row.description || row.category}" không khớp khoản người dùng nhắc tới. Tìm đúng giao dịch bằng ledger_transactions (keyword); không có thì nói rõ là không thấy khoản đó trong sổ, không chọn giao dịch khác.`;
+}
+
+/** Người dùng xin tìm shop/sản phẩm (không phải hỏi có đủ tiền mua không): phải có kết quả từ search_products. */
+export function asksToFindProducts(question: string): boolean {
+  const q = foldViText(question);
+  if (/\b(?:shop|cua hang|cho nao ban|o dau ban|noi ban|goi y mau|mau nao)\b/.test(q)) return true;
+  // "tìm" một mình còn dùng cho sổ ("tìm giao dịch cà phê"): chỉ tính khi câu là câu mua sắm.
+  return /\b(?:tim|kiem)\b/.test(q) && isShoppingDecisionQuery(question);
 }
