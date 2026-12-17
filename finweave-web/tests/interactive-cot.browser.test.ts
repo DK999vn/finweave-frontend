@@ -53,7 +53,7 @@ test('GATE 3: Interactive CoT accordion, 2-way step editing, Privacy Mask & mobi
 
   // 4. Privacy Mask redacts money inside CoT & disables edit buttons
   await page.getByRole('button', { name: 'Ẩn thông tin tài chính', exact: true }).click();
-  await expect(firstCotCard).toContainText('•••••• ₫');
+  await expect(firstCotCard).toContainText(/•{4,} ₫/);
   await expect(firstCotCard).not.toContainText('2.000.000.000');
   await expect(step3Card.getByRole('button', { name: 'Chỉnh bước này', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Hiện thông tin tài chính', exact: true }).click();

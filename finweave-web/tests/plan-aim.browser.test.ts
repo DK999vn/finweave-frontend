@@ -50,9 +50,9 @@ test('AI Guardrails, PII redaction, and Text-to-SQL MoM comparison work without 
   const sqlCard = page.locator('.ai-sql-card');
   await expect(sqlCard).toBeVisible();
   await expect(sqlCard).toContainText('mom_compare');
-  await expect(sqlCard).toContainText('Zero-Hallucination');
+  await expect(sqlCard).toContainText('Tính trực tiếp từ sổ của bạn');
 
-  await sqlCard.getByRole('button', { name: /Xem câu lệnh SQL an toàn/ }).click();
+  await sqlCard.getByRole('button', { name: /Xem chi tiết câu truy vấn trên sổ/ }).click();
   await expect(sqlCard.locator('pre.ai-sql-pre')).toContainText('SELECT');
 
   expect(pageErrors).toEqual([]);
@@ -77,7 +77,7 @@ test('AI Function Calling and Multimodal OCR upload require confirmation and per
   const midAdd = await logicalRead(page, 'getPresentationSnapshot', {});
   expect(midAdd.data.events.length).toBe(beforeAdd.data.events.length);
 
-  await toolCard.getByRole('button', { name: 'Xác nhận thực thi hàm hệ thống', exact: true }).click();
+  await toolCard.getByRole('button', { name: 'Xác nhận ghi vào sổ', exact: true }).click();
   await expect(toolCard).toContainText('Đã lưu vào sổ');
 
   const afterAdd = await logicalRead(page, 'getPresentationSnapshot', {});
@@ -123,8 +123,8 @@ test('AI Function Calling and Multimodal OCR upload require confirmation and per
   const ocrCard = page.locator('.ai-tool-card', { hasText: 'OCR #1' });
   await expect(ocrCard).toBeVisible();
   await expect(ocrCard).toContainText('106.500');
-  await ocrCard.getByRole('button', { name: 'Xác nhận thực thi hàm hệ thống', exact: true }).click();
-  await expect(ocrCard).toContainText('Đã ghi vào Cơ sở dữ liệu');
+  await ocrCard.getByRole('button', { name: 'Xác nhận ghi vào sổ', exact: true }).click();
+  await expect(ocrCard).toContainText('Đã ghi vào sổ');
 
   const afterOcr = await logicalRead(page, 'getPresentationSnapshot', {});
   expect(
