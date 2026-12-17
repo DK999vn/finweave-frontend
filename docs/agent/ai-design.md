@@ -504,6 +504,12 @@ Thay cho luồng chat cũ (khoảng 25 bộ xử lý regex chạy trước model
 - **Tiền (luật 7, 9).** Mọi số tiền do code tính bằng `bigint` trên dữ liệu đã nạp ở pha 1, trả cho model dạng chuỗi `1.234.567 ₫`. "Tiêu được" dùng đúng hàm bản tin của màn Tổng quan.
 - **FR-AI-09.** Sau model, mọi số tiền trong câu trả lời được so với số công cụ đã trả và số người dùng tự nói. Sai thì model sửa một lần; vẫn sai thì bỏ câu chứa số đó, không còn gì thì dùng câu mẫu điền số từ công cụ. Không ẩn cả câu trả lời.
 - **Ghi sổ (luật 10).** Công cụ `propose_*` chỉ tạo thẻ, đi qua `POST /v2/ai/tool-execute` như cũ. Câu nói như đã ghi ("đã ghi", "đã lưu"...) bị bắt và sửa; server luôn thêm câu nhắc bấm Xác nhận khi có thẻ. Thẻ ghi mới không mang `expectedWorkspaceVersion`, vì một lượt có thể ra nhiều thẻ.
+- **Chốt chặn tất định cho thẻ (`guards.ts`)**, chạy sau khi model gọi công cụ, không phụ thuộc model:
+  - số tiền trên thẻ ghi phải là số người dùng nói (bộ đọc `parseVietnameseMoneyVnd`: "50 cành" = 50.000 ₫, "3tr5" = 3.500.000 ₫), số trên thẻ đang chờ hoặc số công cụ đưa ra; người dùng chưa nói số tiền thì hỏi lại;
+  - câu có ngày mơ hồ ("hôm trước", "bữa nọ", "tuần trước") mà không có ngày cụ thể thì luôn hỏi lại ngày (L-A4); không nói ngày thì là hôm nay;
+  - thẻ giống hệt thẻ của lượt trước còn chờ xác nhận thì không tạo lại; chỉ tạo thẻ mới khi câu mới sửa chính các thẻ đó ("ví momo");
+  - giao dịch được chọn để sửa hay hoàn tác phải khớp từ người dùng nhắc tới (cafe, cà phê, cf coi là một), trừ khi câu chỉ nói chung chung hoặc nêu đúng số tiền;
+  - rút tiền mặt khi sổ không có tài khoản Tiền mặt: không ghi thành khoản chi, nói rõ là chuyển nội bộ và hướng dẫn thêm tài khoản Tiền mặt.
 - **Cổng chặn cứng trước model:** prompt injection, khuyến nghị mã cổ phiếu, lệnh chuyển tiền cho người khác. Người dùng chưa bật đồng ý phân tích, đang sửa bước suy luận hoặc đang chọn ngữ cảnh thì dùng luồng cũ.
 - **Gọi model thẳng qua API kiểu OpenAI** (OpenRouter, `provider.data_collection = deny`), giữ `id` lời gọi công cụ và `reasoning_details` (chữ ký suy luận của Gemini 3) giữa các vòng. Lớp nối cũ `openrouter-bridge.ts` làm mất cả hai.
 - **Suy giảm:** model lỗi hoặc hết thời gian thì trả về luồng cũ (có các bộ trả lời tất định). Nếu đã có thẻ hoặc câu hỏi lại thì vẫn trả, với lời do server viết.
