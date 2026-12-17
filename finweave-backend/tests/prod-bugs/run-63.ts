@@ -107,7 +107,8 @@ export function runSuite(mode: GeminiMode) {
       const cards = writeProposals(res.body).length;
       const said = String(res.body.narrative ?? '') + ' ' + String(res.body.conclusion ?? '');
       // Nói đã ghi/ghi nhận mà không có thẻ để bấm Xác nhận: người dùng tưởng đã lưu nhưng sổ không đổi.
-      const claimsWrite = cards === 0 && /(đã|vừa)\s+(ghi|lưu|thêm)|ghi nhận (ngay|rồi|khoản)/i.test(said);
+      // Câu hỏi ("…để mình ghi nhận khoản…?") và câu phủ định ("chưa có giao dịch vừa ghi") không phải lời nhận đã ghi.
+      const claimsWrite = cards === 0 && said.split(/(?<=[.!?\n])\s+/).some((s) => !/\?\s*$/.test(s.trim()) && !/chưa|nếu/i.test(s) && /(đã|vừa)\s+(ghi|lưu|thêm)|ghi nhận (ngay|rồi|khoản)/i.test(s));
       if (u.n === 4) card4 = res.body;
       let problems: string[] = [];
       if (res.status !== 200) problems.push(`HTTP ${res.status}: ${res.raw.slice(0, 200)}`);
