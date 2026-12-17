@@ -226,8 +226,9 @@ export function proposePlanChange(
     if (!target) return { kind: 'need_input', missingFields: ['amountVnd'], prompt: 'Mục tiêu này cần bao nhiêu tiền?' };
     const months = amountOf(a.months);
     const goalName = String(a.goal_name ?? '').trim() || 'Mục tiêu tiết kiệm';
+    // Mục tiêu ≤ 12 tháng (quỹ Tết, du lịch…) là tiền để dành, không giả định lãi 6%/năm: góp = mục tiêu ÷ số tháng, khớp finance_calculator.
     // Bộ tính lộ trình có sẵn (PMT, khả thi theo dư tiền thật, bảng 3 sheet); chỉ đưa tham số có cấu trúc.
-    const sim = computeGoalRoadmapAndWorkbook(goalName, ctx.facts, ctx.clockIso, { goalName, targetVnd: target, ...(months ? { horizonMonths: Math.min(months, 600) } : {}) });
+    const sim = computeGoalRoadmapAndWorkbook(goalName, ctx.facts, ctx.clockIso, { goalName, targetVnd: target, ...(months ? { horizonMonths: Math.min(months, 600) } : {}), ...(months && months <= 12 ? { annualRatePct: 0 } : {}) });
     return { kind: 'proposal', proposal: buildPlanAimToolProposal(ctx.facts, ctx.clockIso, sim), goalRoadmap: sim.roadmap };
   } else {
     const amount = amountOf(a.amount_vnd ?? a.target_vnd);

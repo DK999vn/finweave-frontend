@@ -114,6 +114,18 @@ function goals(facts: any, art: ToolArtifacts) {
   });
 }
 
+/** "Tiết kiệm được tháng này" = thu − chi của tháng hiện tại, tính sẵn để model không phải tự trừ. */
+function savedThisMonth(thu: bigint, chi: bigint, ym: string, art: ToolArtifacts) {
+  const net = thu - chi;
+  return {
+    thang: monthLabel(ym),
+    thu: moneyText(art, thu),
+    chi: moneyText(art, chi),
+    con_lai: net < 0n ? `âm ${moneyText(art, -net)}` : moneyText(art, net),
+    cach_tinh: 'Tổng thu − tổng chi từ đầu tháng đến nay (không tính chuyển khoản giữa các tài khoản của bạn)',
+  };
+}
+
 function incomeProfile(inp: OverviewInput, curYm: string, art: ToolArtifacts) {
   const income = new Map<string, bigint>();
   const expense = new Map<string, bigint>();
@@ -140,6 +152,7 @@ function incomeProfile(inp: OverviewInput, curYm: string, art: ToolArtifacts) {
     ...(incomeYm ? { thu_nhap_cua: monthLabel(incomeYm) } : {}),
     ...(salary ? { luong_gan_nhat: { so_tien: moneyText(art, salary.amount), ngay: fmtVnDate(salary.date), mo_ta: salary.description } } : {}),
     chi_tu_dau_thang_den_nay: moneyText(art, expense.get(curYm) ?? 0n),
+    tiet_kiem_duoc_thang_nay: savedThisMonth(income.get(curYm) ?? 0n, expense.get(curYm) ?? 0n, curYm, art),
     chi_binh_quan_mot_thang: moneyText(art, baseAvg),
     chi_binh_quan_tinh_tren: full.length ? full.map(monthLabel).join(', ') : 'nhịp chi 30 ngày gần đây (chưa có tháng trọn)',
     quy_du_phong_goi_y: {

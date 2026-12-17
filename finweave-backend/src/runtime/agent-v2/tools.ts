@@ -5,7 +5,7 @@ import type { AnalyticsChartPayload } from '../ai-analytics.ts';
 import { moneyText, pctOf, pctText, type ToolArtifacts } from './artifacts.ts';
 import { computeAccountBalances, fmtVnd, fmtVnDate, loadBriefingWithProfile } from '../ai-routing-helpers.ts';
 import type { ToolCallProposal } from '../ai-function-calling.ts';
-import { simulatePurchaseDecision, tierDisplayLabel, type PaymentPerkRule, type ShoppingDecisionPayload } from '../shopping-decision.ts';
+import { MAX_SHOPPING_PRODUCTS, simulatePurchaseDecision, tierDisplayLabel, type PaymentPerkRule, type ShoppingDecisionPayload } from '../shopping-decision.ts';
 import { resolveShoppingOptions } from '../shopping-search.ts';
 import { searchKnowledgeBase } from '../ai-rag.ts';
 import { getPrivacyFactsPayload } from '../ai-safety-fallback.ts';
@@ -284,7 +284,7 @@ async function searchProducts(a: any, env: ToolEnv, art: ToolArtifacts) {
     12_000,
     'Tìm sản phẩm',
   );
-  const products = res.products.filter((p) => !cap || p.priceVnd <= cap).slice(0, 6);
+  const products = res.products.filter((p) => !cap || p.priceVnd <= cap).slice(0, MAX_SHOPPING_PRODUCTS);
   if (!products.length) return { ket_qua: 'Không tìm thấy sản phẩm phù hợp với mức giá này.' };
   const selected = products[0]!;
   const sim = simulatePurchaseDecision(env.facts, { title: selected.title, priceVnd: selected.priceVnd, category: selected.category, query: a.query }, { clockIso: env.clockIso, perks: env.perks });
