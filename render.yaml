@@ -2,7 +2,8 @@
 # Hướng dẫn từng bước: docs/guides/render-deploy.md
 # - Hai service: user (sau finweave.pages.dev) và ops (sau finweave-admin.pages.dev).
 # - Vùng Singapore, cùng nơi với database Neon.
-# - Không tự deploy khi push: sau hạn nộp 03/12/2026 sản phẩm không được thay đổi, nên deploy bằng tay.
+# - Không tự deploy khi push (autoDeploy: false): workflow deploy-render.yml chạy migration Neon xong
+#   mới gọi Deploy Hook, ghim đúng commit đã qua Verify FinWeave.
 # - File bí mật (user.json / ops.json) KHÔNG khai báo ở đây: tải lên mục "Secret Files" của từng service.
 # - Mọi biến "sync: false" được Render hỏi khi tạo Blueprint: chép đúng giá trị trong file .env đang chạy được
 #   (cùng bộ biến mà tools/start-production-backend.ps1 nạp). Biến nào .env không có thì để trống.
@@ -12,7 +13,7 @@ services:
     runtime: docker
     plan: free
     region: singapore
-    branch: feat/M10-ux-ui
+    branch: main
     dockerfilePath: ./Dockerfile.backend
     dockerContext: .
     healthCheckPath: /health
@@ -31,6 +32,8 @@ services:
       - key: FW_BANK_WEBHOOK_SECRET
         sync: false
       - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
         sync: false
       - key: TAVILY_API_KEY
         sync: false
@@ -64,7 +67,7 @@ services:
     runtime: docker
     plan: free
     region: singapore
-    branch: feat/M10-ux-ui
+    branch: main
     dockerfilePath: ./Dockerfile.backend
     dockerContext: .
     healthCheckPath: /health
@@ -83,6 +86,8 @@ services:
       - key: FW_BANK_WEBHOOK_SECRET
         sync: false
       - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
         sync: false
       - key: MAIL_PROVIDER
         sync: false
