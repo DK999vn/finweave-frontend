@@ -1,0 +1,101 @@
+# Deploy backend lên Render (gói Free) mỗi khi code vào main.
+# Verify FinWeave xanh trên lần push vào main -> migration Neon (role migrator, endpoint trực tiếp)
+# -> gọi Deploy Hook của hai service Render, ghim đúng commit vừa kiểm (&ref=SHA).
+# Migration xanh rồi mới deploy: code mới không bao giờ chạy trên CSDL thiếu bảng.
+# Render không tự deploy khi push (render.yaml: autoDeploy: false); web vẫn do ci-cd-production.yml đưa lên Pages.
+#
+# Secret của environment production (Settings > Environments > production):
+#   NEON_DIRECT_DATABASE_URL  chuỗi kết nối Neon trực tiếp (không có "-pooler") của role được tạo bảng
+#   RENDER_DEPLOY_HOOK_USER   Deploy Hook của service finweave-user (Render > Settings > Deploy Hook)
+#   RENDER_DEPLOY_HOOK_OPS    Deploy Hook của service finweave-ops
+# Biến repo DEPLOY_FREEZE=true thì dừng ngay từ đầu.
+name: Deploy backend (Render)
+
+on:
+  workflow_run:
+    workflows: [Verify FinWeave]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+env:
+  DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+jobs:
+  gate:
+    name: Gate (Verify xanh trên main, không khóa deploy)
+    permissions: {}
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' ||
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    outputs:
+      sha: ${{ steps.meta.outputs.sha }}
+    steps:
+      - name: Stop when DEPLOY_FREEZE is on
+        if: vars.DEPLOY_FREEZE == 'true'
+        run: |
+          echo "::error::DEPLOY_FREEZE=true: deploy bị khóa."
+          exit 1
+      - id: meta
+        name: Deploy metadata
+        run: echo "sha=${DEPLOY_SHA}" >> "$GITHUB_OUTPUT"
+
+  migrate:
+    name: Migration Neon
+    needs: gate
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.22.1'
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: '11.25.0'
+          run_install: false
+      - name: Install backend from lockfile
+        working-directory: finweave-backend
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Apply migrations to production
+        working-directory: finweave-backend
+        env:
+          NEON_DIRECT_DATABASE_URL: ${{ secrets.NEON_DIRECT_DATABASE_URL }}
+        run: pnpm migrate:neon
+
+  deploy:
+    name: Deploy hai service Render
+    needs: [gate, migrate]
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: production
+    steps:
+      - name: Trigger Render deploy hooks for this commit
+        env:
+          SHA: ${{ needs.gate.outputs.sha }}
+          HOOK_USER: ${{ secrets.RENDER_DEPLOY_HOOK_USER }}
+          HOOK_OPS: ${{ secrets.RENDER_DEPLOY_HOOK_OPS }}
+        run: |
+          if [ -z "$HOOK_USER" ] || [ -z "$HOOK_OPS" ]; then
+            echo "::error::Thiếu secret RENDER_DEPLOY_HOOK_USER hoặc RENDER_DEPLOY_HOOK_OPS."
+            exit 1
+          fi
+          curl -fsS -X POST -o /dev/null "${HOOK_USER}&ref=${SHA}"
+          curl -fsS -X POST -o /dev/null "${HOOK_OPS}&ref=${SHA}"
+          echo "Đã yêu cầu Render deploy commit ${SHA:0:7} cho finweave-user và finweave-ops."

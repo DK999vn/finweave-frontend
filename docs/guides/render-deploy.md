@@ -61,3 +61,15 @@ Web đã gắn ô Turnstile, nhưng backend chỉ kiểm mã khi có `FW_TURNSTI
 - **RAM 512 MB:** nếu log báo hết bộ nhớ (out of memory) thì báo lại để giảm tải (ví dụ tắt OCR Tesseract, dùng Gemini đọc ảnh).
 - **Bật lại sau khi ngủ mất tới 1 phút:** job ping ở bước 5 là để giám khảo không gặp cảnh này.
 - **Sau 23:59:59 ngày 03/12 không deploy lại** (`autoDeploy` đã tắt), trừ khi khởi động lại vì sự cố.
+
+## Ghi chú v1.2 (18/12/2026): tự deploy sau cuộc thi
+Thay cho dòng "Sau 23:59:59 ngày 03/12 không deploy lại" ở trên. Merge vào `main` là backend tự lên, theo thứ tự:
+1. `Verify FinWeave` xanh trên lần push vào `main`.
+2. Workflow `deploy-render.yml` chạy migration Neon (`pnpm migrate:neon`) bằng role được tạo bảng. Backend không tự tạo bảng khi khởi động: role runtime không có quyền `CREATE`.
+3. Migration xanh thì gọi Deploy Hook của `finweave-user` và `finweave-ops`, ghim đúng commit đó (`&ref=<sha>`). Migration đỏ thì không deploy, Render giữ bản đang chạy.
+
+Cài một lần (chủ dự án): GitHub → Settings → Environments → `production` → thêm 3 secret:
+- `NEON_DIRECT_DATABASE_URL`: Neon → Connect → bỏ chọn "Connection pooling" (chuỗi không có `-pooler`), role chủ database.
+- `RENDER_DEPLOY_HOOK_USER`, `RENDER_DEPLOY_HOOK_OPS`: Render → từng service → Settings → Deploy Hook.
+
+Trên Render, đồng bộ lại Blueprint (Blueprints → FinWeave → Manual Sync) để hai service theo nhánh `main`. Khóa deploy: đặt biến repo `DEPLOY_FREEZE=true`.
