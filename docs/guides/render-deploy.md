@@ -73,3 +73,8 @@ Cài một lần (chủ dự án): GitHub → Settings → Environments → `pro
 - `RENDER_DEPLOY_HOOK_USER`, `RENDER_DEPLOY_HOOK_OPS`: Render → từng service → Settings → Deploy Hook.
 
 Trên Render, đồng bộ lại Blueprint (Blueprints → FinWeave → Manual Sync) để hai service theo nhánh `main`. Khóa deploy: đặt biến repo `DEPLOY_FREEZE=true`.
+
+Lần chạy thật đầu tiên (18/12/2026, `bcd0b8c`): migration áp dụng `025`, hai service lên qua Deploy Hook, `/health` đều 200. Rút ra:
+- Secret `NEON_DIRECT_DATABASE_URL` dùng role `neondb_owner` (project không có role migrator riêng).
+- Blueprint đã đọc nhánh `main` và tự đồng bộ: không cần Manual Sync. Nhưng khi PR sửa `render.yaml`, Render deploy ngay lúc merge, trước migration. Với PR có migration mới, tách phần sửa `render.yaml` ra PR riêng.
+- `DEPLOY_FREEZE` là biến của repo (Settings → Secrets and variables → Actions → Variables), không phải của environment: job gate không gắn environment.
