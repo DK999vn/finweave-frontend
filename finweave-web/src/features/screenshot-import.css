@@ -150,7 +150,7 @@
   right: 0;
   top: 0;
   height: 4px;
-  background: linear-gradient(90deg, transparent, #eab652, #fde8c8, #eab652, transparent);
+  background: linear-gradient(90deg, transparent, var(--color-primary), #fde8c8, var(--color-primary), transparent);
   box-shadow: 0 0 18px 4px rgba(229, 178, 76, 0.75);
   pointer-events: none;
 }
@@ -175,8 +175,8 @@
 }
 
 .ocr-step-item.is-active {
-  background: rgba(200, 50, 40, 0.34);
-  border-color: #eab652;
+  background: rgba(var(--color-primary-rgb), 0.34);
+  border-color: var(--color-primary);
   color: #ffffff;
   font-weight: 600;
 }
@@ -195,8 +195,8 @@
 }
 
 .ocr-step-item.is-active .ocr-step-dot {
-  background: #eab652;
-  box-shadow: 0 0 10px #eab652;
+  background: var(--color-primary);
+  box-shadow: 0 0 10px var(--color-primary);
 }
 
 .ocr-step-item.is-done .ocr-step-dot {

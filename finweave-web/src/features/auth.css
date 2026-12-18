@@ -97,7 +97,7 @@
 
 .auth-name {
   margin: 0;
-  color: var(--color-primary);
+  color: var(--color-brand);
   font-family: var(--font-display);
   font-size: 38px;
   font-weight: 700;
@@ -297,7 +297,7 @@
   margin-top: 6px;
   border: 0;
   background: transparent;
-  color: #8f1d17;
+  color: var(--color-primary-ink);
   text-decoration: underline;
   text-underline-offset: 3px;
   font-size: 13px;
@@ -306,7 +306,7 @@
 }
 
 [data-theme='dark'] .auth-fill {
-  color: #eab652;
+  color: var(--color-primary-ink);
 }
 
 .auth-description {
@@ -654,12 +654,12 @@
   gap: 16px;
   padding: 16px;
   border-radius: var(--radius-md);
-  background: linear-gradient(135deg, rgba(200, 50, 40, 0.08), rgba(229, 178, 76, 0.14));
-  border: 1px solid rgba(200, 50, 40, 0.22);
+  background: linear-gradient(135deg, rgba(var(--color-primary-rgb), 0.08), rgba(229, 178, 76, 0.14));
+  border: 1px solid rgba(var(--color-primary-rgb), 0.22);
 }
 
 [data-theme='dark'] .demo-entry-hero {
-  background: linear-gradient(135deg, rgba(200, 50, 40, 0.18), rgba(229, 178, 76, 0.1));
+  background: linear-gradient(135deg, rgba(var(--color-primary-rgb), 0.18), rgba(229, 178, 76, 0.1));
   border-color: rgba(229, 178, 76, 0.3);
 }
 
@@ -699,7 +699,7 @@
 }
 
 .demo-consent-item:hover {
-  border-color: rgba(200, 50, 40, 0.4);
+  border-color: rgba(var(--color-primary-rgb), 0.4);
   background: var(--color-primary-soft);
 }
 

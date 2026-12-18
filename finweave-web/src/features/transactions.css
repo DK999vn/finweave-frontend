@@ -1,10 +1,10 @@
-.transactions-page { --tx-accent: #8f1d17; --tx-soft: #f9ecea; }
+.transactions-page { --tx-accent: var(--color-primary-ink); --tx-soft: var(--color-primary-soft); }
 .transactions-flow { --tx-accent: #1b7a5a; --tx-soft: #e6f4ee; }
 .transactions-transfers { --tx-accent: #7a4e08; --tx-soft: #fcf4df; }
 .transactions-refunds { --tx-accent: #256b9e; --tx-soft: #e1f1fd; }
-[data-theme='dark'] .transactions-page { --tx-accent: #eab652; --tx-soft: rgba(200, 50, 40, 0.14); }
+[data-theme='dark'] .transactions-page { --tx-accent: var(--color-primary-ink); --tx-soft: rgba(var(--color-primary-rgb), 0.14); }
 [data-theme='dark'] .transactions-flow { --tx-accent: #4ade80; --tx-soft: rgba(27, 122, 90, 0.16); }
-[data-theme='dark'] .transactions-transfers { --tx-accent: #eab652; --tx-soft: rgba(229, 178, 76, 0.14); }
+[data-theme='dark'] .transactions-transfers { --tx-accent: var(--color-primary-ink); --tx-soft: rgba(229, 178, 76, 0.14); }
 [data-theme='dark'] .transactions-refunds { --tx-accent: #60a5fa; --tx-soft: rgba(37, 107, 158, 0.16); }
 .transaction-heading {
   padding: 26px 28px;

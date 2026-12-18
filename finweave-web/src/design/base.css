@@ -187,7 +187,7 @@ td.num {
 }
 
 [data-theme='dark'] .btn.primary {
-  color: #1c0f0c;
+  color: #04201d;
 }
 
 .btn.danger {
@@ -724,7 +724,7 @@ input[type='file'].sr-only {
 }
 
 [data-theme='dark'] .chip.active {
-  color: #1c0f0c;
+  color: #04201d;
 }
 
 .tag-pill {
@@ -1390,4 +1390,25 @@ input[type='file'].sr-only {
   .market-live-dot {
     animation: none;
   }
+}
+
+/* 18/12/2026: kiểu nền cho ô nhập và ô chọn chưa có lớp riêng (trước đây hiện kiểu mặc định của trình duyệt).
+   Dùng :where() để độ ưu tiên bằng 0, các kiểu riêng của từng màn vẫn thắng. */
+:where(select, input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='hidden'])) {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface);
+  color: var(--color-ink);
+}
+:where(select) {
+  appearance: none;
+  padding-right: 32px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235b6764' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+}
+:where(select, input):hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--color-primary) 40%, var(--color-border));
 }
