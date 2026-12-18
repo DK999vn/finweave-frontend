@@ -8,9 +8,9 @@
 .pet-character{display:flex;align-items:center;justify-content:center;width:84px;height:84px;padding:4px;border:0;border-radius:20px;background:transparent;cursor:grab;touch-action:none;filter:drop-shadow(0 4px 5px rgba(56,20,16,0.16))}
 .is-dragging .pet-character{cursor:grabbing}
 .pet-character:focus-visible{outline:3px solid var(--color-focus);outline-offset:2px}
-.pet-caption{max-width:150px;white-space:nowrap;background:var(--color-surface);border:1px solid rgba(229,178,76,0.45);box-shadow:var(--shadow-soft);border-radius:99px;padding:3px 10px;color:#8f1d17;font-size:11px;line-height:16px;pointer-events:none;opacity:0;transition:opacity 120ms}
+.pet-caption{max-width:150px;white-space:nowrap;background:var(--color-surface);border:1px solid rgba(229,178,76,0.45);box-shadow:var(--shadow-soft);border-radius:99px;padding:3px 10px;color:var(--color-primary-ink);font-size:11px;line-height:16px;pointer-events:none;opacity:0;transition:opacity 120ms}
 .floating-pet:hover .pet-caption,.floating-pet:focus-within .pet-caption{opacity:1}
-[data-theme='dark'] .pet-caption{color:#eab652}
+[data-theme='dark'] .pet-caption{color:var(--color-primary-ink)}
 .pet-controls{display:flex;align-self:flex-end;gap:0;margin-bottom:-8px;opacity:0;transition:opacity 120ms}
 .floating-pet:hover .pet-controls,.floating-pet:focus-within .pet-controls{opacity:1}
 .pet-control{width:36px;height:36px;border:1px solid var(--color-border);border-radius:50%;background:var(--color-surface);color:var(--color-muted);display:flex;align-items:center;justify-content:center;box-shadow:var(--shadow-soft)}
@@ -19,8 +19,8 @@
 .pet-menu>strong{display:block;font-size:14px}
 .pet-menu>p{color:var(--color-muted);font-size:11px;line-height:17px;margin:4px 0 8px}
 .pet-menu>button{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:8px 6px;border:0;border-radius:8px;background:transparent;color:var(--color-ink);text-align:left;font-size:12px}
-.pet-menu>button:hover{background:var(--color-primary-soft);color:#8f1d17}
-[data-theme='dark'] .pet-menu>button:hover{color:#eab652}
+.pet-menu>button:hover{background:var(--color-primary-soft);color:var(--color-primary-ink)}
+[data-theme='dark'] .pet-menu>button:hover{color:var(--color-primary-ink)}
 .floating-pet.is-collapsed{width:48px}
 .pet-restore{width:48px;height:48px;padding:3px;display:flex;align-items:center;justify-content:center;background:var(--color-surface);border:1px solid var(--color-border);border-radius:50%;box-shadow:var(--shadow-soft)}
 .chat-mascot{display:flex;align-items:center;gap:12px;min-height:68px;padding-bottom:12px;border-bottom:1px solid var(--color-border)}

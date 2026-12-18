@@ -32,9 +32,9 @@
 }
 
 .ai-step-pill.active {
-  background: rgba(200, 50, 40, 0.12);
+  background: rgba(var(--color-primary-rgb), 0.12);
   border-color: var(--color-primary);
-  color: #8f1d17;
+  color: var(--color-primary-ink);
 }
 
 .ai-step-pill.done {
@@ -56,9 +56,9 @@
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  color: #8f1d17;
-  background: rgba(200, 50, 40, 0.08);
-  border: 1px solid rgba(200, 50, 40, 0.24);
+  color: var(--color-primary-ink);
+  background: rgba(var(--color-primary-rgb), 0.08);
+  border: 1px solid rgba(var(--color-primary-rgb), 0.24);
   border-radius: 10px;
   padding: 6px 10px;
 }
@@ -66,8 +66,8 @@
 .ai-guardrail-card {
   padding: 14px;
   border-radius: 12px;
-  border: 1px solid rgba(194, 65, 57, 0.4);
-  background: rgba(194, 65, 57, 0.08);
+  border: 1px solid rgba(var(--color-primary-rgb), 0.4);
+  background: rgba(var(--color-primary-rgb), 0.08);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -94,8 +94,8 @@
 }
 
 .ai-roadmap-card {
-  border-color: rgba(200, 50, 40, 0.36);
-  background: linear-gradient(135deg, rgba(200, 50, 40, 0.06), rgba(229, 178, 76, 0.08));
+  border-color: rgba(var(--color-primary-rgb), 0.36);
+  background: linear-gradient(135deg, rgba(var(--color-primary-rgb), 0.06), rgba(229, 178, 76, 0.08));
 }
 
 .ai-tool-card {
@@ -193,7 +193,7 @@
 
 .ai-quick-chip:hover {
   border-color: var(--color-primary);
-  color: #8f1d17;
+  color: var(--color-primary-ink);
 }
 
 .ai-citations-card {
@@ -267,8 +267,8 @@
 
 :root[data-theme='dark'] .ai-step-pill.active,
 :root[data-theme='dark'] .ai-pii-strip {
-  color: #eab652;
-  background: rgba(200, 50, 40, 0.16);
+  color: var(--color-primary-ink);
+  background: rgba(var(--color-primary-rgb), 0.16);
   border-color: rgba(229, 178, 76, 0.36);
 }
 
@@ -287,8 +287,8 @@
   max-width: 100%;
   padding: 10px 12px;
   border-radius: 12px;
-  border: 1px solid rgba(200, 50, 40, 0.28);
-  background: rgba(200, 50, 40, 0.04);
+  border: 1px solid rgba(var(--color-primary-rgb), 0.28);
+  background: rgba(var(--color-primary-rgb), 0.04);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -305,7 +305,7 @@
   font: inherit;
   font-size: 13px;
   font-weight: 700;
-  color: #8f1d17;
+  color: var(--color-primary-ink);
   cursor: pointer;
 }
 
@@ -349,11 +349,11 @@
 }
 
 :root[data-theme='dark'] .ai-cot-card {
-  background: rgba(200, 50, 40, 0.1);
+  background: rgba(var(--color-primary-rgb), 0.1);
 }
 
 :root[data-theme='dark'] .ai-cot-toggle {
-  color: #eab652;
+  color: var(--color-primary-ink);
 }
 
 :root[data-theme='dark'] .ai-cot-step {
@@ -411,7 +411,7 @@
 
 .ai-shopping-product.selected {
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 2px rgba(200, 50, 40, 0.16);
+  box-shadow: 0 0 0 2px rgba(var(--color-primary-rgb), 0.16);
   background: var(--color-surface);
 }
 
@@ -517,8 +517,8 @@
   gap: 10px;
   padding: 10px 12px;
   border-radius: 10px;
-  background: rgba(200, 50, 40, 0.06);
-  border: 1px solid rgba(200, 50, 40, 0.22);
+  background: rgba(var(--color-primary-rgb), 0.06);
+  border: 1px solid rgba(var(--color-primary-rgb), 0.22);
 }
 
 .ai-shopping-sliders {
@@ -561,7 +561,7 @@
 
 .ai-shopping-option.recommended {
   border-color: var(--color-primary);
-  background: rgba(200, 50, 40, 0.06);
+  background: rgba(var(--color-primary-rgb), 0.06);
 }
 
 .ai-shopping-tco {
@@ -587,7 +587,7 @@
 
 :root[data-theme='dark'] .ai-shopping-product.selected {
   background: #331915;
-  border-color: #eab652;
+  border-color: var(--color-primary-ink);
 }
 
 @media (max-width: 760px) {
@@ -602,7 +602,7 @@
   gap: 10px;
   padding: 12px 14px;
   border-radius: 12px;
-  border: 1px solid rgba(200, 50, 40, 0.24);
+  border: 1px solid rgba(var(--color-primary-rgb), 0.24);
   background: var(--color-surface);
   min-width: 0;
   max-width: 100%;
@@ -615,7 +615,7 @@
   gap: 10px;
   padding: 8px 10px;
   border-radius: 8px;
-  background: rgba(200, 50, 40, 0.06);
+  background: rgba(var(--color-primary-rgb), 0.06);
   font-size: 13px;
 }
 
@@ -650,8 +650,8 @@
   gap: 6px;
   padding: 4px 8px;
   border-radius: 8px;
-  border: 1px solid rgba(200, 50, 40, 0.28);
-  background: rgba(200, 50, 40, 0.05);
+  border: 1px solid rgba(var(--color-primary-rgb), 0.28);
+  background: rgba(var(--color-primary-rgb), 0.05);
   font-size: 12px;
 }
 
@@ -720,13 +720,13 @@
   font-size: 12px;
   padding: 4px 8px;
   border-radius: 8px;
-  border: 1px solid rgba(200, 50, 40, 0.28);
-  background: rgba(200, 50, 40, 0.06);
+  border: 1px solid rgba(var(--color-primary-rgb), 0.28);
+  background: rgba(var(--color-primary-rgb), 0.06);
 }
 
 .ai-policy-pill.blocked {
-  border-color: rgba(194, 65, 57, 0.45);
-  background: rgba(194, 65, 57, 0.08);
+  border-color: rgba(var(--color-primary-rgb), 0.45);
+  background: rgba(var(--color-primary-rgb), 0.08);
   color: #b91c1c;
 }
 

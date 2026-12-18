@@ -430,6 +430,11 @@ Những dòng dưới đây thay cho nội dung tương ứng ở trên. Nguồn
 - **Từ ngữ giao diện:** không để chữ kỹ thuật (Sandbox, OTP, passkey, SQL, Privacy Mask…) lọt ra giao diện. Danh sách từ cấm và từ thay thế nằm trong từ điển thuật ngữ, CI quét chuỗi giao diện.
 - **Màn mở đầu Trợ lý:** lời chào một dòng; Recap và cảnh báo thu gọn thành "3 điều cần biết"; ô nhập được focus ngay, gõ được trong ≤ 1 giây.
 - **Dễ đọc:** dùng được khi phóng chữ 200%; nút micro ≥ 56 px; có cỡ chữ Trợ lý "Lớn".
+- **Bảng màu trong app (18/12/2026, chủ dự án chọn phương án C "xanh ngọc"):** thay quy tắc "đỏ để nhấn" ngày 01/12.
+  - Màu hành động (nút chính, mục đang chọn, liên kết, ô đang nhập): xanh ngọc `--color-primary` #0f766e (bản tối #2dd4bf, chữ trên nút màu đậm). Chữ nhấn trên nền nhạt dùng `--color-primary-ink`.
+  - Đỏ thương hiệu `--color-brand` chỉ còn ở logo và chữ "FinWeave". Đỏ `--color-expense` vẫn là số giảm, lỗ; nút xóa giữ viền đỏ.
+  - Nền trắng và xám trung tính, không dùng nền kem hay hồng. Mỗi màn chỉ một nút đặc màu chính; nút phụ là viền xám.
+  - Landing giữ phong cách riêng (đỏ, vàng), không theo bảng màu này.
 
 ---
 

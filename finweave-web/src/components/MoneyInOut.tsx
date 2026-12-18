@@ -37,7 +37,7 @@ export function MoneyInOut(){
    tooltip:{trigger:'axis',renderMode:'richText',confine:true,backgroundColor:isDark?'#211412':'#fff',borderColor:isDark?'#442e28':'#e5dcd4',textStyle:{color:isDark?'#f5eee8':'#241a18'},axisPointer:{type:'shadow'},formatter:(items:any[])=>{
     const row=months[items[0]?.dataIndex];return row?`${monthLabel(row.month)}\n${row.available?`Thu nhập: ${money(row.snap.income)}\nChi tiêu: ${money(row.snap.net)}`:'Chưa có dữ liệu theo dõi'}`:'';
    }},
-   xAxis:{type:'category',data:months.map(m=>m.month),axisLine:{show:false},axisTick:{show:false},axisLabel:{show:false,interval:0,color:isDark?'#ada094':'#7b6b66',fontSize:12,formatter:(m:string)=>m===selected?`{selected|${monthLabel(m)}}`:monthLabel(m),rich:{selected:{color:isDark?'#eab652':'#8f1d17',fontWeight:700}}},triggerEvent:true},
+   xAxis:{type:'category',data:months.map(m=>m.month),axisLine:{show:false},axisTick:{show:false},axisLabel:{show:false,interval:0,color:isDark?'#ada094':'#7b6b66',fontSize:12,formatter:(m:string)=>m===selected?`{selected|${monthLabel(m)}}`:monthLabel(m),rich:{selected:{color:isDark?'#5eead4':'#0b5b55',fontWeight:700}}},triggerEvent:true},
    yAxis:{type:'value',show:false},
    series:[{name:'Thu nhập',key:'income',color:'#1b7a5a'},{name:'Chi tiêu',key:'net',color:'#dc4545'}].map(s=>({name:s.name,type:'bar',barMaxWidth:40,barGap:'18%',itemStyle:{borderRadius:[4,4,0,0]},data:months.map(m=>({value:m.available?Number(m.snap[s.key as 'income'|'net']):null,itemStyle:{color:s.color,opacity:m.month===selected ? .85 : .35}}))}))
   });
