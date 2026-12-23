@@ -29,7 +29,8 @@ export async function previewAction(c:Command,s:Store,viewContext?:{start:string
   const link=forecast.data.items.flatMap((row:any)=>row.links).find((l:any)=>l.id===transaction.data.planLinkId);if(!link)throw new ApiError('Không còn liên kết kế hoạch trong snapshot.','NOT_FOUND',404);
   input={id:link.id,reason:input.reason};objects={...objects,[link.id]:link.version};
  }
- const previewContext = viewContext ? { period: { start: viewContext.start, endExclusive: viewContext.end, timezone: 'Asia/Ho_Chi_Minh' as const }, accountIds: viewContext.scope, snapshotVersion: c.version } : undefined;
+ // Hợp đồng API005 đã ghim không có `context` ở previewMutation: gửi kèm thì bộ kiểm chặn ngay trên trình duyệt.
+ const previewContext = viewContext && dataMode!=='backend' ? { period: { start: viewContext.start, endExclusive: viewContext.end, timezone: 'Asia/Ho_Chi_Minh' as const }, accountIds: viewContext.scope, snapshotVersion: c.version } : undefined;
  const result=await services.previewMutation({operationId:operation,input,expectedWorkspaceVersion:c.version,expectedObjectVersions:objects,...(previewContext?{context:previewContext}:{})},queryOptions());pendingPreviews.set(c.key,{operation,input,token:result.data.previewToken,objects});return {version:result.data.workspaceVersion,before:values(result.data.before),after:values(result.data.after),note:result.data.warnings.join(' · ')};
 }
 export async function executeAction(c:Command,s:Store) {
