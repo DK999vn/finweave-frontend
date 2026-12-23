@@ -47,3 +47,5 @@
 | Vượt "Chỉ dùng passkey" (số 25) | Given đã bật, When đặt lại mật khẩu không kèm mã khôi phục, Then bị từ chối |
 | Chiếm hộp thư (số 24) | Given vừa đặt lại mật khẩu, When thêm passkey trong 24 giờ, Then `SECURITY_LOCK` kèm thời điểm mở |
 | Phiên (AUTH-08) | Given phiên thường, When chỉ có request đồng bộ nền trong 31 phút, Then phiên hết hạn |
+| Máy chủ đang ngủ (AUTH-01, AUTH-03, DEMO-01) | Given backend đã ngủ, When mở màn đăng ký/đăng nhập/Dùng thử rồi gửi, Then màn báo "Máy chủ đang khởi động", giữ nguyên dữ liệu đã nhập và tự gửi khi máy chủ dậy (tối đa 90 giây) |
+| Mở lại web khi máy chủ ngủ (AUTH-08) | Given phiên còn hạn, When khôi phục phiên mà máy chủ chưa trả lời, Then không xóa phiên; chỉ xóa khi máy chủ báo phiên không hợp lệ |

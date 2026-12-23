@@ -1,9 +1,10 @@
 import { loadGovernanceState, saveGovernanceState } from '../domain/data-governance';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Button } from './ui';
 import { BrandLogo } from './BrandLogo';
 import { dataMode } from '../services/api';
 import { takeTurnstileHeader } from '../services/turnstile';
+import { ensureServerAwake, serverLikelyAwake, warmUpServer, SERVER_WAKING_MESSAGE } from '../services/server-wakeup';
 import { TurnstileWidget } from './TurnstileWidget';
 import thanTaiArt from '../assets/optimized/uxui/than-tai.webp';
 import '../features/auth.css';
@@ -43,7 +44,8 @@ export async function requestDemoSession(consents: string[]): Promise<any> {
   });
   const json = await res.json().catch(() => null);
   if (!res.ok || !json?.profile) {
-    throw new Error(json?.message || 'Dữ liệu mẫu chưa được bật trên máy chủ (FW_ENABLE_DEMO_SANDBOX=1).');
+    // Không đọc được JSON là phản hồi của tầng hosting (máy chủ đang dậy), không phải của FinWeave.
+    throw new Error(json?.message || 'Chưa mở được dữ liệu mẫu vì máy chủ chưa sẵn sàng. Hãy bấm lại sau ít giây.');
   }
   return json;
 }
@@ -62,6 +64,12 @@ export function DemoEntryRoute({
   const [turnstileRound, setTurnstileRound] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [waking, setWaking] = useState(false);
+
+  // Đánh thức máy chủ ngay khi mở màn, trong lúc người dùng còn đang chọn.
+  useEffect(() => {
+    if (!isMockMode) warmUpServer();
+  }, []);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -84,6 +92,14 @@ export function DemoEntryRoute({
       if (adviceConsent) consents.push('personalized_advice');
       const gov = loadGovernanceState();
       saveGovernanceState({ ...gov, consents: adviceConsent ? [...new Set([...gov.consents, 'personalized_advice' as const])] : gov.consents.filter((c) => c !== 'personalized_advice') });
+      if (!isMockMode && !serverLikelyAwake()) {
+        setWaking(true);
+        try {
+          await ensureServerAwake();
+        } finally {
+          setWaking(false);
+        }
+      }
       const json = await requestDemoSession(consents);
       onSessionReady(
         {
@@ -173,6 +189,11 @@ export function DemoEntryRoute({
             </label>
           </div>
           {!isMockMode && <TurnstileWidget key={turnstileRound} onReady={setHumanOk} />}
+          {waking && (
+            <div className="notice info" role="status" data-testid="server-waking">
+              {SERVER_WAKING_MESSAGE}
+            </div>
+          )}
           {error && (
             <div className="notice error" role="alert">
               {error}

@@ -1,5 +1,7 @@
 # Ép bản vá cho lỗ hổng kéo theo qua @capacitor/cli (chỉ dùng cho script build APK Android cũ, không nằm trong build web).
 # cross-spawn: GHSA-ghv9-86vm-4v8m; GHSA-w3gc-668g-rf8f (16/12/2026, vá từ 7.1.1). tar: 17 lỗ hổng high công bố đầu 12/2026 (GHSA-7c32-79xj-j3jp, GHSA-72fp-85cc-g945, GHSA-ph3c-p786-j4rp...), vá từ 8.0.2.
+# plist: GHSA-rwwr-mcmf-whxp (24/12/2026), vá từ 5.0.1.
 overrides:
   'cross-spawn@>=7.0.0 <7.1.1': ^7.1.1
   'tar@<8.0.2': ^8.0.2
+  'plist@<5.0.1': ^5.0.1
