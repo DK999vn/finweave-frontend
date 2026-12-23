@@ -2,7 +2,7 @@ import {readCsrfCookie} from './csrf';
 import {assertResponseRevision} from './response-revision';
 import type { ValidateFunction } from 'ajv';
 import { revision, operations, errorCodes, loadValidators, validateError } from 'virtual:finweave-wire-validators';
-import {ApiError} from './api-error';
+import {ApiError} from './api-error';import {markServerAlive} from './server-wakeup';
 import {TURNSTILE_OPERATIONS,takeTurnstileHeader} from './turnstile';
 export const API_REVISION=revision;
 function validateWire(validate: ValidateFunction, name: string, value: unknown) {
@@ -52,7 +52,7 @@ export async function realCall(operation:string,input:unknown,options:RealOption
    response=await fetch((base??'')+route,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-FW-Contract-Revision':API_REVISION,'X-FW-Client':'web',...(request.mutation&&csrf?{'X-FW-CSRF':csrf}:{}),...(TURNSTILE_OPERATIONS.has(operation)?takeTurnstileHeader():{})},body:JSON.stringify(request),signal:c.signal});
   }
   if(captured!==epoch||c.signal.aborted)throw new ApiError('Phản hồi thuộc phiên cũ đã bị loại.','CANCELLED');
-  assertResponseRevision(response,API_REVISION,!!request.mutation);
+  assertResponseRevision(response,API_REVISION,!!request.mutation);markServerAlive();
   let body:any;try{body=await response.json();}catch{throw new ApiError('Phản hồi không hợp lệ; chưa biết kết quả.','OUTCOME_UNKNOWN',502,true,[],null,'unknown');}
   if(body.requestId!==requestId)throw new ApiError('Request ID phản hồi không khớp.','CONTRACT_INVALID',502);
   if(!response.ok){validateWire(validateError,'Error',body);if(profile==='user'&&body.code==='UNAUTHENTICATED'&&!['signIn','registerIdentity','verifyIdentityChallenge','verifyNativeIdentityChallenge','requestPasswordReset','resetIdentityPassword','signOut'].includes(operation))window.dispatchEvent(new Event('fw:session-expired'));throw new ApiError(body.message,body.code,response.status,body.retryable,body.fieldErrors,body.retryAfterSeconds,body.outcome,body.resultRef??null);}
