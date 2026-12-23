@@ -19,6 +19,7 @@ import { clearTagRulesLocalCache } from '../domain/tag-rules';
 import { realCall, selectWorkspace, invalidateTransport } from '../services/real-transport';
 import { getSavedRealAccount, LAST_EMAIL_STORAGE_KEY } from '../services/mock-auth';
 import { authenticateWithPasskey, registerPasskey } from '../services/passkey';
+import { ensureServerAwake, isServerUnavailable, serverLikelyAwake, warmUpServer, SERVER_WAKING_MESSAGE } from '../services/server-wakeup';
 import './auth.css';
 
 gsap.registerPlugin(useGSAP);
@@ -156,7 +157,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (live) setRestoring(false);
         });
     } else if (saved) {
-      void realCall('getSession', {}, { workspaceId: null })
+      const readSession = () => realCall('getSession', {}, { workspaceId: null });
+      void readSession()
+        // Máy chủ ngủ thì chờ dậy rồi hỏi lại một lần; không coi là mất phiên.
+        .catch(async (error) => {
+          if (!isServerUnavailable(error)) throw error;
+          await ensureServerAwake();
+          return readSession();
+        })
         .then((r) => {
           if (!live) return;
           const profile = JSON.parse(saved);
@@ -169,7 +177,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             expiresAt: Date.parse(r.data.expiresAt),
           });
         })
-        .catch(clear)
+        .catch((error) => {
+          if (!isServerUnavailable(error)) return clear();
+          // Chưa liên lạc được máy chủ: giữ phiên đã lưu để tải lại trang là vào tiếp.
+          if (live) setSessionNotice('Chưa kết nối được máy chủ FinWeave. Phiên của bạn vẫn được giữ: mở lại finweave.pages.dev/dashboard sau ít phút là vào tiếp.');
+        })
         .finally(() => {
           if (live) setRestoring(false);
         });
@@ -285,7 +297,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     }
   }, [user, location.pathname, sessionDestination, restoring]);
 
-  if (restoring) return <main role="status">Đang kiểm tra phiên máy chủ…</main>;
+  if (restoring) return <main role="status">Đang kiểm tra phiên máy chủ… Nếu lâu, máy chủ đang khởi động (thường 30–60 giây).</main>;
   if (location.pathname === '/sandbox') {
     return (
       <DemoEntryRoute
@@ -397,6 +409,7 @@ function AuthScreen() {
   const [error, setError] = useState('');
   const [result, setResult] = useState('');
   const [busy, setBusy] = useState(false);
+  const [waking, setWaking] = useState(false);
   const [passkeyNote, setPasskeyNote] = useState('');
   const [policyOpen, setPolicyOpen] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(60);
@@ -423,6 +436,21 @@ function AuthScreen() {
     return () => clearInterval(t);
   }, [screen, resendCooldown]);
 
+  // Đánh thức máy chủ ngay khi mở màn, trong lúc người dùng còn đang nhập.
+  useEffect(() => {
+    if (!mock && !nativeShellAvailable()) warmUpServer();
+  }, []);
+
+  const waitForServer = async () => {
+    if (mock || nativeShellAvailable() || serverLikelyAwake()) return;
+    setWaking(true);
+    try {
+      await ensureServerAwake();
+    } finally {
+      setWaking(false);
+    }
+  };
+
   const handleResendOtp = async () => {
     if (resendCooldown > 0 || busy) return;
     setError('');
@@ -439,6 +467,7 @@ function AuthScreen() {
     }
     setBusy(true);
     try {
+      await waitForServer();
       const apiBase = ((typeof import.meta !== 'undefined' ? (import.meta as any).env?.VITE_API_URL : '') || '').replace(/\/$/, '');
       const res = await fetch(`${apiBase}/v2/auth/resend-otp`, {
         method: 'POST',
@@ -454,8 +483,8 @@ function AuthScreen() {
       if (json?.challengeId) sessionStorage.setItem('fw:synthetic-challenge', String(json.challengeId));
       setResendCooldown(60);
       setResendMsg('Đã gửi lại mã xác nhận mới tới email của bạn.');
-    } catch {
-      setError('Không kết nối được máy chủ để gửi lại mã.');
+    } catch (ex) {
+      setError(isServerUnavailable(ex) ? (ex as Error).message : 'Không kết nối được máy chủ để gửi lại mã.');
     } finally {
       setBusy(false);
     }
@@ -485,6 +514,16 @@ function AuthScreen() {
       if (!mock && (screen === 'register' || screen === 'forgot') && !humanOk) {
         throw new Error('Đang kiểm tra kết nối an toàn. Chờ ô kiểm tra hiện dấu tích rồi bấm lại.');
       }
+      if (screen === 'register') {
+        if (!ack) {
+          throw new Error(mock ? 'Xác nhận sử dụng dữ liệu giả để tiếp tục.' : 'Vui lòng xác nhận điều khoản khởi tạo tài khoản.');
+        }
+        // CON-V03, FR-AUTH-01: chỉ người từ 18 tuổi. Xác nhận được lưu kèm bản ghi đồng ý ở lần đầu vào app (ConsentGate).
+        if (!mock && !adult) {
+          throw new Error('FinWeave chỉ dành cho người từ 18 tuổi. Hãy tích ô xác nhận đủ 18 tuổi để tiếp tục.');
+        }
+      }
+      await waitForServer();
       if (screen === 'login') {
         const response = await identityServices.signIn(
           { email: email.trim(), password },
@@ -495,13 +534,6 @@ function AuthScreen() {
         setPassword('');
         nav('/auth/verify', { state: { returnTo: (loc.state as { returnTo?: string } | null)?.returnTo } });
       } else if (screen === 'register') {
-        if (!ack) {
-          throw new Error(mock ? 'Xác nhận sử dụng dữ liệu giả để tiếp tục.' : 'Vui lòng xác nhận điều khoản khởi tạo tài khoản.');
-        }
-        // CON-V03, FR-AUTH-01: chỉ người từ 18 tuổi. Xác nhận được lưu kèm bản ghi đồng ý ở lần đầu vào app (ConsentGate).
-        if (!mock && !adult) {
-          throw new Error('FinWeave chỉ dành cho người từ 18 tuổi. Hãy tích ô xác nhận đủ 18 tuổi để tiếp tục.');
-        }
         const response = await identityServices.registerIdentity(
           { name, email: email.trim(), password, passwordConfirmation: confirm, syntheticAcknowledgement: ack },
           authOptions({ name, email: email.trim(), password, passwordConfirmation: confirm, syntheticAcknowledgement: ack }),
@@ -589,6 +621,7 @@ function AuthScreen() {
     }
     setPasskeyNote('');
     try {
+      await waitForServer();
       const response = await authenticateWithPasskey(email.trim());
       const identity: MockIdentity = {
         ...response.profile,
@@ -857,6 +890,11 @@ function AuthScreen() {
                 {!mock && (screen === 'register' || screen === 'forgot') && (
                   <TurnstileWidget key={`${screen}-${turnstileRound}`} onReady={setHumanOk} />
                 )}
+                {waking && (
+                  <p className="notice info" role="status" data-testid="server-waking">
+                    {SERVER_WAKING_MESSAGE}
+                  </p>
+                )}
                 {error && (
                   <p className="notice error" id="auth-error" role="alert">
                     {error}
@@ -893,7 +931,7 @@ function AuthScreen() {
                     disabled={busy}
                   >
                     {busy
-                      ? 'Đang kiểm tra…'
+                      ? waking ? 'Đang chờ máy chủ khởi động…' : 'Đang kiểm tra…'
                       : ({
                         login: 'Đăng nhập',
                         register: 'Tạo tài khoản',

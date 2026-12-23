@@ -62,6 +62,12 @@ Web đã gắn ô Turnstile, nhưng backend chỉ kiểm mã khi có `FW_TURNSTI
 - **Bật lại sau khi ngủ mất tới 1 phút:** job ping ở bước 5 là để giám khảo không gặp cảnh này.
 - **Sau 23:59:59 ngày 03/12 không deploy lại** (`autoDeploy` đã tắt), trừ khi khởi động lại vì sự cố.
 
+## Ghi chú v1.3 (23/12/2026): giữ ấm sau cuộc thi
+Thay cho Bước 5. Worker `finweave-keepwarm` trên Cloudflare tự ngừng ping từ 12/12/2026, nên backend ngủ sau 15 phút và lần gọi đầu mất khoảng 33 giây (đo 23/12), lâu hơn 20 giây web chờ. Đây là lý do đăng ký, đăng nhập báo "Chưa kết nối được máy chủ".
+1. Cloudflare → Workers & Pages → `finweave-keepwarm` → Edit code → dán toàn bộ `infra/cloudflare/keepwarm.js` → Deploy. Giữ cron `*/10 * * * *`.
+2. Chỉ giữ ấm service user, 06:00–24:00 giờ Việt Nam. Render Free cho 750 giờ/tháng cho cả tài khoản; giữ cả hai service suốt ngày đêm (khoảng 1.490 giờ) sẽ hết hạn mức giữa tháng và mọi service bị dừng.
+3. Khi máy chủ vẫn ngủ, màn đăng ký, đăng nhập và Dùng thử gọi `/health` ngay lúc mở, chờ máy chủ dậy tối đa 90 giây rồi mới gửi (`finweave-web/src/services/server-wakeup.ts`).
+
 ## Ghi chú v1.2 (18/12/2026): tự deploy sau cuộc thi
 Thay cho dòng "Sau 23:59:59 ngày 03/12 không deploy lại" ở trên. Merge vào `main` là backend tự lên, theo thứ tự:
 1. `Verify FinWeave` xanh trên lần push vào `main`.
