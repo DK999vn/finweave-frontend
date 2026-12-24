@@ -131,7 +131,7 @@ export function PlanAimSheet() {
       setPersistedMsg(`Đã lưu v${saved.workbook.version}`);
       setToast('Đã lưu Bảng tính Plan & Aim thành công.');
     } catch (e: any) {
-      setToast(e?.message || 'Không lưu được bảng tính Plan & Aim.');
+      setToast(e?.message || 'Không lưu được bảng tính Plan & Aim.', 'error');
     } finally {
       setSaving(false);
     }

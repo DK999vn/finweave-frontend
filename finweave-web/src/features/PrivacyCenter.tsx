@@ -186,7 +186,7 @@ export function PrivacyCenter() {
         await syncBackendConsents(nextList);
         await handleConsentsChange(nextList);
       } catch (err: any) {
-        setToast(err?.message || 'Không thể đồng bộ đồng thuận lên máy chủ.');
+        setToast(err?.message || 'Không thể đồng bộ đồng thuận lên máy chủ.', 'error');
       } finally {
         setBusy(false);
       }
@@ -204,7 +204,7 @@ export function PrivacyCenter() {
         await refreshBackendOverview();
         setToast(`Đã lưu mức quyền AI ${tier} trên máy chủ (hiệu lực 30 ngày).`);
       } catch (err: any) {
-        setToast(err?.message || 'Không thể cập nhật phân quyền AI.');
+        setToast(err?.message || 'Không thể cập nhật phân quyền AI.', 'error');
       } finally {
         setBusy(false);
       }
@@ -225,7 +225,7 @@ export function PrivacyCenter() {
         await refreshBackendOverview();
         setToast('Đã thu hồi quyền AI chủ động trên máy chủ: Read-Only & tạm dừng Ví AI.');
       } catch (err: any) {
-        setToast(err?.message || 'Không thể thu hồi quyền AI.');
+        setToast(err?.message || 'Không thể thu hồi quyền AI.', 'error');
       } finally {
         setBusy(false);
       }
@@ -248,7 +248,7 @@ export function PrivacyCenter() {
         await refreshBackendOverview();
         setToast(nextPaused ? 'Đã tạm dừng Ví Ủy Quyền AI.' : 'Đã mở lại Ví Ủy Quyền AI.');
       } catch (err: any) {
-        setToast(err?.message || 'Không thể đổi trạng thái Ví AI.');
+        setToast(err?.message || 'Không thể đổi trạng thái Ví AI.', 'error');
       } finally {
         setBusy(false);
       }
@@ -334,7 +334,7 @@ export function PrivacyCenter() {
       setGov(nextGov);
       setToast(`Đã dọn sạch ${undoEvents.length} danh mục & chuẩn hóa ${dirtyTargets.length} thương hiệu.`);
     } catch (err: any) {
-      setToast(err?.message || 'Lỗi khi chạy AI Dọn sạch sổ cái.');
+      setToast(err?.message || 'Lỗi khi chạy AI Dọn sạch sổ cái.', 'error');
     } finally {
       setBusy(false);
     }
@@ -368,7 +368,7 @@ export function PrivacyCenter() {
       setGov(markLocalAuditUndone(entry.id));
       setToast('Đã hoàn tác thao tác AI khỏi lịch sử sổ cái.');
     } catch (err: any) {
-      setToast(err?.message || 'Không thể hoàn tác thao tác AI.');
+      setToast(err?.message || 'Không thể hoàn tác thao tác AI.', 'error');
     } finally {
       setBusy(false);
     }
@@ -390,7 +390,7 @@ export function PrivacyCenter() {
         setCanonAlias('');
         setToast('Đã lưu quy tắc chuẩn hóa thương hiệu lên PostgreSQL.');
       } catch (err: any) {
-        setToast(err?.message || 'Không thể lưu Merchant Alias.');
+        setToast(err?.message || 'Không thể lưu Merchant Alias.', 'error');
       } finally {
         setBusy(false);
       }
@@ -419,7 +419,7 @@ export function PrivacyCenter() {
         triggerDownload('finweave-export-backend.json', 'application/json', JSON.stringify(bundle.jsonBundle, null, 2));
         setExportNotice(`Đã xuất JSON toàn bộ dữ liệu từ máy chủ (${(bundle.jsonBundle.events as any[])?.length ?? 0} giao dịch).`);
       } catch (err: any) {
-        setToast(reauthHint(err) || err?.message || 'Không thể xuất JSON từ máy chủ.');
+        setToast(reauthHint(err) || err?.message || 'Không thể xuất JSON từ máy chủ.', 'error');
       } finally {
         setBusy(false);
       }
@@ -439,7 +439,7 @@ export function PrivacyCenter() {
         triggerDownload('finweave-transactions-backend.csv', 'text/csv;charset=utf-8', bundle.csvTransactions);
         setExportNotice('Đã xuất CSV toàn bộ giao dịch từ máy chủ đúng chuẩn RFC-4180.');
       } catch (err: any) {
-        setToast(reauthHint(err) || err?.message || 'Không thể xuất CSV từ máy chủ.');
+        setToast(reauthHint(err) || err?.message || 'Không thể xuất CSV từ máy chủ.', 'error');
       } finally {
         setBusy(false);
       }
@@ -466,7 +466,7 @@ export function PrivacyCenter() {
         );
         setToast('Đã thực thi xóa dữ liệu theo yêu cầu trên máy chủ theo Nghị định 356/2025.');
       } catch (err: any) {
-        setToast(err?.message || 'Không thể thực thi xóa dữ liệu AI.');
+        setToast(err?.message || 'Không thể thực thi xóa dữ liệu AI.', 'error');
       } finally {
         setBusy(false);
       }

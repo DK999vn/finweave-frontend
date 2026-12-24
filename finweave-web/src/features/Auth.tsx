@@ -11,6 +11,7 @@ import { DemoEntryRoute } from '../components/DemoEntryRoute';
 import { TurnstileWidget } from '../components/TurnstileWidget';
 import { AuthPolicyModal } from '../components/AuthPolicyModal';
 import { TURNSTILE_ENABLED } from '../services/turnstile';
+import { authErrorMessage } from '../services/auth-errors';
 import { identityServices, identityOptions, setApiSession, getApiSession, dataMode } from '../services/api';
 import { nativeCollector, nativeShellAvailable } from '../native/collector';
 import { clearPresentationDrafts } from '../services/presentation';
@@ -601,7 +602,7 @@ function AuthScreen() {
       }
     } catch (ex) {
       if(['REAUTH_REQUIRED','CHALLENGE_EXPIRED','CHALLENGE_INVALID','INVALID_CREDENTIALS'].includes((ex as any)?.code))attempts.current.clear();
-      setError((ex as any)?.code==='FORBIDDEN'&&TURNSTILE_ENABLED&&['register','forgot'].includes(screen)?'Chưa xác minh được kết nối an toàn. Đợi ô kiểm tra hiện dấu tích rồi gửi lại.':(ex as any)?.code==='INVALID_CREDENTIALS'?'Email hoặc mật khẩu chưa đúng. Nếu chưa có tài khoản, hãy chọn Tạo tài khoản.':(ex as any)?.code==='SERVICE_UNAVAILABLE'&&(ex as Error).message==='SERVICE_UNAVAILABLE'&&['login','register','forgot'].includes(screen)?'Máy chủ chưa gửi được email. Vui lòng thử lại. Nếu lỗi tiếp tục, cần kiểm tra cấu hình dịch vụ email.':(ex as Error).message);
+      setError(authErrorMessage(ex, screen));
       requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.auth-form input:not([type=checkbox])')?.focus());
       if (screen === 'register' || screen === 'forgot') setTurnstileRound((n) => n + 1); // mã Turnstile dùng một lần
     } finally {

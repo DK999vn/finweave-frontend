@@ -35,7 +35,7 @@ export async function realCall(operation:string,input:unknown,options:RealOption
  const request={contractVersion:'2.0.0',requestId,operationId:operation,workspaceId:options.workspaceId===undefined?(profile==='ops'?null:scoped):options.workspaceId,input,mutation:mutates?options.mutation??requestOptions():null};
  const captured=epoch,c=new AbortController(),abort=()=>c.abort();inflight.add(c);
  if(options.signal?.aborted)c.abort();else options.signal?.addEventListener('abort',abort,{once:true});
- let timeout=false;const timer=setTimeout(()=>{timeout=true;c.abort();},['scanScreenshot','saveScreenshot'].includes(operation)?65000:20000);
+ let timeout=false;const timer=setTimeout(()=>{timeout=true;c.abort();},['scanScreenshot','saveScreenshot'].includes(operation)?65000:['verifyIdentityChallenge','createWorkspace'].includes(operation)?45000:20000);
  try{
   const load=loadValidators[operation];
   if(!load)throw new ApiError('Operation chưa có bộ kiểm tra contract.','OPERATION_UNSUPPORTED');
