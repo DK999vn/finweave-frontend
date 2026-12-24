@@ -518,13 +518,12 @@ export function AiToolCallCard({
       {proposal.name === 'add_transaction' && <SafeToSpendImpact args={args} executed={executed} masked={masked} />}
 
       {Array.isArray(args.lineItems) && args.lineItems.length > 0 && (
-        <div className="table-wrap" aria-label="Chi tiết các món trên hóa đơn OCR">
+        <div className="table-wrap" aria-label="Các món trên hóa đơn">
           <table>
             <thead>
               <tr>
-                <th>Món hàng OCR</th>
+                <th>Món hàng</th>
                 <th>Danh mục</th>
-                <th>Nhu cầu</th>
                 <th>Thành tiền</th>
               </tr>
             </thead>
@@ -533,11 +532,6 @@ export function AiToolCallCard({
                 <tr key={idx}>
                   <td>{String(li.itemName ?? li.name ?? 'Món hàng')}</td>
                   <td>{String(li.category ?? 'Ăn uống')}</td>
-                  <td>
-                    <Badge tone={li.needTier === 'needs' ? 'planned' : 'warning'}>
-                      {li.needTier === 'needs' ? 'Thiết yếu' : li.needTier === 'unexpected' ? 'Phát sinh' : 'Mong muốn'}
-                    </Badge>
-                  </td>
                   <td>{masked ? '•••••• ₫' : fmtVnd(Number(li.lineTotalVnd ?? li.amountVnd ?? 0))}</td>
                 </tr>
               ))}

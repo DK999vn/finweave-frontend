@@ -25,7 +25,7 @@ const PURPOSES: Array<{ id: ConsentPurpose; label: string; detail: string }> = [
   {
     id: 'ocr_receipts',
     label: 'Đọc ảnh hóa đơn',
-    detail: 'Ảnh bạn chọn được đọc để điền sẵn giao dịch, bạn xem lại trước khi ghi.',
+    detail: 'Ảnh bạn chọn được gửi qua OpenRouter tới Google Gemini để chép thành giao dịch, bạn xem lại trước khi ghi. FinWeave không lưu ảnh.',
   },
   {
     id: 'voice_recording',

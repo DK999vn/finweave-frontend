@@ -8,7 +8,6 @@ import { operations } from '../src/contracts/operations';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MarkdownText } from '../src/components/MarkdownText';
-import { parseReceiptLineItems } from '../src/domain/receipt-split';
 import { generateSmartInsights } from '../src/services/ai-advisor';
 
 describe('Handoff UX & domain fixes', () => {
@@ -71,24 +70,8 @@ describe('Handoff UX & domain fixes', () => {
     expect(plainHtml).toContain('Câu trả lời đơn giản.');
   });
 
-  it('splits Gemini Vision 6-item FujiMart invoice to 106.500 đ, keeps FUJIMART counterparty & neutral insights', () => {
+  it('keeps FUJIMART counterparty & neutral insights', () => {
     expect(extractCounterparty('Siêu thị Fuji Mart (VnPay) · 6 món: COOL AIR KCS')).toBe('FUJIMART');
-    const items = parseReceiptLineItems(
-      [
-        'Siêu thị FujiMart',
-        '- 010001 | Lavie+Kiềm 5L | 1 | 22.000 | 22.000',
-        '- 010002 | Vietcoco Nước dừa 330ml | 1 | 14.500 | 14.500',
-        '- 010003 | FJM Trà thái | 1 | 18.000 | 18.000',
-        '- 010004 | COOL AIR KCS | 1 | 12.000 | 12.000',
-        '- 010005 | FJM Trà bí đao | 1 | 16.000 | 16.000',
-        '- 010006 | Bánh quy socola | 1 | 24.000 | 24.000',
-        'Tổng cộng: 106.500 VND',
-      ].join('\n'),
-      106_500,
-    );
-    expect(items).toHaveLength(6);
-    expect(items.reduce((s, it) => s + it.lineTotalVnd, 0)).toBe(106_500);
-
     const store = fixture('F-MOMO-DEMO');
     const insights = generateSmartInsights(store, { start: '2026-11-01', end: '2026-11-30', label: '11/2026', scope: [] });
     const portfolio = insights.find((x) => x.id === 'INS-PORTFOLIO');

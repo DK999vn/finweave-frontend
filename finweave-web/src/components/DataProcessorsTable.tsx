@@ -12,7 +12,8 @@ export interface ProcessorRow {
 }
 
 const FALLBACK_PROCESSORS: ProcessorRow[] = [
-  { id: 'google_cloud_gemini', name: 'Google Cloud & Gemini API', dataSent: 'Câu hỏi đã che PII/tài khoản, ảnh hóa đơn khi đồng ý OCR', location: 'Hoa Kỳ / Singapore', retention: 'Không huấn luyện công khai', policyUrl: 'https://ai.google.dev/gemini-api/terms' },
+  { id: 'google_cloud_gemini', name: 'Google Cloud & Gemini API', dataSent: 'Câu hỏi đã che PII/tài khoản, ảnh hóa đơn và ảnh giao dịch khi bạn đồng ý', location: 'Hoa Kỳ / Singapore', retention: 'Không huấn luyện công khai', policyUrl: 'https://ai.google.dev/gemini-api/terms' },
+  { id: 'openrouter_gateway', name: 'OpenRouter (cổng chuyển yêu cầu tới Gemini)', dataSent: 'Cùng nội dung gửi tới Gemini: câu hỏi đã che định danh, ảnh khi bạn đồng ý', location: 'Hoa Kỳ', retention: 'Theo chính sách của OpenRouter', policyUrl: 'https://openrouter.ai/privacy' },
   { id: 'browser_speech', name: 'Nhận dạng giọng nói của trình duyệt (Chrome/Edge)', dataSent: 'Giọng nói khi bạn bấm micro', location: 'Theo Google/Microsoft', retention: 'FinWeave không lưu đoạn thu âm', policyUrl: 'https://policies.google.com/privacy' },
   { id: 'neon_postgres', name: 'Neon PostgreSQL', dataSent: 'Sổ cái giao dịch, kế hoạch, mục tiêu, nhật ký mã hóa', location: 'Singapore', retention: 'Tới khi xóa tài khoản / 12 tháng cho hash', policyUrl: 'https://neon.tech/privacy-policy' },
   { id: 'cloudflare_edge', name: 'Cloudflare (Pages, R2, Turnstile)', dataSent: 'Lưu lượng web TLS, export R2 24h, tín hiệu chống bot', location: 'Toàn cầu / Singapore', retention: 'Export R2 tự xóa sau 24h', policyUrl: 'https://www.cloudflare.com/privacypolicy/' },

@@ -6,7 +6,6 @@ import { defaultGovernanceState } from '../src/domain/data-governance';
 import { fixture } from '../src/domain/fixtures';
 import { buildWorkbookFromLedger } from '../src/domain/plan-aim-engine';
 import { buildCuratedShoppingCatalog } from '../src/domain/shopping-decision';
-import { parseReceiptLineItemsFromRawText } from '../src/services/ai-agent';
 import { savePlanAimWorkbook } from '../src/services/plan-aim';
 import { API_REVISION } from '../src/services/real-transport';
 
@@ -28,20 +27,11 @@ describe('Sprint M6 Hardening: Dynamic Shopping, OCR Line Items, Governance Cons
     expect(headphone.some((p) => /sony|bose|jbl|soundcore/i.test(p.title))).toBe(true);
   });
 
-  it('parseReceiptLineItemsFromRawText splits SKU lines cleanly and AiToolCallCard renders itemized OCR table', () => {
-    const rawText = [
-      'SIÊU THỊ FUJIMART',
-      '010234 Nước khoáng Lavie 500ml 22.000',
-      '010998 Trà thái xanh chai 18.000',
-    ].join('\n');
-    const items = parseReceiptLineItemsFromRawText(rawText, 40_000);
-    expect(items).toHaveLength(2);
-    expect(items[0].itemName).toContain('Nước khoáng Lavie');
-    expect(items[0].needTier).toBe('needs');
-    expect(items[0].lineTotalVnd).toBe(22_000);
-    expect(items[1].needTier).toBe('wants');
-    expect(items[1].lineTotalVnd).toBe(18_000);
-
+  it('thẻ xác nhận của Trợ lý liệt kê các món đọc từ hóa đơn', () => {
+    const items = [
+      { itemName: 'Nước khoáng Lavie 500ml', category: 'Ăn uống', lineTotalVnd: 22_000 },
+      { itemName: 'Trà thái xanh', category: 'Ăn uống', lineTotalVnd: 18_000 },
+    ];
     const html = renderToStaticMarkup(
       createElement(AiToolCallCard, {
         proposal: {
@@ -56,10 +46,10 @@ describe('Sprint M6 Hardening: Dynamic Shopping, OCR Line Items, Governance Cons
         onConfirm: () => {},
       }),
     );
-    expect(html).toContain('Món hàng OCR');
+    expect(html).toContain('Các món trên hóa đơn');
     expect(html).toContain('Nước khoáng Lavie');
     expect(html).toContain('Trà thái xanh');
-    expect(html).toContain('Thiết yếu');
+    expect(html).toContain('22.000 ₫');
   });
 
   it('defaultGovernanceState includes source_* consent scopes mapped to sourceConnections', () => {
