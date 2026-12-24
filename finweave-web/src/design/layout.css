@@ -80,16 +80,22 @@
   border-radius: 0 3px 3px 0;
 }
 
-.nav-count {
-  margin-left: auto;
-  font-size: 11px;
-  border-radius: 100px;
-  background: color-mix(in srgb, var(--chart-gold) 24%, var(--color-surface));
+.nav-review {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
   color: var(--color-warning);
-  padding: 1px 7px;
-  min-width: 20px;
-  text-align: center;
-  font-weight: 700;
+  background: color-mix(in srgb, var(--chart-gold) 14%, var(--color-surface));
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.nav-review.in-header {
+  display: none;
 }
 
 .sidebar-bottom {
@@ -833,17 +839,12 @@
     font-weight: 600;
   }
 
-  .mobile-count {
-    position: absolute;
-    top: 6px;
-    right: 17%;
-    font-size: 10px;
-    line-height: 15px;
-    min-width: 15px;
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--chart-gold) 24%, var(--color-surface));
-    color: var(--color-warning);
-    text-align: center;
+  .nav-review.in-header {
+    display: flex;
+    gap: 6px;
+    margin-right: auto;
+    padding: 6px 10px;
+    white-space: nowrap;
   }
 
   .mascot-entry {

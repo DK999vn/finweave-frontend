@@ -9,7 +9,7 @@
 | FR | Ưu tiên | Hiện trạng (30/11) | Thẻ |
 |---|---|---|---|
 | FR-DASH-01 | Must | 🟨 M07-T01 chờ duyệt: hàm thuần `packages/domain/src/safe-to-spend.ts`, `/dashboard` hiện ba số, có test cho tiêu chí chấp nhận. Còn thiếu dữ liệu S và thẻ tín dụng; tab khác chưa kiểm với backend thật | M07-T01 |
-| FR-DASH-02 | Must | 🟨 code xong, chưa thử: thẻ "Cần bạn xem" đầu Tổng quan + badge trên mục Home (`domain/review-queue.ts`) | M07-T02 |
+| FR-DASH-02 | Must | 🟨 code xong, chưa thử: "N việc cần bạn xem" trên thanh điều hướng (điện thoại: đầu trang) dẫn thẳng tới `/data/review` (`domain/review-queue.ts`); thẻ đầu Tổng quan đã bỏ 01/12 | M07-T02 |
 | FR-DASH-03 | Must | 🟨 có 4 chỉ số và biểu đồ dòng tiền; chưa kiểm "số Tổng quan bằng số Trợ lý" | M07-T03 |
 | FR-DASH-04 | Must | 🟨 có trang Tài khoản & Tài sản, giá có nguồn và thời điểm | M07-T04 |
 | FR-DASH-05 | Must | 🟨 code xong, chưa thử: lọc danh mục, #Tag trên Tổng quan lưu trong URL (`domain/dashboard-filter.ts`); kỳ, phạm vi, đi sâu đã có | M07-T05 |

@@ -21,8 +21,18 @@ const ACTIONS: Record<string, string> = {
   linkRefund: 'Liên kết hoàn tiền',
   transferFee: 'Phí chuyển tiền',
   cashCountResolution: 'Ghi từ kiểm đếm tiền mặt',
-  resolveReviewCase: 'Xử lý mục cần kiểm tra',
+  resolveReviewCase: 'Bạn đã xử lý',
+  recordCashCount: 'Kiểm đếm tiền mặt',
+  cashCountMatched: 'Kiểm đếm khớp với sổ',
+  cashCountReplaced: 'Đã thay bằng lần kiểm đếm mới hơn',
+  supplementInvalid: 'Bổ sung dòng thiếu thông tin rồi ghi',
+  importRow: 'Nhập từ file',
 };
+
+/** Chuyển tiền và điều chỉnh số dư không thuộc nhóm chi tiêu nào, dù dữ liệu cũ còn lưu một danh mục. */
+export const spendingCategory = (e: Event) => (e.kind === 'transfer' || e.kind === 'adjustment' ? null : e.category);
+/** Tên nhóm dùng khi lọc và tìm trong danh sách giao dịch. */
+export const listCategory = (e: Event) => spendingCategory(e) ?? (e.kind === 'transfer' ? 'Chuyển tiền' : 'Điều chỉnh');
 
 /** Giao dịch này là bản thay thế sau khi người dùng sửa. */
 export const wasEdited = (e: Event) => e.history.some((line) => SERVER_LINE.exec(line)?.[2] === 'replacement' || line.startsWith('Thay '));
@@ -33,5 +43,6 @@ export function historyLabel(line: string) {
   if (!match) return line;
   const at = new Date(Date.parse(match[1]) + 7 * 3600000).toISOString();
   const time = `${at.slice(8, 10)}/${at.slice(5, 7)}/${at.slice(0, 4)} ${at.slice(11, 16)}`;
-  return `${time} · ${ACTIONS[match[2]] ?? match[2]}${match[3] ? ': ' + match[3] : ''}`;
+  if (match[2] === 'resolveReviewCase' && match[3] === 'Để sau') return `${time} · Để sau`;
+  return `${time} · ${ACTIONS[match[2]] ?? 'Cập nhật'}${match[3] ? ': ' + match[3] : ''}`;
 }

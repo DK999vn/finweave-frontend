@@ -6,6 +6,7 @@ import type {IdentityOperationId,IdentityServices} from '../contracts/identity';
 import {bindServices} from './contracts';
 import type {LogicalTransport,CallOptions,Reply} from './contracts';
 import {ApiError} from './api-error';
+import {errorMessage} from './error-messages';
 export {ApiError} from './api-error';
 import {realCall,selectWorkspace,activeWorkspace,requestOptions} from './real-transport';
 import {importCall} from './real-import';
@@ -19,8 +20,8 @@ export const getApiSession=()=>sessionId;
 export async function network(path:string,body:unknown,signal?:AbortSignal) {
  if(dataMode!=='synthetic_mock')throw new ApiError('Security transport chưa được kiểm chứng. Không gửi dữ liệu thật.','SECURITY_TRANSPORT_NOT_VERIFIED');
  const controller=new AbortController();const abort=()=>controller.abort();if(signal?.aborted)abort();else signal?.addEventListener('abort',abort,{once:true});let timeout=false;const timer=setTimeout(()=>{timeout=true;controller.abort();},5000);
- try{await syntheticWakeup?.();const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-FinWeave-Synthetic':'true',...(sessionId?{'X-FinWeave-Mock-Session':sessionId}:{})},body:JSON.stringify(body),signal:controller.signal});let data:any;try{data=await response.json();}catch{throw new ApiError('Phản hồi server không hợp lệ. Chưa xác nhận kết quả; giữ yêu cầu để thử lại.','SERVICE_UNAVAILABLE',response.ok?502:response.status,true);}if(!response.ok)throw new ApiError(data.message||'Request chưa hoàn tất.',data.code||'SERVICE_UNAVAILABLE',response.status,response.status>=500||!!data.retryable,data.fieldErrors||[],data.retryAfterSeconds??null);return data;}
- catch(error){if(error instanceof ApiError)throw error;if(controller.signal.aborted)throw new ApiError(timeout?'Timeout: chưa biết kết quả. Thử lại cùng yêu cầu.':'Đã hủy request.',timeout?'TIMEOUT':'CANCELLED',0,timeout);throw new ApiError('Không kết nối được mock network. Giữ input và thử lại.','OFFLINE',0,true);}
+ try{await syntheticWakeup?.();const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-FinWeave-Synthetic':'true',...(sessionId?{'X-FinWeave-Mock-Session':sessionId}:{})},body:JSON.stringify(body),signal:controller.signal});let data:any;try{data=await response.json();}catch{throw new ApiError('Máy chủ trả lời không đúng nên chưa rõ đã lưu hay chưa. Hãy thử lại.','SERVICE_UNAVAILABLE',response.ok?502:response.status,true);}if(!response.ok)throw new ApiError(errorMessage(data.message,data.code),data.code||'SERVICE_UNAVAILABLE',response.status,response.status>=500||!!data.retryable,data.fieldErrors||[],data.retryAfterSeconds??null);return data;}
+ catch(error){if(error instanceof ApiError)throw error;if(controller.signal.aborted)throw new ApiError(timeout?'Máy chủ trả lời quá lâu nên chưa rõ kết quả. Hãy thử lại.':'Đã hủy yêu cầu.',timeout?'TIMEOUT':'CANCELLED',0,timeout);throw new ApiError('Không kết nối được. Thông tin bạn nhập vẫn còn, hãy thử lại.','OFFLINE',0,true);}
  finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}
 }
 export class HttpSyntheticTransport implements LogicalTransport {

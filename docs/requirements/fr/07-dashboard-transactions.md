@@ -26,9 +26,12 @@
 
 **Mô tả:** Người dùng không quên những giao dịch đang chờ duyệt.
 
-**Yêu cầu chi tiết:** khi hàng chờ có mục, thẻ ở đầu Tổng quan ghi số mục và nút mở; tab Tổng quan có badge số đếm; gồm giao dịch từ ảnh, file, chat, giọng nói rảnh tay và các khoản nghi trùng.
+**Yêu cầu chi tiết:** hàng chờ gồm giao dịch từ ảnh, file, chat, giọng nói rảnh tay, các khoản nghi trùng và các mục đối soát (FR-TXN-07).
+- Cả ứng dụng chỉ có một con số cho hàng chờ. Máy tính: dòng "N việc cần bạn xem" dưới thanh điều hướng. Điện thoại: cùng dòng chữ đó ở đầu trang. Bấm vào là tới thẳng danh sách việc, không dừng ở trang trung gian. Hết việc thì dòng này ẩn đi.
+- Mục đã bấm "Để sau" không tính vào con số này; mục vẫn mở và nằm ở phần "Để sau" của trang Kiểm tra dữ liệu.
+- Thẻ ở đầu Tổng quan đã bỏ từ 01/12/2026 theo góp ý của chủ repo.
 
-**Tiêu chí chấp nhận:** Given 3 mục chờ, Then badge hiện 3.
+**Tiêu chí chấp nhận:** Given 3 mục chờ, Then con số hiện 3 và bấm vào thấy đúng 3 việc; bấm "Để sau" một mục thì còn 2.
 
 **Ưu tiên:** Must · **Nguồn:** UXUI §3.2.
 
@@ -84,13 +87,13 @@
 
 ### FR-TXN-01. Bố cục
 
-**Yêu cầu chi tiết:** `/transactions` gồm Sổ giao dịch · Nhập (ảnh, CSV) · Đối soát · Nguồn tiền; "Dữ liệu và nguồn" cũng vào được từ trang Tôi; nút (+) Ghi nhanh hiển thị trên cả thanh điều hướng dọc (máy tính) và thanh điều hướng dưới (điện thoại), mở: form, tiền mặt nhanh, chụp hóa đơn, nói.
+**Yêu cầu chi tiết:** `/transactions` gồm Sổ giao dịch · Nhập (ảnh, CSV) · Đối soát · Nguồn tiền; "Dữ liệu và nguồn" cũng vào được từ trang Tôi; nút (+) Ghi nhanh hiển thị trên cả thanh điều hướng dọc (máy tính) và thanh điều hướng dưới (điện thoại), mở: form, ghi chép nhanh, chụp hóa đơn, nói.
 
 **Ưu tiên:** Must · **Nguồn:** UC-05…08, UC-13…15; UXUI Q1.
 
 ### FR-TXN-02. Danh sách và tìm kiếm
 
-**Yêu cầu chi tiết:** tìm theo ranh giới từ (không dấu cũng tìm được, tránh khớp nhầm chuỗi con giữa hai từ khác nhau), lọc theo kỳ, loại, tài khoản, danh mục, `#Tag`, nguồn, trạng thái; tải thêm khi cuộn (cursor). Danh sách chỉ hiện bản đang có hiệu lực: giao dịch đã sửa hiện một dòng với nhãn "Đã sửa"; bản cũ và khoản đã xóa chỉ hiện khi lọc "Đã sửa hoặc xóa"; bút toán đảo không hiện thành dòng riêng.
+**Yêu cầu chi tiết:** tìm theo ranh giới từ (không dấu cũng tìm được, tránh khớp nhầm chuỗi con giữa hai từ khác nhau), lọc theo kỳ, loại, tài khoản, danh mục, `#Tag`, nguồn, trạng thái; tải thêm khi cuộn (cursor). Danh sách chỉ hiện bản đang có hiệu lực: giao dịch đã sửa hiện một dòng với nhãn "Đã sửa"; bản cũ và khoản đã xóa chỉ hiện khi lọc "Đã sửa hoặc xóa"; bút toán đảo không hiện thành dòng riêng. Giao dịch chuyển tiền và điều chỉnh số dư không hiện danh mục chi tiêu; lọc và tìm theo "Chuyển tiền".
 
 **Tiêu chí chấp nhận:** tìm "pho" ra "Phở Thìn"; gõ nhanh bằng bộ gõ tiếng Việt không bị lặp chữ; sửa một giao dịch xong danh sách vẫn đúng một dòng cho giao dịch đó.
 
@@ -157,16 +160,22 @@
 ### FR-TXN-07. Đối soát
 
 **Yêu cầu chi tiết:** liệt kê nghi trùng, thiếu danh mục, bất thường, chuyển khoản thiếu một chân, hoàn tiền vượt gốc; duyệt từng mục; nút "Trợ lý dọn sổ" có xem trước và hoàn tác.
+- Mỗi mục là một thẻ gồm một câu nêu vấn đề kèm số tiền, một câu giải thích và các nút xử lý trực tiếp. Ví dụ: "Ví Tiền mặt thiếu 50.000 ₫ so với sổ" với ba nút "Ghi khoản chi quên" (chỉ khi thiếu), "Chỉnh số dư cho khớp", "Để sau".
+- Mọi nút làm đổi sổ đều qua bước xem trước rồi mới xác nhận. "Để sau" không đổi tiền.
+- Câu trên thẻ do giao diện viết theo loại mục và số dư hiện tại, không in tiêu đề hay mã lưu trong cơ sở dữ liệu; tuân theo chế độ ẩn số liệu.
+- Lỗi hiện bằng câu tiếng Việt nói rõ phải làm gì, không hiện mã lỗi.
 
-**Tiêu chí chấp nhận:** sau khi duyệt hết, "Cần bạn xem" về 0.
+**Tiêu chí chấp nhận:** sau khi duyệt hết, "Cần bạn xem" về 0; mọi loại mục xem trước và xác nhận được trên bản có máy chủ thật.
 
 **Ưu tiên:** Must · **Nguồn:** UC-15, UC-32.
 
 ### FR-TXN-08. Nguồn tiền
 
-**Yêu cầu chi tiết:** tạo và theo dõi tiền mặt, ngân hàng, ví điện tử, thẻ tín dụng; đánh dấu tài khoản chi tiêu được; lưu trữ tài khoản cũ mà vẫn giữ lịch sử; ghi nhanh tiền mặt theo mệnh giá (20k…1tr) và kiểm đếm tiền mặt, lệch thì tạo mục "Cần bạn xem".
+**Yêu cầu chi tiết:** tạo và theo dõi tiền mặt, ngân hàng, ví điện tử, thẻ tín dụng; đánh dấu tài khoản chi tiêu được; lưu trữ tài khoản cũ mà vẫn giữ lịch sử; "Ghi chép nhanh" ghi thu, chi theo số tiền gợi ý (20k…1tr) vào mọi tài khoản đang dùng; kiểm đếm chỉ dành cho tài khoản tiền mặt.
+- Kiểm đếm khớp sổ thì không tạo mục. Lệch thì tạo mục "Cần bạn xem" và mở luôn mục đó để xử lý.
+- Kiểm đếm lại cùng tài khoản thì mục đang mở trước đó được đóng, thay bằng lần đếm mới nhất; mọi lần đếm vẫn được lưu và sổ cái không đổi.
 
-**Tiêu chí chấp nhận:** kiểm đếm lệch 50.000 ₫ → có mục cần xem ghi rõ chênh lệch.
+**Tiêu chí chấp nhận:** kiểm đếm lệch 50.000 ₫ → có đúng một mục cần xem ghi rõ chênh lệch; đếm lại khớp sổ → không còn mục nào.
 
 **Ưu tiên:** Must · **Nguồn:** UC-05, UC-07.
 
