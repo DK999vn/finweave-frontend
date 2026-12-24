@@ -1,4 +1,5 @@
 // Câu báo của màn đăng nhập, đăng ký, nhập mã (FR-AUTH-15: mọi câu báo lỗi có bước tiếp theo).
+import { errorMessage } from './error-messages';
 import { TURNSTILE_ENABLED } from './turnstile';
 
 type Failure = { code?: unknown; message?: string } | null | undefined;
@@ -19,8 +20,8 @@ export function authErrorMessage(error: unknown, screen: string): string {
       ? 'Máy chủ phản hồi chậm, không phải do mã sai. Mã bạn nhập vẫn được giữ, hãy bấm "Xác nhận mã" lần nữa.'
       : 'Máy chủ phản hồi chậm. Thông tin bạn nhập vẫn được giữ, hãy bấm lại để thử lại.';
   }
-  if (code === 'SERVICE_UNAVAILABLE' && message === 'SERVICE_UNAVAILABLE' && ['login', 'register', 'forgot'].includes(screen)) {
+  if (code === 'SERVICE_UNAVAILABLE' && errorMessage(message) === errorMessage('SERVICE_UNAVAILABLE') && ['login', 'register', 'forgot'].includes(screen)) {
     return 'Máy chủ chưa gửi được email. Vui lòng thử lại. Nếu lỗi tiếp tục, cần kiểm tra cấu hình dịch vụ email.';
   }
-  return message;
+  return message && errorMessage(message);
 }

@@ -1,4 +1,4 @@
-// FR-TXN-01: nút (+) Ghi nhanh ở giữa thanh điều hướng dưới, mở: form, tiền mặt nhanh, chụp hóa đơn, nói.
+// FR-TXN-01: nút (+) Ghi nhanh ở giữa thanh điều hướng dưới, mở: form, ghi chép nhanh, chụp hóa đơn, nói.
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Banknote, Camera, Mic, PenLine, Plus } from 'lucide-react';
@@ -41,7 +41,7 @@ export function QuickAddButton({ placement = 'bottom' }: { placement?: 'sidebar'
       {open && (
         <div className="quick-add-menu" role="menu" aria-label="Ghi nhanh">
           <button type="button" role="menuitem" onClick={() => go(() => openAction('event'))}><PenLine size={16} aria-hidden="true" />Ghi giao dịch</button>
-          <button type="button" role="menuitem" onClick={() => go(() => setCash(true))}><Banknote size={16} aria-hidden="true" />Tiền mặt nhanh</button>
+          <button type="button" role="menuitem" onClick={() => go(() => setCash(true))}><Banknote size={16} aria-hidden="true" />Ghi chép nhanh</button>
           <button type="button" role="menuitem" onClick={() => go(() => nav('/data' + location.search))}><Camera size={16} aria-hidden="true" />Chụp hóa đơn</button>
           <button type="button" role="menuitem" onClick={() => go(() => nav('/ai' + location.search))}><Mic size={16} aria-hidden="true" />Nói</button>
         </div>

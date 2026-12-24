@@ -10,6 +10,13 @@ export async function confirmAction(page: Page) {
   await confirm.click();
   await expect(dialog).toHaveCount(0);
 }
+/** Nút trên thẻ đối soát vào thẳng bước xem trước (không có form): chỉ còn bấm Xác nhận. */
+export async function confirmPreview(page: Page) {
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('Đây là bản xem trước, chưa có gì được lưu.')).toBeVisible();
+  await dialog.getByRole('button', {name:'Xác nhận',exact:true}).click();
+  await expect(dialog).toHaveCount(0);
+}
 export async function openFilters(page: Page) {
   const filter = page.locator('details.filter-card');
   if ((await filter.getAttribute('open')) === null) await filter.locator('summary').click();

@@ -22,7 +22,7 @@ export function GoldValuation({ holding, onClose }: { holding: Holding; onClose:
             if (h.catalogId !== input.catalogId) { const p = await op.execute('previewHolding', input); await op.execute('confirmHolding', { ...input, token: p.token }); }
             current = await readPresentation(); const command: Command = { kind: 'quote', data: { id: h.id, price, currency: 'VND', unit: 'chi', date: day(at), at, sourceId: providerSource, compatible: 'true' }, key: crypto.randomUUID(), version: current.version };
             await previewAction(command, current); await executeAction(command, current); await op.refresh(); setToast('Đã lưu loại vàng và giá mua vào. Giá trị vàng và tổng tài sản đã được tính lại.'); onClose();
-        } catch (e) { setError((e as Error).message === 'UNIT_INCOMPATIBLE' ? 'Không lưu được báo giá do thông tin nguồn, đơn vị hoặc thời điểm chưa hợp lệ. Hãy kiểm tra ngày giá và thử lại.' : (e as Error).message); } finally { setBusy(false); }
+        } catch (e) { setError((e as { code?: string }).code === 'UNIT_INCOMPATIBLE' ? 'Không lưu được báo giá do thông tin nguồn, đơn vị hoặc thời điểm chưa hợp lệ. Hãy kiểm tra ngày giá và thử lại.' : (e as Error).message); } finally { setBusy(false); }
     };
     return <Modal open onClose={onClose} lockClose={busy} title="Định giá vàng" description="Chọn đúng sản phẩm và thương hiệu. Dùng giá mua vào để ước tính số tiền có thể bán."><div className="stack">
         <p><strong>{holding.quantity} chỉ</strong> · Giá vốn <MoneyValue value={holding.cost?.amount ?? null} />. Số lượng và giá vốn được giữ nguyên.</p>
