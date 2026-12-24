@@ -124,6 +124,8 @@ Mã UC-01…UC-32 giữ nguyên để không gãy truy vết; chỉ đổi phân
 | **Business Rules (Quy tắc nghiệp vụ)** | • BR-01: Mọi dữ liệu tài chính sau khi kích hoạt phải gắn chặt `workspace_id` của chủ sở hữu.<br>• BR-59: Hoàn tất hoàn toàn trên trình duyệt Web, không yêu cầu cài đặt APK. |
 | **Non-Functional Requirements** | • Mật khẩu tối thiểu 15 ký tự ở backend và không bao giờ lưu dạng rõ.<br>• API đăng ký và xác thực OTP áp dụng rate-limit chống dò mã tự động.<br>• Giao diện hiển thị tương thích cả Desktop (`1440px`) và Mobile Browser (`360px–390px`). |
 
+**Sau đăng ký (FR-AUTH-16):** xong màn đồng ý, nếu sổ chưa có tài khoản tiền thì người dùng tạo tài khoản đầu tiên và có số tiền đầu tiên bằng nhập tay, rồi xem hoặc bỏ qua phần giới thiệu chức năng.
+
 ### UC-02 — Đăng nhập hệ thống bằng Email, Mật khẩu, OTP & Passkey WebAuthn
 
 | Mục thông tin | Nội dung chi tiết |

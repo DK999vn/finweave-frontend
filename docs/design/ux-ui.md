@@ -525,6 +525,7 @@ Hạng mục này gồm ba lớp, cần tách bạch:
 * **Onboarding:**  
   * Lần mở app đầu tiên: dùng dữ liệu mẫu hay bắt đầu trống.  
   * Hướng dẫn dần dần (progressive onboarding) thay vì một tràng màn hình giới thiệu.  
+  * Ngoại lệ (chủ dự án chốt 24/12/2026, FR-AUTH-16): sổ chưa có tài khoản tiền thì có hướng dẫn bắt buộc hai bước ngắn; phần giới thiệu chức năng phía sau bỏ qua được.  
 * **UX của bảo mật:** đăng ký, đăng nhập, MFA, quên mật khẩu, xác thực lại trước thao tác nhạy cảm.  
 * **Luồng liên quan đến tiền:** xem lại → xác nhận → biên nhận; nói rõ cái gì hoàn tác được, cái gì không.  
 * **Bỏ ngang giữa chừng:** lưu nháp và cho phép tiếp tục sau.

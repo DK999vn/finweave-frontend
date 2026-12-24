@@ -24,6 +24,7 @@
 | FR-AUTH-13 | Must | 🟨 có tạo 10 mã, lưu băm, dùng một lần, tạo lại thì bộ cũ hết hiệu lực (`sessions.ts`); định dạng lệch SRS (xem Q7) | M02-T04 |
 | FR-AUTH-14 | Must | ⬜ chưa có Turnstile; giới hạn tần suất mới có cho OTP | M02-T05 |
 | FR-AUTH-15 | Must | 🟨 có kiểm từ cấm theo glossary §8 (P2-11) | M02-T05 |
+| FR-AUTH-16 | Must | 🟨 web xong (UAT 24/12), chưa thử với backend thật | — |
 
 ---
 

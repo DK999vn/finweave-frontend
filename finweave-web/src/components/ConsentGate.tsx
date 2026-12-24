@@ -1,7 +1,7 @@
 // CON-L02, CON-V03, FR-AUTH-01, FR-PRIV-02, FR-AI-GOV-04: lần đầu vào app (hoặc khi chưa xác nhận đủ 18 tuổi),
 // người dùng xác nhận đủ 18 tuổi và tự chọn từng mục đích dùng dữ liệu. Mọi ô mặc định chưa tích.
 // Chỉ chạy với dữ liệu thật (VITE_DATA_MODE=backend); dữ liệu mẫu đã hỏi ở màn vào dữ liệu mẫu.
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { dataMode } from '../services/api';
 import { fetchBackendPrivacyOverview, syncBackendConsents } from '../services/privacy-api';
@@ -44,9 +44,11 @@ const PURPOSES: Array<{ id: ConsentPurpose; label: string; detail: string }> = [
   },
 ];
 
-export function ConsentGate() {
+/** `children` chỉ hiện sau khi đã xử lý xong màn đồng ý, để hai hộp thoại không chồng lên nhau. */
+export function ConsentGate({ children }: { children?: ReactNode }) {
   const { user, endSession } = useAuth();
   const [open, setOpen] = useState(false);
+  const [checked, setChecked] = useState(dataMode !== 'backend');
   const [adult, setAdult] = useState(false);
   const [chosen, setChosen] = useState<ConsentPurpose[]>([]);
   const [busy, setBusy] = useState(false);
@@ -59,16 +61,18 @@ export function ConsentGate() {
       .then((ov) => {
         const sp = ov.securityAndPrivacy;
         if (alive && (!sp.consentUpdatedAt || !sp.consents.includes(AGE))) setOpen(true);
+        if (alive) setChecked(true);
       })
       .catch(() => {
         /* Không đọc được trạng thái: backend vẫn coi như chưa đồng ý, nên không chặn giao diện. */
+        if (alive) setChecked(true);
       });
     return () => {
       alive = false;
     };
   }, [user]);
 
-  if (!open) return null;
+  if (!open) return checked ? children : null;
 
   const toggle = (id: ConsentPurpose) =>
     setChosen((cur) => (cur.includes(id) ? cur.filter((p) => p !== id) : [...cur, id]));
