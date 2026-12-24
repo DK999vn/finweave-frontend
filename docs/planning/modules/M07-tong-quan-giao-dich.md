@@ -20,7 +20,7 @@
 | FR-TXN-02 | Must | 🟨 code xong, chưa thử: tìm không dấu (`domain/vi-text.ts`), lọc theo nguồn | M07-T06 |
 | FR-TXN-03 | Must | 🟨 có màn chi tiết giao dịch | M07-T06 |
 | FR-TXN-04 | Must | 🟨 có "Sửa có lịch sử" (Playwright B03) | M07-T07 |
-| FR-TXN-05 | Must | 🟨 có OCR (Tesseract, Windows OCR, Gemini); test 9 ảnh mẫu TPBank/ZaloPay/FujiMart; chưa có test cho ảnh BIDV, OCB, MoMo | M07-T08 |
+| FR-TXN-05 | Must | 🟨 Gemini chép ảnh vào bảng, FinWeave kiểm bằng phép tính; test theo bố cục 14 ảnh mẫu bằng AI giả; chưa đo trên AI thật | M07-T08 |
 | FR-TXN-06 | Should | 🟨 có nhập CSV (preview, chọn tập con, idempotency) | M07-T09 |
 | FR-TXN-07 | Must | 🟨 có hàng chờ đối soát | M07-T09 |
 | FR-TXN-08 | Must | 🟨 có quản lý nguồn | M07-T09 |
@@ -143,11 +143,13 @@
 - Phụ thuộc: M07-T06
 - Đọc: fr/07 §FR-TXN-05; ai-design.md (OCR, model `ocr` trong manifest); thư mục mẫu `Mẫu OCR và Plan&Aim Function` cạnh repo (14 ảnh)
 - Xong khi:
-  - [ ] Tiêu chí chấp nhận FR-TXN-05 có test; thêm test cho ảnh BIDV, OCB, MoMo (hiện chỉ 9/14 ảnh có test)
-  - [ ] Toàn bộ test xanh, gồm `ocr-samples.test.ts` chạy với thư mục mẫu thật
+  - [x] Test theo bố cục ảnh BIDV, OCB, MoMo, TPBank, FujiMart (dữ liệu giả, không gọi AI)
+  - [ ] 9/9 ảnh mẫu đọc đúng số tiền trên bản thật (chủ repo thử, mỗi ảnh tốn một lượt gọi AI)
 - Kết quả (30/11, Claude): Đối chiếu, không cần code thêm: đọc ảnh chạy với 9 ảnh mẫu TPBank, ZaloPay, FujiMart.
   - **Cách thử:** Dữ liệu → Quét ảnh, chọn ảnh mẫu trong thư mục `Mẫu OCR và Plan&Aim Function`.
   - **Chưa làm:** chưa thử ảnh BIDV, OCB, MoMo; test cho các ảnh này (giai đoạn D).
+- Kết quả (25/12, Claude, sau UAT giai đoạn 4): bỏ Tesseract và bộ tách chữ cũ (đọc sai tiếng Việt, mất khoản thu 2.000.000 ₫, tự đoán ngày). AI chép vào bảng cố định, máy chủ kiểm tổng tiền, số dư, ngày. Mỗi ảnh gọi AI một lần, 20 ảnh mỗi ngày, không lưu ảnh. Bỏ chế độ tự lưu; tách món ghi một lần. Màn xem lại gọn hơn, sửa được giá từng món.
+  - **Chưa làm:** đo tỷ lệ đọc đúng trên AI thật; "lưu chứng từ" (mục 5) chưa có.
 
 ### M07-T09 · CSV, đối soát, nguồn tiền, học từ lần sửa tay (FR-TXN-06…09)
 - Trạng thái: 🔵 code xong, chờ chạy localhost và chủ repo thử

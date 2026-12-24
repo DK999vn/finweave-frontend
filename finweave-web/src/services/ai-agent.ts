@@ -13,8 +13,7 @@ import {
   type PlanAimWorkbook,
 } from '../domain/plan-aim-engine';
 import { CATEGORY_OPTIONS, formatDescriptionWithTag, loadTagRules, matchTagRule } from '../domain/tag-rules';
-import { parseReceiptLineItems as parseReceiptLineItemsFromRawText } from '../domain/receipt-split';
-export { parseReceiptLineItemsFromRawText };
+import { chatLineItems, isBlocked } from '../domain/screenshot-review';
 import { periodPreset, snapshot } from '../domain/selectors';
 import {
   buildCuratedShoppingCatalog,
@@ -1870,42 +1869,43 @@ export function buildOcrChatResponse(params: {
 }): AiAgentResponse {
   const { fileName, scan, proposals, userPrompt } = params;
   const dupCount = proposals.filter((p) => p.impactPreview.some((i) => i.label === 'Cảnh báo trùng')).length;
+  const reviewCount = scan.rows.filter((r) => r.warnings?.length).length;
   const totalVnd = proposals.reduce((s, p) => s + Number(p.args?.amountVnd || 0), 0);
   const steps: ReasoningStep[] = [
     {
       stepNo: 1,
       toolName: 'prepare_ocr_image',
-      title: 'Tiền xử lý & kiểm tra khung ảnh',
-      thought: 'Chuẩn hóa độ phân giải, nén JPEG và nhận dạng hướng xoay ảnh hóa đơn / màn hình chuyển khoản.',
+      title: 'Thu nhỏ ảnh',
+      thought: 'Thu nhỏ ảnh để gửi đi nhanh mà chữ vẫn rõ.',
       inputSummary: `${fileName}`,
-      outputSummary: 'Sẵn sàng gửi bộ OCR đa luồng',
+      outputSummary: 'Ảnh đọc được',
       status: 'done',
     },
     {
       stepNo: 2,
       toolName: 'scan_receipt_ocr',
-      title: 'Nhận diện văn bản OCR (Windows vi-VN / Gemini Vision)',
-      thought: 'Trích xuất văn bản thô; tự động chuyển Gemini Vision nếu phát hiện ký tự lỗi dấu tiếng Việt.',
-      inputSummary: `Engine ${scan.engine} · ${scan.language}`,
-      outputSummary: `${scan.rawText.split(/\r?\n/).filter(Boolean).length} dòng văn bản thô`,
+      title: 'Chép giao dịch từ ảnh',
+      thought: 'AI chép lại ngày, số tiền và nội dung đúng như trên ảnh, không tự tính.',
+      inputSummary: fileName,
+      outputSummary: `${scan.rows.length} giao dịch${scan.items?.length ? `, ${scan.items.length} món` : ''}`,
       status: 'done',
     },
     {
       stepNo: 3,
       toolName: 'parse_ocr_transactions',
-      title: 'Phân tách 3 luồng (FujiMart / TPBank / ZaloPay) & lọc tên món',
-      thought: 'Tách số tiền, loại thu/chi, ngày giao dịch, mã tham chiếu và làm sạch tên hàng hóa.',
-      inputSummary: `${scan.rows.length} dòng raw từ parser`,
-      outputSummary: `${proposals.length} giao dịch hợp lệ (${fmtVnd(totalVnd)})`,
+      title: 'Kiểm lại bằng phép tính',
+      thought: 'FinWeave cộng lại các món, đối chiếu số dư và ngày trên ảnh. Chỗ nào không khớp thì báo để bạn xem.',
+      inputSummary: `${scan.rows.length} giao dịch`,
+      outputSummary: reviewCount > 0 ? `${reviewCount} giao dịch cần bạn xem` : `${proposals.length} giao dịch (${fmtVnd(totalVnd)}), không thấy chỗ lệch`,
       status: 'done',
     },
     {
       stepNo: 4,
       toolName: 'deduplicate_and_tag',
-      title: 'Khớp Auto-Tag & kiểm tra chống trùng 2 lớp',
-      thought: 'Gắn danh mục/#Tag tự động và đối chiếu giao dịch đã ghi sổ trong khoảng ±1 ngày.',
-      inputSummary: `Đối chiếu ${proposals.length} đề xuất với sổ cái`,
-      outputSummary: dupCount > 0 ? `Cảnh báo ${dupCount} dòng nghi trùng (±1 ngày)` : 'Không phát hiện trùng lặp · Sẵn sàng lưu',
+      title: 'Chọn danh mục và tìm giao dịch trùng',
+      thought: 'Chọn danh mục theo quy tắc của bạn và so với giao dịch đã ghi trong khoảng ±1 ngày.',
+      inputSummary: `Đối chiếu ${proposals.length} giao dịch với sổ`,
+      outputSummary: dupCount > 0 ? `${dupCount} giao dịch có thể đã ghi rồi` : 'Không thấy giao dịch trùng',
       status: 'done',
     },
   ];
@@ -1916,25 +1916,26 @@ export function buildOcrChatResponse(params: {
     .map((p) => `${p.title} (${p.args.description})`)
     .join('; ');
   const conclusion = proposals.length
-    ? `OCR (${scan.engine}) đọc được ${proposals.length} giao dịch từ ${fileName}${dupCount ? ` · ${dupCount} dòng nghi trùng` : ''}`
-    : `Chưa trích xuất được giao dịch hợp lệ từ ${fileName}`;
+    ? `Đọc được ${proposals.length} giao dịch từ ${fileName}${dupCount ? ` · ${dupCount} giao dịch nghi trùng` : ''}`
+    : `Chưa đọc được giao dịch nào từ ${fileName}`;
+  const undated = proposals.filter((p) => p.impactPreview.some((i) => i.label === 'Cần xem ngày')).length;
   const narrative = proposals.length
-    ? `${promptPrefix}Đã trích xuất ${proposals.length} giao dịch (tổng ${fmtVnd(totalVnd)})${dupCount ? `, trong đó ${dupCount} dòng nghi trùng với sổ cái (±1 ngày)` : ''}: ${previewList}${proposals.length > 3 ? ` và ${proposals.length - 3} dòng khác` : ''}. Kiểm tra tài khoản đích bên dưới rồi bấm Lưu tất cả hoặc Xác nhận từng dòng.`
-    : `${promptPrefix}Không tìm thấy dòng thu/chi rõ ràng từ ${fileName}. Hãy thử chụp rõ phần số tiền và ngày giao dịch.`;
+    ? `${promptPrefix}Đọc được ${proposals.length} giao dịch, tổng ${fmtVnd(totalVnd)}${dupCount ? `, trong đó ${dupCount} giao dịch nghi trùng với sổ (±1 ngày)` : ''}: ${previewList}${proposals.length > 3 ? ` và ${proposals.length - 3} giao dịch khác` : ''}. ${undated ? `Có ${undated} giao dịch ảnh không ghi rõ ngày, bạn sửa ngày trước khi lưu. ` : ''}Kiểm tra tài khoản bên dưới rồi bấm Lưu tất cả hoặc Xác nhận từng dòng.`
+    : `${promptPrefix}Không tìm thấy giao dịch rõ ràng trong ${fileName}. Bạn thử chụp lại phần số tiền và ngày cho rõ.`;
 
   return {
     mode: 'tool_proposal',
     turnId: `ocr-turn-${Date.now()}`,
     conclusion,
     narrative,
-    model: `FinWeave Multimodal OCR (${scan.engine})`,
+    model: `Đọc ảnh (${scan.engine})`,
     piiRedaction: { redactedCount: 0, redactedTypes: [] },
     outputVerified: true,
     reasoningSteps: steps,
     thinkingMeta: {
       mode: 'interleaved_thinking',
       budgetTokens: 1024,
-      thoughtSummary: `Pipeline OCR 4 bước (${scan.engine}, ${scan.language}): trích xuất ${proposals.length} giao dịch (${fmtVnd(totalVnd)}), phát hiện ${dupCount} dòng nghi trùng.`,
+      thoughtSummary: `Đọc ảnh: ${proposals.length} giao dịch (${fmtVnd(totalVnd)}), ${dupCount} giao dịch nghi trùng.`,
     },
     toolsUsed: proposals.length ? ['scan_receipt_ocr', 'add_transaction'] : ['scan_receipt_ocr'],
     toolCalls: proposals,
@@ -1959,8 +1960,8 @@ export async function scanReceiptToToolProposals(params: {
 
   const clockDay = (store.clock || new Date().toISOString()).slice(0, 10);
   const proposals: ToolCallProposal[] = scan.rows
-    .filter((r) => r.amount && Number(r.amount) > 0)
-    .slice(0, 10)
+    .filter((r) => r.amount && Number(r.amount) > 0 && !isBlocked(r))
+    .slice(0, 20)
     .map((r, idx) => {
       const matched = matchTagRule(r.description, r.kind, rules);
       const kind = r.kind === 'income' ? 'income' : 'expense';
@@ -1970,20 +1971,18 @@ export async function scanReceiptToToolProposals(params: {
         : r.description;
       const description = cleanText(rawDesc, 'Giao dịch OCR', 80);
       const amountVnd = Number(r.amount);
-      const txDate = r.date && r.date >= store.tracking && r.date <= clockDay ? r.date : clockDay;
+      const txDate = r.date || clockDay;
+      const dateProblem = !r.date ? 'Ảnh không ghi rõ ngày, đang để hôm nay' : r.date < store.tracking || r.date > clockDay ? 'Ngày ngoài khoảng sổ đang ghi, cần sửa trước khi lưu' : '';
       const similar = findSimilarPostedEvent(store.events, { accountId, kind, amountVnd, date: txDate });
       const rowHasDupWarn = (r.warnings ?? []).some((w) => /tr[uù]ng|duplicate/i.test(w));
       const isPossibleDup = Boolean(similar || rowHasDupWarn);
-      const rawItems =
-        (Array.isArray(r.lineItems) && r.lineItems.length > 0 ? r.lineItems : undefined) ??
-        (idx === 0 && Array.isArray(scan.lineItems) && scan.lineItems.length > 0 ? scan.lineItems : undefined) ??
-        (idx === 0 ? parseReceiptLineItemsFromRawText(scan.rawText, amountVnd) : []);
-      const lineItems = rawItems && rawItems.length > 0 ? rawItems : undefined;
+      const items = scan.rows.length === 1 ? chatLineItems(scan) : [];
+      const lineItems = items.length ? items : undefined;
       return {
         id: `ocr-${Date.now()}-${idx}`,
         name: 'add_transaction',
-        title: `OCR #${idx + 1}: ${kind === 'income' ? '+' : '-'}${fmtVnd(amountVnd)} · ${category}`,
-        summary: `${description} (${r.date || 'chưa rõ ngày'}${r.bank ? ` · ${r.bank}` : ''})${lineItems ? ` · Tách ${lineItems.length} món` : ''}${isPossibleDup ? ' · Nghi trùng giao dịch đã có' : ''}`,
+        title: `Giao dịch ${idx + 1}: ${kind === 'income' ? '+' : '-'}${fmtVnd(amountVnd)} · ${category}`,
+        summary: `${description} (${r.date || 'chưa rõ ngày'}${r.bank ? ` · ${r.bank}` : ''})${lineItems ? ` · ${lineItems.length} món` : ''}${isPossibleDup ? ' · Nghi trùng giao dịch đã có' : ''}`,
         requiresConfirmation: true,
         args: {
           accountId,
@@ -1996,11 +1995,11 @@ export async function scanReceiptToToolProposals(params: {
           ...(lineItems ? { lineItems } : {}),
         },
         impactPreview: [
-          { label: 'Engine OCR', value: scan.engine, tone: 'info' },
           { label: 'Số tiền đọc được', value: fmtVnd(amountVnd), tone: kind === 'income' ? 'positive' : 'warning' },
-          { label: 'Ngày GD', value: r.date || 'Theo hôm nay', tone: 'info' },
+          ...(dateProblem ? [{ label: 'Cần xem ngày', value: dateProblem, tone: 'risk' as const }] : [{ label: 'Ngày', value: r.date, tone: 'info' as const }]),
+          ...(r.warnings?.length ? [{ label: 'Cần bạn xem', value: r.warnings[0]!, tone: 'warning' as const }] : []),
           { label: 'Tài khoản đích', value: accName, tone: 'info' },
-          ...(lineItems ? [{ label: 'Số món tách dòng', value: `${lineItems.length} món`, tone: 'positive' as const }] : []),
+          ...(lineItems ? [{ label: 'Số món', value: `${lineItems.length} món`, tone: 'positive' as const }] : []),
           ...(isPossibleDup ? [{ label: 'Cảnh báo trùng', value: 'Nghi trùng giao dịch đã có (±1 ngày)', tone: 'risk' as const }] : []),
         ],
       };

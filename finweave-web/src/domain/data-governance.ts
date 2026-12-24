@@ -50,8 +50,8 @@ export const CONSENT_PURPOSE_OPTIONS: ConsentPurposeOption[] = [
   },
   {
     id: 'ocr_receipts',
-    label: 'Quét hóa đơn OCR & Tách dòng món',
-    description: 'Trích xuất chi tiết từng món hàng siêu thị từ ảnh biên lai.',
+    label: 'Đọc ảnh hóa đơn và ảnh giao dịch',
+    description: 'Gửi ảnh qua OpenRouter tới Google Gemini để chép thành giao dịch và từng món. FinWeave không lưu ảnh.',
   },
   {
     id: 'semantic_memory_rag',
@@ -144,7 +144,7 @@ export function defaultGovernanceState(): LocalGovernanceState {
       },
       {
         id: 'src-ocr',
-        name: 'OCR Hóa đơn Siêu thị & TMĐT',
+        name: 'Ảnh hóa đơn và ảnh giao dịch',
         scope: 'parse:line_items',
         enabled: true,
         consentPurpose: 'source_ocr',

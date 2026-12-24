@@ -23,9 +23,9 @@ export const ND356_PURPOSE_SPECS: readonly PurposeConsentSpec[] = [
   },
   {
     key: 'ocr_receipts',
-    title: 'Đọc ảnh hóa đơn (OCR)',
+    title: 'Đọc ảnh hóa đơn',
     benefit: 'Trích xuất nhanh số tiền, cửa hàng và ngày giao dịch từ ảnh chụp.',
-    risk: 'Ảnh hóa đơn gốc được gửi tới dịch vụ OCR (cần kiểm tra trước khi xác nhận).',
+    risk: 'Ảnh gốc, gồm cả tên và số tài khoản in trên ảnh, được gửi qua OpenRouter tới Google Gemini để đọc. FinWeave không lưu ảnh, chỉ giữ nội dung đã chép.',
   },
   {
     key: 'voice_recording',

@@ -1,69 +1,48 @@
-import {test} from 'node:test';
+// Bố cục của các ảnh mẫu thật (BIDV, OCB, MoMo, TPBank), chữ đã thay bằng giá trị giả. Kiểm phần tất định, không gọi AI.
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {parseScreenshot,parseVnd} from '../src/runtime/screenshot-parser.ts';
-import {selectOcrText} from '../src/runtime/screenshot-ocr.ts';
-import {accountCompatible} from '../src/runtime/screenshot-identity.ts';
-const vcb=(amount='+10,000',ref='TKP#DEMO#020097048811031458022026s6gj932279')=>`Hôm nay • 14:58
-Số dư TK VCB 1028529190 ${amount} VND lúc
-03-11-2026 14:58:03. Số dư 10,000 VND. Ref
-${ref}.79454.145802.NGUYEN VAN A
-Chuyen tien`;
-test('VCB multiline account movements are separate from ending balance',()=>{
- const rows=parseScreenshot(vcb()+'\n'+vcb('-30,000','MBVCB.16849802291.6307SYNTHETIC').replaceAll('14:58','14:32'));
- assert.equal(rows.length,2);assert.deepEqual(rows.map(r=>[r.amount,r.kind,r.bankAccount,r.date,r.time,r.bank,r.warnings]),[
-  ['10000','income','1028529190','2026-11-03','14:58:03','VCB',[]],['30000','expense','1028529190','2026-11-03','14:32:03','VCB',[]],
- ]);
- assert(rows[0].reference.startsWith('TKP#DEMO#'));assert(rows[0].description.includes('NGUYEN VAN A'));
+import { buildDraft, readMoney, toReading } from '../src/runtime/screenshot-fields.ts';
+import { accountCompatible, bankIdentity } from '../src/runtime/screenshot-identity.ts';
+
+const read = (bank: string | null, rows: [amount: string, date: string | null, extra?: object][]) =>
+  buildDraft(toReading({ type: 'history', bank, receipt: null, transactions: rows.map(([amount, date, extra]) => ({ amount, date, direction: amount.startsWith('-') ? 'out' : 'in', description: 'Giao dich thu nghiem', ...extra })) })!, '2026-12-25');
+const brief = (d: ReturnType<typeof read>) => d.rows.map((r) => `${r.kind} ${r.amount} ${r.date || '?'}`);
+const flagged = (d: ReturnType<typeof read>) => d.rows.flatMap((r, n) => (r.warnings.length ? [n + 1] : []));
+
+test('BIDV: dòng đầu bị cắt tiêu đề ngày thì chờ người dùng điền; khoản thu 2.000.000 còn nguyên', () => {
+  const d = read('BIDV', [['-104,000 VND', null], ['-90,000 VND', '20/11/2026'], ['-5,500 VND', '17/11/2026'], ['-5,500 VND', '16/11/2026'], ['+2,000,000 VND', '05/11/2026']]);
+  assert.deepEqual(brief(d), ['expense 104000 ?', 'expense 90000 2026-11-20', 'expense 5500 2026-11-17', 'expense 5500 2026-11-16', 'income 2000000 2026-11-05']);
+  assert.deepEqual(flagged(d), [1]);
 });
-const banks=['BIDV','Vietcombank','MBbank','Techcombank','VietinBank','ACB','VPBank','TPBank','Agribank','Sacombank','HDBank','VIB','SHB','MSB','OCB','SeABank','Eximbank','LPBank','Shinhan','HSBC','FutureBank'];
-for(const bank of banks)test(bank+' uses shared fields without a bank-specific transaction template',()=>{
- const row=parseScreenshot(`Ngân hàng: ${bank}\nTài khoản nguồn: 1234567890\nGhi Có: 1.234.567 VND\nNgày giao dịch: 2026-11-03 09:10:11\nNội dung: Lương thử nghiệm\nMã tham chiếu: TX-TEST-100`)[0];
- assert.deepEqual([row.amount,row.kind,row.bankAccount,row.date,row.time,row.reference,row.warnings],['1234567','income','1234567890','2026-11-03','09:10:11','TX-TEST-100',[]]);
+
+test('OCB: các dòng "Hôm qua" để trống ngày, dòng có ngày giữ đúng ngày', () => {
+  const d = read('OCB', [['-20,000', 'Hôm qua', { time: '09:54' }], ['-5,000', 'Hôm qua'], ['-30,000', '25/11/2026', { time: '17:41' }], ['-225,000', '25/11/2026']]);
+  assert.deepEqual(brief(d), ['expense 20000 ?', 'expense 5000 ?', 'expense 30000 2026-11-25', 'expense 225000 2026-11-25']);
+  assert.deepEqual(d.rows.map((r) => r.time), ['09:54', '', '17:41', '']);
+  assert.deepEqual(flagged(d), [1, 2]);
 });
-test('unsigned debit and credit words determine direction independently of bank name',()=>{
- for(const [label,kind] of [['Ghi Nợ','expense'],['Debited','expense'],['Credited','income'],['Tiền vào','income'],['Tiền ra','expense']]){
-  const row=parseScreenshot(`Account: 1234567890\n${label}: 99,000 VND\n2026-11-03 12:00:00\nReference: REF-000099`)[0];assert.equal(row.kind,kind,label);assert.equal(row.amount,'99000',label);
- }
+
+test('MoMo: dòng của Túi và Quỹ không có số dư ví thì không báo sai chuỗi số dư', () => {
+  const d = read('MoMo', [['-22.300đ', '28/11/2026', { balance: '57.700đ' }], ['+10.000đ', '27/11/2026'], ['-20.000đ', '27/11/2026', { balance: '80.000đ' }], ['+20.000đ', '27/11/2026'], ['+100.000đ', '27/11/2026', { balance: '100.000đ' }]]);
+  assert.deepEqual(brief(d), ['expense 22300 2026-11-28', 'income 10000 2026-11-27', 'expense 20000 2026-11-27', 'income 20000 2026-11-27', 'income 100000 2026-11-27']);
+  assert.deepEqual(flagged(d), []);
 });
-test('unseen or omitted bank name is not a reason to block a complete transaction',()=>{
- for(const bank of ['FutureBank','', 'Ngan hang: NganHangThuNghiem']){
-  const row=parseScreenshot(`${bank}\nTK 1234567890 -25.000 ₫\n03/11/2026 11:22:33\nMa GD: TX-999888`)[0];assert.equal(row.warnings.length,0,JSON.stringify(row));assert.equal(row.amount,'25000');
- }
+
+test('TPBank: tài khoản che bớt số, năm hai chữ số, số dư nối nhau từng dòng', () => {
+  const extra = { account: '68xxx106' };
+  const d = read('TPBank', [['-400,000VND', '29/10/26', { ...extra, balance: '0VND', time: '10:49' }], ['+400,000VND', '29/10/26', { ...extra, balance: '400,000VND', time: '10:48' }]]);
+  assert.deepEqual(brief(d), ['expense 400000 2026-10-29', 'income 400000 2026-10-29']);
+  assert.deepEqual(d.rows.map((r) => [r.bank, r.bankAccount, r.time]), [['TPBank', '68xxx106', '10:49'], ['TPBank', '68xxx106', '10:48']]);
+  assert.deepEqual(flagged(d), []);
 });
-test('multiple notifications without greeting or bank brand are split by transaction fields',()=>{
- const one=(sign:string,ref:string)=>`TK 1234567890 ${sign}75,000 VND\n03/11/2026 10:00:01\nRef: ${ref}`;
- const rows=parseScreenshot(one('+','ABC-123')+'\n'+one('-','ABC-124'));assert.equal(rows.length,2);assert.deepEqual(rows.map(r=>r.kind),['income','expense']);assert(rows.every(r=>!r.warnings.length));
+
+test('số tiền phải đúng cách viết VND; số viết sai không bị sửa hộ', () => {
+  for (const raw of ['1,234,567', '1.234.567', '1 234 567', '1.234.567,00', '1,234,567.00', '+ 1.234.567 VND', '1.234.567đ']) assert.equal(readMoney(raw), '1234567', raw);
+  for (const raw of ['10.50', '1,23,456', '1.234,567', '1e6', '100 20', '1.234.56', '9'.repeat(16)]) assert.equal(readMoney(raw), null, raw);
 });
-test('VND formatting is exact and malformed numbers are never repaired by dropping digits',()=>{
- for(const text of ['1,234,567','1.234.567','1 234 567','1.234.567,00','1,234,567.00'])assert.equal(parseVnd(text),'1234567',text);
- for(const text of ['10.50','1,23,456','1.234,567','1e6','100 20','1000000000000000000'])assert.equal(parseVnd(text),null,text);
- assert.equal(parseVnd('9007199254740993'),'9007199254740993');
-});
-test('a signed ending balance is never treated as a transaction',()=>{const rows=parseScreenshot('TK 1234567890\nSố dư: -50,000 VND\n03/11/2026 10:00:00\nRef: TEST-001');assert.equal(rows[0].amount,'');});
-test('masked source account is preserved and recipient bank does not become source bank',()=>{
- const row=parseScreenshot(vcb().replace('1028529190','******9190')+'\nNgan hang nguoi nhan: ACB')[0];assert.equal(row.bank,'VCB');assert.equal(row.bankAccount,'******9190');assert.equal(row.warnings.length,0);
-});
-test('masked-account notifications share an explicit date header and do not need a source reference',()=>{
- const row=(amount:string,time:string)=>`Thông báo biến động số dư\nTK 68xxx106|GD: ${amount}VND 29/10/26\n${time} |SD: 0VND|ND: Chuyen tien thu nghiem\n${time}`;
- const rows=parseScreenshot('29/10/2026\n'+row('-400,000','10:49')+'\n'+row('+400,000','10:48'));
- assert.equal(rows.length,2);assert.deepEqual(rows.map(r=>[r.amount,r.kind,r.date,r.time,r.bankAccount,r.warnings]),[['400000','expense','2026-10-29','10:49','68xxx106',[]],['400000','income','2026-10-29','10:48','68xxx106',[]]]);
-});
-test('two-digit year without a matching explicit four-digit date stays unknown',()=>{const r=parseScreenshot('TK 68xxx106|GD: +400,000VND 29/10/26\n10:48 |SD: 0VND')[0];assert.equal(r.date,'');assert(r.warnings.length);});
-test('two-digit year can be resolved only by a unique date inside the selected tracking window',()=>{const text='TK 68xxx106|GD: +400,000VND 29/10/26\n10:48 |SD: 0VND';assert.equal(parseScreenshot(text,{startDate:'2026-01-01',endDate:'2026-11-03'})[0].date,'2026-10-29');assert.equal(parseScreenshot(text,{startDate:'1926-01-01',endDate:'2026-11-03'})[0].date,'');});
-test('date-card layout ignores phone status time and preserves transaction time',()=>{
- const row=(amount:string,time:string)=>`12/10/2026 • ${time}\nThời gian: 12/10/2026 ${time}\nTài khoản: 1234567890\nGiao dịch: ${amount} VND\nSố dư hiện tại: 0 VND\nNội dung: CT DI:12345 chuyen tien`;
- const rows=parseScreenshot('17:06\nThông báo\n12/10/2026\n'+row('-10,000','04:33')+'\n'+row('+10,000','04:32'));
- assert.equal(rows.length,2);assert.deepEqual(rows.map(r=>r.time),['04:33','04:32']);assert(rows.every(r=>!r.warnings.length));
-});
-test('OCR seam repairs do not silently auto-post uncertain numeric letters',()=>{
- const rows=parseScreenshot('29/10/2026\nThöng bdo bié\'n déng sö du\nTK 68xxx1061GD: -400,OOOVND 29/10/26\n10:49 ISD: OVND1ND: Chuyen tien');
- assert.equal(rows[0].amount,'400000');assert.equal(rows[0].bankAccount,'68xxx106');assert(rows[0].warnings.some(w=>w.includes('ký tự OCR')));
-});
-test('conflicting OCR variants require review; repeated identical text does not',()=>{
- assert(selectOcrText([vcb(),vcb('+20,000')]).warnings.length);assert.equal(selectOcrText([vcb(),vcb()]).warnings.length,0);
-});
-test('full and masked accounts match only compatible visible digits',()=>{assert(accountCompatible('1234567890','******7890'));assert(!accountCompatible('1234567890','******7891'));assert(!accountCompatible('1234567890','2234567890'));});
-test('receipt without occurrence time stays date-only and never takes the phone status clock',()=>{const row=parseScreenshot('17:06\nBank: FutureBank\nAccount: 1234567890\nAmount: +35000 VND\n2026-11-03\nDescription: Salary')[0];assert.equal(row.time,'');assert.equal(row.warnings.length,0);});
-test('two amount fields in one receipt require review rather than guessing or netting',()=>{
- const row=parseScreenshot('Bank: FutureBank\nAccount: 1234567890\nAmount: -20,000 VND\nAmount: -30,000 VND\n2026-11-03 12:00:00\nReference: ABC-123')[0];assert.equal(row.amount,'');assert(row.warnings.length);
+
+test('so số tài khoản và tên ngân hàng giữa hai lần nhập', () => {
+  assert(accountCompatible('1234567890', '******7890')); assert(!accountCompatible('1234567890', '******7891')); assert(accountCompatible('', '1234567890'));
+  assert(accountCompatible('68xxx106', '68123106')); assert(!accountCompatible('68xxx106', '68123107'));
+  assert.equal(bankIdentity('TPBank'), bankIdentity('tp bank'));
 });

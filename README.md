@@ -100,7 +100,7 @@ flowchart LR
 | Giao diện | React 19, Vite, TypeScript, Apache ECharts |
 | Backend | Node.js 24, Fastify 5; một khối mã với các profile như `user` và `ops` |
 | Dữ liệu | PostgreSQL, pgvector, Row Level Security |
-| AI | Google Gemini, Tesseract OCR, Tavily Search |
+| AI | Google Gemini, Tavily Search |
 | Hạ tầng | Cloudflare Pages và Pages Functions, Render, Neon, Google Apps Script (gửi thư) |
 
 ## 🔒 An toàn và quyền riêng tư
@@ -206,7 +206,6 @@ Mã nguồn còn phần thử nghiệm ví ủy quyền AI, VietQR và webhook n
 | Công cụ | Vai trò |
 |---|---|
 | Google Gemini | Hội thoại, gọi công cụ, đọc ảnh, chép lời giọng nói, embedding |
-| Tesseract OCR | Đọc chữ trong ảnh chụp giao dịch |
 | Groq (Llama 3.3 70B) | Đường dự phòng hội thoại, chỉ chạy khi cấu hình `GROQ_API_KEY` |
 | Azure Speech | Đường tùy chọn đọc thành tiếng, chỉ chạy khi cấu hình `AZURE_SPEECH_KEY` |
 | Mô hình cục bộ qua Ollama | Agent tùy chọn khi chạy trên máy |

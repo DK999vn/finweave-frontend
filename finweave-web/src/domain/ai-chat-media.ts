@@ -77,7 +77,7 @@ export function hasOcrConsentGranted(): boolean {
  */
 export async function prepareChatImageForUpload(file: File): Promise<{ processedFile: File; width: number; height: number; exifStripped: true }> {
   if (!hasOcrConsentGranted()) {
-    throw new Error('Cần bật đồng ý mục đích "Đọc ảnh hóa đơn (OCR)" tại /me/privacy trước khi tải ảnh lên.');
+    throw new Error('Bạn cần bật mục "Đọc ảnh hóa đơn" trong Quyền riêng tư trước khi gửi ảnh.');
   }
   const url = URL.createObjectURL(file);
   try {
