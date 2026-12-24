@@ -29,7 +29,8 @@ async function refundLimit(tx: Tx, w: string, p: any, exclude: string | null = n
     if (money(refunded) + money(p.amount.value) > money(expense.payload.amount.value)) fail('VALIDATION', 409);
     p.originId = origin.family;
 }
-async function makeReview(tx: Tx, w: string, type: string, p: any) { const id = token(); await tx.query('INSERT INTO fw_finance.reviews(workspace_id,id,payload) VALUES($1,$2,$3)', [w, id, { type, title: type + ' requires owner review', status: 'open', eventId: null, holdingId: null, accountId: null, variance: null, observed: null, rawEvidenceId: null, ...p }]); return id; }
+const REVIEW_TITLES: Record<string, string> = { cash: 'Tiền mặt đếm được khác với sổ', transfer: 'Chưa thấy tiền vào tài khoản nhận', pending: 'Khoản đang chờ bạn xác nhận', refund: 'Khoản hoàn chưa gắn với khoản chi nào' };
+async function makeReview(tx: Tx, w: string, type: string, p: any) { const id = token(); await tx.query('INSERT INTO fw_finance.reviews(workspace_id,id,payload) VALUES($1,$2,$3)', [w, id, { type, title: REVIEW_TITLES[type] ?? 'Mục cần bạn xem', status: 'open', eventId: null, holdingId: null, accountId: null, variance: null, observed: null, rawEvidenceId: null, ...p }]); return id; }
 /** Giao dịch thật không thể xảy ra sau hôm nay (giờ Việt Nam). */
 function rejectFutureDate(a: Actor, date: string) {
     if (date <= dateAt(a.now)) return;
@@ -199,7 +200,12 @@ export async function applyFinance(tx: Tx, a: Actor, w: any, req: Envelope): Pro
     } else if (op === 'recordCashCount') {
         const account = await checked('accounts', i.accountId); if (account.payload.kind !== 'cash') fail('ACTION_NOT_ALLOWED');
         const b = await balance(tx, w.id, account.id), id = token(); await tx.query('INSERT INTO fw_finance.cash_observations(workspace_id,id,account_id,observed,cutoff_version) VALUES($1,$2,$3,$4,$5)', [w.id, id, account.id, i.observed.value, w.version]);
-        const rid = await makeReview(tx, w.id, 'cash', { accountId: account.id, observed: i.observed, variance: vnd((money(i.observed.value) - money(b, 'signed')).toString()), observationId: id }); touched[rid] = 0; await history(tx, a, w.id, rid, 0, op, i.reason);
+        const variance = money(i.observed.value) - money(b, 'signed');
+        // Lần đếm mới nhất thay lần cũ: mỗi tài khoản chỉ còn tối đa một mục lệch đang mở. Đếm khớp sổ thì không tạo mục.
+        const superseded = (await tx.query("SELECT * FROM fw_finance.reviews WHERE workspace_id=$1 AND payload->>'type'='cash' AND payload->>'status'='open' AND payload->>'accountId'=$2 ORDER BY id FOR UPDATE", [w.id, account.id])).rows;
+        if (variance !== 0n) { const rid = await makeReview(tx, w.id, 'cash', { accountId: account.id, observed: i.observed, variance: vnd(variance.toString()), observationId: id }); touched[rid] = 0; await history(tx, a, w.id, rid, 0, op, i.reason); }
+        else await history(tx, a, w.id, account.id, account.version, 'cashCountMatched', i.reason);
+        for (const old of superseded) { await tx.query('UPDATE fw_finance.reviews SET payload=$3 WHERE workspace_id=$1 AND id=$2', [w.id, old.id, { ...old.payload, status: 'resolved' }]); await touch('reviews', old); await history(tx, a, w.id, old.id, old.version + 1, 'cashCountReplaced', null); }
     } else if (op === 'resolveReviewCase') {
         const r = await checked('reviews', i.id), p = { ...r.payload }, res = i.resolution; if (p.status !== 'open') fail('ACTION_NOT_ALLOWED');
         if (res.action === 'defer') { } else if (p.type === 'cash' && ['adjustUnknown', 'forgottenExpense'].includes(res.action)) {
