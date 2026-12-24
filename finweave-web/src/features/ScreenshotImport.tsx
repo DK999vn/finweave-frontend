@@ -260,7 +260,7 @@ export function ScreenshotImport() {
                       <Button variant="primary" onClick={() => fileInput.current?.click()} disabled={!account}><Upload size={17} /> Chọn ảnh giao dịch</Button>
                       <Button onClick={() => cameraInput.current?.click()} disabled={!account}><Camera size={17} /> Chụp ảnh</Button>
                     </div>
-                    <p className="small muted">Ảnh PNG, JPG hoặc WebP, tối đa 10 MB, 20 ảnh mỗi ngày. Ảnh được gửi tới Google Gemini để đọc, FinWeave không lưu ảnh.</p>
+                    <p className="small muted">Ảnh PNG, JPG hoặc WebP, tối đa 10 MB, 20 ảnh mỗi ngày. Ảnh được gửi qua OpenRouter tới Google Gemini để đọc, FinWeave không lưu ảnh.</p>
                     {dataMode === 'synthetic_mock' && (
                       <div className="ocr-quick-presets row">
                         <span className="small muted">Ảnh mẫu:</span>

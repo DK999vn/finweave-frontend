@@ -147,7 +147,7 @@ Lưu ý: constraints.md CON-V05 ghi giá của `gemini-3.5-flash` (1,50 / 9,00).
 |---|---|---|
 | Chat | `gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3.5-flash-lite` | Không tự bịa hay ép dòng tiền/kết quả tìm kiếm tiếng Anh thô; nếu tìm kiếm web dự phòng (Tavily) chỉ trả tiếng Anh hoặc nội dung thô, trả thông báo tiếng Việt kèm link nguồn; câu hỏi ngoài phạm vi nói rõ chỉ hỗ trợ tài chính; câu rõ ràng khi AI tạm bận báo thử lại sau ít giây |
 | Việc nhẹ | `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite` | Luật; không được thì hỏi người dùng |
-| OCR | `gemini-3.5-flash-lite` → `gemini-3.8-flash` (khi lỗi hoặc độ tin cậy thấp) | Nhập tay, điền sẵn phần đã đọc được |
+| OCR | `gemini-3.5-flash-lite` → `gemini-3.8-flash` (chỉ khi model đầu lỗi; số không khớp thì để người dùng xem, không gọi lại) | Nhập tay, điền sẵn phần đã đọc được |
 | Vector | `gemini-embedding-2` | Xếp hàng chờ nhúng lại; trong lúc đó chỉ tìm theo từ khóa |
 
 Không đưa họ 2.5 vào chuỗi (G-AI-06). Không dùng bản `-preview` ở production.

@@ -9,7 +9,7 @@ import { Badge, Button } from './ui';
 
 const shortDate = (date: string) => date.split('-').reverse().join('/');
 
-/** Một dòng đọc từ ảnh: bình thường chỉ hiện nội dung, ngày, tiền và danh mục; dòng cần xem thì mở sẵn ô sửa. */
+/** Một dòng đọc từ ảnh: bình thường chỉ hiện nội dung, ngày, tiền và danh mục; dòng còn thiếu thông tin thì mở sẵn ô sửa. */
 export function ScreenshotRowCard({
   row,
   number,
@@ -31,7 +31,7 @@ export function ScreenshotRowCard({
 }) {
   const id = useId();
   const blocked = isBlocked(row);
-  const [open, setOpen] = useState(!blocked && (row.warnings.length > 0 || !!missingInRow(row)));
+  const [open, setOpen] = useState(!blocked && !!missingInRow(row));
   const [remembered, setRemembered] = useState(false);
   const needsReview = row.warnings.length > 0 || !!missingInRow(row) || !!dateError;
   const field = (name: string) => `${id}-${name}`;
