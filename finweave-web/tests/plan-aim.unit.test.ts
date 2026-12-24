@@ -648,7 +648,7 @@ describe('Plan & Aim Excel Workbook Engine + Frontend AI Agent', () => {
         {
           id: 'ocr-1',
           name: 'add_transaction',
-          title: 'OCR #1: -106.500 ₫ · Mua sắm',
+          title: 'Giao dịch 1: -106.500 ₫ · Mua sắm',
           summary: 'Siêu thị FujiMart · Nghi trùng',
           requiresConfirmation: true,
           args: { accountId: 'bank', kind: 'expense', amountVnd: 106500, category: 'Mua sắm', description: 'Siêu thị FujiMart', date: '2026-10-31' },
@@ -661,7 +661,7 @@ describe('Plan & Aim Excel Workbook Engine + Frontend AI Agent', () => {
     });
     expect(ocrAgent.reasoningSteps).toHaveLength(4);
     expect(ocrAgent.toolsUsed).toContain('scan_receipt_ocr');
-    expect(ocrAgent.conclusion).toContain('1 dòng nghi trùng');
+    expect(ocrAgent.conclusion).toContain('1 giao dịch nghi trùng');
     expect(ocrAgent.narrative).toContain('Đọc giúp tôi hóa đơn này');
   });
 

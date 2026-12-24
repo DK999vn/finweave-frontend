@@ -37,7 +37,7 @@ export function TagRuleManager({ rules, onChange }: { rules: TagRule[]; onChange
             </select>
           </div>
           <div className="field">
-            <label htmlFor="rule-cat">Danh mục</label>
+            <label htmlFor="rule-cat">Danh mục áp dụng</label>
             <select id="rule-cat" value={category} onChange={(e) => setCategory(e.target.value)}>
               {CATEGORY_OPTIONS.map((c) => <option key={c}>{c}</option>)}
             </select>
