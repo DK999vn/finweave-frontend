@@ -9,7 +9,6 @@ import {
   learnMerchantCorrection,
   normalizeMerchantName,
 } from '../src/runtime/data-hygiene.ts';
-import { parseReceiptLineItems } from '../src/runtime/screenshot-parser.ts';
 import { executeScopedLedgerSql, LEDGER_VIEW_DDL, validateSafeLedgerSql } from '../src/runtime/ai-text-to-sql.ts';
 import { startCluster } from '../scripts/runtime-cluster.ts';
 import { buildApp } from '../src/runtime/app.ts';
@@ -51,51 +50,6 @@ test('M0 Unit: Merchant normalization, self-learning correction & Need/Want clas
   assert.equal(classifyNeedTier('Khác', 'Sửa chữa xe máy đột xuất'), 'unexpected');
 });
 
-test('M0 Unit: FujiMart 6-item OCR parser & multi-category line-item splitting', () => {
-  const fujimartText = [
-    'SIÊU THỊ FUJIMART',
-    'PHIẾU TÍNH TIỀN',
-    'Ngày hóa đơn: 21/11/2026 17:45',
-    'Số GD: FJM20261121001',
-    '100001 Lavie+Ki6rn Nddc khoång chai 5L',
-    '100002 Vietcoco Nudc dita tutai höp 330ml',
-    '100003 FJM Trå thåi',
-    '100004 COOL AIR KCS boc hd khuynh diep',
-    '100005 FJM Trå bi dao suang såo hqt chia',
-    '100006 quy nhån socola 1059',
-    'Tổng cộng: 106.500 VND',
-    'VnPay: 106.500 VND',
-  ].join('\n');
-
-  const items = parseReceiptLineItems(fujimartText, 106_500);
-  assert.equal(items.length, 6);
-  assert.equal(items[0].itemName, 'Lavie+Kiềm Nước khoáng chai 5L');
-  assert.equal(items[2].itemName, 'FJM Trà thái');
-  assert.equal(items[2].needTier, 'wants');
-  assert.equal(items.reduce((s, x) => s + x.lineTotalVnd, 0), 106_500);
-
-  const mixedReceipt = [
-    'SIÊU THỊ FUJIMART',
-    'PHIẾU TÍNH TIỀN',
-    '100001 Lavie+Kiềm Nước khoáng chai 5L 25.000',
-    '100002 Nước rửa chén Sunlight 38.000',
-    '100003 Khẩu trang y tế 4 lớp 35.000',
-    '100004 FJM Trà thái 15.000',
-    'Tổng cộng: 113.000 VND',
-  ].join('\n');
-
-  const mixedItems = parseReceiptLineItems(mixedReceipt, 113_000);
-  assert.equal(mixedItems.length, 4);
-  assert.deepEqual(
-    mixedItems.map((i) => i.category),
-    ['Ăn uống', 'Mua sắm', 'Sức khỏe', 'Ăn uống'],
-  );
-  assert.deepEqual(
-    mixedItems.map((i) => i.lineTotalVnd),
-    [25_000, 38_000, 35_000, 15_000],
-  );
-});
-
 test('M0 Unit: Outlier guard (50M OCR typo) + 4-issue hygiene scan + SQL CTE guardrails', () => {
   const scan = detectOutlierAndQualityIssues(
     [
@@ -134,19 +88,6 @@ test('M0 Integration (PostgreSQL 16): 017_momo_ai_core migration, OCR line-items
   const userPool = new Pool({ connectionString: cluster.configs.user.databaseUrl, max: 4 });
   userPool.on('error', () => {});
   const mails: any[] = [];
-  const fujimartOcrText = [
-    'SIÊU THỊ FUJIMART',
-    'PHIẾU TÍNH TIỀN',
-    'Ngày hóa đơn: 21/11/2026 17:45',
-    'Số GD: FJM20261121009',
-    '100001 Lavie+Ki6rn Nddc khoång chai 5L 25.000',
-    '100002 Nước rửa chén Sunlight 38.000',
-    '100003 FJM Trå thåi 15.000',
-    '100004 Khẩu trang y tế 4 lớp 28.500',
-    'Tổng cộng: 106.500 VND',
-    'VnPay: 106.500 VND',
-  ].join('\n');
-
   const pngBytes = Buffer.alloc(64, 0);
   Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(pngBytes);
 
@@ -157,7 +98,14 @@ test('M0 Integration (PostgreSQL 16): 017_momo_ai_core migration, OCR line-items
     () => {},
     {
       recognizeScreenshot: async () => ({
-        text: fujimartOcrText,
+        reading: {
+          type: 'receipt' as const, bank: null, transactions: [],
+          receipt: {
+            merchant: 'FujiMart', date: '21/11/2026', time: '17:45', total: '106.500 VND', discount: null, fees: null, reference: 'FJM20261121009', payment: 'VnPay',
+            items: ([['Lavie+Kiềm Nước khoáng chai 5L', '25.000', 'Ăn uống'], ['Nước rửa chén Sunlight', '38.000', 'Mua sắm'], ['FJM Trà thái', '15.000', 'Ăn uống'], ['Khẩu trang y tế 4 lớp', '28.500', 'Sức khỏe']] as const)
+              .map(([name, amount, category]) => ({ name, sku: null, quantity: 1, unitPrice: amount, amount, category })),
+          },
+        },
         language: 'vi',
         engine: 'synthetic-m0-ocr',
       }),

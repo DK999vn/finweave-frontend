@@ -2,16 +2,15 @@ import { dataMode } from './api';
 import { realCall, requestOptions } from './real-transport';
 import { formatDescriptionWithTag } from '../domain/tag-rules';
 
-export interface ReceiptLineItemDraft {
-  lineNo?: number;
-  skuCode?: string;
-  itemName: string;
-  normalizedItem?: string;
+/** Một món trên hóa đơn. Giá là chuỗi số nguyên VND, để trống khi ảnh không đọc rõ. */
+export interface ScreenshotItem {
+  lineNo: number;
+  sku: string;
+  name: string;
+  quantity: number;
+  unitPrice: string;
+  amount: string;
   category: string;
-  needTier?: 'needs' | 'wants' | 'unexpected';
-  quantity?: number;
-  unitPriceVnd?: number;
-  lineTotalVnd: number;
 }
 
 export interface ScreenshotRow {
@@ -28,9 +27,7 @@ export interface ScreenshotRow {
   category?: string;
   customTag?: string;
   counterparty?: string;
-  matchedRuleId?: string;
   matchedPattern?: string;
-  lineItems?: ReceiptLineItemDraft[];
 }
 
 export interface ScreenshotScan {
@@ -42,7 +39,8 @@ export interface ScreenshotScan {
   rawText: string;
   expiresAt: string;
   rows: ScreenshotRow[];
-  lineItems?: ReceiptLineItemDraft[];
+  items?: ScreenshotItem[];
+  notes?: string[];
 }
 
 export interface ScreenshotResult {
@@ -87,22 +85,11 @@ export async function prepareScreenshot(file: File): Promise<{ mimeType: 'image/
   }
 }
 
-export async function fetchLocalOcrStatus(): Promise<{ available: boolean; windowsOcr: boolean; geminiVision: boolean; engines: string[] }> {
-  if (dataMode !== 'synthetic_mock') {
-    return { available: true, windowsOcr: false, geminiVision: true, engines: ['Server Tesseract OCR (vie+eng)', 'Gemini Vision Multimodal'] };
-  }
-  try {
-    const res = await fetch('/__local/ocr-status');
-    if (res.ok) return await res.json();
-  } catch {}
-  return { available: false, windowsOcr: false, geminiVision: false, engines: [] };
-}
-
 export async function scanScreenshot(
   accountId: string,
   file: File,
   signal: AbortSignal,
-  context?: { startDate?: string; endDate?: string },
+  context: { startDate: string; endDate: string },
 ): Promise<ScreenshotScan> {
   const image = await prepareScreenshot(file);
   if (dataMode === 'synthetic_mock') {
@@ -113,14 +100,13 @@ export async function scanScreenshot(
         accountId,
         mimeType: image.mimeType,
         imageBase64: image.imageBase64,
-        startDate: context?.startDate || '2026-01-01',
-        endDate: context?.endDate || '2026-11-30',
+        ...context,
       }),
       signal,
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const err: any = new Error(body.message || 'Không thể đọc ảnh qua bộ OCR cục bộ.');
+      const err: any = new Error(body.message || 'Chưa đọc được ảnh.');
       err.code = body.code || 'OCR_UNAVAILABLE';
       err.status = res.status;
       throw err;
@@ -130,16 +116,21 @@ export async function scanScreenshot(
   return (await realCall('scanScreenshot', { accountId, ...image }, { signal })).data as ScreenshotScan;
 }
 
-export const saveInput = (
-  scan: ScreenshotScan,
-  rows: ScreenshotRow[],
-  mode: 'auto' | 'reviewed',
-  confirmSimilar = false,
-) => ({
+export interface SaveOptions {
+  items: ScreenshotItem[];
+  split?: boolean;
+  confirmSimilar?: boolean;
+  confirmAccount?: boolean;
+}
+
+export const saveInput = (scan: ScreenshotScan, rows: ScreenshotRow[], options: SaveOptions) => ({
   scanId: scan.id,
-  mode,
-  ...(confirmSimilar ? { confirmSimilar: true } : {}),
-  rows: rows.map(({ warnings: _w, category, customTag, counterparty: _cp, matchedRuleId: _rid, matchedPattern: _mp, lineItems: _li, ...fields }) => ({
+  mode: 'reviewed' as const,
+  ...(options.confirmSimilar ? { confirmSimilar: true } : {}),
+  ...(options.confirmAccount ? { confirmAccount: true } : {}),
+  ...(options.split ? { split: true } : {}),
+  ...(options.items.length ? { items: options.items.filter((item) => item.name.trim()).map(({ lineNo, name, quantity, amount, category }) => ({ lineNo, name: name.trim(), quantity, amount, category })) } : {}),
+  rows: rows.map(({ warnings: _w, category, customTag, counterparty: _cp, matchedPattern: _mp, ...fields }) => ({
     ...fields,
     description: formatDescriptionWithTag(fields.description, customTag),
     category: category || 'Chưa phân loại',

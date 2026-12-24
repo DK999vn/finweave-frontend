@@ -120,7 +120,7 @@ test('AI Function Calling and Multimodal OCR upload require confirmation and per
   expect(existsSync(samplePath)).toBe(true);
   await page.locator('input[type="file"]').setInputFiles(samplePath);
 
-  const ocrCard = page.locator('.ai-tool-card', { hasText: 'OCR #1' });
+  const ocrCard = page.locator('.ai-tool-card', { hasText: 'Giao dịch 1:' });
   await expect(ocrCard).toBeVisible();
   await expect(ocrCard).toContainText('106.500');
   await ocrCard.getByRole('button', { name: 'Xác nhận ghi vào sổ', exact: true }).click();

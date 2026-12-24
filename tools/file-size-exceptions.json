@@ -74,12 +74,6 @@
       "expiresAt": "2027-03-31",
       "reason": "Queued for P2-07 codegen"
     },
-    "finweave-web/src/features/ScreenshotImport.tsx": {
-      "maxLines": 1020,
-      "owner": "ingestion",
-      "expiresAt": "2027-03-31",
-      "reason": "Component split queued per code-structure.md §13"
-    },
     "finweave-backend/src/runtime/ai-text-to-sql.ts": {
       "maxLines": 1000,
       "owner": "assistant",

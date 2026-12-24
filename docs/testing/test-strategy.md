@@ -60,7 +60,7 @@
 | Postgres thật cho integration ở CI (Linux) | `verify.yml`, job `postgres-integration` ✅ |
 | Playwright + axe cho giao diện; có test cho linh vật, đăng nhập, hết phiên | `finweave-web/tests/*.browser.test.ts` ✅ |
 | Có bộ bơm lỗi cho frontend | `finweave-web/tests/fault-harness.ts` ✅ |
-| Có test cho OCR trên ảnh mẫu của ngân hàng | `tests/ocr-samples.test.ts`, `screenshot-banks.test.ts` ✅ |
+| Có test cho OCR trên ảnh mẫu của ngân hàng | `tests/screenshot.test.ts`, `screenshot-banks.test.ts` theo bố cục ảnh mẫu, AI giả ✅; chưa có bộ đo trên AI thật ❌ |
 | CI cài phụ thuộc với `--frozen-lockfile --ignore-scripts` | `verify.yml` ✅ |
 | Có sẵn đánh giá agent (30 ca + 12 ca hồi quy) và tập giữ lại (held-out) | `docs/agent/`, `finweave-backend/evaluation/` ✅ |
 

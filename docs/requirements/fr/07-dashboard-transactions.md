@@ -126,14 +126,23 @@
 
 **Yêu cầu chi tiết:**
 1. Dùng chung đường xử lý với ô chat (FR-AI-01).
-2. Ba lượt: tiền xử lý → trích xuất (`gemini-3.5-flash-lite`) → kiểm (tổng các món bằng tổng hóa đơn; ngày không ở tương lai). Lượt kiểm sai thì vào "Cần bạn xem", không tự sửa (Hành vi §4.1).
-3. Trích từng trường kèm độ tin cậy; tách dòng món, mỗi dòng một danh mục.
+2. Ba lượt: tiền xử lý → trích xuất (`gemini-3.5-flash-lite`, điền vào bảng có cột cố định) → kiểm bằng phép tính, không dùng AI (Hành vi §4.1):
+   - tổng các món cộng thuế, phí, trừ giảm giá bằng tổng hóa đơn; số lượng × đơn giá bằng thành tiền;
+   - dấu +/− khớp với chiều tiền; số dư sau từng dòng nối nhau;
+   - ngày có thật và không ở tương lai. Ảnh không ghi ngày hoặc chỉ ghi "Hôm nay", "Hôm qua" thì để trống ngày cho người dùng điền.
+
+   Chỗ nào không khớp thì đánh dấu "Cần bạn xem", không tự sửa, không tự chia đều tiền cho món thiếu giá.
+3. Trường nào AI không chắc thì để trống; tách dòng món, mỗi dòng một danh mục. Người dùng sửa được tên, giá, danh mục từng món.
 4. Vòng đời: nhận → đang xử lý → đọc xong / cần xem / lỗi → đã ghi / bỏ / hết hạn sau 30 ngày.
 5. **Mặc định không lưu ảnh**; người dùng bật "lưu chứng từ" thì ảnh lên R2 riêng tư, tự xóa sau 90 ngày; app nói rõ lợi và hại khi bật (data-design.md §10).
 6. Cần đồng ý mục đích OCR (FR-AI-GOV-04); quota 20 ảnh/ngày.
 7. p95 ≤ 10 giây từ lúc tải lên tới bảng điền sẵn.
+8. Mỗi ảnh gọi AI một lần; chỉ gọi model dự phòng khi lần đầu lỗi. Gửi lại đúng ảnh đó trong 24 giờ thì dùng lại kết quả cũ. Kiểm đồng ý, quota và tài khoản trước khi gửi ảnh đi.
+9. Luôn chờ người dùng xem rồi mới ghi, không có chế độ tự lưu. Lưu một lần cho cả ảnh: lỗi một dòng thì không ghi dòng nào.
+10. Tách hóa đơn thành nhiều giao dịch chỉ khi các món cộng lại đúng bằng tổng hóa đơn.
+11. Không đọc được ảnh thì nói rõ và có nút ghi bằng tay.
 
-**Tiêu chí chấp nhận:** 9/9 ảnh mẫu (TPBank, ZaloPay, FujiMart) đọc đúng số tiền; hóa đơn có tổng sai → vào "Cần bạn xem".
+**Tiêu chí chấp nhận:** 9/9 ảnh mẫu (TPBank, ZaloPay, FujiMart) đọc đúng số tiền; hóa đơn có tổng sai → vào "Cần bạn xem" và không tách được; ảnh thiếu ngày → không lưu được tới khi điền ngày; chưa đồng ý → ảnh không rời máy chủ; ảnh thứ 21 trong ngày bị từ chối.
 
 **Ưu tiên:** Must · **Nguồn:** UC-13.
 

@@ -58,7 +58,7 @@ Render Free chặn cổng SMTP, nên backend gửi thư qua một web app Google
 Web đã gắn ô Turnstile, nhưng backend chỉ kiểm mã khi có `FW_TURNSTILE_SECRET`. Lấy **Secret Key** của đúng widget đang dùng (Cloudflare → Turnstile), đặt vào `finweave-user`, rồi thử lại Sandbox và đăng ký: nếu khóa không khớp widget thì cả hai bị chặn, khi đó xóa biến và deploy lại.
 
 ## Rủi ro cần kiểm ngay sau khi lên
-- **RAM 512 MB:** nếu log báo hết bộ nhớ (out of memory) thì báo lại để giảm tải (ví dụ tắt OCR Tesseract, dùng Gemini đọc ảnh).
+- **RAM 512 MB:** nếu log báo hết bộ nhớ (out of memory) thì báo lại để giảm tải.
 - **Bật lại sau khi ngủ mất tới 1 phút:** job ping ở bước 5 là để giám khảo không gặp cảnh này.
 - **Sau 23:59:59 ngày 03/12 không deploy lại** (`autoDeploy` đã tắt), trừ khi khởi động lại vì sự cố.
 

@@ -124,7 +124,7 @@ GitHub Actions ──(API token chỉ sửa Pages và Workers)──► Cloudfla
 
 1. Gần Neon Singapore (§2.3).
 2. Stream được (SSE) để chữ đầu tiên của Trợ lý hiện trong ≤ 2 giây (NF §4.2).
-3. Chạy được Tesseract tiếng Việt, RAM ≥ 1 GiB.
+3. RAM ≥ 512 MB (từ 25/12/2026 không còn Tesseract trong container; ảnh do Gemini đọc).
 4. Không cần tên miền (Security Q1).
 5. Tự khởi động lại, không ai phải vá máy (CON-T01).
 6. $0 (CON-B01). Nếu phải gắn thẻ thì phải có trần cứng (CON-B02).
@@ -244,7 +244,6 @@ Dùng Workers VPC Service: chạy `cloudflared` trên VM, đăng ký `host:port`
 
 ```dockerfile
 FROM node:24.22.1-alpine@sha256:<digest> AS runner
-RUN apk add --no-cache tesseract-ocr tesseract-ocr-vie   # giữ tên gói đang dùng
 WORKDIR /app/finweave-backend
 COPY --from=prod-deps /out/node_modules ./node_modules
 COPY finweave-backend/package.json ./

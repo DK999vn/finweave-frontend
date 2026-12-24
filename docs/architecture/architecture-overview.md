@@ -115,7 +115,7 @@ Nguyên tắc của đội: chỉ tự làm thứ tạo ra khác biệt.
 | AI gateway, tool, guardrail | **Tự làm** (~300 dòng gateway) | Cần che dữ liệu, chọn mức thẻ, quota theo cách riêng; dịch vụ ngoài thêm một bên xử lý dữ liệu |
 | Xác thực | **Giữ code đang có** (epoch, replay, OTP đã tốt) + `@simplewebauthn/server` cho passkey | Đổi sang Clerk/Auth0 phải viết lại phần đang tốt, thêm bên xử lý dữ liệu, tốn phí khi lớn. Lucia đã ngừng làm thư viện 🟡 |
 | Email | **Dùng** Gmail (gia cố); Resend khi có tên miền | Security D-SEC-04 |
-| OCR | **Dùng** Gemini Flash-Lite; Tesseract chạy trong container làm dự phòng 🟡 | ai-design.md §4 |
+| OCR | **Dùng** Gemini Flash-Lite, dự phòng Gemini Flash; bỏ Tesseract từ 25/12/2026 vì đọc sai tiếng Việt | ai-design.md §4 |
 | Chép lời, đọc to | **Dùng** Groq, Azure Speech F0 | ai-design.md §9 |
 | Thanh toán | **Không có**: FinWeave không chuyển tiền | Security §1.3 |
 | Cờ tính năng | **Tự làm** bằng một bảng | Các hạng mục còn lại §2 |
