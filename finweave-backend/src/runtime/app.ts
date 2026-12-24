@@ -49,7 +49,7 @@ import { workspaceOperation, authorizeWorkspace } from './workspace.ts';
 import { postGeminiChat } from './gemini-chain.ts';
 import { object, eventRevision, group, opening, history } from './finance-store.ts';
 import { posting } from '../engine/posting.ts';
-import { decodeScreenshot, recognizeScreenshot, type OcrResult } from './screenshot-ocr.ts';
+import { recognizeScreenshot, type OcrResult } from './screenshot-ocr.ts';
 import { deviceOperation, renewCollector } from './devices.ts';
 import { opsOperation } from './ops.ts';
 import { sessionOperation, redeemRecovery } from './sessions.ts';
@@ -65,7 +65,7 @@ import { opsBusinessOperations, opsBusinessOperation } from './ops-business.ts';
 import { opsRevision } from './ops-contract.ts';
 import { safeEvent, type SafeEvent } from './telemetry.ts';
 import { screenshotOperations } from './screenshot-contract.ts';
-import { screenshotOperation, type ScreenshotRecognizer } from './screenshots.ts';
+import { admitScan, screenshotOperation, scanQuotaError, SCANS_PER_DAY, type ScreenshotRecognizer } from './screenshots.ts';
 import {
   isSandboxEnabled,
   normalizeSandboxConsents,
@@ -1447,17 +1447,15 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       }
       let recognized: OcrResult | undefined;
       if (config.profile === 'user' && op === 'scanScreenshot') {
-        // Authorize and charge admission before external OCR, then reauthorize before persisting.
+        // Kiểm quyền, sự đồng ý và hạn mức trước khi ảnh rời máy chủ. Ảnh vừa đọc trong 24 giờ dùng lại kết quả cũ, không gọi AI.
         const admission = await unitOfWork(pool, async tx => {
           const actor = await identity.actor(tx, req, http);
-          const w = await authorizeWorkspace(tx, actor, req);
-          const account = await object(tx, w.id, 'accounts', req.input.accountId);
-          if (account.payload.archived) fail('ACTION_NOT_ALLOWED');
-          const limited = await identity.rate(tx, 'screenshot:' + actor.identity.id, 30, 900);
-          return limited ?? decodeScreenshot(req.input.imageBase64, req.input.mimeType);
+          const scan = await admitScan(tx, actor, req);
+          if (scan.cached) return scan;
+          return (await identity.rate(tx, 'screenshot-day:' + actor.identity.id, SCANS_PER_DAY, 86400)) ? scanQuotaError(await tx.now()) : scan;
         });
         if (admission instanceof ApiError) throw admission;
-        recognized = await (ports.recognizeScreenshot ?? recognizeScreenshot)(admission);
+        recognized = admission.cached ?? await (ports.recognizeScreenshot ?? recognizeScreenshot)(admission.bytes);
       }
       if (op === 'sendAssistantMessage') (http as any).fwChatStage = 'persist';
       const result = await unitOfWork(opsBusiness ? businessPool! : pool, async tx => {
@@ -1487,7 +1485,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
           if (['requestOwnerReauthentication', 'verifyOwnerReauthentication'].includes(op)) delivery = await identity.reauth(tx, req, actor);
           else if (['requestDeviceEnrollment', 'registerDevice', 'listDevices', 'revokeDevice', 'requestCollectorCredentialChallenge', 'issueCollectorCredential'].includes(op)) delivery = await deviceOperation(tx, identity, actor, req);
           else if (screenshotOperations.includes(op)) {
-            delivery = await screenshotOperation(tx, config, actor, req, recognized ? async () => recognized! : ports.recognizeScreenshot);
+            delivery = await screenshotOperation(tx, config, actor, req, recognized);
           }
           else if (financeOperations.includes(op)) delivery = await financeOperation(tx, config, actor, req);
           else if (businessOperations.includes(op)) delivery = await businessOperation(tx, config, actor, req);
