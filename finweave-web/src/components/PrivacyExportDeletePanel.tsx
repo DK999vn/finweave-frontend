@@ -34,7 +34,7 @@ export function PrivacyExportDeletePanel({
   onNotice,
 }: {
   masked: boolean;
-  onNotice: (msg: string) => void;
+  onNotice: (msg: string, tone?: 'success' | 'error') => void;
 }) {
   const [reauthUntil, setReauthUntil] = useState(0);
   const reauthOk = reauthUntil > Date.now();
@@ -51,7 +51,7 @@ export function PrivacyExportDeletePanel({
 
   const handleIssueExportLink = async (format: 'json' | 'csv') => {
     if (!reauthOk) {
-      onNotice('Cần xác thực lại trước khi tạo liên kết xuất dữ liệu.');
+      onNotice('Cần xác thực lại trước khi tạo liên kết xuất dữ liệu.', 'error');
       return;
     }
     if (dataMode === 'backend') {
@@ -69,7 +69,7 @@ export function PrivacyExportDeletePanel({
         return;
       }
       setReauthUntil(0);
-      onNotice('Chưa tạo được liên kết xuất dữ liệu. Hãy xác thực lại rồi thử lại.');
+      onNotice('Chưa tạo được liên kết xuất dữ liệu. Hãy xác thực lại rồi thử lại.', 'error');
       return;
     }
     setExportLink({
@@ -82,11 +82,11 @@ export function PrivacyExportDeletePanel({
 
   const handleAccountDelete = async (mode: '7d' | 'immediate') => {
     if (!reauthOk) {
-      onNotice('Cần xác thực lại trước khi yêu cầu xóa tài khoản.');
+      onNotice('Cần xác thực lại trước khi yêu cầu xóa tài khoản.', 'error');
       return;
     }
     if (delPhrase.trim().toUpperCase() !== 'XOA TAI KHOAN') {
-      onNotice('Vui lòng gõ đúng cụm "XOA TAI KHOAN" để xác nhận.');
+      onNotice('Vui lòng gõ đúng cụm "XOA TAI KHOAN" để xác nhận.', 'error');
       return;
     }
     if (dataMode === 'backend') {
@@ -103,7 +103,7 @@ export function PrivacyExportDeletePanel({
       }).catch(() => null);
       if (!r || !r.ok) {
         setReauthUntil(0);
-        onNotice('Chưa gửi được yêu cầu xóa tài khoản. Hãy xác thực lại rồi thử lại.');
+        onNotice('Chưa gửi được yêu cầu xóa tài khoản. Hãy xác thực lại rồi thử lại.', 'error');
         return;
       }
     }

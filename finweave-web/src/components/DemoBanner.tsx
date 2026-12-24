@@ -55,7 +55,7 @@ export function DemoBanner() {
       const label = DEMO_DATASET_OPTIONS.find((x) => x.value === scenario)?.label ?? scenario;
       setToast(`Đã làm lại dữ liệu mẫu (${label}).`);
     } catch (ex: any) {
-      setToast(ex?.message || 'Không thể làm lại dữ liệu mẫu.');
+      setToast(ex?.message || 'Không thể làm lại dữ liệu mẫu.', 'error');
     } finally {
       setBusy(false);
     }

@@ -43,18 +43,21 @@ class RealLogicalTransport implements LogicalTransport {
 export const services=bindServices(dataMode==='synthetic_mock'?new HttpSyntheticTransport():new RealLogicalTransport());
 export const queryOptions=(signal?:AbortSignal):CallOptions=>({requestId:crypto.randomUUID(),workspaceId:dataMode==='synthetic_mock'?'W-DEMO':activeWorkspace()??'',mutation:null,signal});
 export const mutationOptions=(version:number,key:string,previewToken:string|null,objects:Record<string,number>={}):CallOptions=>({...queryOptions(),mutation:{idempotencyKey:key,expectedWorkspaceVersion:version,expectedObjectVersions:objects,previewToken}});
+// Máy chủ Render Free có lúc trả lời quá giờ. Gửi lại đúng khóa chống trùng nên máy chủ trả kết quả cũ, không làm hai lần.
+async function retryOnTimeout<T>(send:()=>Promise<T>):Promise<T>{try{return await send();}catch(error){if(error instanceof ApiError&&error.code==='TIMEOUT')return send();throw error;}}
 export const identityServices=new Proxy({} as IdentityServices,{get:(_target,key)=>async(input:any,options:any)=>{const name=key as IdentityOperationId;
  if(dataMode==='synthetic_mock')return identityOperations[name].output.parse(await network('/__mock/v1/identity/'+name,{contractVersion:CONTRACT_VERSION,requestId:options.requestId,idempotencyKey:options.idempotencyKey,input},options.signal));
  const native=!!(window as any).Capacitor?.isNativePlatform?.();
  if(native){const b=(window as any).Capacitor?.Plugins?.FinWeaveOwner;if(!b)throw new ApiError('Native owner broker chưa kết nối.','NATIVE_UNAVAILABLE');let result:any;if(name==='resetIdentityPassword'){result=await b.resetPassword({password:input.password,passwordConfirmation:input.passwordConfirmation,key:options.idempotencyKey});if(result.status>=400)throw new ApiError(result.body.message,result.body.code,result.status);return result.body.data;}if(name==='requestPasswordReset'){result=await b.requestReset({email:input.email,key:options.idempotencyKey});if(result.status>=400)throw new ApiError(result.body.message,result.body.code,result.status);return result.body.data;}if(['signIn','registerIdentity'].includes(name)){result=await b.startAuth({operation:name,input,key:options.idempotencyKey});if(result.status>=400)throw new ApiError(result.body.message,result.body.code,result.status);return {...result.body.data,challengeId:result.body.data.flowId};}if(name==='signOut'){result=await b.signOut({key:options.idempotencyKey});if(result.status>=400)throw new ApiError(result.body.message,result.body.code,result.status);return result.body?.data??result;}if(name==='verifyIdentityChallenge'){result=await b.verifyAuth({flowId:input.challengeId,code:input.code,key:options.idempotencyKey});if(result.status>=400)throw new ApiError(result.body.message,result.body.code,result.status);const data=result.body.data;let id=data.session.workspaceIds[0];if(!id){const w=await realCall('createWorkspace',{trackingStart:new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).slice(0,4)+'-01-01',currency:'VND',timezone:'Asia/Ho_Chi_Minh'},{workspaceId:null,mutation:requestOptions(options.idempotencyKey+'_workspace',null)});id=w.data.id;}selectWorkspace(id);return data;}}
  const wire=['signIn','registerIdentity'].includes(name)?{...input,installationPublicKey:null}:input;
- const reply=await realCall(name,wire,{requestId:options.requestId,workspaceId:null,mutation:requestOptions(options.idempotencyKey,null),signal:options.signal});
+ const send=()=>realCall(name,wire,{requestId:options.requestId,workspaceId:null,mutation:requestOptions(options.idempotencyKey,null),signal:options.signal});
+ const reply=name==='verifyIdentityChallenge'?await retryOnTimeout(send):await send();
  if(name==='verifyIdentityChallenge'){
   const ids=reply.data.session.workspaceIds;
   let id=ids[0];
   if(!id){
    const trackingStart=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).slice(0,4)+'-01-01';
-   const w=await realCall('createWorkspace',{trackingStart,currency:'VND',timezone:'Asia/Ho_Chi_Minh'},{workspaceId:null,mutation:requestOptions(options.idempotencyKey+'_workspace',null)});
+   const w=await retryOnTimeout(()=>realCall('createWorkspace',{trackingStart,currency:'VND',timezone:'Asia/Ho_Chi_Minh'},{workspaceId:null,mutation:requestOptions(options.idempotencyKey+'_workspace',null)}));
    id=w.data.id;
    selectWorkspace(id);
   }else{

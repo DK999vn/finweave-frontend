@@ -650,9 +650,23 @@ input[type='file'].sr-only {
 }
 
 .check input {
+  flex: none;
   width: 20px;
   height: 20px;
   accent-color: var(--color-primary);
+}
+
+/* Màn đồng ý: chữ hai ba dòng nên ô tích đứng ở dòng đầu; hộp thoại bắt buộc nên không hiện nút đóng. */
+.consent-gate .check {
+  align-items: flex-start;
+}
+
+.consent-gate .check input {
+  margin-top: 1px;
+}
+
+.consent-gate .dialog-close {
+  display: none;
 }
 
 .chart-table summary {
