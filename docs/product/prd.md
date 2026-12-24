@@ -134,6 +134,8 @@ Ngưỡng không có dấu * lấy từ GATE M1–M5 của masterplan; dấu * l
 - **An toàn:** khóa thao tác nhạy cảm 24 giờ sau khi đặt lại mật khẩu hoặc đổi email; xác thực lại trước thao tác nhạy cảm; mã khôi phục; không khôi phục thủ công qua hỗ trợ; Turnstile chống bot; thư cảnh báo khi đăng nhập từ thiết bị mới.
 - Mỗi yêu cầu gắn với một dòng trong bảng 30 kiểu tấn công (Security §6) và có test (FR-AUTH-01…15).
 
+**Hướng dẫn lần đầu (FR-AUTH-16, từ UAT 24/12/2026):** sổ chưa có tài khoản tiền thì bắt buộc tạo tài khoản và có số tiền đầu tiên bằng nhập tay; sau đó là phần giới thiệu các chức năng chính, bỏ qua được. Bản dùng thử (đã có dữ liệu mẫu) không thấy.
+
 ### 5.3. Trợ lý AI — 6 năng lực (`/ai`)
 Nguyên tắc: **code tính, AI diễn giải.** Mọi con số do engine tất định và SQL tính; AI hiểu câu hỏi, chọn tool và nói lại (ai-design.md D-AI-01). Mọi lệnh gọi đi qua hợp đồng operation-RPC; tool của AI chính là operation (api-design.md). Khung chung:
 - **Nhập bằng chữ, giọng nói hoặc ảnh** trong cùng khung chat. Giọng nói: bấm giữ hoặc rảnh tay; chép lời bằng Groq Whisper, đọc to bằng Azure Speech; hiểu cách nói tiền kiểu Việt ("2 củ rưỡi", "trăm mốt", "5 lít"); ngắt được bất cứ lúc nào; ở chế độ rảnh tay giao dịch vào hàng "Chờ xác nhận" (FR-VOICE-01…07).

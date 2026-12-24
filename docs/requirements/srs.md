@@ -71,7 +71,7 @@ FinWeave là web app (PWA) quản lý tài chính cá nhân cho người trẻ V
 | File | Nhóm | Mã | Số FR | Tóm tắt |
 |---|---|---|---|---|
 | [01-landing.md](fr/01-landing.md) | Landing | FR-LAND-01…08 | 8 | Bản build riêng, 8 phần, 12 hiệu ứng, chỉ 4 lối sang app |
-| [02-auth.md](fr/02-auth.md) | Đăng ký, đăng nhập | FR-AUTH-01…15 | 15 | Mật khẩu + mã xác nhận, passkey, khóa 24 giờ, chống 30 kiểu tấn công |
+| [02-auth.md](fr/02-auth.md) | Đăng ký, đăng nhập | FR-AUTH-01…16 | 16 | Mật khẩu + mã xác nhận, passkey, khóa 24 giờ, chống 30 kiểu tấn công |
 | [03-assistant.md](fr/03-assistant.md) | Trợ lý: khung chung | FR-AI-01, 02, 04, 07, 08, 09 | 6 | Chat đa phương thức, lịch sử và hủy lượt, thẻ bằng chứng 4 mức, kiểm số, lời chào, cài đặt |
 | ″ | Giọng nói | FR-VOICE-01…07 | 7 | Thu âm, chép lời ba miền, đọc to, ngắt lời, quyền riêng tư |
 | ″ | AI được thấy gì, làm gì | FR-AI-GOV-01…09 | 9 | Dữ liệu đi đâu, che dữ liệu, ba mức quyền, đồng ý, nhãn AI, chính sách nội dung |
@@ -162,7 +162,7 @@ Chi tiết bảng, cột, ràng buộc ở `docs/data/schema.sql` (sinh từ mig
 | Phân hệ (PRD v6.0) | Yêu cầu | Use case (v7.0) | Yêu cầu kế thừa |
 |---|---|---|---|
 | Landing | FR-LAND-01…08 | UC-33 | — |
-| Đăng nhập | FR-AUTH-01…15 | UC-01…UC-04 | REQ-SURFACE-01 / AC-29 |
+| Đăng nhập | FR-AUTH-01…16 | UC-01…UC-04 | REQ-SURFACE-01 / AC-29 |
 | Trợ lý | FR-AI-*, FR-VOICE-*, FR-AI-GOV-*, FR-QA, REC, ANA, AGT, ADV | UC-19…23, UC-28, UC-30, UC-31, UC-34, UC-36, UC-37 | REQ-AI-01/02, REQ-AGENT-01…03 / AC-27, 28, 38…40 |
 | Mua sắm | FR-SHOP-01…11 | UC-29 | — |
 | Tổng quan | FR-DASH-01…08 | UC-09 | REQ-TRACK, REPORT-01, INSIGHT-01 / AC-13, 14, 20, 21 |
@@ -315,6 +315,7 @@ NFR-07 kế thừa được làm rõ cho T1: authenticated TLS tới trusted bac
 | FR-AUTH-05 | Đặt lại mật khẩu bằng OTP; đặt lại xong thì thu hồi mọi phiên cũ | Must | UC-03 |
 | FR-AUTH-06 | Passkey WebAuthn là tùy chọn: liên kết sau khi đăng nhập, dùng thay mật khẩu + OTP | Could | UC-02, UC-04 |
 | FR-AUTH-07 | Phiên dùng cookie HttpOnly/Secure/SameSite, chống CSRF, redirect sau đăng nhập kiểm tra allowlist; đăng xuất xóa phiên ở server và cache nhạy cảm ở trình duyệt | Must | UC-02, UC-04 |
+| FR-AUTH-16 | Hướng dẫn lần đầu bắt buộc cho sổ chưa có tài khoản tiền: tạo tài khoản, có số tiền đầu tiên, rồi giới thiệu chức năng (bỏ qua được) | Must | UC-01 |
 
 #### Trợ lý AI — khung chung (FR-AI) — kế thừa REQ-AI-01/02 / AC-27/28
 
