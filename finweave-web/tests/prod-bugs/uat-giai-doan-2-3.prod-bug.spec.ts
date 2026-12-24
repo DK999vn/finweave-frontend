@@ -26,6 +26,14 @@ test('E09: gõ nhanh vào ô tìm kiếm không bị lặp chữ, lọc đúng',
   await expect(box).toHaveValue('bữa');
   await page.getByRole('button', { name: 'Xóa bộ lọc' }).first().click();
   await expect(box).toHaveValue('');
+  // Gõ xong rời ô ngay, không chờ 300 ms: bộ lọc phải áp dụng trước khi mở Trợ lý hay làm việc khác.
+  await box.fill('DEMO-04');
+  await box.blur();
+  expect(page.url()).toContain('search=DEMO-04');
+  await box.fill('khac');
+  await page.getByRole('button', { name: 'Xóa bộ lọc' }).first().click();
+  await expect(box).toHaveValue('');
+  await expect(page).not.toHaveURL(/search=/);
 });
 
 for (const width of [360, 390, 1440]) {
