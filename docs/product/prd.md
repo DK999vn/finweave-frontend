@@ -105,7 +105,7 @@ Ngưỡng không có dấu * lấy từ GATE M1–M5 của masterplan; dấu * l
     ├── /dashboard                 Tổng quan: Còn sau hóa đơn · Tiêu được hôm nay · Tiền rảnh; "Cần bạn xem"
     │   └── /dashboard/assets      Tài khoản & tài sản
     ├── /transactions              Giao dịch: sổ, nhập (ảnh, CSV), đối soát, nguồn tiền
-    ├── (+) Ghi nhanh              Nút giữa thanh điều hướng: form, tiền mặt nhanh, chụp hóa đơn, nói
+    ├── (+) Ghi nhanh              Nút giữa thanh điều hướng: form, ghi chép nhanh, chụp hóa đơn, nói
     ├── /plan                      Kế hoạch: ngân sách, lịch thu & hóa đơn, mục tiêu, đầu tư, bảng Plan & Aim
     ├── /ai                        Trợ lý: lời chào, "3 điều cần biết", chat chữ/giọng/ảnh, lịch sử hội thoại
     └── /me                        Tôi: hồ sơ · Dữ liệu và nguồn · Thiết bị · Quyền riêng tư và AI
@@ -159,7 +159,7 @@ Nguyên tắc: **code tính, AI diễn giải.** Mọi con số do engine tất 
    - **Tìm kiếm thông tin mới nhất trên mạng có trích nguồn**: Khi câu hỏi cần dữ liệu thị trường, lãi suất ngân hàng, tỷ giá, chính sách thuế hoặc xu hướng vĩ mô ngoài sổ cái cá nhân, AI tra cứu web với **ưu tiên thời gian mới nhất trước** và **hiển thị nguồn trích dẫn rõ ràng (tên nguồn, URL, ngày cập nhật)**.
    - **Lọc nội dung, Guardrails & Ẩn danh PII (`ai-guardrails.ts`)**: Tự động thay thế PII (`[REDACTED_PHONE]`, `[REDACTED_EMAIL]`, `[REDACTED_ID]`, `[REDACTED_CARD]`, `[REDACTED_ACCT]`, `[REDACTED_KEY]`, `[CHỦ_TK/ĐỐI_TÁC]`) trước khi prompt rời backend ra Gemini; chặn cố ý vượt quyền `workspace_id` (`ACCESS_CONTROL_BLOCKED`); từ chối câu hỏi ngoài phạm vi hoặc có hại; coi nội dung từ web và ảnh là dữ liệu, không phải lệnh.
 2. **Ghi chép các khoản thu chi** *(tự nhập qua form, qua prompt/chat, qua OCR)*
-   - **Form:** nút `Ghi giao dịch`, `Tiền mặt nhanh` ở `Giao dịch & Dữ liệu` và `Dashboard` (mục 5.5).
+   - **Form:** nút `Ghi giao dịch`, `Ghi chép nhanh` ở `Giao dịch & Dữ liệu` và `Dashboard` (mục 5.5).
    - **Prompt/Chat:** câu tự nhiên như *"trưa ăn phở 45k bằng MoMo"* được chuyển thành giao dịch; hiểu cách viết tiền kiểu Việt (`"45k"`, `"hai triệu rưỡi"`); thiếu số tiền hoặc tài khoản thì AI hỏi lại.
    - **Quét OCR ngay trong Chat**: Tải ảnh hóa đơn (FujiMart, TPBank, ZaloPay) trực tiếp từ ô nhập chat AI để AI bóc tách thành các `ToolCallProposal` (tách từng món, danh mục riêng mỗi dòng), cho phép sửa nhanh danh mục/mô tả trước khi bấm xác nhận ghi sổ.
    - Mọi cách ghi đều qua **bản xem trước** + cảnh báo trùng/bất thường và chỉ ghi sổ khi người dùng **xác nhận**.
@@ -199,7 +199,7 @@ Nguyên tắc: **code tính, AI diễn giải.** Mọi con số do engine tất 
 - **Sổ giao dịch:** danh sách, tìm kiếm, bộ lọc (kỳ, loại, tài khoản, danh mục, `#Tag`, nguồn, trạng thái), chi tiết kèm ảnh chứng từ, dòng món, nguồn gốc và lịch sử sửa; thêm/sửa/xóa qua xem trước + xác nhận.
 - **Kế toán kép ACID bất biến**: Dùng số nguyên chính xác (`exact.ts`); bút toán đã niêm phong bị **trigger chặn `UPDATE/DELETE`** (`004_ledger_seals`, `005_financial_engine`), sửa sai bằng bút toán đảo; phân biệt rõ vốn đầu kỳ (`opening`), thu nhập (`income`), chi tiêu (`expense`), chuyển khoản nội bộ 2 chân (`transfer` — giữ nguyên tổng tiền), phí (`fee`) và hoàn tiền (`refund`).
 - **Nguồn tiền — tập trung mọi nguồn tiền tại một nơi**: Tạo và theo dõi Tiền mặt, Tài khoản ngân hàng (TPBank, VCB, MB...), Ví điện tử (ZaloPay, MoMo...).
-- **Ghi nhanh tiền mặt & Kiểm đếm két sắt (`QuickCashModal.tsx`)**: Chọn mệnh giá nhanh `20k`, `50k`, `100k`, `200k`, `500k`, `1tr` để ghi thu/chi trong 5 giây; kiểm đếm từng tờ tiền mặt từ `500k → 10k` để đối chiếu số dư sổ sách và sinh `ReviewCase` minh bạch nếu có chênh lệch.
+- **Ghi chép nhanh & Đếm tiền mặt (`QuickCashModal.tsx`)**: Chọn số tiền gợi ý `20k`, `50k`, `100k`, `200k`, `500k`, `1tr` để ghi thu/chi vào bất kỳ tài khoản nào trong 5 giây; đếm từng tờ tiền mặt từ `500k → 10k` để đối chiếu số dư sổ sách. Lệch thì sinh `ReviewCase` và mở ngay thẻ xử lý; đếm khớp thì không sinh mục; đếm lại thì thay mục cũ.
 - **Nhập dữ liệu — OCR 3-Pass Layout-Aware & Multimodal**: Bóc tách tọa độ `(Y_bucket, X)` và ngữ cảnh đối với **Hóa đơn siêu thị (FujiMart)**, **Lịch sử giao dịch ngân hàng (TPBank, VCB, MB, BIDV...)** và **Lịch sử ví điện tử (ZaloPay, MoMo)**; tách từng món hàng với danh mục riêng. Dùng chung pipeline giữa tab `Nhập dữ liệu` (`ScreenshotImport.tsx`) và ô nhập **Trợ lý AI** (`Assistant.tsx`).
 - **Tự động gắn `#Tag` & Danh mục (`tag-rules.ts`)**: Khớp tên đối tác qua `/v2/tag-rules` (`GET` / `PUT`) để tự điền danh mục và nhãn; lưu quy tắc mới chỉ bằng 1 chạm trên dòng vừa quét; quy tắc tự học từ lần sửa tay (`merchant_aliases`).
 - **CSV Import & Đối soát (Review Queue)**: Nhập sao kê CSV có ánh xạ cột + xem trước (Preview) trước khi commit; mọi giao dịch nghi trùng (`dedupe`), thiếu ngày/số tiền, chuyển khoản thiếu chân hoặc hoàn tiền vượt gốc được đưa vào **Review Queue** để người dùng duyệt; nút **`AI dọn sạch sổ cái`** có xem trước và hoàn tác.

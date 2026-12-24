@@ -433,7 +433,7 @@ NFR-07 kế thừa được làm rõ cho T1: authenticated TLS tới trusted bac
 | FR-TXN-05 | OCR: nhận ảnh tải lên hoặc dán, trích trường kèm độ tin cậy, tách dòng món với danh mục riêng; dùng chung pipeline với chat | Must | UC-13 |
 | FR-TXN-06 | CSV: ghép cột, báo lỗi từng dòng, cho chọn những dòng cần nhập | Should | UC-14 |
 | FR-TXN-07 | Đối soát: liệt kê giao dịch trùng, thiếu danh mục, bất thường; nút `AI dọn sạch sổ cái` có xem trước và hoàn tác | Must | UC-15, UC-32 |
-| FR-TXN-08 | Quản lý tài khoản ngân hàng, ví điện tử, tiền mặt; ghi nhanh và kiểm đếm tiền mặt | Must | UC-05, UC-07 |
+| FR-TXN-08 | Quản lý tài khoản ngân hàng, ví điện tử, tiền mặt; ghi chép nhanh cho mọi tài khoản và kiểm đếm tiền mặt | Must | UC-05, UC-07 |
 | FR-TXN-09 | Khi người dùng sửa tên cửa hàng hoặc danh mục, hỏi có áp dụng cho giao dịch tương tự không; nếu có thì lưu thành quy tắc (`merchant_aliases`) | Should | UC-08, UC-13 |
 
 #### Bảo mật & Quyền AI (FR-PRIV) — mới
