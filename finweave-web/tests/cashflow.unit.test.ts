@@ -22,9 +22,9 @@ describe('cashflow graph',()=>{
   expect(graph.nodes.find(node=>node.name==='balance-decrease')?.value).toBe('3000');
   expect(graph.change).toBe('-3000');expect(graph.links.every(link=>link.value>0)).toBe(true);
  });
- it('keeps reversals, investments and adjustments in the correct cash direction and ignores drafts',()=>{
-  const graph=cashflowGraph([event({kind:'expense',reversal:true,amount:'800'}),event({kind:'investment',amount:'500'}),event({kind:'adjustment',amount:'-100'}),event({posting:'draft',amount:'90000'})],['bank']);
-  expect([graph.inflow,graph.outflow,graph.change]).toEqual(['800','600','200']);
+ it('ignores reversed pairs, keeps investments and adjustments in the correct cash direction and ignores drafts',()=>{
+  const graph=cashflowGraph([event({kind:'expense',posting:'reversed',amount:'800'}),event({kind:'expense',reversal:true,amount:'800'}),event({kind:'investment',amount:'500'}),event({kind:'adjustment',amount:'-100'}),event({posting:'draft',amount:'90000'})],['bank']);
+  expect([graph.inflow,graph.outflow,graph.change]).toEqual(['0','600','-600']);
   expect(graph.nodes.some(node=>node.label==='Đầu tư')).toBe(true);
  });
  it('preserves totals when categories are collapsed to groups',()=>{

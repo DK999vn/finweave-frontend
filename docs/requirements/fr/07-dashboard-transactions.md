@@ -108,7 +108,7 @@
 
 **Yêu cầu chi tiết:**
 1. Thêm qua xem trước và xác nhận.
-2. **Sửa giao dịch đã ghi sổ** = bút toán đảo + giao dịch mới; **xóa** = bút toán đảo. Không `UPDATE/DELETE` bút toán đã niêm phong (NFR-28).
+2. **Sửa giao dịch đã ghi sổ** = bút toán đảo + giao dịch mới; **xóa** = bút toán đảo. Không `UPDATE/DELETE` bút toán đã niêm phong (NFR-28). Mọi số trên web chỉ tính bản đang có hiệu lực; xóa bản nháp hoặc chờ đặt không làm đổi số dư.
 3. Các loại: thu, chi, chuyển khoản hai chân (tổng tiền không đổi), phí, hoàn tiền, vốn đầu kỳ.
 4. Hai thiết bị sửa cùng lúc: `version` lệch → 409 → hiện hai bản để chọn (Hành vi §8).
 5. **Ghi khi mất mạng:** chỉ cho tạo giao dịch mới (ID sinh ở máy + idempotency key), đồng bộ khi có mạng; sửa, xóa cần có mạng.
