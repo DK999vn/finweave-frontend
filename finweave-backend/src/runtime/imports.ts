@@ -9,7 +9,7 @@ import { token,sha,jcs } from './crypto.ts';
 import { fail } from './errors.ts';
 import { object,history } from './finance-store.ts';
 import { enqueue,businessObject } from './business.ts';
-import { metric } from '../engine/business.ts';
+import { dateAt,metric } from '../engine/business.ts';
 export const importOperations=['getImportTemplate','previewImport','confirmImport','getImportJob','listImportJobs'];
 export function parseCSV(csv:string) {
  const rows:string[][]=[],row:string[]=[];let value='',quoted=false,closed=false;
@@ -38,7 +38,7 @@ export async function importOperation(tx:Tx,config:Config,a:Actor,req:Envelope):
      let signed=read('amount');if(m.amountFormat==='debit_credit_vnd'){const debit=read('debit')||'0',credit=read('credit')||'0';if(!/^\d{1,18}$/.test(debit)||!/^\d{1,18}$/.test(credit)||BigInt(debit)>0n&&BigInt(credit)>0n)throw Error('AMOUNT');signed=(BigInt(credit)-BigInt(debit)).toString();}
      if(!/^-?[1-9]\d{0,17}$/.test(signed))throw Error('AMOUNT');const amount=BigInt(signed);if(m.currency&&read('currency')!=='VND')throw Error('CURRENCY');
      normalized={kind:amount<0n?'expense':'income',amount:{value:(amount<0n?-amount:amount).toString(),currency:'VND'},date,accountId:account!.id,description:read('description'),category:'uncategorized',posting:'posted',reference:m.reference?read('reference')||null:null};
-     if(!validator('createEventInput')(normalized)||date<account!.payload.openingDate||date<w.tracking_start)throw Error('ROW_INVALID');
+     if(!validator('createEventInput')(normalized)||date<account!.payload.openingDate||date<w.tracking_start||date>dateAt(a.now))throw Error('ROW_INVALID');
     }catch(error){errors.push({field:'row',code:(error as Error).message,message:(error as Error).message});normalized=null;}
     const fingerprint=sha(jcs(normalized??raw)),referenceMatch=normalized?.reference?await tx.one("SELECT id FROM fw_finance.event_heads WHERE workspace_id=$1 AND payload->>'accountId'=$2 AND payload->>'reference'=$3 ORDER BY id LIMIT 1",[w.id,account!.id,normalized.reference]):null,prior=await tx.one('SELECT event_id FROM fw_business.import_dedupe WHERE workspace_id=$1 AND account_id=$2 AND fingerprint=$3',[w.id,account!.id,fingerprint]);matchedEventId=prior?.event_id??referenceMatch?.id??null;
     const evidenceId=token(),row={id:token(),index:index+1,rawEvidenceId:evidenceId,status:normalized?(seen.has(fingerprint)||matchedEventId?'duplicate':'valid'):'invalid',normalized,errors,matchedEventId};seen.add(fingerprint);rows.push(row);pins.push({...row,fingerprint});

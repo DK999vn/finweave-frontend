@@ -70,6 +70,13 @@ export async function runFinanceTests(admin:Pool,configs:Record<Profile,Config>,
   const corrected=await mutate('correctPostedEvent',{id:expenseId,amount:{value:'1200',currency:'VND'},description:'Corrected expense',reason:'Owner correction'});oracleActions.push({kind:'correction',account:cash,originalKind:'expense',old:'1000',amount:'1200'});
   assert.equal(ok(await call('getTransaction',{id:expenseId})).posting,'reversed');assert(corrected.affectedIds.length>=4);
   const reversalId=(await admin.query("SELECT id FROM fw_finance.event_heads WHERE workspace_id=$1 AND payload->>'reversalOf'=$2",[workspace,expenseId])).rows[0].id;
+  // UAT E05: dòng đảo không lấy lý do sửa làm tên; bản cũ và lý do nằm trong lịch sử của bản mới.
+  const reversalText=(await admin.query("SELECT payload->>'description' AS d FROM fw_finance.event_heads WHERE workspace_id=$1 AND id=$2",[workspace,reversalId])).rows[0].d;assert.equal(reversalText,'Đảo: expense fixture');
+  const shown=ok(await call('getPresentationSnapshot',{})).data.events.find((x:any)=>x.description==='Corrected expense');assert(shown.history.some((x:string)=>/previousVersion — 1\.000 ₫ · expense fixture \(lý do sửa: Owner correction\)/.test(x)),JSON.stringify(shown.history));
+  // UAT E08: không ghi giao dịch thật ở ngày chưa tới, tính theo giờ Việt Nam.
+  const today=new Date(Date.now()+7*3600000),tomorrow=new Date(today.getTime()+86400000).toISOString().slice(0,10);
+  for(const posting of ['posted','draft'])for(const date of ['2030-01-01',tomorrow]){const r=await call('previewMutation',{operationId:'createEvent',input:event('income',cash,'5',{date,posting}),expectedWorkspaceVersion:version,expectedObjectVersions:{...registry}});assert.equal(r.status,400);assert.equal(r.body.message,'Ngày không được ở tương lai.');}
+  assert.equal((await call('previewMutation',{operationId:'createEvent',input:event('income',cash,'5',{date:today.toISOString().slice(0,10)}),expectedWorkspaceVersion:version,expectedObjectVersions:{...registry}})).status,200);
   assert.equal((await call('previewMutation',{operationId:'correctPostedEvent',input:{id:reversalId,amount:{value:'1',currency:'VND'},description:'Cannot edit reversal',reason:'Attempt'},expectedWorkspaceVersion:version,expectedObjectVersions:{...registry}})).body.code,'ACTION_NOT_ALLOWED');
   check('parallel refunds cannot exceed cap; correction under active refunds denied; exact immutable reversal/replacement');
   const stale=await prepare('createEvent',event('income',cash,'12'));await mutate('createEvent',event('income',cash,'11'));oracleActions.push({kind:'income',account:cash,amount:'11'});assert.equal((await send(stale.request)).body.code,'VERSION_CONFLICT');

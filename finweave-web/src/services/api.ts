@@ -35,7 +35,9 @@ export class HttpSyntheticTransport implements LogicalTransport {
 class RealLogicalTransport implements LogicalTransport {
  readonly mode='protected' as const;
  async call<K extends OperationId>(operation:K,input:Input<K>,options:CallOptions):Promise<Reply<K>>{
-  const reply=await (['previewImport','confirmImport'].includes(operation)?importCall(operation,input,options):realCall(operation,input,{requestId:options.requestId,mutation:options.mutation,signal:options.signal}));
+  const send=()=>realCall(operation,input,{requestId:options.requestId,mutation:options.mutation,signal:options.signal});
+  // Chỉ thao tác ghi có khóa chống trùng, và bước xem trước (không ghi sổ), mới được tự gửi lại.
+  const reply=await (['previewImport','confirmImport'].includes(operation)?importCall(operation,input,options):options.mutation||operation==='previewMutation'?retryOnTimeout(send):send());
   // Envelope is validated as API005. Existing views consume the same named DTOs.
   return reply as Reply<K>;
  }

@@ -23,12 +23,14 @@ it('opens all seven historical wallet entries even when the current month is emp
 it('uses the same transfer, reversal and posting rules as the account balance',()=>{
  const store=fixture();
  const transfer=store.events.find(event=>event.kind==='transfer'&&event.to==='wallet')!;
+ // Như sổ thật: bút toán đảo luôn đi kèm bản gốc đã đánh dấu 'reversed'. Cặp này không phải tiền vào hay tiền ra.
+ transfer.posting='reversed';
  store.events.push({...transfer,id:'reversal',reversal:true,posting:'posted'});
  store.events.push({...transfer,id:'draft',posting:'draft'});
  const ledger=accountLedgerSummary(store,'wallet');
  const balance=snapshot(store,periodPreset('month',store)).balances.find(account=>account.id==='wallet')!.balance;
  expect(ledger.balance).toBe(balance);
- expect(ledger.incoming).toBe('2000000');
- expect(ledger.outgoing).toBe('2250000');
- expect(ledger.count).toBe(3);
+ expect(ledger.incoming).toBe('0');
+ expect(ledger.outgoing).toBe('250000');
+ expect(ledger.count).toBe(1);
 });
