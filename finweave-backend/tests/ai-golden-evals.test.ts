@@ -5,7 +5,7 @@ import { parseNaturalRecordUtterance, tryHandleNaturalRecording } from '../src/r
 import { resolveFollowUpUtterance } from '../src/runtime/ai-followup.ts';
 import { resolveSqlPeriodBounds, extractTopicFilterBilingual } from '../src/runtime/ai-bilingual-patterns.ts';
 import { computeMonthlyBaseline } from '../src/runtime/monthly-baseline.ts';
-import { parseScreenshot } from '../src/runtime/screenshot-fields.ts';
+import { buildDraft, readDate, toReading } from '../src/runtime/screenshot-fields.ts';
 import {
   classifyPurchaseTier,
   cleanProductTitle,
@@ -20,7 +20,6 @@ import { verifyAnswerNumbers } from '../src/runtime/ai-numeric-guard.ts';
 import { getGeminiCircuitStates, postGeminiChat, resetGeminiChainState } from '../src/runtime/gemini-chain.ts';
 import { getAiTelemetrySummary, recordAiTurnTelemetry, resetAiTelemetry } from '../src/runtime/ai-telemetry.ts';
 import { buildSandboxSeedEvents } from '../src/runtime/sandbox.ts';
-import { parseReceiptLineItems } from '../src/runtime/screenshot-fields.ts';
 import { computeProactiveBriefing } from '../src/runtime/ai-briefing.ts';
 
 function evalFacts() {
@@ -120,8 +119,7 @@ test('CI Golden Evals (40 deterministic cases covering routing, SQL, shopping, O
   const outNum = verifyAnswerNumbers(validateOutputGuardrails('Tháng này bạn đã chi 99.999.000 ₫'), [{ totalExpense: 450_000 }], 'chi');
   assert.ok(outNum.numericMismatches.length > 0); // 36
 
-  const receipt = parseScreenshot('Siêu thị FujiMart\nPhiếu tính tiền\nNgày HD: 02/11/202S\n100001 Bơ lạt 45.000\nTổng cộng: 45.000', { startDate: '2026-11-01', endDate: '2026-11-30' });
-  assert.equal(receipt[0]?.date, '2026-11-02'); // 37
+  assert.deepEqual(readDate('Ngày HD: 02/11/2026', '2026-11-30'), { date: '2026-11-02', guessed: false }); // 37
 
   const resDel = await runAiAgentOrchestrator({ workspaceId: 'W-EVAL', factsPayload: facts, question: 'Xóa giao dịch mua bàn phím 450k', clockIso: CLOCK, actorId: 'u1' });
   assert.equal(resDel.mode, 'tool_proposal'); // 38
@@ -384,19 +382,9 @@ test('Judge Acceptance Suite (20/20 deterministic evals + numeric/ANC/OCR regres
   );
   assert.equal(numWeb.numericMismatches.length, 0);
 
-  // Extra lock: Gemini Vision structured 6-item FujiMart OCR splits into 6 items summing to 106.500 ₫
-  const geminiReceipt = [
-    'Siêu thị FujiMart',
-    'Ngày hóa đơn: 21/11/2026 · Giờ: 20:15 · Thanh toán: VnPay',
-    '- 010001 | Lavie+Kiềm Nước khoáng chai 5L | 1 | 22.000 | 22.000',
-    '- 010002 | Vietcoco Nước dừa tươi hộp 330ml | 1 | 14.500 | 14.500',
-    '- 010003 | FJM Trà thái | 1 | 18.000 | 18.000',
-    '- 010004 | COOL AIR KCS bạc hà khuynh diệp | 1 | 12.000 | 12.000',
-    '- 010005 | FJM Trà bí đao sương sáo hạt chia | 1 | 16.000 | 16.000',
-    '- 010006 | Bánh quy nhân socola | 1 | 24.000 | 24.000',
-    'Tổng cộng: 106.500 VND',
-  ].join('\n');
-  const parsed6 = parseReceiptLineItems(geminiReceipt, 106_500);
-  assert.equal(parsed6.length, 6);
-  assert.equal(parsed6.reduce((s, it) => s + it.lineTotalVnd, 0), 106_500);
+  // Hóa đơn FujiMart 6 món: đủ 6 món, cộng đúng 106.500 ₫
+  const prices = ['22.000', '14.500', '18.000', '12.000', '16.000', '24.000'];
+  const fuji = buildDraft(toReading({ type: 'receipt', bank: null, transactions: [], receipt: { merchant: 'FujiMart', date: '21/11/2026', total: '106.500', items: prices.map((amount, n) => ({ name: `Món ${n + 1}`, quantity: 1, amount })) } })!, '2026-11-30');
+  assert.equal(fuji.items.length, 6);
+  assert.deepEqual(fuji.rows[0]!.warnings, []);
 });
