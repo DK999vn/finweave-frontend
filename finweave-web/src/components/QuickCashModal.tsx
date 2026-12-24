@@ -1,3 +1,4 @@
+import { overdraftWarning } from '../domain/balance-warning';
 import {useView} from '../app/view';
 import {action} from '../app/actions';
 import { useEffect, useMemo, useState } from 'react';
@@ -35,7 +36,7 @@ export function QuickCashModal({
   onClose: () => void;
   initialTab?: 'entry' | 'count';
 }) {
-  const { store, perform, setToast } = useApp();
+  const { store, perform, setToast, masked } = useApp();
   const {setAction}=useView();
   const [tab, setTab] = useState<'entry' | 'count'>(initialTab);
   const [kind, setKind] = useState<'expense' | 'income'>('expense');
@@ -86,6 +87,7 @@ export function QuickCashModal({
   if (!store || !open) return null;
 
   const countedFromNotes = DENOMINATIONS.reduce((sumVal, d) => sumVal + d.unit * (counts[d.unit] || 0), 0);
+  const overdraft = kind === 'expense' && !masked ? overdraftWarning(store, { kind: 'event', data: { kind, account, amount, posting: 'posted' }, version: store.version, key: '' }) : '';
   const variance = Number(observed || '0') - Number(selectedBalance || '0');
 
   const submitEntry = async (e: React.FormEvent) => {
@@ -280,6 +282,7 @@ export function QuickCashModal({
               />
             </div>
 
+            {overdraft && <p className="notice warning" role="status">{overdraft}</p>}
             {error && <div className="notice error" role="alert">{error}</div>}
             <div className="dialog-footer">
               <Button type="button" onClick={onClose} disabled={busy}>Đóng</Button>

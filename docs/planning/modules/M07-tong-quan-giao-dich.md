@@ -135,7 +135,7 @@
   - [ ] Sửa và xóa tạo bút toán đảo, lịch sử giữ đủ; sửa đồng thời trả 409 (test Postgres thật)
   - [ ] Toàn bộ test xanh
 - Kết quả (30/11, Claude): Đối chiếu, không cần code thêm. Sửa giao dịch đã ghi sổ = đảo + giao dịch thay thế, xóa = đảo, lịch sử giữ đủ (`domain/commands.ts`, backend sổ cái), xung đột phiên bản trả 409.
-  - **Cách thử:** mở một giao dịch → "Sửa có lịch sử" hoặc xóa → danh sách có bút toán đảo, chi tiết có lịch sử.
+  - **Cách thử:** mở một giao dịch → "Sửa có lịch sử" hoặc xóa → danh sách còn đúng một dòng nhãn "Đã sửa" (hoặc không còn, nếu xóa), chi tiết có lịch sử (từ UAT 24/12/2026).
   - **Chưa làm:** test Postgres thật (giai đoạn D).
 
 ### M07-T08 · Đọc ảnh hóa đơn và ảnh chụp màn hình (FR-TXN-05)

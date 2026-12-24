@@ -6,7 +6,7 @@ import type { Envelope } from './contracts.ts';
 import { authorizeWorkspace, workspaceOperation, page } from './workspace.ts';
 import { command } from './replay.ts';
 import { token, jcs, sha } from './crypto.ts';
-import { fail } from './errors.ts';
+import { ApiError, fail } from './errors.ts';
 import { money, decimal, sumMoney, EngineInputError } from '../engine/exact.ts';
 import { posting, quantity, formatQuantity } from '../engine/posting.ts';
 import { object, checkObjectVersions, history, histories, eventRevision, group, balance, vnd, metric, accountProjection, holdingProjection, holdingProjections, holdingQuantity, eventProjection } from './finance-store.ts';
@@ -30,6 +30,11 @@ async function refundLimit(tx: Tx, w: string, p: any, exclude: string | null = n
     p.originId = origin.family;
 }
 async function makeReview(tx: Tx, w: string, type: string, p: any) { const id = token(); await tx.query('INSERT INTO fw_finance.reviews(workspace_id,id,payload) VALUES($1,$2,$3)', [w, id, { type, title: type + ' requires owner review', status: 'open', eventId: null, holdingId: null, accountId: null, variance: null, observed: null, rawEvidenceId: null, ...p }]); return id; }
+/** Giao dịch thật không thể xảy ra sau hôm nay (giờ Việt Nam). */
+function rejectFutureDate(a: Actor, date: string) {
+    if (date <= dateAt(a.now)) return;
+    const error = new ApiError('VALIDATION'); error.message = 'Ngày không được ở tương lai.'; throw error;
+}
 // One checked-out Tx and workspace anchor for all module effects.
 export async function applyFinance(tx: Tx, a: Actor, w: any, req: Envelope): Promise<{ data: any; version: number }> {
     const op = req.operationId, i = req.input, objects = req.mutation!.expectedObjectVersions, touched: Record<string, number> = {};
@@ -76,6 +81,7 @@ export async function applyFinance(tx: Tx, a: Actor, w: any, req: Envelope): Pro
         }
     };
     if (op === 'createEvent') {
+        rejectFutureDate(a, i.date);
         const id = token(), p = { ...i }; await checked('accounts', p.accountId);
         if (p.toAccountId) await checked('accounts', p.toAccountId); if (p.holdingId) await checked('holdings', p.holdingId); if (p.originId) await checked('event_heads', p.originId);
         if (p.kind === 'refund' && p.originId) await refundLimit(tx, w.id, p);
@@ -101,7 +107,7 @@ export async function applyFinance(tx: Tx, a: Actor, w: any, req: Envelope): Pro
                 p.amount = i.amount; p.description = i.description; await append(r, p);
             }
         }
-        else if (op === 'postDraft') { if (!['draft', 'pending'].includes(p.posting)) fail('ACTION_NOT_ALLOWED'); p.posting = 'posted'; if (p.kind === 'refund') await refundLimit(tx, w.id, p, r.id); await append(r, p); await post(r.id, r.version + 1, p); }
+        else if (op === 'postDraft') { if (!['draft', 'pending'].includes(p.posting)) fail('ACTION_NOT_ALLOWED'); rejectFutureDate(a, p.date); p.posting = 'posted'; if (p.kind === 'refund') await refundLimit(tx, w.id, p, r.id); await append(r, p); await post(r.id, r.version + 1, p); }
         else if (op === 'linkRefund') {
             if (p.kind !== 'refund' || p.posting !== 'posted' || p.originId) fail('ACTION_NOT_ALLOWED'); await checked('event_heads', i.originId); p.originId = i.originId; await refundLimit(tx, w.id, p, r.id); p.reconciliation = 'linked'; await append(r, p);
             await group(tx, w.id, r.id, r.version + 1, [{ ledger: 'counter:suspense', amount: p.amount.value }, { ledger: 'counter:refund', amount: (-money(p.amount.value)).toString() }]);
@@ -117,7 +123,7 @@ export async function applyFinance(tx: Tx, a: Actor, w: any, req: Envelope): Pro
             const reversal = token();
             const cleanDesc = String((isDelete ? p.description : i.description) || r.id).replace(/^\[(?:DELETE_EVENT|ĐÃ XÓA)\]\s*/g, '');
             await append(r, isDelete ? { ...p, posting: 'reversed', reconciliation: 'clear', description: ('[ĐÃ XÓA] ' + cleanDesc).slice(0, 500) } : { ...p, posting: 'reversed' });
-            await eventRevision(tx, w.id, reversal, 0, { ...p, kind: 'adjustment', reversalOf: r.id, description: isDelete ? ('[ĐÃ XÓA] ' + cleanDesc).slice(0, 500) : i.reason }, r.family);
+            await eventRevision(tx, w.id, reversal, 0, { ...p, kind: 'adjustment', reversalOf: r.id, description: isDelete ? ('[ĐÃ XÓA] ' + cleanDesc).slice(0, 500) : ('Đảo: ' + p.description).slice(0, 500) }, r.family);
             for (const g of related) { const lines = (await tx.query('SELECT ledger_id,signed_amount::text FROM fw_finance.posting_lines WHERE workspace_id=$1 AND group_id=$2 ORDER BY line_no', [w.id, g.id])).rows; await group(tx, w.id, reversal, 0, lines.map(l => ({ ledger: l.ledger_id, amount: (-BigInt(l.signed_amount)).toString() })), g.id); }
             touched[reversal] = 0; await history(tx, a, w.id, reversal, 0, 'reversal', i.reason);
             if (isDelete) {
@@ -205,14 +211,14 @@ export async function applyFinance(tx: Tx, a: Actor, w: any, req: Envelope): Pro
             const e = await checked('event_heads', p.eventId), to = await checked('accounts', e.payload.toAccountId); if (e.payload.posting !== 'posted' || !e.payload.oneLeg || to.payload.archived) fail('ACTION_NOT_ALLOWED');
             await group(tx, w.id, e.id, e.version, [{ ledger: 'counter:transfer', amount: (-money(e.payload.amount.value)).toString() }, { ledger: 'asset:' + to.id, amount: e.payload.amount.value }]); await touch('accounts', to); await append(e, { ...e.payload, oneLeg: false, reconciliation: 'linked' }); p.status = 'resolved';
         } else if (p.type === 'pending' && ['postPending', 'rejectPending'].includes(res.action)) {
-            const e = await checked('event_heads', p.eventId); if (e.payload.posting !== 'pending') fail('ACTION_NOT_ALLOWED'); const next = { ...e.payload, posting: res.action === 'postPending' ? 'posted' : 'draft', reconciliation: 'clear' }; await append(e, next); if (res.action === 'postPending') await post(e.id, e.version + 1, next); p.status = 'resolved';
+            const e = await checked('event_heads', p.eventId); if (e.payload.posting !== 'pending') fail('ACTION_NOT_ALLOWED'); if (res.action === 'postPending') rejectFutureDate(a, e.payload.date); const next = { ...e.payload, posting: res.action === 'postPending' ? 'posted' : 'draft', reconciliation: 'clear' }; await append(e, next); if (res.action === 'postPending') await post(e.id, e.version + 1, next); p.status = 'resolved';
         } else if (p.type === 'refund' && res.action === 'linkRefund') {
             const e = await checked('event_heads', p.eventId); if (e.payload.kind !== 'refund' || e.payload.posting !== 'posted' || e.payload.originId) fail('ACTION_NOT_ALLOWED'); await checked('event_heads', res.originId); const next = { ...e.payload, originId: res.originId, reconciliation: 'linked' }; await refundLimit(tx, w.id, next, e.id); await append(e, next); await group(tx, w.id, e.id, e.version + 1, [{ ledger: 'counter:suspense', amount: e.payload.amount.value }, { ledger: 'counter:refund', amount: (-money(e.payload.amount.value)).toString() }]); p.status = 'resolved';
         } else if (p.type === 'category' && res.action === 'categorize') {
             const e = await checked('event_heads', p.eventId); await append(e, { ...e.payload, category: res.category, manualCategoryOverride: true, reconciliation: 'clear' }); p.status = 'resolved';
         } else if (p.type === 'quality' && res.action === 'acknowledgeQuality' || p.type === 'invalid' && res.action === 'dismissInvalid') { p.status = 'resolved'; }
         else if (p.type === 'invalid' && res.action === 'supplementInvalid') {
-            const id = token(), event = { ...res.event }; await checked('accounts', event.accountId); if (event.toAccountId) await checked('accounts', event.toAccountId); if (event.holdingId) await checked('holdings', event.holdingId); if (event.originId) await checked('event_heads', event.originId); if (event.kind === 'refund' && event.originId) await refundLimit(tx, w.id, event); event.reconciliation = event.posting === 'pending' || event.kind === 'transfer' && event.oneLeg || event.kind === 'refund' && !event.originId ? 'review' : 'clear'; await eventRevision(tx, w.id, id, 0, event); if (event.posting === 'posted') await post(id, 0, event); if (event.reconciliation === 'review') { const rid = await makeReview(tx, w.id, event.posting === 'pending' ? 'pending' : event.kind, { eventId: id, accountId: event.accountId, rawEvidenceId: p.rawEvidenceId }); touched[rid] = 0; } touched[id] = 0; await history(tx, a, w.id, id, 0, 'supplementInvalid', res.reason); p.eventId = id; p.status = 'resolved';
+            rejectFutureDate(a, res.event.date); const id = token(), event = { ...res.event }; await checked('accounts', event.accountId); if (event.toAccountId) await checked('accounts', event.toAccountId); if (event.holdingId) await checked('holdings', event.holdingId); if (event.originId) await checked('event_heads', event.originId); if (event.kind === 'refund' && event.originId) await refundLimit(tx, w.id, event); event.reconciliation = event.posting === 'pending' || event.kind === 'transfer' && event.oneLeg || event.kind === 'refund' && !event.originId ? 'review' : 'clear'; await eventRevision(tx, w.id, id, 0, event); if (event.posting === 'posted') await post(id, 0, event); if (event.reconciliation === 'review') { const rid = await makeReview(tx, w.id, event.posting === 'pending' ? 'pending' : event.kind, { eventId: id, accountId: event.accountId, rawEvidenceId: p.rawEvidenceId }); touched[rid] = 0; } touched[id] = 0; await history(tx, a, w.id, id, 0, 'supplementInvalid', res.reason); p.eventId = id; p.status = 'resolved';
         } else if (p.type === 'duplicate' && res.action === 'mergeDuplicate') {
             if (!p.eventId) fail('ACTION_NOT_ALLOWED'); const candidate = await checked('event_heads', p.eventId);
             if (candidate.payload.posting === 'pending') {

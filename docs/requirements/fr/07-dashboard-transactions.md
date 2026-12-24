@@ -90,15 +90,15 @@
 
 ### FR-TXN-02. Danh sách và tìm kiếm
 
-**Yêu cầu chi tiết:** tìm theo ranh giới từ (không dấu cũng tìm được, tránh khớp nhầm chuỗi con giữa hai từ khác nhau), lọc theo kỳ, loại, tài khoản, danh mục, `#Tag`, nguồn, trạng thái; tải thêm khi cuộn (cursor).
+**Yêu cầu chi tiết:** tìm theo ranh giới từ (không dấu cũng tìm được, tránh khớp nhầm chuỗi con giữa hai từ khác nhau), lọc theo kỳ, loại, tài khoản, danh mục, `#Tag`, nguồn, trạng thái; tải thêm khi cuộn (cursor). Danh sách chỉ hiện bản đang có hiệu lực: giao dịch đã sửa hiện một dòng với nhãn "Đã sửa"; bản cũ và khoản đã xóa chỉ hiện khi lọc "Đã sửa hoặc xóa"; bút toán đảo không hiện thành dòng riêng.
 
-**Tiêu chí chấp nhận:** tìm "pho" ra "Phở Thìn".
+**Tiêu chí chấp nhận:** tìm "pho" ra "Phở Thìn"; gõ nhanh bằng bộ gõ tiếng Việt không bị lặp chữ; sửa một giao dịch xong danh sách vẫn đúng một dòng cho giao dịch đó.
 
 **Ưu tiên:** Must · **Nguồn:** UC-08.
 
 ### FR-TXN-03. Chi tiết giao dịch
 
-**Yêu cầu chi tiết:** thông tin, dòng món, nguồn, độ tin cậy, lịch sử sửa (các bút toán đảo), ảnh chứng từ nếu người dùng bật "lưu chứng từ".
+**Yêu cầu chi tiết:** thông tin, dòng món, nguồn, độ tin cậy, lịch sử sửa (số tiền, mô tả của bản cũ và lý do sửa), ảnh chứng từ nếu người dùng bật "lưu chứng từ".
 
 **Ưu tiên:** Must · **Nguồn:** UC-08.
 
@@ -112,6 +112,9 @@
 3. Các loại: thu, chi, chuyển khoản hai chân (tổng tiền không đổi), phí, hoàn tiền, vốn đầu kỳ.
 4. Hai thiết bị sửa cùng lúc: `version` lệch → 409 → hiện hai bản để chọn (Hành vi §8).
 5. **Ghi khi mất mạng:** chỉ cho tạo giao dịch mới (ID sinh ở máy + idempotency key), đồng bộ khi có mạng; sửa, xóa cần có mạng.
+6. **Ngày:** giao dịch thật không được có ngày sau hôm nay (giờ Việt Nam); web và máy chủ cùng chặn, báo "Ngày không được ở tương lai."
+7. **Số dư âm:** khoản làm tài khoản xuống dưới 0 thì cảnh báo ở bước xem trước, nêu tên tài khoản và số tiền âm; không chặn lưu.
+8. **Máy chủ chậm:** chờ tối đa 45 giây, tự gửi lại một lần với cùng idempotency key rồi mới báo người dùng.
 
 **Tiêu chí chấp nhận:** property test: đảo một giao dịch thì mọi số dư về như trước; gửi lại cùng idempotency key không ghi hai lần.
 
