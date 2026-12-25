@@ -20,9 +20,11 @@ export const businessOperations=[...new Set([...businessMutations,...extensionOp
 export async function facts(tx:Tx,w:any,version:number|null=null) {
  const r=await tx.one('SELECT * FROM fw_business.facts WHERE workspace_id=$1 AND version=$2',[w.id,version??w.version]);if(!r)fail('SNAPSHOT_UNAVAILABLE',409);readableCategories(r.payload);return r;
 }
-/** "Bây giờ" của số liệu. Sổ hiện tại tính tới lúc đọc, để sang ngày mới mà chưa ghi gì thì ngày, hạn và giao dịch vẫn đúng;
+/** "Bây giờ" của số liệu. Sổ hiện tại tính tới hôm nay, để sang ngày mới mà chưa ghi gì thì ngày, hạn và giao dịch vẫn đúng;
  * bản sổ cũ (xem lại theo snapshotVersion) giữ mốc lúc nó được ghi. */
-export const snapshotAt=(r:any,w:any,now:number)=>{const at=new Date(r.recorded_at).getTime();return r.version===w.version?Math.max(at,now):at;};
+// Lấy đầu ngày hôm nay (giờ Việt Nam) chứ không lấy đúng lúc hỏi: đọc hai lần cùng một phiên bản trong ngày phải ra kết quả giống hệt nhau.
+const vnDayStart=(now:number)=>Math.floor((now+7*3600_000)/86_400_000)*86_400_000-7*3600_000;
+export const snapshotAt=(r:any,w:any,now:number)=>{const at=new Date(r.recorded_at).getTime();return r.version===w.version?Math.max(at,vnDayStart(now)):at;};
 export async function businessObject(tx:Tx,w:string,table:string,id:string) {if(!['plans','goals','links','allocations','simulations','forecasts','evidence','imports'].includes(table))throw Error('TABLE_PORT');const r=await tx.one(`SELECT * FROM fw_business.${table} WHERE workspace_id=$1 AND id=$2`,[w,id]);if(!r)fail('NOT_FOUND',404);return r;}
 
 export async function checkBusinessVersions(tx:Tx,w:string,versions:any) {return checkObjectVersions(tx,w,versions);}

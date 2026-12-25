@@ -143,6 +143,8 @@ test('UAT 25/12: máy chủ', { skip: !canRunCluster && 'cần Postgres', timeou
       const snap = await rpc('getPresentationSnapshot', {});
       const clock = snap.body.data.data.clock as string;
       assert.equal(new Date(Date.parse(clock) + 7 * 3_600_000).toISOString().slice(0, 10), vnToday());
+      // Đọc lại cùng phiên bản trong ngày phải ra đúng mốc giờ cũ, nếu không bản xem trước và thẻ đang mở bị coi là đã cũ.
+      assert.equal((await rpc('getPresentationSnapshot', {})).body.data.data.clock, clock);
     });
 
     await t.test('B30: Tiêu được của Trợ lý trừ phần đã để dành cho mục tiêu, như Tổng quan', async () => {
