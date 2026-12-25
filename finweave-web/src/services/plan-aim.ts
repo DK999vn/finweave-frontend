@@ -6,7 +6,7 @@ import {
   type EvaluatedWorkbook,
   type PlanAimWorkbook,
 } from '../domain/plan-aim-engine';
-import { API_REVISION } from './real-transport';
+import { activeWorkspace, API_REVISION } from './real-transport';
 
 const LOCAL_STORAGE_KEY = 'finweave.plan_aim_workbook.v1';
 
@@ -30,67 +30,50 @@ function buildAuthHeaders(workspaceId?: string | null): Record<string, string> {
   return headers;
 }
 
+/** Bảng từng cất trong trình duyệt không gắn với tài khoản nào; bản thật chỉ lưu trên máy chủ nên bỏ đi khi đăng xuất. */
+export function clearLocalPlanAimWorkbook(): void {
+  try { localStorage.removeItem(LOCAL_STORAGE_KEY); } catch { /* Trình duyệt chặn bộ nhớ thì không có gì để xóa. */ }
+}
+
+const opened = (workbook: PlanAimWorkbook, persisted: boolean) => ({ workbook, evaluated: evaluateWorkbookFormulas(workbook), persisted });
+
+/** Bản thật (FR-PLAN-05): bảng nằm trên máy chủ, theo tài khoản và sổ đang mở. Không tải được thì báo lỗi, không mở bảng mới đè lên. */
+async function loadFromServer(workspaceId: string, store: any, clockIso: string) {
+  let json: any = null;
+  try {
+    const res = await fetch(`${apiBase()}/v2/plan-aim/workbook?workspaceId=${encodeURIComponent(workspaceId)}`, {
+      method: 'GET', credentials: 'include', headers: buildAuthHeaders(workspaceId),
+    });
+    if (res.ok) json = await res.json();
+  } catch { /* Mất mạng: báo bên dưới. */ }
+  if (!json?.workbook) throw new Error('Chưa tải được bảng tính. Kiểm tra mạng rồi bấm Thử lại.');
+  return json.persisted ? opened(json.workbook as PlanAimWorkbook, true) : opened(buildWorkbookFromLedger(store, clockIso, null), false);
+}
+
 export async function loadPlanAimWorkbook(params: {
   mode: 'backend' | 'synthetic_mock';
-  workspaceId: string | null;
+  workspaceId?: string | null;
   store: any;
   clockIso: string;
 }): Promise<{ workbook: PlanAimWorkbook; evaluated: EvaluatedWorkbook; persisted: boolean }> {
-  const { mode, workspaceId, store, clockIso } = params;
+  const { mode, store, clockIso } = params;
+  if (mode === 'backend') return loadFromServer(params.workspaceId || activeWorkspace() || '', store, clockIso);
 
-  if (mode === 'backend' && workspaceId) {
-    try {
-      const res = await fetch(
-        `${apiBase()}/v2/plan-aim/workbook?workspaceId=${encodeURIComponent(workspaceId)}`,
-        {
-          method: 'GET',
-          credentials: 'include',
-          headers: buildAuthHeaders(workspaceId),
-        },
-      );
-      if (res.ok) {
-        const json = await res.json();
-        if (json?.workbook) {
-          const wb = json.workbook as PlanAimWorkbook;
-          return { workbook: wb, evaluated: evaluateWorkbookFormulas(wb), persisted: true };
-        }
-      }
-    } catch {
-      // Fallback cleanly to local ledger build below
-    }
-  } else {
-    try {
-      const res = await fetch('/__local/plan-aim', { method: 'GET' });
-      if (res.ok) {
-        const json = await res.json();
-        if (json?.workbook) {
-          const wb = json.workbook as PlanAimWorkbook;
-          return { workbook: wb, evaluated: evaluateWorkbookFormulas(wb), persisted: true };
-        }
-      }
-    } catch {
-      // Ignore bridge error and try localStorage
-    }
-    if (typeof localStorage !== 'undefined') {
-      try {
-        const cached = localStorage.getItem(LOCAL_STORAGE_KEY);
-        if (cached) {
-          const wb = JSON.parse(cached) as PlanAimWorkbook;
-          return { workbook: wb, evaluated: evaluateWorkbookFormulas(wb), persisted: false };
-        }
-      } catch {
-        // Ignore corrupt localStorage entry
-      }
-    }
-  }
-
-  const fresh = buildWorkbookFromLedger(store, clockIso, null);
-  return { workbook: fresh, evaluated: evaluateWorkbookFormulas(fresh), persisted: false };
+  try {
+    const res = await fetch('/__local/plan-aim', { method: 'GET' });
+    const json = res.ok ? await res.json() : null;
+    if (json?.workbook) return opened(json.workbook as PlanAimWorkbook, true);
+  } catch { /* Bản chạy thử không có cầu nối máy này: đọc bộ nhớ trình duyệt. */ }
+  try {
+    const cached = localStorage.getItem(LOCAL_STORAGE_KEY);
+    if (cached) return opened(JSON.parse(cached) as PlanAimWorkbook, false);
+  } catch { /* Bản lưu hỏng thì dựng lại từ sổ. */ }
+  return opened(buildWorkbookFromLedger(store, clockIso, null), false);
 }
 
 export async function savePlanAimWorkbook(params: {
   mode: 'backend' | 'synthetic_mock';
-  workspaceId: string | null;
+  workspaceId?: string | null;
   workbook: PlanAimWorkbook;
 }): Promise<{ workbook: PlanAimWorkbook; evaluated: EvaluatedWorkbook; saved: boolean }> {
   const nextWb: PlanAimWorkbook = {
@@ -99,39 +82,31 @@ export async function savePlanAimWorkbook(params: {
     updatedAt: new Date().toISOString(),
   };
 
-  if (typeof localStorage !== 'undefined') {
-    try {
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(nextWb));
-    } catch {
-      // Ignore storage quota issues
-    }
-  }
-
-  if (params.mode === 'backend' && params.workspaceId) {
+  if (params.mode === 'backend') {
+    const workspaceId = params.workspaceId || activeWorkspace() || '';
     const res = await fetch(`${apiBase()}/v2/plan-aim/workbook`, {
       method: 'PUT',
       credentials: 'include',
-      headers: buildAuthHeaders(params.workspaceId),
-      body: JSON.stringify({ workspaceId: params.workspaceId, workbook: nextWb }),
+      headers: buildAuthHeaders(workspaceId),
+      body: JSON.stringify({ workspaceId, workbook: nextWb }),
     });
-    if (!res.ok) {
-      if (res.status === 409) throw new Error('Bảng tính vừa được lưu ở thiết bị khác. Tải lại trang để xem bản mới nhất rồi sửa tiếp.');
-      throw new Error(`Không lưu được bảng tính Plan & Aim (HTTP ${res.status}).`);
-    }
+    if (res.status === 409) throw new Error('Bảng tính vừa được lưu ở thiết bị khác. Tải lại trang để xem bản mới nhất rồi sửa tiếp.');
+    if (!res.ok) throw new Error('Chưa lưu được bảng tính. Kiểm tra mạng rồi bấm Lưu lại.');
     const json = await res.json();
     const savedWb = (json?.workbook as PlanAimWorkbook) ?? nextWb;
     return { workbook: savedWb, evaluated: evaluateWorkbookFormulas(savedWb), saved: true };
   }
 
   try {
+    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(nextWb));
+  } catch { /* Bộ nhớ trình duyệt đầy hoặc bị chặn. */ }
+  try {
     await fetch('/__local/plan-aim', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ workbook: nextWb }),
     });
-  } catch {
-    // Saved in localStorage as fallback
-  }
+  } catch { /* Đã lưu trong trình duyệt. */ }
   return { workbook: nextWb, evaluated: evaluateWorkbookFormulas(nextWb), saved: true };
 }
 

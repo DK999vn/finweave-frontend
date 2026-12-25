@@ -331,3 +331,5 @@
   color: var(--color-primary-ink);
   background: #3b1e19;
 }
+
+.pa-sheet-table td.pa-num-cell { white-space: nowrap; }

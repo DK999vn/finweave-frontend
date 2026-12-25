@@ -3,6 +3,12 @@ import type { Event } from './model';
 /** Bản đang có hiệu lực: không phải dòng đảo, cũng không phải bản cũ đã bị sửa hay xóa. */
 export const isCurrentEvent = (e: Event) => !e.reversal && e.posting !== 'reversed';
 
+/** Máy chủ chỉ gửi số không âm; khoản chỉnh số dư làm giảm tiền mang nhãn danh mục này. */
+const ADJUSTMENT_DOWN = 'adjustment-decrease';
+/** Đổi về số có dấu ngay khi đọc sổ, để mọi phép cộng số dư phía sau đều đúng chiều. */
+export const withSignedAdjustments = (events: Event[]): Event[] =>
+  events.map((e) => (e.kind === 'adjustment' && e.category === ADJUSTMENT_DOWN && !e.amount.startsWith('-') ? { ...e, amount: '-' + e.amount } : e));
+
 /** Danh sách chỉ hiện bản mới nhất. Bản cũ chỉ hiện khi lọc "Đã sửa hoặc xóa"; dòng đảo không bao giờ hiện. */
 export const listedByPosting = (e: Event, posting: string) =>
   posting ? !e.reversal && e.posting === posting : isCurrentEvent(e) && !e.description.startsWith('[ĐÃ XÓA]');

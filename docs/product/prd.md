@@ -206,11 +206,11 @@ Nguyên tắc: **code tính, AI diễn giải.** Mọi con số do engine tất 
 
 ### 5.6. Plan
 - **Nơi kết hợp Excel/Google Sheet với Dashboard trực quan (`/plan/sheet` — `PlanAimSheet.tsx`)**:
-  - **Sheet 1 (`Financial Goals — Goal vs Actual`)**: Bảng mục tiêu vs thực tế cho các nhóm Thu nhập, Tiết kiệm/Mục tiêu, Chi tiêu và Số dư cuối kỳ; đối chiếu từng hạng mục và tiến độ hoàn thành (`% Achieved`).
-  - **Sheet 2 (`5-Year Financial Plan — P&L · Balance · PMT`)**: Kế hoạch tài chính 5 năm (`Y1..Y5`) gồm Thu nhập, Chi phí, EBITDA, Lãi vay, Thặng dư ròng, Tài sản, Nợ, Tài sản ròng (`Net Worth`) và Bảng tính trả góp khoản vay `=ABS(PMT(...))`.
-  - **Sheet 3 (`What-If Analysis — 4 Scenarios`)**: So sánh 4 kịch bản song song bằng checkbox bật/tắt chi cố định (`X`) và hệ số `%` cho chi biến đổi & thu nhập.
+  - **Trang 1 (Mục tiêu tháng này)**: Bảng mục tiêu vs thực tế cho các nhóm Thu nhập, Tiết kiệm/Mục tiêu, Chi tiêu và Số dư cuối kỳ; đối chiếu từng hạng mục và `% thực hiện`. Cột thực tế lấy từ sổ; khoản sổ chưa có để 0, không điền số mẫu.
+  - **Trang 2 (Kế hoạch 5 năm)**: Kế hoạch tài chính 5 năm (`Y1..Y5`) gồm Thu nhập, Chi phí, EBITDA, Lãi vay, Thặng dư ròng, Tài sản, Nợ, Tài sản ròng (`Net Worth`) và Bảng tính trả góp khoản vay `=ABS(PMT(...))`.
+  - **Trang 3 (So sánh 4 kịch bản)**: So sánh 4 kịch bản song song bằng checkbox bật/tắt chi cố định (`X`) và hệ số `%` cho chi biến đổi & thu nhập.
   - **Trải nghiệm bảng tính thực thụ**: Thanh công thức Excel `fx` hiển thị tham chiếu ô (VD `Goals!C5`, `FiveYear!D12`) và công thức thực tế; **mọi ô nhập liệu đều editable trực tiếp** bởi người dùng, tính toán tức thì toàn bộ workbook, hỗ trợ xuất file `.csv` và lưu bền vững qua **`GET / PUT /v2/plan-aim/workbook`**.
-  - **8 Biểu đồ ECharts tương tác (`PlanAimCharts.tsx`)**: `2` biểu đồ cho Sheet 1 (`Financial Outlook: Goal vs Actual` + `Lộ trình tích lũy / Chi tiết Hạn mức vs Thực chi`), `2` biểu đồ cho Sheet 2 (`5-Year Income & Cash Surplus Projection` + `Balance Sheet: Tài sản, Nợ & Net Worth`) và `4` biểu đồ cho Sheet 3 (Chi cố định `X`, Chi biến đổi `%`, Doughnut tỷ trọng thặng dư tiết kiệm, Tổng quan Thu vs Chi 4 kịch bản).
+  - **8 Biểu đồ ECharts tương tác (`PlanAimCharts.tsx`)**: `2` biểu đồ cho Trang 1 (Mục tiêu và thực tế + Lộ trình tích lũy hoặc Hạn mức và đã chi), `2` biểu đồ cho Trang 2 (Thu, chi và phần còn dư 5 năm + Tài sản, nợ và tài sản ròng) và `4` biểu đồ cho Trang 3 (Chi cố định `X`, Chi biến đổi `%`, Doughnut tỷ trọng thặng dư tiết kiệm, Tổng quan Thu vs Chi 4 kịch bản).
 - **Liên kết hai chiều với Trợ lý AI**: Thay vì người dùng phải tự thiết kế Plan & Aim từ con số trắng, Trợ lý AI thu thập ràng buộc, tính toán và phát lệnh `create_plan_and_aim` điền sẵn dữ liệu vào cả Mục tiêu, Kế hoạch góp định kỳ lẫn Bảng tính 3 Sheet rồi mở `/plan/sheet` cho người dùng xem và tiếp tục chỉnh sửa tùy ý.
 - **Công cụ Lập kế hoạch bổ trợ (`/plan/*`)**: Ngân sách tháng (`MonthlyBudget`), Lịch thu & thanh toán (`items`), Đầu tư (`investments`), Mục tiêu & phân bổ tiền hiện có (`goals` + `shortfall`), và Mô phỏng kịch bản.
 - **Đầu tư (`/plan/investments`) — khai báo & định giá thị trường:**

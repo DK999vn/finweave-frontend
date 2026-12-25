@@ -129,7 +129,7 @@ function estimateMonthlyIncome(factsPayload: any, asOfDate: string): number {
     const m = d.slice(0, 7);
     byMonth.set(m, (byMonth.get(m) ?? 0) + Number(p.amount?.value ?? p.amount ?? 0));
   }
-  if (!byMonth.size) return 25_000_000;
+  if (!byMonth.size) return 0; // sổ chưa có thu thì để 0, không đoán
   const vals = [...byMonth.values()].sort((a, b) => a - b);
   return vals[Math.floor(vals.length / 2)];
 }
@@ -186,7 +186,7 @@ export async function computeFinancialForecastRadar(
 
   // 1 & 2. Cashflow Forecast (6-point fan chart) + Runway
   const monthlyIncomeVnd = estimateMonthlyIncome(factsPayload, asOfDate);
-  const monthlyBurnVnd = Math.max(3_000_000, briefing.weightedDailyBurnVnd * 30);
+  const monthlyBurnVnd = briefing.weightedDailyBurnVnd * 30;
   const netMonthlyDelta = monthlyIncomeVnd - monthlyBurnVnd - briefing.monthlyGoalAllocationVnd;
 
   const points: CashflowProjectionPoint[] = [];
@@ -194,7 +194,7 @@ export async function computeFinancialForecastRadar(
     const label = m === 0 ? 'Tháng này' : `+${m}T`;
     const date = addMonthsIso(asOfDate, m);
     const baseP50 = Math.round(briefing.availableCashVnd + netMonthlyDelta * m - (m === 0 ? briefing.upcomingBills7dTotalVnd : 0));
-    const spread = Math.round(Math.max(1_500_000, monthlyBurnVnd * 0.12 * Math.sqrt(m + 0.5)));
+    const spread = Math.round(monthlyBurnVnd * 0.12 * Math.sqrt(m + 0.5));
     const p10Vnd = baseP50 - spread;
     const p90Vnd = baseP50 + spread;
     const safeAtPoint = Math.max(0, baseP50 - briefing.upcomingBills30dTotalVnd - briefing.monthlyGoalAllocationVnd);

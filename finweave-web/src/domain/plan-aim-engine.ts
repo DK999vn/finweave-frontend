@@ -1,4 +1,5 @@
-import { computeMonthlyBaseline } from './monthly-baseline';
+import { assetRow, EXPENSE_GROWTH, goalItems, INCOME_GROWTH, ledgerWorkbook, summarizeLedger, type LedgerAssets } from './plan-aim-ledger';
+import { snapshot, periodPreset } from './selectors';
 
 export type PlanAimSheetKey = 'goals' | 'fiveYear' | 'whatIf';
 
@@ -112,10 +113,14 @@ export interface PlanAimWorkbook {
   updatedAt: string;
   title: string;
   currency: 'VND';
+  /** Cách dựng bảng (xem LEDGER_BASIS); bảng lưu trước 25/12/2026 không có. */
+  basis?: string;
   goalsSheet: {
     periodLabel: string;
     startingBalanceGoal: number;
     startingBalanceActual: number;
+    /** Tiền đổi mà không phải thu hay chi: mua vàng/cổ phiếu, chỉnh số dư, chuyển tiền chưa thấy vào. */
+    otherActual?: number;
     items: PlanAimGoalItem[];
   };
   fiveYearSheet: {
@@ -248,138 +253,12 @@ export function calcSinkingFundMonthly(
   return (gap * rateMonthly) / (Math.pow(1 + rateMonthly, nper) - 1);
 }
 
-function summarizeLedgerSnapshot(storeOrFacts: any, clockIso: string) {
-  const vnToday = new Date((Date.parse(clockIso || '') || Date.now()) + 7 * 3600_000).toISOString().slice(0, 10);
-  const curMonth = vnToday.slice(0, 7);
-  const dayOfMonth = Number(vnToday.slice(8, 10)) || 15;
-  const accounts = (storeOrFacts?.accounts ?? []).filter(
-    (a: any) => !(a.payload?.archived ?? a.archived),
-  );
-  const events = storeOrFacts?.events ?? [];
-  const balances = new Map<string, number>();
-
-  for (const a of accounts) {
-    const id = a.id;
-    const opening = Number(a.payload?.opening?.value ?? a.payload?.openingBalance?.value ?? a.opening ?? 0);
-    balances.set(id, Number.isFinite(opening) ? opening : 0);
-  }
-
-  let curIncome = 0;
-  let curExpense = 0;
-  let curRefund = 0;
-  const monthExpenseByCat = new Map<string, number>();
-  const priorMonthExpenseByCat = new Map<string, Map<string, number>>();
-  const allMonthBuckets = new Map<string, { income: number; expense: number }>();
-
-  for (const raw of events) {
-    const p = raw.payload ?? raw;
-    const posting = p.posting ?? raw.posting ?? 'posted';
-    const isReversal = Boolean(p.reversalOf || raw.reversal);
-    if (posting !== 'posted' || isReversal) continue;
-
-    const amt = Number(p.amount?.value ?? p.amount ?? 0);
-    if (!Number.isFinite(amt)) continue;
-    const accId = p.accountId ?? p.account ?? '';
-    const toId = p.toAccountId ?? p.toAccount ?? '';
-
-    if (p.kind === 'income' || p.kind === 'refund') {
-      balances.set(accId, (balances.get(accId) ?? 0) + amt);
-    } else if (p.kind === 'expense' || p.kind === 'investment') {
-      balances.set(accId, (balances.get(accId) ?? 0) - amt);
-    } else if (p.kind === 'transfer' && toId) {
-      balances.set(accId, (balances.get(accId) ?? 0) - amt);
-      balances.set(toId, (balances.get(toId) ?? 0) + amt);
-    }
-
-    if (p.kind === 'opening') continue;
-    const dateStr = String(p.date ?? '');
-    const mKey = dateStr.slice(0, 7);
-    if (mKey) {
-      const bucket = allMonthBuckets.get(mKey) ?? { income: 0, expense: 0 };
-      if (p.kind === 'income') bucket.income += amt;
-      if (p.kind === 'expense') {
-        bucket.expense += amt;
-        if (mKey < curMonth) {
-          const catMap = priorMonthExpenseByCat.get(mKey) ?? new Map<string, number>();
-          const cat = String(p.category || 'Chưa phân loại');
-          catMap.set(cat, (catMap.get(cat) ?? 0) + amt);
-          priorMonthExpenseByCat.set(mKey, catMap);
-        }
-      }
-      if (p.kind === 'refund') bucket.expense = Math.max(0, bucket.expense - amt);
-      allMonthBuckets.set(mKey, bucket);
-    }
-
-    if (mKey === curMonth) {
-      if (p.kind === 'income') curIncome += amt;
-      else if (p.kind === 'refund') curRefund += amt;
-      else if (p.kind === 'expense') {
-        curExpense += amt;
-        const cat = String(p.category || 'Chưa phân loại');
-        monthExpenseByCat.set(cat, (monthExpenseByCat.get(cat) ?? 0) + amt);
-      }
-    }
-  }
-
-  let totalCash = 0;
-  for (const v of balances.values()) totalCash += v;
-  totalCash = Math.max(0, totalCash);
-
-  const curNetExpense = Math.max(0, curExpense - curRefund);
-  const baseline = computeMonthlyBaseline({
-    allMonthBuckets,
-    curMonth,
-    curIncome,
-    curNetExpense,
-    dayOfMonth,
-  });
-  const monthlyIncome = baseline.monthlyIncome;
-  const monthlyExpense = baseline.monthlyExpense;
-
-  const budgets = storeOrFacts?.monthlyBudgets ?? storeOrFacts?.budgets ?? [];
-  const curBudget = budgets.find((b: any) => (b.payload?.month ?? b.month) === curMonth);
-  const budgetCategories: { category: string; amount: number }[] = (
-    curBudget?.payload?.categories ??
-    curBudget?.categories ??
-    []
-  ).map((c: any) => ({
-    category: String(c.category),
-    amount: Number(c.amount ?? 0),
-  }));
-
-  const effectiveCatMap =
-    dayOfMonth < 15 && baseline.latestCompletedMonth && priorMonthExpenseByCat.get(baseline.latestCompletedMonth)?.size
-      ? priorMonthExpenseByCat.get(baseline.latestCompletedMonth)!
-      : monthExpenseByCat;
-
-  const categories = [...effectiveCatMap.entries()]
-    .map(([category, actual]) => {
-      const target = budgetCategories.find((b) => b.category === category)?.amount;
-      return {
-        category,
-        actual,
-        goal: target && target > 0 ? target : Math.round(actual * 0.9),
-      };
-    })
-    .sort((a, b) => b.actual - a.actual);
-
-  if (categories.length === 0) {
-    categories.push(
-      { category: 'Ăn uống', goal: 4_500_000, actual: Math.round(monthlyExpense * 0.34) },
-      { category: 'Nhà ở & Hóa đơn', goal: 5_000_000, actual: Math.round(monthlyExpense * 0.32) },
-      { category: 'Đi lại', goal: 2_000_000, actual: Math.round(monthlyExpense * 0.16) },
-      { category: 'Mua sắm & Dịch vụ số', goal: 2_500_000, actual: Math.round(monthlyExpense * 0.18) },
-    );
-  }
-
-  return {
-    curMonth,
-    totalCash,
-    monthlyIncome,
-    monthlyExpense,
-    monthlySurplus: monthlyIncome - monthlyExpense,
-    categories,
-  };
+/** Giá trị vàng, cổ phiếu tính cùng cách với màn Tài sản. */
+function ledgerAssets(store: any, clockIso: string): LedgerAssets {
+  if (!store?.holdings?.length || !Array.isArray(store.holdings[0].quantities)) return { value: 0, unpriced: 0 };
+  const s = { ...store, clock: store.clock ?? clockIso };
+  const held = snapshot(s, periodPreset('month', s)).holdings.filter((h) => Number(h.quantityAt ?? 1) > 0);
+  return { value: held.reduce((sum, h) => sum + Number(h.value ?? 0), 0), unpriced: held.filter((h) => h.value === null).length };
 }
 
 export function syncWorkbookActualsFromLedger(
@@ -388,18 +267,18 @@ export function syncWorkbookActualsFromLedger(
   clockIso: string,
 ): PlanAimWorkbook {
   const fresh = buildWorkbookFromLedger(storeOrFacts, clockIso, null);
+  const firstOf = (group: PlanAimGoalItem['group']) => workbook.goalsSheet.items.find((x) => x.group === group)?.id;
+  const main = { income: firstOf('income'), savings: firstOf('savings') };
   const items = workbook.goalsSheet.items.map((item) => {
+    if (item.group !== 'expense') {
+      return item.id === main[item.group] ? { ...item, actual: fresh.goalsSheet.items.find((x) => x.group === item.group)!.actual } : item;
+    }
     const itemNorm = fold(item.label).trim();
-    const matched =
-      fresh.goalsSheet.items.find((x) => {
-        if (x.group !== item.group) return false;
-        if (item.group === 'expense') return fold(x.label).trim() === itemNorm;
-        return x.id === item.id || fold(x.label).trim() === itemNorm;
-      }) ?? null;
-    return matched ? { ...item, actual: matched.actual } : item;
+    const matched = fresh.goalsSheet.items.find((x) => x.group === 'expense' && fold(x.label).trim() === itemNorm);
+    return { ...item, actual: matched?.actual ?? 0 };
   });
   for (const fx of fresh.goalsSheet.items) {
-    if (fx.group !== 'expense' || fx.actual <= 0) continue;
+    if (fx.group !== 'expense' || fx.actual === 0) continue;
     const norm = fold(fx.label).trim();
     if (!items.some((it) => it.group === 'expense' && fold(it.label).trim() === norm)) {
       items.push({ ...fx, id: `sync-${norm.replace(/[^a-z0-9]+/g, '-')}` });
@@ -411,6 +290,7 @@ export function syncWorkbookActualsFromLedger(
       ...workbook.goalsSheet,
       periodLabel: fresh.goalsSheet.periodLabel,
       startingBalanceActual: fresh.goalsSheet.startingBalanceActual,
+      otherActual: fresh.goalsSheet.otherActual,
       items,
     },
   };
@@ -425,118 +305,10 @@ export function buildWorkbookFromLedger(
     return existing;
   }
 
-  const snap = summarizeLedgerSnapshot(storeOrFacts, clockIso);
-  const startYear = Number((clockIso || '2026-01-01').slice(0, 4)) || 2026;
-  const gRate = 0.08;
-  const eRate = 0.05;
-  const project5Y = (base: number, rate: number): [number, number, number, number, number] => [
-    Math.round(base),
-    Math.round(base * (1 + rate)),
-    Math.round(base * Math.pow(1 + rate, 2)),
-    Math.round(base * Math.pow(1 + rate, 3)),
-    Math.round(base * Math.pow(1 + rate, 4)),
-  ];
-
-  const annualInc = snap.monthlyIncome * 12;
-  const annualExp = snap.monthlyExpense * 12;
-  const [r1, r2, r3, r4, r5] = project5Y(annualInc, gRate);
-  const [b1, b2, b3, b4, b5] = project5Y(Math.round(annualInc * 0.12), 0.1);
-  const [ex1, ex2, ex3, ex4, ex5] = project5Y(Math.round(annualExp * 0.6), eRate);
-  const [lv1, lv2, lv3, lv4, lv5] = project5Y(Math.round(annualExp * 0.4), eRate);
-  const cashStart = Math.max(snap.totalCash, 50_000_000);
-
-  const items: PlanAimGoalItem[] = [
-    {
-      id: 'inc-salary',
-      group: 'income',
-      label: 'Thu nhập chính & Lương',
-      goal: Math.round(snap.monthlyIncome),
-      actual: Math.round(snap.monthlyIncome),
-    },
-    {
-      id: 'inc-extra',
-      group: 'income',
-      label: 'Thưởng / Thu phụ / Hoàn tiền',
-      goal: Math.round(snap.monthlyIncome * 0.1),
-      actual: Math.round(snap.monthlyIncome * 0.05),
-    },
-    {
-      id: 'sav-reserve',
-      group: 'savings',
-      label: 'Tích lũy Mục tiêu & Quỹ dự phòng',
-      goal: Math.round(Math.max(snap.monthlyIncome * 0.25, snap.monthlySurplus)),
-      actual: Math.round(Math.max(0, snap.monthlySurplus)),
-    },
-    ...snap.categories.slice(0, 6).map((c, idx) => ({
-      id: `exp-${idx + 1}`,
-      group: 'expense' as const,
-      label: c.category,
-      goal: Math.round(c.goal),
-      actual: Math.round(c.actual),
-    })),
-  ];
-
-  return {
-    version: 1,
-    updatedAt: clockIso || new Date().toISOString(),
-    title: 'Bảng tính Plan & Aim Tài chính Cá nhân',
-    currency: 'VND',
-    goalsSheet: {
-      periodLabel: `Kỳ ${snap.curMonth}`,
-      startingBalanceGoal: cashStart,
-      startingBalanceActual: cashStart,
-      items,
-    },
-    fiveYearSheet: {
-      startYear,
-      inflationRate: 0.04,
-      annualGrowthRate: gRate,
-      cashInBankY1: cashStart,
-      items: [
-        { id: 'rev-1', group: 'revenue', label: 'Thu nhập chính (Lương & Hợp đồng)', y1: r1, y2: r2, y3: r3, y4: r4, y5: r5 },
-        { id: 'rev-2', group: 'revenue', label: 'Thu nhập phụ & Lợi tức tích lũy', y1: b1, y2: b2, y3: b3, y4: b4, y5: b5 },
-        { id: 'opx-1', group: 'expense', label: 'Chi phí thiết yếu (Nhà ở, Ăn uống, Hóa đơn)', y1: ex1, y2: ex2, y3: ex3, y4: ex4, y5: ex5 },
-        { id: 'opx-2', group: 'expense', label: 'Chi tiêu sinh hoạt, Đi lại & Dịch vụ', y1: lv1, y2: lv2, y3: lv3, y4: lv4, y5: lv5 },
-        { id: 'ast-1', group: 'asset', label: 'Tài sản tích lũy mục tiêu (Nhà / Xe / Quỹ)', y1: Math.round(cashStart * 0.4), y2: Math.round(cashStart * 0.8), y3: Math.round(cashStart * 1.4), y4: Math.round(cashStart * 2.1), y5: Math.round(cashStart * 3) },
-        { id: 'lia-1', group: 'liability', label: 'Nghĩa vụ ngắn hạn & Dư nợ vay (nếu có)', y1: 0, y2: 0, y3: 0, y4: 0, y5: 0 },
-      ],
-      loans: [
-        {
-          id: 'loan-1',
-          name: 'Khoản vay mục tiêu tham chiếu (chưa kích hoạt)',
-          startYear: `Y${startYear}`,
-          principal: 0,
-          annualRate: 0.085,
-          months: 120,
-        },
-      ],
-    },
-    whatIfSheet: {
-      scenarioNames: ['Kịch bản Cơ sở', 'Tăng thu nhập (+20%)', 'Thắt chặt chi (-15%)', 'Lạm phát & Chi lớn'],
-      fixedItems: [
-        { id: 'fx-1', label: 'Bảo hiểm & Dự phòng y tế', annualCost: 18_000_000, s1: true, s2: true, s3: true, s4: true },
-        { id: 'fx-2', label: 'Khóa học / Nâng cao kỹ năng nghề', annualCost: 15_000_000, s1: true, s2: true, s3: false, s4: true },
-        { id: 'fx-3', label: 'Du lịch / Chi tiêu trải nghiệm năm', annualCost: 24_000_000, s1: true, s2: true, s3: false, s4: true },
-        { id: 'fx-4', label: 'Góp quỹ mục tiêu tài sản lớn', annualCost: Math.max(24_000_000, Math.round(snap.monthlySurplus * 12)), s1: true, s2: true, s3: true, s4: true },
-      ],
-      variableItems: snap.categories.slice(0, 4).map((c, idx) => ({
-        id: `vr-${idx + 1}`,
-        label: c.category,
-        monthlyBase: Math.round(c.actual),
-        s1Pct: 1.0,
-        s2Pct: 1.05,
-        s3Pct: 0.85,
-        s4Pct: 1.2,
-      })),
-      incomeItems: [
-        { id: 'wi-1', label: 'Lương & Thu nhập cố định năm', annualBase: annualInc, s1: true, s2: true, s3: true, s4: true },
-        { id: 'wi-2', label: 'Dự án freelance / Tăng thu +20%', annualBase: Math.round(annualInc * 0.2), s1: false, s2: true, s3: false, s4: true },
-        { id: 'wi-3', label: 'Thưởng KPI cuối năm', annualBase: Math.round(snap.monthlyIncome * 1.5), s1: true, s2: true, s3: true, s4: false },
-      ],
-    },
-    activeGoalPlan: null,
-  };
+  return ledgerWorkbook(summarizeLedger(storeOrFacts, clockIso), ledgerAssets(storeOrFacts, clockIso), clockIso);
 }
+
+const GROUP_NAMES: Record<PlanAimGoalItem['group'], string> = { income: 'Thu nhập', savings: 'Dành cho mục tiêu', expense: 'Chi tiêu' };
 
 export function evaluateWorkbookFormulas(wb: PlanAimWorkbook): EvaluatedWorkbook {
   const cellsByRef: Record<string, EvaluatedCell> = {};
@@ -566,7 +338,7 @@ export function evaluateWorkbookFormulas(wb: PlanAimWorkbook): EvaluatedWorkbook
   const itemsWithDiff = wb.goalsSheet.items.map((item, idx) => {
     const rowNum = 10 + idx;
     const diff = item.group === 'expense' ? item.goal - item.actual : item.actual - item.goal;
-    const pctAchieved = item.goal > 0 ? Math.round((item.actual / item.goal) * 100) : 100;
+    const pctAchieved = item.goal > 0 ? Math.round((item.actual / item.goal) * 100) : 0;
     setCell(`Goals!C${rowNum}`, 'goals', `${item.label} (Mục tiêu)`, item.goal);
     setCell(`Goals!D${rowNum}`, 'goals', `${item.label} (Thực tế)`, item.actual);
     setCell(
@@ -592,7 +364,7 @@ export function evaluateWorkbookFormulas(wb: PlanAimWorkbook): EvaluatedWorkbook
   const netCashflowGoal = incomeGoal - expenseGoal - savingsGoal;
   const netCashflowActual = incomeActual - expenseActual - savingsActual;
   const endingBalanceGoal = wb.goalsSheet.startingBalanceGoal + incomeGoal - expenseGoal;
-  const endingBalanceActual = wb.goalsSheet.startingBalanceActual + incomeActual - expenseActual;
+  const endingBalanceActual = wb.goalsSheet.startingBalanceActual + incomeActual - expenseActual + (wb.goalsSheet.otherActual ?? 0);
 
   setCell('Goals!C5', 'goals', 'Tổng Thu nhập (Mục tiêu)', incomeGoal, '=SUM(Thu nhập Mục tiêu)');
   setCell('Goals!D5', 'goals', 'Tổng Thu nhập (Thực tế)', incomeActual, '=SUM(Thu nhập Thực tế)');
@@ -601,7 +373,7 @@ export function evaluateWorkbookFormulas(wb: PlanAimWorkbook): EvaluatedWorkbook
   setCell('Goals!C7', 'goals', 'Tổng Chi tiêu (Mục tiêu)', expenseGoal, '=SUM(Chi tiêu Mục tiêu)');
   setCell('Goals!D7', 'goals', 'Tổng Chi tiêu (Thực tế)', expenseActual, '=SUM(Chi tiêu Thực tế)');
   setCell('Goals!C8', 'goals', 'Số dư cuối kỳ (Mục tiêu)', endingBalanceGoal, '=C3+C5-C7');
-  setCell('Goals!D8', 'goals', 'Số dư cuối kỳ (Thực tế)', endingBalanceActual, '=D3+D5-D7');
+  setCell('Goals!D8', 'goals', 'Số dư cuối kỳ (Thực tế)', endingBalanceActual, '=D3+D5-D7+D9');
 
   const evaluatedLoans = wb.fiveYearSheet.loans.map((loan, idx) => {
     const monthlyPayment = Math.abs(
@@ -838,7 +610,7 @@ export function computeGoalRoadmapAndWorkbook(
   };
 } {
   const q = fold(question);
-  const snap = summarizeLedgerSnapshot(storeOrFacts, clockIso);
+  const snap = summarizeLedger(storeOrFacts, clockIso);
 
   let goalType: GoalRoadmapResult['goalType'] = overrides?.goalType ?? 'custom';
   let defaultName = 'Kế hoạch tích lũy mục tiêu tài chính';
@@ -865,7 +637,7 @@ export function computeGoalRoadmapAndWorkbook(
     defaultName = 'Quỹ dự phòng khẩn cấp';
     const monthsReserveMatch = q.match(/(\d+)\s*thang\s*chi/);
     const mRes = monthsReserveMatch ? Number(monthsReserveMatch[1]) : 6;
-    defaultTarget = Math.max(60_000_000, snap.monthlyExpense * mRes);
+    defaultTarget = snap.monthlyExpense > 0 ? snap.monthlyExpense * mRes : 60_000_000;
     defaultMonths = 12;
   } else if (/\bdu\s*lich\b/.test(q)) {
     goalType = 'custom';
@@ -906,8 +678,24 @@ export function computeGoalRoadmapAndWorkbook(
   const monthlyExpenseActualVnd = hypoExpense && hypoExpense >= 500_000 ? hypoExpense : snap.monthlyExpense;
   const actualMonthlySurplusVnd = monthlyIncomeActualVnd - monthlyExpenseActualVnd;
 
+  // Tiền đang có không phải tiền đã dành cho mục tiêu: chỉ tính số người dùng tự khai trong câu hỏi.
+  const declaredSavingsMatch = question.match(
+    /(?:đã có|đang có|hiện có|có sẵn|vốn có|tích sẵn)\s+(\d+(?:[.,]\d+)?)\s*(tỷ|tỉ|triệu|tr|k|nghìn|ngàn|₫|đ|vnd)\b/iu,
+  );
+  const declaredSavingsVnd = declaredSavingsMatch
+    ? Math.round(
+        Number(declaredSavingsMatch[1].replace(',', '.')) *
+          (/^t[ỷỉ]$/i.test(declaredSavingsMatch[2])
+            ? 1_000_000_000
+            : /^(?:triệu|tr)$/i.test(declaredSavingsMatch[2])
+              ? 1_000_000
+              : /^(?:k|nghìn|ngàn)$/i.test(declaredSavingsMatch[2])
+                ? 1_000
+                : 1),
+      )
+    : 0;
   const currentSavingsVnd =
-    overrides?.currentSavingsVnd ?? (goalType === 'debt' ? 0 : Math.min(targetVnd * 0.4, snap.totalCash));
+    overrides?.currentSavingsVnd ?? (goalType === 'debt' ? 0 : Math.min(targetVnd, Math.max(0, declaredSavingsVnd)));
   const remainingNeededVnd = Math.max(0, targetVnd - currentSavingsVnd);
 
   const annualRate =
@@ -984,13 +772,13 @@ export function computeGoalRoadmapAndWorkbook(
     });
   }
 
-  const suggestedBudgetAdjustments = snap.categories.slice(0, 4).map((c) => {
+  const suggestedBudgetAdjustments = snap.categories.filter((c) => c.monthly > 0).slice(0, 4).map((c) => {
     const cutRatio = shortfallPerMonthVnd > 0 ? 0.15 : 0.05;
-    const save = Math.round((c.actual * cutRatio) / 10_000) * 10_000;
+    const save = Math.round((c.monthly * cutRatio) / 10_000) * 10_000;
     return {
       category: c.category,
-      currentVnd: Math.round(c.actual),
-      suggestedVnd: Math.max(0, Math.round(c.actual - save)),
+      currentVnd: c.monthly,
+      suggestedVnd: Math.max(0, c.monthly - save),
       monthlySaveVnd: save,
     };
   });
@@ -1035,83 +823,33 @@ export function computeGoalRoadmapAndWorkbook(
 
   const baseWb = buildWorkbookFromLedger(storeOrFacts, clockIso, null);
   baseWb.title = `Plan & Aim: ${roadmap.goalName}`;
-  baseWb.goalsSheet.items = [
-    {
-      id: 'inc-main',
-      group: 'income',
-      label: 'Thu nhập tháng kế hoạch',
-      goal: Math.round(monthlyIncomeActualVnd),
-      actual: Math.round(snap.monthlyIncome),
-    },
-    {
-      id: 'sav-goal',
-      group: 'savings',
-      label: `Góp ${roadmap.goalName}`,
-      goal: Math.round(requiredMonthlySavingVnd),
-      actual: Math.round(Math.max(0, actualMonthlySurplusVnd)),
-    },
-    ...snap.categories.slice(0, 5).map((c, idx) => {
-      const adj = suggestedBudgetAdjustments.find((a) => a.category === c.category);
-      return {
-        id: `exp-goal-${idx + 1}`,
-        group: 'expense' as const,
-        label: c.category,
-        goal: adj ? adj.suggestedVnd : Math.round(c.goal),
-        actual: Math.round(c.actual),
-      };
-    }),
-  ];
+  baseWb.goalsSheet.items = goalItems(snap).map((item) => {
+    if (item.group === 'income') return { ...item, goal: Math.round(monthlyIncomeActualVnd) };
+    if (item.group === 'savings') return { ...item, label: `Góp ${roadmap.goalName}`, goal: Math.round(requiredMonthlySavingVnd) };
+    const cut = suggestedBudgetAdjustments.find((a) => a.category === item.label);
+    return cut ? { ...item, goal: cut.suggestedVnd } : item;
+  });
 
-  const annualGop = requiredMonthlySavingVnd * 12;
-  baseWb.fiveYearSheet.cashInBankY1 = Math.round(currentSavingsVnd);
+  // Cột năm của kế hoạch tính từ hôm nay: tiền đang có, rồi thu và chi 12 tháng mỗi cột. Tiền góp nằm trong tiền mặt, không cộng thêm lần nữa.
+  const yearly = (monthly: number, growth: number) => {
+    const at = (n: number) => Math.round(monthly * 12 * Math.pow(1 + growth, n));
+    return { y1: at(0), y2: at(1), y3: at(2), y4: at(3), y5: at(4) };
+  };
+  baseWb.fiveYearSheet.cashInBankY1 = snap.totalCash;
   baseWb.fiveYearSheet.items = [
-    {
-      id: 'rev-salary',
-      group: 'revenue',
-      label: 'Thu nhập hàng năm (dự kiến tăng 8%/năm)',
-      y1: Math.round(monthlyIncomeActualVnd * 12),
-      y2: Math.round(monthlyIncomeActualVnd * 12 * 1.08),
-      y3: Math.round(monthlyIncomeActualVnd * 12 * 1.166),
-      y4: Math.round(monthlyIncomeActualVnd * 12 * 1.26),
-      y5: Math.round(monthlyIncomeActualVnd * 12 * 1.36),
-    },
-    {
-      id: 'opx-living',
-      group: 'expense',
-      label: 'Chi phí sinh hoạt tối ưu theo lộ trình',
-      y1: Math.round(monthlyExpenseActualVnd * 12),
-      y2: Math.round(monthlyExpenseActualVnd * 12 * 1.04),
-      y3: Math.round(monthlyExpenseActualVnd * 12 * 1.082),
-      y4: Math.round(monthlyExpenseActualVnd * 12 * 1.125),
-      y5: Math.round(monthlyExpenseActualVnd * 12 * 1.17),
-    },
-    {
-      id: 'ast-goal',
-      group: 'asset',
-      label: `Quỹ tích lũy: ${roadmap.goalName}`,
-      y1: Math.round(currentSavingsVnd + annualGop),
-      y2: Math.round(currentSavingsVnd + annualGop * 2.06),
-      y3: Math.round(currentSavingsVnd + annualGop * 3.18),
-      y4: Math.round(currentSavingsVnd + annualGop * 4.37),
-      y5: Math.round(targetVnd),
-    },
-    {
-      id: 'lia-goal',
-      group: 'liability',
-      label: goalType === 'debt' ? 'Dư nợ còn lại' : 'Dư nợ dự kiến',
-      y1: goalType === 'debt' ? Math.round(targetVnd * 0.6) : 0,
-      y2: goalType === 'debt' ? Math.round(targetVnd * 0.2) : 0,
-      y3: 0,
-      y4: 0,
-      y5: 0,
-    },
+    { id: 'rev-salary', group: 'revenue', label: 'Thu nhập 12 tháng (giả định tăng 8%/năm)', ...yearly(monthlyIncomeActualVnd, INCOME_GROWTH) },
+    { id: 'opx-living', group: 'expense', label: 'Chi tiêu 12 tháng (giả định tăng 5%/năm)', ...yearly(monthlyExpenseActualVnd, EXPENSE_GROWTH) },
+    assetRow(ledgerAssets(storeOrFacts, clockIso)),
+    { id: 'lia-goal', group: 'liability', label: 'Dư nợ khác (tự điền)', y1: 0, y2: 0, y3: 0, y4: 0, y5: 0 },
   ];
   if (goalType === 'house' || goalType === 'car' || goalType === 'debt') {
     const loanPrincipal = goalType === 'debt' ? targetVnd : Math.round(targetVnd * 0.5);
+    // Vay để mua thì phần mua được cũng là tài sản; chỉ ghi nợ sẽ làm tài sản ròng âm sai.
+    if (goalType !== 'debt') baseWb.fiveYearSheet.items.splice(3, 0, { id: 'ast-goal-loan', group: 'asset', label: 'Phần mua bằng khoản vay (giả định giữ giá)', y1: loanPrincipal, y2: loanPrincipal, y3: loanPrincipal, y4: loanPrincipal, y5: loanPrincipal });
     baseWb.fiveYearSheet.loans = [
       {
         id: 'loan-goal-1',
-        name: goalType === 'debt' ? roadmap.goalName : `Phương án vay phần còn lại (${roadmap.goalName})`,
+        name: goalType === 'debt' ? roadmap.goalName : `Giả định vay 50% (${roadmap.goalName})`,
         startYear: `Y${startDate.getUTCFullYear()}`,
         principal: loanPrincipal,
         annualRate,
@@ -1130,7 +868,7 @@ export function computeGoalRoadmapAndWorkbook(
       s3: true,
       s4: true,
     },
-    ...baseWb.whatIfSheet.fixedItems.filter((x) => x.id !== 'fx-goal' && x.id !== 'fx-4').slice(0, 3),
+    ...baseWb.whatIfSheet.fixedItems,
   ];
 
   baseWb.activeGoalPlan = roadmap;
@@ -1184,30 +922,31 @@ export function exportWorkbookToCsv(wb: PlanAimWorkbook, ev: EvaluatedWorkbook):
   lines.push([`BẢNG TÍNH PLAN & AIM - ${wb.title}`, `Cập nhật: ${wb.updatedAt}`].map(esc).join(','));
   lines.push('');
 
-  lines.push(['[SHEET 1] FINANCIAL GOALS & ACTUAL', 'Nhóm', 'Mục tiêu (VND)', 'Thực tế (VND)', 'Chênh lệch (VND)', 'Đạt (%)'].map(esc).join(','));
+  lines.push(['[TRANG 1] MỤC TIÊU THÁNG NÀY', 'Nhóm', 'Mục tiêu (VND)', 'Thực tế (VND)', 'Chênh lệch (VND)', 'Đạt (%)'].map(esc).join(','));
   for (const item of ev.goals.itemsWithDiff) {
-    lines.push([item.label, item.group, item.goal, item.actual, item.diff, `${item.pctAchieved}%`].map(esc).join(','));
+    lines.push([item.label, GROUP_NAMES[item.group], item.goal, item.actual, item.diff, item.goal > 0 ? `${item.pctAchieved}%` : ''].map(esc).join(','));
   }
-  lines.push(['Số dư cuối kỳ dự kiến / thực tế', 'summary', ev.goals.endingBalanceGoal, ev.goals.endingBalanceActual, ev.goals.endingBalanceActual - ev.goals.endingBalanceGoal, ''].map(esc).join(','));
+  if (wb.goalsSheet.otherActual) lines.push(['Khoản khác: đầu tư, chỉnh số dư, chuyển ra ngoài', '', '', wb.goalsSheet.otherActual, '', ''].map(esc).join(','));
+  lines.push(['Số dư cuối kỳ dự kiến / thực tế', '', ev.goals.endingBalanceGoal, ev.goals.endingBalanceActual, ev.goals.endingBalanceActual - ev.goals.endingBalanceGoal, ''].map(esc).join(','));
   lines.push('');
 
-  lines.push(['[SHEET 2] 5-YEAR FINANCIAL PLAN', ...ev.fiveYear.years.map((y) => y.yearLabel)].map(esc).join(','));
-  lines.push(['Tổng Thu nhập', ...ev.fiveYear.years.map((y) => y.revenue)].map(esc).join(','));
-  lines.push(['Tổng Chi phí', ...ev.fiveYear.years.map((y) => y.expenses)].map(esc).join(','));
-  lines.push(['Thặng dư ròng (Net Income)', ...ev.fiveYear.years.map((y) => y.netIncome)].map(esc).join(','));
-  lines.push(['Tổng Tài sản', ...ev.fiveYear.years.map((y) => y.totalAssets)].map(esc).join(','));
+  lines.push(['[TRANG 2] KẾ HOẠCH 5 NĂM', ...ev.fiveYear.years.map((y) => y.yearLabel)].map(esc).join(','));
+  lines.push(['Tổng thu nhập', ...ev.fiveYear.years.map((y) => y.revenue)].map(esc).join(','));
+  lines.push(['Tổng chi phí', ...ev.fiveYear.years.map((y) => y.expenses)].map(esc).join(','));
+  lines.push(['Còn dư sau lãi vay', ...ev.fiveYear.years.map((y) => y.netIncome)].map(esc).join(','));
+  lines.push(['Tổng tài sản', ...ev.fiveYear.years.map((y) => y.totalAssets)].map(esc).join(','));
   lines.push(['Nợ phải trả', ...ev.fiveYear.years.map((y) => y.liabilities)].map(esc).join(','));
-  lines.push(['Tài sản ròng (Net Worth)', ...ev.fiveYear.years.map((y) => y.netWorth)].map(esc).join(','));
-  lines.push(['Tỷ số Nợ/Tài sản (%)', ...ev.fiveYear.years.map((y) => `${(y.debtRatio * 100).toFixed(1).replace('.', ',')}%`)].map(esc).join(','));
+  lines.push(['Tài sản ròng', ...ev.fiveYear.years.map((y) => y.netWorth)].map(esc).join(','));
+  lines.push(['Nợ trên tài sản (%)', ...ev.fiveYear.years.map((y) => `${(y.debtRatio * 100).toFixed(1).replace('.', ',')}%`)].map(esc).join(','));
   lines.push('');
 
-  lines.push(['[SHEET 3] WHAT-IF 4 SCENARIOS', ...ev.whatIf.scenarios.map((s) => s.name)].map(esc).join(','));
+  lines.push(['[TRANG 3] SO SÁNH 4 KỊCH BẢN', ...ev.whatIf.scenarios.map((s) => s.name)].map(esc).join(','));
   lines.push(['Thu nhập năm', ...ev.whatIf.scenarios.map((s) => s.totalIncome)].map(esc).join(','));
-  lines.push(['Chi cố định bật (X)', ...ev.whatIf.scenarios.map((s) => s.fixedCost)].map(esc).join(','));
-  lines.push(['Chi biến đổi năm (%)', ...ev.whatIf.scenarios.map((s) => s.variableCost)].map(esc).join(','));
+  lines.push(['Chi cố định đang bật (X)', ...ev.whatIf.scenarios.map((s) => s.fixedCost)].map(esc).join(','));
+  lines.push(['Chi sinh hoạt cả năm', ...ev.whatIf.scenarios.map((s) => s.variableCost)].map(esc).join(','));
   lines.push(['Tổng chi phí năm', ...ev.whatIf.scenarios.map((s) => s.totalCost)].map(esc).join(','));
-  lines.push(['Thặng dư / Biên tiết kiệm năm', ...ev.whatIf.scenarios.map((s) => s.margin)].map(esc).join(','));
-  lines.push(['Tỷ suất thặng dư (%)', ...ev.whatIf.scenarios.map((s) => `${(s.marginPct * 100).toFixed(1).replace('.', ',')}%`)].map(esc).join(','));
+  lines.push(['Còn dư cả năm', ...ev.whatIf.scenarios.map((s) => s.margin)].map(esc).join(','));
+  lines.push(['Còn dư trên thu nhập (%)', ...ev.whatIf.scenarios.map((s) => `${(s.marginPct * 100).toFixed(1).replace('.', ',')}%`)].map(esc).join(','));
 
   return '\uFEFF' + lines.join('\r\n');
 }

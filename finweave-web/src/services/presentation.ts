@@ -6,6 +6,7 @@ import {clearOperationalDrafts} from './real-operational';
 import {realCall,allPages,activeVersion} from './real-transport';
 import {errorMessage} from './error-messages';
 import {commandOperation,syntheticCommand} from './command-adapter';
+import {withSignedAdjustments} from '../domain/event-view';
 import {applyCommand} from '../domain/commands';
 import type {DTO} from '../contracts/schemas';
 import type {OperationId} from '../contracts/operations';
@@ -13,7 +14,7 @@ const pendingPreviews=new Map<string,{operation:OperationId;input:any;token:stri
 const importRequests=new Map<string,{input:any;options:ReturnType<typeof mutationOptions>}>();
 const commitRequests=new Map<string,{operation:OperationId;input:any;options:ReturnType<typeof mutationOptions>}>();
 export const businessClockView=(timestamp:string)=>new Date(Date.parse(timestamp)+7*3600000).toISOString().replace('Z','+07:00');
-export const readPresentation=async(signal?:AbortSignal)=>{const reply=await services.getPresentationSnapshot({},queryOptions(signal));if(reply.data.snapshotVersion!==reply.data.data.version||reply.workspaceVersion!==reply.data.snapshotVersion)throw Error('Số liệu vừa thay đổi trong lúc tải. Hãy tải lại dữ liệu.');if(dataMode==='backend'&&activeVersion()!==null&&reply.workspaceVersion<activeVersion()!)throw new ApiError('Số liệu vừa thay đổi trong lúc tải. Hãy tải lại dữ liệu.','STALE_RESPONSE',409,true);return dataMode==='backend'?{...reply.data.data,clock:businessClockView(reply.data.data.clock)} as Store:reply.data.data as Store;};
+export const readPresentation=async(signal?:AbortSignal)=>{const reply=await services.getPresentationSnapshot({},queryOptions(signal));if(reply.data.snapshotVersion!==reply.data.data.version||reply.workspaceVersion!==reply.data.snapshotVersion)throw Error('Số liệu vừa thay đổi trong lúc tải. Hãy tải lại dữ liệu.');if(dataMode==='backend'&&activeVersion()!==null&&reply.workspaceVersion<activeVersion()!)throw new ApiError('Số liệu vừa thay đổi trong lúc tải. Hãy tải lại dữ liệu.','STALE_RESPONSE',409,true);return dataMode==='backend'?{...reply.data.data,events:withSignedAdjustments(reply.data.data.events as Store["events"]),clock:businessClockView(reply.data.data.clock)} as Store:reply.data.data as Store;};
 const values=(r:DTO<'Report'>)=>({cash:r.cash.value?.value??null,assets:r.assets.value?.value??null,income:r.income.value?.value??null,gross:r.grossExpense.value?.value??null,refund:r.refunds.value?.value??null,net:r.netExpense.value?.value??null});
 export async function previewAction(c:Command,s:Store,viewContext?:{start:string;end:string;scope:string[]}) {
  if(syntheticCommand(c)){const r=await services.getOverview({context:{period:{start:s.clock.slice(0,7)+'-01',endExclusive:'2026-12-01',timezone:'Asia/Ho_Chi_Minh'},accountIds:s.accounts.map(a=>a.id),snapshotVersion:s.version}},queryOptions());return {version:s.version,before:values(r.data),after:values(r.data),note:'Synthetic settings/scenario control; không ghi tiền qua preview.'};}

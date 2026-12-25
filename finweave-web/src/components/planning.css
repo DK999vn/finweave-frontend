@@ -23,7 +23,10 @@
 .forecast-presets .btn{border-color:transparent;background:transparent;min-height:36px;padding:7px 11px;font-size:12px}
 .forecast-presets .btn[aria-pressed=true]{background:var(--color-surface);color:var(--color-primary-ink);box-shadow:var(--shadow-soft);border-color:rgba(var(--color-primary-rgb), 0.28)}
 .forecast-toolbar-actions select{min-height:38px;border:1px solid var(--color-border);border-radius:8px;background:var(--color-surface);padding:6px 10px;color:var(--color-ink);font-size:13px}
-.forecast-percent{display:block;font-size:clamp(22px,3.8cqw,38px);line-height:1.4;letter-spacing:-1px;color:var(--color-income)}
+.forecast-percent{display:block;font-size:clamp(22px,3.8cqw,38px);line-height:1.4;letter-spacing:-1px}
+.forecast-percent[data-tone=good]{color:var(--color-income)}
+.forecast-percent[data-tone=medium]{color:var(--color-warning)}
+.forecast-percent[data-tone=low]{color:var(--color-expense)}
 .forecast-range{display:flex;flex-direction:column;gap:1px;font-size:clamp(16px,2.2cqw,22px);font-weight:600;line-height:1.5}
 .forecast-range>span:not(.money){font-weight:400;color:var(--color-muted);font-size:11px}
 .forecast-modes .btn{font-size:12px;min-height:34px;padding:7px 11px;border-radius:20px}

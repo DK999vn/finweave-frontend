@@ -146,7 +146,7 @@ export function PlanAimCharts({ sheet, evaluated, goalPlan, masked }: PlanAimCha
       grid: { top: 20, left: 64, right: 18, bottom: 38 },
       xAxis: {
         type: 'category',
-        data: ['Thu nhập', 'Tiết kiệm / Mục tiêu', 'Chi tiêu', 'Số dư cuối kỳ'],
+        data: ['Thu nhập', 'Dành cho mục tiêu', 'Chi tiêu', 'Số dư cuối kỳ'],
         axisLabel: { color: theme.muted },
         axisLine: { lineStyle: { color: theme.grid } },
       },
@@ -157,7 +157,7 @@ export function PlanAimCharts({ sheet, evaluated, goalPlan, masked }: PlanAimCha
       },
       series: [
         {
-          name: 'Mục tiêu (Goal)',
+          name: 'Mục tiêu',
           type: 'bar',
           barMaxWidth: 28,
           itemStyle: { color: PALETTE.ocean, borderRadius: [6, 6, 0, 0] },
@@ -169,7 +169,7 @@ export function PlanAimCharts({ sheet, evaluated, goalPlan, masked }: PlanAimCha
           ],
         },
         {
-          name: 'Thực tế (Actual)',
+          name: 'Thực tế',
           type: 'bar',
           barMaxWidth: 28,
           itemStyle: { color: PALETTE.teal, borderRadius: [6, 6, 0, 0] },
@@ -249,7 +249,7 @@ export function PlanAimCharts({ sheet, evaluated, goalPlan, masked }: PlanAimCha
           },
           series: [
             {
-              name: 'Hạn mức Plan',
+              name: 'Hạn mức',
               type: 'bar',
               itemStyle: { color: PALETTE.ocean },
               data: evaluated.goals.itemsWithDiff.filter((i) => i.group === 'expense').map((i) => i.goal),
@@ -266,13 +266,13 @@ export function PlanAimCharts({ sheet, evaluated, goalPlan, masked }: PlanAimCha
     return (
       <div className="pa-charts-grid pa-charts-2col">
         <ChartBox
-          title="Financial Outlook: Goal vs Actual"
-          subtitle="Theo mẫu Excel Financial Goals Worksheet"
+          title="Mục tiêu và thực tế"
+          subtitle="Tháng này, theo sổ của bạn"
           option={overviewOption}
         />
         <ChartBox
-          title={goalPlan ? `Lộ trình tích lũy: ${goalPlan.goalName}` : 'Chi tiết Hạn mức vs Thực chi'}
-          subtitle={goalPlan ? `Kỳ hạn ${goalPlan.horizonMonths} tháng` : 'Đối chiếu theo danh mục'}
+          title={goalPlan ? `Lộ trình tích lũy: ${goalPlan.goalName}` : 'Hạn mức và đã chi'}
+          subtitle={goalPlan ? `Kỳ hạn ${goalPlan.horizonMonths} tháng` : 'Theo từng danh mục'}
           option={secondOption}
         />
       </div>
@@ -302,9 +302,9 @@ export function PlanAimCharts({ sheet, evaluated, goalPlan, masked }: PlanAimCha
         splitLine: { lineStyle: { color: theme.grid } },
       },
       series: [
-        { name: 'Tổng Thu nhập', type: 'bar', barMaxWidth: 24, itemStyle: { color: PALETTE.teal, borderRadius: [5, 5, 0, 0] }, data: years.map((y) => y.revenue) },
-        { name: 'Tổng Chi phí', type: 'bar', barMaxWidth: 24, itemStyle: { color: PALETTE.crimson, borderRadius: [5, 5, 0, 0] }, data: years.map((y) => y.expenses) },
-        { name: 'Thặng dư ròng', type: 'line', smooth: true, symbolSize: 8, itemStyle: { color: PALETTE.emeraldBright }, lineStyle: { width: 3 }, data: years.map((y) => y.netIncome) },
+        { name: 'Tổng thu nhập', type: 'bar', barMaxWidth: 24, itemStyle: { color: PALETTE.teal, borderRadius: [5, 5, 0, 0] }, data: years.map((y) => y.revenue) },
+        { name: 'Tổng chi phí', type: 'bar', barMaxWidth: 24, itemStyle: { color: PALETTE.crimson, borderRadius: [5, 5, 0, 0] }, data: years.map((y) => y.expenses) },
+        { name: 'Còn dư', type: 'line', smooth: true, symbolSize: 8, itemStyle: { color: PALETTE.emeraldBright }, lineStyle: { width: 3 }, data: years.map((y) => y.netIncome) },
       ],
     };
 
@@ -327,29 +327,29 @@ export function PlanAimCharts({ sheet, evaluated, goalPlan, masked }: PlanAimCha
         splitLine: { lineStyle: { color: theme.grid } },
       },
       series: [
-        { name: 'Tổng Tài sản', type: 'bar', barMaxWidth: 24, itemStyle: { color: PALETTE.ocean, borderRadius: [5, 5, 0, 0] }, data: years.map((y) => y.totalAssets) },
+        { name: 'Tổng tài sản', type: 'bar', barMaxWidth: 24, itemStyle: { color: PALETTE.ocean, borderRadius: [5, 5, 0, 0] }, data: years.map((y) => y.totalAssets) },
         { name: 'Nợ phải trả', type: 'bar', barMaxWidth: 24, itemStyle: { color: PALETTE.gold, borderRadius: [5, 5, 0, 0] }, data: years.map((y) => y.liabilities) },
-        { name: 'Tài sản ròng (Net Worth)', type: 'line', smooth: true, symbolSize: 8, itemStyle: { color: PALETTE.teal }, lineStyle: { width: 3 }, data: years.map((y) => y.netWorth) },
+        { name: 'Tài sản ròng', type: 'line', smooth: true, symbolSize: 8, itemStyle: { color: PALETTE.teal }, lineStyle: { width: 3 }, data: years.map((y) => y.netWorth) },
       ],
     };
 
     return (
       <div className="pa-charts-grid pa-charts-2col">
         <ChartBox
-          title="5-Year Income & Cash Surplus Projection"
-          subtitle="Theo mẫu Excel 5-Year Financial Planning"
+          title="Thu, chi và phần còn dư 5 năm"
+          subtitle="Theo giả định tăng trưởng trong bảng"
           option={pnlOption}
         />
         <ChartBox
-          title="Balance Sheet: Tài sản, Nợ & Net Worth"
-          subtitle="Theo dõi sức khỏe tài sản ròng 5 năm"
+          title="Tài sản, nợ và tài sản ròng"
+          subtitle="Cuối mỗi năm"
           option={balanceOption}
         />
       </div>
     );
   }
 
-  // Sheet 3: What-If Analysis — 4 charts modeled after Excel template!
+  // Trang 3: 4 biểu đồ so sánh kịch bản
   const scenarios = evaluated.whatIf.scenarios;
   const sLabels = scenarios.map((s) => s.name);
 
@@ -390,7 +390,7 @@ export function PlanAimCharts({ sheet, evaluated, goalPlan, masked }: PlanAimCha
     color: [PALETTE.teal, PALETTE.emeraldBright, PALETTE.ocean, PALETTE.gold],
     series: [
       {
-        name: 'Biên thặng dư năm',
+        name: 'Còn dư cả năm',
         type: 'pie',
         radius: ['46%', '72%'],
         center: ['50%', '44%'],
@@ -423,35 +423,35 @@ export function PlanAimCharts({ sheet, evaluated, goalPlan, masked }: PlanAimCha
       splitLine: { lineStyle: { color: theme.grid } },
     },
     series: [
-      { name: 'Tổng Thu nhập', type: 'bar', barMaxWidth: 20, itemStyle: { color: PALETTE.teal, borderRadius: [4, 4, 0, 0] }, data: scenarios.map((s) => s.totalIncome) },
-      { name: 'Tổng Chi phí', type: 'bar', barMaxWidth: 20, itemStyle: { color: PALETTE.crimson, borderRadius: [4, 4, 0, 0] }, data: scenarios.map((s) => s.totalCost) },
-      { name: 'Thặng dư tiết kiệm', type: 'bar', barMaxWidth: 20, itemStyle: { color: PALETTE.ocean, borderRadius: [4, 4, 0, 0] }, data: scenarios.map((s) => s.margin) },
+      { name: 'Tổng thu nhập', type: 'bar', barMaxWidth: 20, itemStyle: { color: PALETTE.teal, borderRadius: [4, 4, 0, 0] }, data: scenarios.map((s) => s.totalIncome) },
+      { name: 'Tổng chi phí', type: 'bar', barMaxWidth: 20, itemStyle: { color: PALETTE.crimson, borderRadius: [4, 4, 0, 0] }, data: scenarios.map((s) => s.totalCost) },
+      { name: 'Còn dư', type: 'bar', barMaxWidth: 20, itemStyle: { color: PALETTE.ocean, borderRadius: [4, 4, 0, 0] }, data: scenarios.map((s) => s.margin) },
     ],
   };
 
   return (
     <div className="pa-charts-grid pa-charts-2col">
       <ChartBox
-        title="Biểu đồ 1: Chi cố định theo 4 kịch bản (Fixed Commitments)"
-        subtitle="Toggles 'X' tự động cộng dồn"
+        title="Chi cố định theo kịch bản"
+        subtitle="Tổng các khoản đang bật (X)"
         option={mkSimpleBar(scenarios.map((s) => s.fixedCost), PALETTE.ocean, 'Chi cố định')}
         height={255}
       />
       <ChartBox
-        title="Biểu đồ 2: Chi sinh hoạt biến đổi (Living Expenses %)"
-        subtitle="Điều chỉnh theo hệ số % mỗi kịch bản"
+        title="Chi sinh hoạt theo kịch bản"
+        subtitle="Theo phần trăm của mỗi kịch bản"
         option={mkSimpleBar(scenarios.map((s) => s.variableCost), PALETTE.gold, 'Chi biến đổi')}
         height={255}
       />
       <ChartBox
-        title="Biểu đồ 3: Tỷ trọng Thặng dư Tiết kiệm (Doughnut Chart)"
-        subtitle="Biên tiết kiệm giữa 4 kịch bản"
+        title="Phần còn dư của từng kịch bản"
+        subtitle="So với tổng còn dư của 4 kịch bản"
         option={doughnutOption}
         height={255}
       />
       <ChartBox
-        title="Biểu đồ 4: Tổng Thu nhập vs Tổng Chi phí (Overall Comparison)"
-        subtitle="Theo mẫu Excel What-If Analysis"
+        title="Tổng thu và tổng chi"
+        subtitle="Cả năm, theo từng kịch bản"
         option={overallCompareOption}
         height={255}
       />

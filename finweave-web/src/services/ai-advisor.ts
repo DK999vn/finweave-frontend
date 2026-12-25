@@ -192,6 +192,8 @@ export function resetAiSystemTelemetry(): void {
   } catch {}
 }
 
+const oneDecimal = (n: number) => n.toFixed(1).replace('.', ',');
+
 export function clearAiPrivateData(): void {
   resetAiSystemTelemetry();
   try {
@@ -358,7 +360,7 @@ export function computeFinancialBaseline(store: Store, period: Period) {
   });
 
   const monthlyIncomeAvg = baseline.monthlyIncome;
-  const monthlyExpenseAvg = Math.max(500000, baseline.monthlyExpense);
+  const monthlyExpenseAvg = baseline.monthlyExpense; // sổ chưa có khoản chi thì là 0, không đặt mức sàn
   const incomeForRate = isCurrentIncompletePeriod && periodIncome < monthlyIncomeAvg * 0.5 ? monthlyIncomeAvg : periodIncome;
   const expenseForRate = isCurrentIncompletePeriod && periodIncome < monthlyIncomeAvg * 0.5 ? monthlyExpenseAvg : periodExpense;
   const savingsRate = incomeForRate > 0 ? ((incomeForRate - expenseForRate) / incomeForRate) * 100 : 0;
@@ -417,8 +419,16 @@ export function generateSmartInsights(
   });
 
   // 2. Emergency Runway
-  const runwayStr = `${base.runwayMonths.toFixed(1)} tháng`;
-  insights.push({
+  const runwayStr = `${oneDecimal(base.runwayMonths)} tháng`;
+  insights.push(base.monthlyExpenseAvg <= 0 ? {
+    id: 'INS-RUNWAY',
+    title: 'Chưa tính được quỹ dự phòng',
+    severity: 'info',
+    metricLabel: 'Sức chịu đựng dự phòng',
+    metricValue: '—',
+    summary: 'Sổ của bạn chưa có khoản chi nào nên chưa biết số tiền hiện có đủ dùng bao lâu.',
+    actionHint: 'Ghi khoản chi trong vài tuần để có con số sát với bạn.',
+  } : {
     id: 'INS-RUNWAY',
     title: base.runwayMonths >= 6 ? 'Quỹ dự phòng an toàn (> 6 tháng)' : base.runwayMonths >= 3 ? 'Quỹ dự phòng ở mức trung bình' : 'Quỹ tiền mặt mỏng — cần bổ sung dự phòng',
     severity: base.runwayMonths >= 6 ? 'positive' : base.runwayMonths >= 3 ? 'warning' : 'risk',
@@ -505,11 +515,13 @@ export function evaluatePurchaseDecision(
   if (cashAfterUpfront < 0) {
     score -= 60;
     reasons.push(`Số dư tiền mặt hiện tại (${money(String(base.periodCash))}) không đủ chi trả ngay (${money(String(amount))}).`);
+  } else if (base.monthlyExpenseAvg <= 0) {
+    reasons.push('Sổ chưa có khoản chi nào nên chưa tính được số tiền còn lại đủ dùng bao lâu.');
   } else if (newRunway < 2.5) {
     score -= 35;
-    reasons.push(`Sau khi chi, quỹ dự phòng giảm xuống ${newRunway.toFixed(1)} tháng (dưới ngưỡng an toàn 3 tháng).`);
+    reasons.push(`Sau khi chi, quỹ dự phòng giảm xuống ${oneDecimal(newRunway)} tháng (dưới ngưỡng an toàn 3 tháng).`);
   } else {
-    reasons.push(`Quỹ tiền mặt sau giao dịch còn ${money(String(cashAfterUpfront))} (đủ ${newRunway.toFixed(1)} tháng chi tiêu).`);
+    reasons.push(`Quỹ tiền mặt sau giao dịch còn ${money(String(cashAfterUpfront))} (đủ ${oneDecimal(newRunway)} tháng chi tiêu).`);
   }
 
   if (freeMonthly > 0 && monthlyBurden > freeMonthly * 0.7) {
@@ -580,7 +592,7 @@ export function simulateIdleCashAllocation(
 ): AllocationPlan {
   const base = computeFinancialBaseline(store, period);
   const amount = Math.max(0, Math.round(idleAmount));
-  const needsEmergencyBoost = base.runwayMonths < 3.5;
+  const needsEmergencyBoost = base.monthlyExpenseAvg > 0 && base.runwayMonths < 3.5;
 
   const weights =
     appetite === 'safe'
@@ -649,7 +661,7 @@ export async function askHybridAiAdvisor(
     `Tổng tiền mặt/ngân hàng/ví: ${money(String(base.periodCash))}`,
     `Tổng tài sản đã định giá: ${money(String(base.knownAssets))}`,
     `Thu nhập kỳ: ${money(String(base.periodIncome))} · Chi tiêu ròng: ${money(String(base.periodExpense))} · Tỷ lệ tiết kiệm: ${base.savingsRate.toFixed(1).replace('.', ',')}%`,
-    `Dự phòng chi tiêu: ${base.runwayMonths.toFixed(1)} tháng`,
+    `Dự phòng chi tiêu: ${oneDecimal(base.runwayMonths)} tháng`,
     `Top danh mục chi: ${base.snap.cats.slice(0, 4).map((c) => `${c.name}: ${money(c.net)}`).join('; ') || 'Chưa có'}`,
     `Top đối tác: ${base.topCounterparties.slice(0, 4).map((c) => `${c.name}: ${money(String(c.total))} (${c.count} lần)`).join('; ') || 'Chưa có'}`,
     `Tài sản đầu tư: ${base.snap.holdings.map((h) => `${h.name} (${h.quantityAt} ${h.unit}) = ${money(h.value)}`).join('; ') || 'Chưa có'}`,
@@ -835,7 +847,7 @@ export async function askHybridAiAdvisor(
     ].join('\n');
   } else {
     text = [
-      `**Bức tranh nhanh (${period.label}):** Tiền mặt & NH ${money(String(base.periodCash))} · Tổng tài sản ${money(String(base.knownAssets))} · Dự phòng ${base.runwayMonths.toFixed(1)} tháng.`,
+      `**Bức tranh nhanh (${period.label}):** Tiền mặt & NH ${money(String(base.periodCash))} · Tổng tài sản ${money(String(base.knownAssets))} · Dự phòng ${oneDecimal(base.runwayMonths)} tháng.`,
       ...insights.slice(0, 3).map((ins) => `• **${ins.title} (${ins.metricValue}):** ${ins.summary}`),
       `👉 **Hành động ưu tiên:** ${insights[0]?.actionHint || 'Tiếp tục theo dõi biến động định kỳ.'}`,
     ].join('\n');

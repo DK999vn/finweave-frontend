@@ -18,7 +18,7 @@ export function overdraftWarning(store: Store, command: Command): string {
     const old = store.events.find((e) => e.id === d.id);
     if (!old || old.posting !== 'posted') return '';
     // Sửa giảm khoản thu hoặc tăng khoản chi đều có thể làm âm tài khoản.
-    const next: Event = { ...old, amount: d.amount };
+    const next: Event = { ...old, amount: (old.amount.startsWith('-') ? '-' : '') + d.amount };
     account = old.account;
     delta = movement(next, account).minus(movement(old, account));
   } else return '';
