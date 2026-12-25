@@ -33,12 +33,21 @@ const ACTIONS: Record<string, string> = {
   cashCountReplaced: 'Đã thay bằng lần kiểm đếm mới hơn',
   supplementInvalid: 'Bổ sung dòng thiếu thông tin rồi ghi',
   importRow: 'Nhập từ file',
+  import: 'Nhập từ file',
 };
 
 /** Chuyển tiền và điều chỉnh số dư không thuộc nhóm chi tiêu nào, dù dữ liệu cũ còn lưu một danh mục. */
 export const spendingCategory = (e: Event) => (e.kind === 'transfer' || e.kind === 'adjustment' ? null : e.category);
 /** Tên nhóm dùng khi lọc và tìm trong danh sách giao dịch. */
 export const listCategory = (e: Event) => spendingCategory(e) ?? (e.kind === 'transfer' ? 'Chuyển tiền' : 'Điều chỉnh');
+
+const EVENT_SOURCES: Record<string, string> = { 'manual-owner': 'Bạn tự nhập', evidence: 'Nhập từ file' };
+/** Giao dịch này đến từ đâu, để hiện cho người dùng. */
+export const eventSourceLabel = (source: string) => EVENT_SOURCES[source] ?? source;
+/** Lý do đổi số lượng tài sản; sổ cũ còn lưu câu tiếng Anh. */
+export const holdingReasonLabel = (reason: string) => (reason === 'Owner declaration' ? 'Bạn khai báo' : reason);
+/** Khi ẩn số liệu: "Tài khoản 1", "Tài khoản 2"… theo thứ tự trong sổ, không lộ tên và không hiện mã. */
+export const hiddenAccountName = (accounts: { id: string }[], id: string) => `Tài khoản ${accounts.findIndex((a) => a.id === id) + 1}`;
 
 /** Giao dịch này là bản thay thế sau khi người dùng sửa. */
 export const wasEdited = (e: Event) => e.history.some((line) => SERVER_LINE.exec(line)?.[2] === 'replacement' || line.startsWith('Thay '));

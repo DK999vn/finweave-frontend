@@ -5,6 +5,7 @@ import { fail } from './errors.ts';
 import { posting,assertBalanced,replayQuantity } from '../engine/posting.ts';
 import type { Line } from '../engine/posting.ts';
 import { sumMoney,valueHolding } from '../engine/exact.ts';
+import { LEGACY_UNCLASSIFIED,UNCLASSIFIED } from './category.ts';
 const financeVersionTables=['accounts','holdings','event_heads','reviews'] as const;
 const businessVersionTables=['budgets','plans','goals','links','allocations','forecasts'] as const;
 /** Batch-verify expected object versions in a single UNION ALL SQL round-trip to prevent O(N) queries. */
@@ -86,5 +87,5 @@ export async function holdingProjection(tx:Tx,r:any,now:number) {
  return {id:r.id,version:r.version,...p,quantity:{value:q,unit:p.kind==='gold'?'chi':'share'},valuation,evidenceIds:[]};
 }
 export async function eventProjection(tx:Tx,r:any) {
- const p=r.payload;return {id:r.id,version:r.version,kind:p.kind,amount:p.amount,date:p.date,accountId:p.accountId,toAccountId:p.toAccountId??null,category:p.category,description:p.description,posting:p.posting,reconciliation:p.reconciliation??'clear',reference:p.reference??null,originId:p.originId??null,reversalOf:p.reversalOf??null,holdingId:p.holdingId??null,planLinkId:null,manualCategoryOverride:p.manualCategoryOverride??false,evidenceIds:[],history:await histories(tx,r.workspace_id,r.id)};
+ const p=r.payload;return {id:r.id,version:r.version,kind:p.kind,amount:p.amount,date:p.date,accountId:p.accountId,toAccountId:p.toAccountId??null,category:p.category===LEGACY_UNCLASSIFIED?UNCLASSIFIED:p.category,description:p.description,posting:p.posting,reconciliation:p.reconciliation??'clear',reference:p.reference??null,originId:p.originId??null,reversalOf:p.reversalOf??null,holdingId:p.holdingId??null,planLinkId:null,manualCategoryOverride:p.manualCategoryOverride??false,evidenceIds:[],history:await histories(tx,r.workspace_id,r.id)};
 }

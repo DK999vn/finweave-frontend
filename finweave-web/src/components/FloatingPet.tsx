@@ -7,6 +7,8 @@ import {Mascot,useReducedMotion} from './Mascot';
 
 type Position={right:number;bottom:number};
 const positionKey='fw:mascot-position';
+/** Mặc định thu gọn thành tab sát mép phải để không che số liệu (UAT 25/12); chỉ mở to khi người dùng bấm. */
+const openKey='fw:mascot-open';
 function defaultPosition():Position{return {right:20,bottom:innerWidth<760?88:24};}
 function clampPosition(position:Position):Position{
  const minimumBottom=innerWidth<760?88:12;
@@ -18,11 +20,11 @@ function restorePosition():Position{try{const value=JSON.parse(sessionStorage.ge
 
 export function FloatingPet({hidden=false}:{hidden?:boolean}){
  const chat=useChat(),mood=useMascot(),reduced=useReducedMotion();
- const [position,setPosition]=useState(restorePosition),[collapsed,setCollapsed]=useState(()=>localStorage.getItem('fw:mascot-collapsed')==='true'),[menu,setMenu]=useState(false),[dragging,setDragging]=useState(false);
+ const [position,setPosition]=useState(restorePosition),[collapsed,setCollapsed]=useState(()=>localStorage.getItem(openKey)!=='true'),[menu,setMenu]=useState(false),[dragging,setDragging]=useState(false);
  const root=useRef<HTMLElement>(null),suppressClick=useRef(false),drag=useRef<{pointer:number;x:number;y:number;position:Position;moved:boolean}|null>(null);
  const lastHover=useRef(0);
  useEffect(()=>{sessionStorage.setItem(positionKey,JSON.stringify(position));},[position]);
- useEffect(()=>{localStorage.setItem('fw:mascot-collapsed',String(collapsed));},[collapsed]);
+ useEffect(()=>{localStorage.setItem(openKey,String(!collapsed));},[collapsed]);
  useEffect(()=>{const resize=()=>setPosition(previous=>clampPosition(previous));window.addEventListener('resize',resize);return()=>window.removeEventListener('resize',resize);},[]);
  useEffect(()=>{if(hidden)setMenu(false);},[hidden]);
  useEffect(()=>{if(!menu)return;const dismiss=(event:globalThis.PointerEvent)=>{if(!root.current?.contains(event.target as Node))setMenu(false);};document.addEventListener('pointerdown',dismiss);return()=>document.removeEventListener('pointerdown',dismiss);},[menu]);
@@ -32,7 +34,7 @@ export function FloatingPet({hidden=false}:{hidden?:boolean}){
  const up=(event:PointerEvent<HTMLButtonElement>)=>{if(!drag.current||drag.current.pointer!==event.pointerId)return;suppressClick.current=drag.current.moved;drag.current=null;setDragging(false);if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);};
  const keyboard=(event:KeyboardEvent<HTMLButtonElement>)=>{const distance=event.shiftKey?32:16;const offset:Record<string,Position>={ArrowLeft:{right:distance,bottom:0},ArrowRight:{right:-distance,bottom:0},ArrowUp:{right:0,bottom:distance},ArrowDown:{right:0,bottom:-distance}};if(offset[event.key]){event.preventDefault();setPosition(previous=>clampPosition({right:previous.right+offset[event.key].right,bottom:previous.bottom+offset[event.key].bottom}));}if(event.key==='Escape')setMenu(false);};
  if(hidden)return null;
- if(collapsed)return <aside className="floating-pet is-collapsed" style={position} aria-label="Linh vật Thần tài"><button className="pet-restore" aria-label="Hiện linh vật Thần tài" title="Hiện linh vật Thần tài" onClick={()=>setCollapsed(false)}><Mascot size={40} animated={false}/></button></aside>;
+ if(collapsed)return <aside className="floating-pet is-collapsed" style={{right:0,bottom:position.bottom}} aria-label="Linh vật Thần tài"><button className="pet-restore" aria-label="Hiện linh vật Thần tài" title="Hiện linh vật Thần tài" onClick={()=>setCollapsed(false)}><span className="pet-tab"><Mascot size={24} animated={false}/></span></button></aside>;
  return <aside ref={root} className={`floating-pet ${dragging?'is-dragging':''}`} style={position} aria-label="Linh vật Thần tài" data-state={mood.state}>
   <div className="pet-controls"><button className="pet-control" aria-label="Thu gọn linh vật" title="Thu gọn linh vật" onClick={()=>setCollapsed(true)}><ChevronDown size={17}/></button><button className="pet-control" aria-label="Tùy chọn linh vật" title="Tùy chọn linh vật" aria-expanded={menu} onClick={()=>setMenu(value=>!value)}><MoreHorizontal size={18}/></button></div>
   {menu&&<div className={`pet-menu ${position.bottom>innerHeight-320?'opens-below':''}`} style={{right:Math.min(0,innerWidth-position.right-236)}} onKeyDown={event=>{if(event.key==='Escape'){setMenu(false);root.current?.querySelector<HTMLButtonElement>('[aria-label="Tùy chọn linh vật"]')?.focus();}}}>

@@ -176,7 +176,8 @@ export interface EvaluatedYearColumn {
   liabilities: number;
   netWorth: number;
   debtRatio: number;
-  currentRatio: number;
+  /** null: không có nợ nên không có tỷ lệ trả nợ. */
+  currentRatio: number | null;
   workingCapital: number;
   assetsToEquity: number;
   debtToEquity: number;
@@ -432,7 +433,7 @@ export function evaluateWorkbookFormulas(wb: PlanAimWorkbook): EvaluatedWorkbook
     const liabilities = rawLiabilities + remainingLoan;
     const netWorth = totalAssets - liabilities;
     const debtRatio = totalAssets > 0 ? liabilities / totalAssets : 0;
-    const currentRatio = liabilities > 0 ? runningCash / Math.max(1, liabilities * 0.2) : 5.0;
+    const currentRatio = liabilities > 0 ? runningCash / Math.max(1, liabilities * 0.2) : null;
     const workingCapital = runningCash - Math.round(liabilities * 0.2);
     const assetsToEquity = netWorth > 0 ? totalAssets / netWorth : 1;
     const debtToEquity = netWorth > 0 ? liabilities / netWorth : 0;

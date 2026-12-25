@@ -1,4 +1,4 @@
-import { verifiedQuote } from './market-data.ts';
+import { BROWSER_STOCK_SOURCE, browserStockQuote, verifiedQuote } from './market-data.ts';
 import type { Tx } from './uow.ts';
 import type { Actor } from './identity.ts';
 import type { Config } from './config.ts';
@@ -171,12 +171,12 @@ export async function applyFinance(tx: Tx, a: Actor, w: any, req: Envelope): Pro
             if (reprofile) {
                 if (q !== await holdingQuantity(tx, w.id, h.id) || date !== h.payload.quantityDate) fail('UNIT_INCOMPATIBLE');
                 await tx.query('UPDATE fw_finance.holdings SET payload=payload||$3::jsonb WHERE workspace_id=$1 AND id=$2', [w.id, h.id, { catalogId: c.id, name: c.payload.name, market: c.payload.exchange ?? 'VN', product: c.payload.product ?? null, purity: c.payload.purity ?? null, profileConfirmedVersion: c.version }]); await touch('holdings', h); await history(tx, a, w.id, h.id, h.version + 1, op, 'Xác nhận mã tài sản và bảng giá');
-            } else await move(h, { value: q, unit: c.payload.unit }, date, 'set', null, 'Owner declaration');
+            } else await move(h, { value: q, unit: c.payload.unit }, date, 'set', null, 'Bạn khai báo');
             if (!reprofile) await tx.query('UPDATE fw_finance.holdings SET payload=payload||$3::jsonb WHERE workspace_id=$1 AND id=$2', [w.id, h.id, { cost: i.cost === null ? null : vnd(i.cost), costDate: i.cost === null ? null : date, costQuantity: i.cost === null ? null : { value: q, unit: c.payload.unit } }]);
         } else {
             const id = token(), cost = op === 'createHolding' ? i.cost : i.cost === null ? null : vnd(i.cost), p = { name: op === 'createHolding' ? i.name : c.payload.name, kind: i.kind, quantityDate: date, market: c.payload.exchange ?? 'VN', product: c.payload.product ?? null, purity: c.payload.purity ?? null, cost, costDate: cost ? (i.costDate ?? date) : null, costQuantity: cost ? { value: q, unit: c.payload.unit } : null, archived: false, catalogId: c.id, profileConfirmedVersion: c.version };
             await tx.query('INSERT INTO fw_finance.holdings(workspace_id,id,payload) VALUES($1,$2,$3)', [w.id, id, p]); const mid = token();
-            await tx.query('INSERT INTO fw_finance.holding_movements(workspace_id,id,holding_id,mode,quantity,business_date,payload) VALUES($1,$2,$3,$4,$5,$6,$7)', [w.id, mid, id, 'set', q, date, { id: mid, holdingId: id, version: 0, quantity: { value: q, unit: c.payload.unit }, delta: null, date, kind: 'declaration', eventId: null, reason: 'Owner declaration', evidenceIds: [] }]);
+            await tx.query('INSERT INTO fw_finance.holding_movements(workspace_id,id,holding_id,mode,quantity,business_date,payload) VALUES($1,$2,$3,$4,$5,$6,$7)', [w.id, mid, id, 'set', q, date, { id: mid, holdingId: id, version: 0, quantity: { value: q, unit: c.payload.unit }, delta: null, date, kind: 'declaration', eventId: null, reason: 'Bạn khai báo', evidenceIds: [] }]);
             touched[id] = 0; await history(tx, a, w.id, id, 0, op);
         }
     } else if (['updateHoldingQuantity', 'updateHoldingCost', 'recordPriceQuote'].includes(op)) {
@@ -192,7 +192,8 @@ export async function applyFinance(tx: Tx, a: Actor, w: any, req: Envelope): Pro
         } else {
             const c = await catalog(tx, h.payload.catalogId, h.payload.kind);
             let trusted: any = null;
-            if (i.sourceId !== 'manual-owner') { try { trusted = await verifiedQuote(c.id, i.sourceId, { price: i.price.value, at: i.at }); } catch { fail('SERVICE_UNAVAILABLE', 503); } if (trusted.price !== i.price.value || Date.parse(trusted.at) !== Date.parse(i.at) || trusted.unit !== i.price.per || i.price.currency !== 'VND') fail('VALIDATION', 422); }
+            if (i.sourceId === BROWSER_STOCK_SOURCE) { try { trusted = browserStockQuote(c.id, i.price, i.at, a.now); } catch { fail('VALIDATION', 422); } }
+            else if (i.sourceId !== 'manual-owner') { try { trusted = await verifiedQuote(c.id, i.sourceId, { price: i.price.value, at: i.at }); } catch { fail('SERVICE_UNAVAILABLE', 503); } if (trusted.price !== i.price.value || Date.parse(trusted.at) !== Date.parse(i.at) || trusted.unit !== i.price.per || i.price.currency !== 'VND') fail('VALIDATION', 422); }
             decimal(i.price.value, true); if (i.fxVndPerUsd !== null) decimal(i.fxVndPerUsd, true);
             if (!i.compatible || h.payload.kind === 'stock' && i.price.per !== 'share' || h.payload.kind === 'gold' && !['chi', 'luong'].includes(i.price.per) || i.sourceId !== 'manual-owner' && !trusted || new Date(i.at).getTime() > a.now || i.price.currency === 'USD' && (!i.fxVndPerUsd || !i.fxAt) || i.price.currency === 'USD' && new Date(i.fxAt).getTime() > a.now) fail('UNIT_INCOMPATIBLE');
             const id = token(), p = { id, version: 0, ...i, ...(trusted ? { providerUrl: trusted.url, providerCollectedAt: trusted.collectedAt } : {}), evidenceIds: [], quoteAsOf: i.at, fetchedAt: new Date(a.now).toISOString(), instrumentId: h.payload.kind === 'stock' ? c.id : null, goldProfileId: h.payload.kind === 'gold' ? c.id : null, side: h.payload.kind === 'stock' ? 'close' : c.payload.side, quality: 'fresh' };

@@ -39,6 +39,8 @@ ${app.today},500000,Hoàn tiền mua hàng,UAT-003,VND
     store = await app.web.readPresentation();
     expect(await app.balance(bank)).toBe('5130000');
     expect(store.events.filter((e) => e.reference?.startsWith('UAT-'))).toHaveLength(3);
+    // R2: để Tổng quan đếm được, dòng nhập chưa có danh mục phải là "Chưa phân loại", không phải mã tiếng Anh.
+    expect(new Set(store.events.map((e) => e.category))).toEqual(new Set(['Chưa phân loại']));
   }, 60_000);
 
   it('gửi lại đúng yêu cầu cũ không ghi thêm', async () => {

@@ -153,7 +153,7 @@ Chi tiết bảng, cột, ràng buộc ở `docs/data/schema.sql` (sinh từ mig
 | Azure Speech F0 | Đọc to | Giọng của trình duyệt; không có thì chỉ hiện chữ |
 | Gmail | Mã xác nhận, thư cảnh báo | Passkey vẫn đăng nhập được; cảnh báo P1 |
 | Have I Been Pwned (k-anonymity) | Kiểm mật khẩu đã lộ | Cho qua và ghi log |
-| PNJ, BTMC, VNDIRECT | Giá vàng, cổ phiếu | Giữ giá gần nhất kèm nhãn cũ |
+| PNJ (máy chủ gọi), VNDIRECT (trình duyệt gọi) | Giá vàng, cổ phiếu | Giữ giá gần nhất kèm nhãn cũ |
 | Sàn thương mại điện tử | Chỉ link ra ngoài | Link lỗi thì dùng trang tìm kiếm |
 | Grafana Cloud, Cloud Logging | Dashboard, cảnh báo, log | Không ảnh hưởng chức năng |
 
@@ -535,7 +535,7 @@ Bản dự thi MoMo TechDay dùng GATE M0…M5 của masterplan. GATE M5 còn ch
 | Hệ thống ngoài | Cách giao tiếp | Dùng cho | Khi lỗi |
 | --- | --- | --- | --- |
 | Google Gemini API | HTTPS từ backend | Chat, OCR ảnh, tạo vector, tìm kiếm web, chép lời giọng nói | Báo lỗi rõ; RAG chuyển sang tìm theo từ khóa; không bịa kết quả |
-| PNJ, BTMC, VNDIRECT | HTTPS, job định kỳ | Giá vàng và cổ phiếu | Giữ giá last-good kèm thời điểm; giá tổng hợp gắn nhãn |
+| PNJ, VNDIRECT | HTTPS theo yêu cầu; PNJ qua máy chủ, VNDIRECT từ trình duyệt | Giá vàng và cổ phiếu | Giữ giá last-good kèm thời điểm; giá tổng hợp gắn nhãn |
 | Resend | HTTPS | OTP, cảnh báo bảo mật | Báo chưa gửi được, cho gửi lại |
 | Shopee, TikTok Shop, Lazada, Tiki… | Chỉ link ra ngoài (trang sản phẩm, trang tìm kiếm); không tự lấy dữ liệu từ trang sàn | Link mua; giá tham khảo lấy từ kết quả tìm kiếm web | Link sản phẩm lỗi thì thay bằng link trang tìm kiếm |
 | VietQR NAPAS, SePay/Casso | Thử nghiệm; chỉ chạy khi máy chủ cấu hình đủ biến môi trường | Thanh toán hóa đơn qua Ví Ủy Quyền AI (UC-31); không thuộc bản dự thi | Không hiển thị nút thanh toán; không trừ tiền |

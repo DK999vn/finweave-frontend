@@ -61,7 +61,7 @@
 
 ### FR-DASH-06. Dễ tiếp cận và ẩn số tiền
 
-**Yêu cầu chi tiết:** mọi biểu đồ có bảng thay thế; tuân theo "Ẩn số tiền".
+**Yêu cầu chi tiết:** mọi biểu đồ có bảng thay thế; tuân theo "Ẩn số tiền". Khi ẩn, tài khoản hiện theo số thứ tự ("Tài khoản 1"), không hiện mã nội bộ.
 
 **Tiêu chí chấp nhận:** axe không lỗi; bật Ẩn số tiền thì không còn chữ số tiền nào trên trang.
 
@@ -69,9 +69,9 @@
 
 ### FR-DASH-07. Giá không thật phải có nhãn
 
-**Yêu cầu chi tiết:** giá từ nguồn dự phòng hoặc tổng hợp có nhãn "Không phải giá thật"; giá quá hạn (> 24 giờ) có nhãn "cũ"; thiếu giá thì "chưa có giá", không bao giờ tự gán 0. Mỗi nguồn (PNJ, BTMC, VNDIRECT) độc lập: một nguồn lỗi hoặc chậm không làm mất giá của nguồn khác, và bảng giá nói rõ nguồn nào chưa lấy được.
+**Yêu cầu chi tiết:** giá từ nguồn dự phòng hoặc tổng hợp có nhãn "Không phải giá thật"; giá quá hạn (> 24 giờ) có nhãn "cũ"; thiếu giá thì "chưa có giá", không bao giờ tự gán 0. Có hai nguồn: vàng PNJ (máy chủ lấy) và cổ phiếu VNDIRECT (trình duyệt lấy, luôn hỏi cùng một danh sách mã, không gửi mã người dùng đang giữ). Hai nguồn độc lập: một nguồn lỗi hoặc chậm không làm mất giá của nguồn khác, và bảng giá nói rõ nguồn nào chưa lấy được.
 
-**Tiêu chí chấp nhận:** Given nguồn giá lỗi, Then hiện giá gần nhất kèm thời điểm và nhãn. Given hai trong ba nguồn không trả lời, Then giá của nguồn còn lại hiện trong 5 giây.
+**Tiêu chí chấp nhận:** Given nguồn giá lỗi, Then hiện giá gần nhất kèm thời điểm và nhãn. Given một nguồn không trả lời, Then giá của nguồn còn lại vẫn hiện và bảng nói rõ nguồn nào thiếu. Given giá cổ phiếu tự cập nhật nhiều lần trong một giờ, Then sổ chỉ lưu thêm tối đa một giá cho mỗi tài sản. Given sổ không có thay đổi nào từ hôm trước, When có giá mới, Then giá đó vẫn được lưu vào tài sản. Given sổ đã có giá cùng nguồn mới hơn hoặc y hệt, When bấm "Cập nhật giá vào tài sản", Then không lưu thêm và app báo không có giá mới hơn.
 
 **Ưu tiên:** Must · **Nguồn:** UC-09.
 
@@ -156,6 +156,7 @@
 - Mỗi lần xác nhận nhập tối đa 100 dòng, file không quá 64 KB. File dài hơn thì nhập tiếp nhiều lượt; dòng đã nhập được nhận ra và bỏ qua.
 - Dòng chưa nhập được nói rõ lý do của chính dòng đó bằng tiếng Việt, không hiện mã lỗi. Dòng trùng nói rõ trùng với khoản nào.
 - Trước khi xác nhận phải thấy tiền hiện có, thu và chi thay đổi thế nào.
+- Dòng nhập chưa có danh mục được ghi là "Chưa phân loại" để Tổng quan nhắc phân loại.
 
 **Tiêu chí chấp nhận:** nhập cùng một file hai lần: lần hai không tạo giao dịch mới.
 

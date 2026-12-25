@@ -214,8 +214,8 @@ Nguyên tắc: **code tính, AI diễn giải.** Mọi con số do engine tất 
 - **Liên kết hai chiều với Trợ lý AI**: Thay vì người dùng phải tự thiết kế Plan & Aim từ con số trắng, Trợ lý AI thu thập ràng buộc, tính toán và phát lệnh `create_plan_and_aim` điền sẵn dữ liệu vào cả Mục tiêu, Kế hoạch góp định kỳ lẫn Bảng tính 3 Sheet rồi mở `/plan/sheet` cho người dùng xem và tiếp tục chỉnh sửa tùy ý.
 - **Công cụ Lập kế hoạch bổ trợ (`/plan/*`)**: Ngân sách tháng (`MonthlyBudget`), Lịch thu & thanh toán (`items`), Đầu tư (`investments`), Mục tiêu & phân bổ tiền hiện có (`goals` + `shortfall`), và Mô phỏng kịch bản.
 - **Đầu tư (`/plan/investments`) — khai báo & định giá thị trường:**
-  - **Cổ phiếu (VN30 / HOSE / HNX)**: Khai báo mã cổ phiếu, số lượng, giá vốn tùy chọn; định giá tự động qua **`GET /v2/market/live`** & **`GET /v2/market/stock`** kết nối **VNDirect fInfo** (Edge cache 30s).
-  - **Vàng (SJC & Nhẫn 9999)**: Khai báo theo đơn vị **Chỉ** hoặc **Lượng** (`1 Lượng = 10 Chỉ`), định giá qua **`GET /v2/market/live`** & **`GET /v2/market/gold`** từ nguồn giá trong nước **PNJ, BTMC**.
+  - **Cổ phiếu (VN30 / HOSE / HNX)**: Khai báo mã cổ phiếu, số lượng, giá vốn tùy chọn; định giá tự động theo **VNDirect fInfo**, do trình duyệt lấy trực tiếp.
+  - **Vàng (SJC & Nhẫn 9999)**: Khai báo theo đơn vị **Chỉ** hoặc **Lượng** (`1 Lượng = 10 Chỉ`), định giá qua **`GET /v2/market/live`** & **`GET /v2/market/gold`** từ nguồn giá trong nước **PNJ** (nhẫn trơn); thương hiệu khác người dùng tự nhập giá mua vào.
   - **Tách bạch Kế toán**: Cập nhật giá thị trường chỉ thay đổi giá trị tài sản (`valuation`), tuyệt đối không tạo thu nhập giả. Ghi nhận mua đầu tư mới liên kết tài khoản tiền không bị tính trùng vào chi tiêu sinh hoạt. Thiếu giá/tỷ giá hoặc quá hạn (`>24h` giá/FX, `>30 ngày` lượng) hiển thị trạng thái `stale` hoặc `unknown`, không bao giờ tự gán `0`. Kết quả tổng hợp hiển thị ở `Dashboard › Tài khoản & Tài sản`.
 
 ### 5.7. Quyền riêng tư và AI (trang Tôi, `/me/privacy`; `/privacy-center` chuyển hướng)
@@ -342,7 +342,7 @@ Thể lệ (Điều 18) nêu 3 tiêu chí và không công bố trọng số.
 - Không chia sẻ mã nguồn cho đội khác trong thời gian thi (Điều 28.6, 31.3).
 
 ### 10.5. README, Tài sản có sẵn và nguồn dữ liệu
-README trong zip phải khai báo: cách chạy, công nghệ sử dụng, **Tài sản có sẵn**, thư viện mã nguồn mở, công cụ AI đã dùng (đề thi; Điều 28.1, 28.4), và nguồn, phạm vi sử dụng, căn cứ của dữ liệu cá nhân hoặc doanh nghiệp (Điều 12.4): giá PNJ, BTMC, VNDIRECT; kết quả tìm kiếm web; dữ liệu Sandbox tổng hợp; nguồn của ảnh mẫu OCR (TPBank, ZaloPay, FujiMart). Phần không được liệt kê là Tài sản có sẵn sẽ được coi là làm trong thời gian thi (Điều 28.1); cố ý che giấu Tài sản có sẵn là vi phạm (Điều 31.7). Đội tự chịu trách nhiệm tuân thủ giấy phép thư viện mã nguồn mở (Điều 28.3).
+README trong zip phải khai báo: cách chạy, công nghệ sử dụng, **Tài sản có sẵn**, thư viện mã nguồn mở, công cụ AI đã dùng (đề thi; Điều 28.1, 28.4), và nguồn, phạm vi sử dụng, căn cứ của dữ liệu cá nhân hoặc doanh nghiệp (Điều 12.4): giá PNJ, VNDIRECT; kết quả tìm kiếm web; dữ liệu Sandbox tổng hợp; nguồn của ảnh mẫu OCR (TPBank, ZaloPay, FujiMart). Phần không được liệt kê là Tài sản có sẵn sẽ được coi là làm trong thời gian thi (Điều 28.1); cố ý che giấu Tài sản có sẵn là vi phạm (Điều 31.7). Đội tự chịu trách nhiệm tuân thủ giấy phép thư viện mã nguồn mở (Điều 28.3).
 
 > ⚠️ **Rủi ro cần xử lý trước khi nộp — Điều 12.5:** thể lệ không cho nộp sản phẩm đã phát triển trước cuộc thi cho chính bài toán của đề, và tài nguyên có sẵn làm nền tảng phải khai báo là Tài sản có sẵn. Repo FinWeave bắt đầu từ 06/10/2026 (đồ án môn học); trong 77 commit hiện có, 43 commit từ ngày 20/11/2026.
 > 1. Khai báo nền tảng có trước 20/11/2026 là Tài sản có sẵn (ví dụ: sổ cái kép, tài khoản và nguồn tiền, ngân sách, mục tiêu, đầu tư và giá thị trường, chat Gemini cơ bản).

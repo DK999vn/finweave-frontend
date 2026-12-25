@@ -710,7 +710,7 @@ export function PlanAimSheet() {
                   <td>Nợ trên tài sản · Khả năng trả nợ ngắn hạn</td>
                   {evaluated.fiveYear.years.map((y, i) => (
                     <td key={y.yearLabel} className="pa-num-cell" onClick={() => setSelectedRef(`FiveYear!${['C', 'D', 'E', 'F', 'G'][i]}26`)}>
-                      {(y.debtRatio * 100).toFixed(1).replace('.', ',')}% · {y.currentRatio.toFixed(1).replace('.', ',')}x
+                      {y.currentRatio === null ? 'Không có nợ' : `${(y.debtRatio * 100).toFixed(1).replace('.', ',')}% · ${y.currentRatio.toFixed(1).replace('.', ',')}x`}
                     </td>
                   ))}
                 </tr>
