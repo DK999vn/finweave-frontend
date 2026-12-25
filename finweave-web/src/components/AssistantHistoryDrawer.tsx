@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Search, Trash2, Edit3 } from 'lucide-react';
-import { Button } from './ui';
+import { Button, Modal } from './ui';
 import { PrivateText } from '../app/context';
 
 export interface ConversationRow {
@@ -13,9 +13,8 @@ function formatConvTime(iso?: string): string {
   if (!iso) return 'hôm nay';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return 'hôm nay';
-  const today = new Date().toISOString().slice(0, 10);
-  const dIso = d.toISOString().slice(0, 10);
-  if (dIso === today) {
+  const vnDay = (x: Date) => new Date(x.getTime() + 7 * 3600_000).toISOString().slice(0, 10);
+  if (vnDay(d) === vnDay(new Date())) {
     return `hôm nay ${d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })}`;
   }
   return d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' });
@@ -49,6 +48,8 @@ export function AssistantHistoryDrawer({
   const [search, setSearch] = useState('');
   const [renames, setRenames] = useState<Record<string, string>>({});
   const [deletedIds, setDeletedIds] = useState<string[]>([]);
+  const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
+  const [deleting, setDeleting] = useState<{ id: string; title: string } | null>(null);
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -58,14 +59,19 @@ export function AssistantHistoryDrawer({
       .filter((c) => !q || c.displayTitle.toLowerCase().includes(q));
   }, [conversations, search, renames, deletedIds]);
 
-  const handleDeleteOne = (c: ConversationRow) => {
-    const ok = typeof window !== 'undefined' && typeof window.confirm === 'function'
-      ? window.confirm('Xóa cuộc trò chuyện này? Các khoản đã ghi vẫn còn trong sổ. Lịch sử việc Trợ lý đã làm được giữ theo FR-AI-GOV-06 để bạn hoàn tác.')
-      : true;
-    if (!ok) return;
-    setDeletedIds((prev) => [...prev, c.id]);
-    onDelete?.(c.id);
+  const saveTitle = () => {
+    const title = renaming?.title.trim();
+    if (!renaming || !title) return;
+    setRenames((prev) => ({ ...prev, [renaming.id]: title }));
+    onRename?.(renaming.id, title);
+    setRenaming(null);
+  };
+  const confirmDelete = () => {
+    if (!deleting) return;
+    setDeletedIds((prev) => [...prev, deleting.id]);
+    onDelete?.(deleting.id);
     onDeleteNotice('Đã xóa hội thoại. Các khoản đã ghi trong sổ vẫn được giữ nguyên.');
+    setDeleting(null);
   };
 
   return (
@@ -92,18 +98,12 @@ export function AssistantHistoryDrawer({
                 <Button
                   variant="ghost"
                   aria-label="Đổi tên hội thoại"
-                  onClick={() => {
-                    const next = typeof window !== 'undefined' && typeof window.prompt === 'function' ? window.prompt('Tiêu đề mới (≤ 40 ký tự):', c.displayTitle) : null;
-                    if (next && next.trim()) {
-                      const trimmed = next.trim().slice(0, 40);
-                      setRenames((prev) => ({ ...prev, [c.id]: trimmed }));
-                      onRename?.(c.id, trimmed);
-                    }
-                  }}
+                  disabled={masked}
+                  onClick={() => setRenaming({ id: c.id, title: c.displayTitle })}
                 >
                   <Edit3 size={13} />
                 </Button>
-                <Button variant="ghost" aria-label="Xóa hội thoại" onClick={() => handleDeleteOne(c)}>
+                <Button variant="ghost" aria-label="Xóa hội thoại" onClick={() => setDeleting({ id: c.id, title: c.displayTitle })}>
                   <Trash2 size={13} />
                 </Button>
               </div>
@@ -116,6 +116,29 @@ export function AssistantHistoryDrawer({
           )}
         </div>
       </div>
+      {renaming && (
+        <Modal open onClose={() => setRenaming(null)} title="Đổi tên hội thoại" description="Tên dài tối đa 40 ký tự.">
+          <form onSubmit={(e) => { e.preventDefault(); saveTitle(); }}>
+            <div className="field">
+              <label htmlFor="conversation-title">Tên mới</label>
+              <input id="conversation-title" maxLength={40} value={renaming.title} onChange={(e) => setRenaming({ ...renaming, title: e.target.value })} />
+            </div>
+            <div className="dialog-footer">
+              <Button type="button" onClick={() => setRenaming(null)}>Hủy</Button>
+              <Button type="submit" variant="primary" disabled={!renaming.title.trim()}>Lưu tên</Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+      {deleting && (
+        <Modal open onClose={() => setDeleting(null)} title="Xóa hội thoại" description="Các khoản đã ghi vẫn còn trong sổ, và bạn vẫn hoàn tác được trong Lịch sử việc Trợ lý đã làm.">
+          <p><PrivateText>{deleting.title}</PrivateText></p>
+          <div className="dialog-footer">
+            <Button type="button" onClick={() => setDeleting(null)}>Hủy</Button>
+            <Button type="button" variant="danger" onClick={confirmDelete}>Xóa hội thoại</Button>
+          </div>
+        </Modal>
+      )}
     </details>
   );
 }

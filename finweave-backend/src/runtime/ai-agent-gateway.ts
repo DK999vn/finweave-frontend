@@ -280,11 +280,14 @@ function withoutUndo(stored: Record<string, unknown>): Record<string, unknown> {
 /** Lịch sử việc Trợ lý đã làm: đọc từ CSDL để còn nguyên sau khi máy chủ khởi động lại (lỗi B28). */
 export async function listWorkspaceAssistantActions(tx: Tx, subjectId: string, workspaceId: string): Promise<AssistantActionRecord[]> {
   const rows = (await tx.query(
-    `SELECT result->'actionRecord' AS record FROM fw_finance.commands
+    `SELECT result->'actionRecord' AS record, COALESCE(jsonb_typeof(result->'undo'), 'null') <> 'null' AS can_undo FROM fw_finance.commands
      WHERE subject_id = $1 AND workspace_id = $2 AND operation = 'aiToolExecute' AND result ? 'actionRecord'
      ORDER BY result->'actionRecord'->>'createdAtIso' DESC LIMIT 100`,
     [subjectId, workspaceId],
-  )).rows.map((r: any) => r.record as AssistantActionRecord);
+  )).rows.map((r: any): AssistantActionRecord => r.record.undoable && !r.can_undo && r.record.status !== 'undone'
+    // Khoản ghi trước khi có bản chụp để hoàn tác: không hiện nút chắc chắn báo lỗi.
+    ? { ...r.record, undoable: false, nonUndoableNotice: 'Khoản này không hoàn tác tự động được. Bạn mở Giao dịch để sửa hoặc xóa.' }
+    : r.record);
   return [...rows, ...(actionHistoryByWs.get(workspaceId) ?? []).map((a) => a.record)]
     .sort((a, b) => b.createdAtIso.localeCompare(a.createdAtIso)).slice(0, 100);
 }

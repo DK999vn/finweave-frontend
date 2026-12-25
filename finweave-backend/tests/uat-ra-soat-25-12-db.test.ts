@@ -57,6 +57,18 @@ test('UAT 25/12: máy chủ', { skip: !canRunCluster && 'cần Postgres', timeou
       assert.equal(await cash(), before, 'bấm Hoàn tác lần hai không đảo thêm');
     });
 
+    await t.test('khoản ghi trước khi có hoàn tác tự động thì danh sách không hiện nút Hoàn tác', async () => {
+      await execute('add_transaction', expense(20_000, 'Khoản cũ'), 'ai-tool:cu');
+      const find = async () => (await actions()).find((a) => a.idempotencyKey === 'ai-tool:cu');
+      const before = await find();
+      assert.equal(before.undoable, true);
+      await db.query("UPDATE fw_finance.commands SET result = result - 'undo' WHERE workspace_id=$1 AND key='ai-tool:cu'", [ws]);
+      const old = await find();
+      assert.equal(old.undoable, false);
+      assert.match(old.nonUndoableNotice, /mở Giao dịch/);
+      assert.equal((await undo(old.id)).status, 400);
+    });
+
     await t.test('B29: gửi lại cùng một thẻ đề xuất không ghi trùng', async () => {
       const before = await cash();
       await execute('add_transaction', expense(30_000, 'Trà đào'), 'ai-tool:t2');
