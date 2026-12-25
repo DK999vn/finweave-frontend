@@ -243,9 +243,9 @@
    - **Máy trạng thái của mỗi lượt:** `streaming → done | cancelled | failed`.
    - **Bấm Dừng:**
      - client hủy stream;
-     - gọi `POST /v2/ai/turns/{turnId}/cancel`;
+     - gọi `POST /v2/ai/turns/{turnId}/cancel`; `turnId` do trình duyệt đặt và gửi kèm câu hỏi;
      - Pages Function chuyển `request.signal` sang lệnh gọi lên backend.
-   - **Backend:** kiểm trạng thái lượt **trong cùng transaction** trước khi tạo `ActionProposal`. Lượt đã `cancelled` thì không tạo.
+   - **Backend:** kiểm trạng thái lượt **trong cùng transaction** trước khi tạo `ActionProposal`. Lượt đã `cancelled` thì không tạo. Câu trả lời của lượt đã hủy cũng không lưu vào hội thoại.
    - **Kết quả hiển thị:**
      - Phần chữ đã nhận giữ lại, nhãn "Đã dừng".
      - **Nếu đã có thao tác được ghi** (ở mức Tự động) thì hiện "Đã ghi 1 giao dịch · Hoàn tác".
@@ -254,6 +254,7 @@
 7. **Mất kết nối giữa chừng:**
    - Thử nối lại bằng `Last-Event-ID` trong 10 giây (api-design.md §6).
    - Không được thì hiện "Mất kết nối" và nút "Thử lại".
+   - Hết lượt trong ngày hoặc máy chủ báo lỗi: hiện câu báo rõ và trả câu hỏi về ô nhập, không để câu hỏi biến mất.
 8. **Xóa:**
    - Xóa một cuộc hoặc tất cả, xác nhận một lần.
    - Hộp xác nhận ghi rõ: "Các khoản đã ghi vẫn còn trong sổ. Lịch sử việc Trợ lý đã làm được giữ theo FR-AI-GOV-06 để bạn hoàn tác."

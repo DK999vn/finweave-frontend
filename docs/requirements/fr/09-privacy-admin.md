@@ -32,7 +32,7 @@
 
 ### FR-PRIV-03. Nguồn gốc và chất lượng dữ liệu
 
-**Yêu cầu chi tiết:** mỗi giao dịch có nguồn và độ tin cậy (FR-REC-06); danh sách quy tắc cửa hàng đã học, sửa hoặc xóa được; quét chất lượng sổ (trùng, thiếu danh mục, bất thường) dẫn tới Đối soát.
+**Yêu cầu chi tiết:** mỗi giao dịch có nguồn và độ tin cậy (FR-REC-06); danh sách quy tắc cửa hàng đã học, sửa hoặc xóa được; quét chất lượng sổ (trùng, thiếu danh mục, bất thường) dẫn tới Đối soát. **Dọn sổ theo gợi ý** luôn mở bản xem trước từng thay đổi, bỏ chọn được, chỉ ghi khi bấm Xác nhận và hoàn tác được. Mọi con số ở trang này và file CSV chỉ tính giao dịch đang có hiệu lực, cùng một bộ đếm.
 
 **Ưu tiên:** Should · **Nguồn:** UC-32.
 
@@ -44,7 +44,7 @@ Xem FR-AI-GOV-03. (Giữ mã để không gãy truy vết.)
 
 **Mô tả:** Người dùng lấy toàn bộ dữ liệu của mình ra để giữ hoặc chuyển đi.
 
-**Yêu cầu chi tiết:** JSON (đầy đủ) hoặc CSV (giao dịch); cần xác thực lại; bị chặn trong khóa 24 giờ (FR-AUTH-10); mỗi module tự cung cấp phần của mình qua `PersonalDataPort.export` nên không sót bảng (Lớp và đối tượng R6); link tải hạn 24 giờ, dùng một lần.
+**Yêu cầu chi tiết:** JSON (đầy đủ) hoặc CSV (giao dịch); cần xác thực lại; bị chặn trong khóa 24 giờ (FR-AUTH-10); mỗi module tự cung cấp phần của mình qua `PersonalDataPort.export` nên không sót bảng (Lớp và đối tượng R6); link tải hạn 24 giờ, dùng một lần. Chỉ báo "đã tải" khi tệp thật sự về máy.
 
 **Tiêu chí chấp nhận:** test CI: mọi module có bảng chứa dữ liệu người dùng đều có `export`.
 
@@ -57,7 +57,7 @@ Xem FR-AI-GOV-03. (Giữ mã để không gãy truy vết.)
 **Yêu cầu chi tiết:**
 1. **Xóa bộ nhớ AI:** xác nhận một lần; xóa vector và bản đã che trong nhật ký AI.
 2. **Xóa tài khoản:** xác thực lại; gõ cụm xác nhận; gợi ý xuất dữ liệu trước.
-   - Ngừng mọi xử lý ngay lúc gửi yêu cầu (không AI, không job, không thống kê); phiên bị khóa, chỉ còn nút "Hủy yêu cầu xóa".
+   - Ngừng mọi xử lý ngay lúc gửi yêu cầu (không AI, không job, không thống kê); phiên bị khóa, chỉ còn nút "Hủy yêu cầu xóa". Trạng thái đọc từ máy chủ; hủy không thành công thì phải báo là tài khoản vẫn đang chờ xóa.
    - Chờ 7 ngày rồi xóa, hoặc "Xóa ngay"; email lúc gửi yêu cầu và 24 giờ trước khi xóa.
    - Xóa bằng `PersonalDataPort.erase` ở mọi module và **xóa khóa mã hóa của workspace** (crypto-shredding), nên bản sao lưu cũ cũng không đọc được.
    - Tổng thời gian tới khi xóa xong ≤ 8 ngày, trong hạn 15 ngày của NĐ 356 (CON-L03) (Hành vi §4.7).
@@ -71,7 +71,7 @@ Xem FR-AI-GOV-03. (Giữ mã để không gãy truy vết.)
 
 **Mô tả:** Khi cần hỗ trợ, người dùng tự cho phép đội hỗ trợ xem tài khoản trong thời gian ngắn, và thấy được ai đã xem gì.
 
-**Yêu cầu chi tiết:** nút "Cho phép hỗ trợ xem tài khoản" (24 giờ, chỉ đọc); mỗi lần đọc ghi nhật ký người dùng xem được; người dùng thu hồi bất cứ lúc nào (Security §7.2).
+**Yêu cầu chi tiết:** nút "Cho phép hỗ trợ xem tài khoản" (24 giờ, chỉ đọc); mỗi lần đọc ghi nhật ký người dùng xem được; người dùng thu hồi bất cứ lúc nào (Security §7.2). Trạng thái đọc từ máy chủ mỗi lần mở trang; cấp hoặc thu hồi lỗi thì báo lỗi, không được báo thành công.
 
 **Tiêu chí chấp nhận:** không có quyền thì Admin đọc bảng tài chính bị từ chối ở mức DB.
 

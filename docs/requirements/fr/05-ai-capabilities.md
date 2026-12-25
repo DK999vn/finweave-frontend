@@ -29,7 +29,7 @@
 1. **Tool truy vấn cố định là đường chính:** khoảng 10 tool (tổng chi theo kỳ/danh mục/`#Tag`/tài khoản/cửa hàng, so sánh kỳ, top khoản chi, số dư, Tiêu được hôm nay, dòng tiền, tiến độ mục tiêu…) (ai-design.md Q5).
 2. **Text-to-SQL chỉ khi không tool nào phù hợp:** chỉ `SELECT` trên view `fw_semantic`, role chỉ đọc, timeout 2 giây, `LIMIT 1000`, cô lập theo `workspace_id`; tự sửa câu SQL lỗi tối đa 2 lần; kết quả luôn có thẻ bằng chứng mức 3 (Security §10.2).
 3. **Tìm theo nghĩa** ("mấy khoản đi chơi Đà Lạt") dùng vector chỉ để **tìm ID giao dịch**; tổng tiền luôn do SQL tính trên các ID đó ("vector tìm ID, SQL tính tổng").
-4. Hiểu thời gian tương đối theo giờ Việt Nam: "tháng này", "tuần trước", "từ Tết tới giờ".
+4. Hiểu thời gian tương đối theo giờ Việt Nam: "tháng này", "tuần trước", "từ Tết tới giờ". "N tháng gần đây" tính cả tháng này; tổng nhiều tháng lấy từ hàm tính tất định trên toàn bộ giao dịch, không cộng từ danh sách đã cắt bớt.
 5. Kết quả rỗng thì nói rõ "chưa có giao dịch nào khớp" và gợi ý mở rộng điều kiện, không trả "0 ₫" như thể đã có dữ liệu.
 
 **Tiêu chí chấp nhận:**
@@ -245,7 +245,7 @@
 |---|---|---|---|
 | FR-AGT-01 | **Tool chính là operation trong hợp đồng API** (api-design.md D-API-06): schema đầu vào lấy từ hợp đồng; mỗi tool khai báo `x-fw-risk`, `x-fw-undoable`, `x-fw-step-up`. Không có route gọi tool theo tên ngoài hợp đồng (bỏ `/v2/ai/tool-execute`) | CI so danh sách tool với hợp đồng: khớp 100% | Must |
 | FR-AGT-02 | **Mọi thao tác ghi tạo Đề xuất của Trợ lý** có xem trước tác động (Impact Preview), chỉ chạy sau khi người dùng xác nhận (trừ mức Tự động trong phạm vi FR-AI-GOV-03). Xác thực lại theo loại rủi ro của tool: ghi một giao dịch, sửa ngân sách, tạo mục tiêu → không; hàng loạt, phá hủy, trao quyền tự động, đổi cài đặt bảo mật → có (Hành vi §4.3) | Given tool hàng loạt (đảo 20 giao dịch), Then đòi xác thực lại | Must |
-| FR-AGT-03 | Mọi lệnh ghi có idempotency key và kiểm phiên bản workspace; bấm Xác nhận hai lần không ghi hai lần | Test gửi lặp 10 lần: 1 lần ghi | Must |
+| FR-AGT-03 | Mọi lệnh ghi có idempotency key và kiểm phiên bản workspace; bấm Xác nhận hai lần không ghi hai lần. Khóa suy từ mã đề xuất và lưu bền ở máy chủ, nên tải lại trang vẫn đúng: thẻ đã ghi hiện "Đã lưu vào sổ", thẻ đã hoàn tác hiện "Đã hoàn tác" | Test gửi lặp 10 lần: 1 lần ghi | Must |
 | FR-AGT-04 | Ghi vào "Lịch sử việc Trợ lý đã làm" mọi chuyển trạng thái; hoàn tác một chạm trong 24 giờ bằng bút toán đảo; sau đó vẫn đảo thủ công được. Tool có hiệu ứng bên ngoài không lấy lại được thì khai báo `undoable: false` và nói rõ trước khi xác nhận | Given đã ghi qua Trợ lý, When bấm Hoàn tác, Then số dư về như cũ và có bút toán đảo | Must |
 | FR-AGT-05 | Kết quả có liên kết sâu tới màn hình liên quan (ví dụ dựng Plan & Aim xong mở `/plan/sheet`) | E2E | Should |
 | FR-AGT-06 | **Dựng kế hoạch nhiều bước** (Plan & Aim, mục tiêu): hỏi các ràng buộc còn thiếu (quỹ dự phòng, mục tiêu, hạn, ưu tiên) tối đa 2 lượt rồi tạm dừng; tạo bản nháp liên kết; engine mô phỏng; người dùng sửa bằng hội thoại; xác nhận thì lưu một lần (atomic). Hủy không thay kế hoạch đang dùng | Kế thừa AC-39 | Must |

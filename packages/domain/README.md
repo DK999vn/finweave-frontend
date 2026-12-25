@@ -12,3 +12,5 @@ Logic nghiệp vụ thuần dùng chung cho web và backend (code-structure.md D
 | File | Nội dung | Test |
 |---|---|---|
 | `src/safe-to-spend.ts` | Ba con số chính: Còn sau hóa đơn, Tiêu được (hôm nay), Tiền rảnh (FR-DASH-01; behavior.md §5.1) | `finweave-web/tests/safe-to-spend.unit.test.ts` (so với oracle trên 100 bộ dữ liệu, tính chất) |
+| `src/ledger-safe-to-spend.ts` | Đổi sổ (giao dịch, kế hoạch, ngân sách, mục tiêu) thành đầu vào của ba con số chính; web và máy chủ gọi chung nên ra cùng kết quả (FR-DASH-01) | `finweave-web/tests/safe-to-spend*.test.ts`, `finweave-backend/tests/uat-ra-soat-25-12.test.ts` |
+| `src/goal-pace.ts` | Mức góp mỗi tháng của mục tiêu đang chạy gần hạn nhất (FR-PLAN-04) | `finweave-backend/tests/uat-ra-soat-25-12.test.ts`, `finweave-web/tests/uat-ra-soat-25-12.unit.test.ts` |
