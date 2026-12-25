@@ -13,6 +13,7 @@
  */
 import { applyEdgeAuth, type EdgeAuthEnv } from './edge-upstream';
 import { handleScheduled } from './cron';
+import { readMissingSources } from './market-sources';
 
 interface D1Prepared {
   bind(...values: unknown[]): D1Prepared;
@@ -111,8 +112,29 @@ async function writeCachedMarket(env: Env, value: string, now: number): Promise<
 }
 
 /**
+ * J04: máy chủ báo thiếu nguồn nào thì cổng lấy dữ liệu gốc của nguồn đó và gửi máy chủ đọc.
+ * Không lấy được hoặc máy chủ không nhận thì trả null, nơi gọi dùng phần giá đã có.
+ */
+async function completeMarket(env: Env, authHeaders: Headers, board: Record<string, unknown>): Promise<unknown> {
+  if (!env.UPSTREAM_BACKEND_URL || !env.EDGE_SHARED_SECRET) return null;
+  const raw = await readMissingSources(board.missing);
+  if (!raw) return null;
+  try {
+    const headers = new Headers(authHeaders);
+    headers.set('Content-Type', 'application/json');
+    const res = await fetch(`${env.UPSTREAM_BACKEND_URL.replace(/\/$/, '')}/internal/market/sources`, {
+      method: 'POST', headers, body: JSON.stringify(raw), signal: AbortSignal.timeout(MARKET_UPSTREAM_TIMEOUT_MS),
+    });
+    const merged: unknown = res.ok ? await res.json() : null;
+    return merged && typeof merged === 'object' && !Array.isArray(merged) ? merged : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * P0-07 (G-03, FR-DASH-07, security-design §9.7): edge không bao giờ tự tạo giá.
- * Thứ tự: bản cache còn mới (≤ 30 giây) → backend (nguồn thật, timeout 5 giây) → bản giá thật gần nhất đã cache,
+ * Thứ tự: bản cache còn mới (≤ 30 giây) → backend (nguồn thật, timeout 5 giây; thiếu nguồn thì xem completeMarket) → bản giá thật gần nhất đã cache,
  * kèm `stale: true` và thời điểm → không có gì thì 503 MARKET_UNAVAILABLE để giao diện hiện "chưa có giá".
  */
 async function handleEdgeMarket(req: Request, env: Env): Promise<Response> {
@@ -137,8 +159,9 @@ async function handleEdgeMarket(req: Request, env: Env): Promise<Response> {
         signal: AbortSignal.timeout(MARKET_UPSTREAM_TIMEOUT_MS),
       });
       if (upstream.ok) {
-        const payload: unknown = await upstream.json();
+        let payload: unknown = await upstream.json();
         if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+          payload = (await completeMarket(env, upstreamHeaders, payload as Record<string, unknown>)) ?? payload;
           const serialized = JSON.stringify(payload);
           await writeCachedMarket(env, serialized, now);
           return new Response(serialized, { status: 200, headers });
@@ -186,6 +209,16 @@ export default {
     }
 
     const url = new URL(request.url);
+
+    // Đường /internal/ chỉ cổng và cron tự gọi thẳng tới backend; người ngoài đi qua cổng thì không có đường này.
+    let path = url.pathname;
+    try { path = decodeURIComponent(path); } catch { /* đường lỗi mã hóa: so theo bản gốc */ }
+    if (/^\/+internal(\/|$)/i.test(path)) {
+      return new Response(JSON.stringify({ error: 'NOT_FOUND' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json; charset=utf-8', ...SECURITY_HEADERS },
+      });
+    }
 
     if (url.pathname === '/v2/market/live' && request.method === 'GET') {
       return handleEdgeMarket(request, env);

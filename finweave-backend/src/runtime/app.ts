@@ -2,6 +2,7 @@ import { aiProviderKey } from './openrouter-bridge.ts';
 import { runAiTurnWithQuota } from './ai-quota.ts';
 import { geminiConversation, type ConversationModel } from './conversation-model.ts';
 import { goldQuote, marketCollector } from './market-data.ts';
+import { registerMarketIngest } from './market-routes.ts';
 import Fastify from 'fastify';
 import type { FastifyRequest } from 'fastify';
 import { Pool } from 'pg';
@@ -328,6 +329,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
   app.get('/v2/market/gold', async (req, res) => { const q = req.query as any; try { return await goldQuote(String(q?.brand ?? 'PNJ'), String(q?.product ?? 'ring'), String(q?.zone ?? '00')); } catch { return res.code(503).send({ message: 'Chưa lấy được bảng giá chính thức cho sản phẩm này.' }); } });
   app.get('/v2/market/stock', async (req, res) => { const symbol = String((req.query as any)?.symbol ?? '').toUpperCase(); if (!/^[A-Z0-9]{3,5}$/.test(symbol)) return res.code(400).send({ message: 'Mã cổ phiếu không hợp lệ.' }); try { const { stockQuotes } = await import('./market-data.ts'); const quote = (await stockQuotes([symbol]))[0]; if (!quote) return res.code(404).send({ message: 'Chưa có báo giá mã này.' }); return quote; } catch { return res.code(503).send({ message: 'Chưa lấy được dữ liệu VNDIRECT.' }); } });
   app.get('/v2/market/live', async () => prices.refresh());
+  registerMarketIngest(app, prices, config.edgeSecrets);
   app.get('/v2/tag-rules', async (http) => {
     if (config.profile !== 'user' || (http.headers.origin !== undefined && http.headers.origin !== config.origin)) fail('FORBIDDEN', 403);
     const { actor, sealed } = await unitOfWork(pool, async tx => {
