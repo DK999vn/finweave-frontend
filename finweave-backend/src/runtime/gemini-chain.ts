@@ -2,6 +2,7 @@
 // Lý do (đo trên production 01/12/2026): model chính trả 503 quá tải, model thứ hai treo tới hết giờ,
 // chỉ bản lite trả lời; còn Google Search grounding trả 429 hết hạn mức trên mọi model.
 import { getModelChain, type ModelTask } from './model-manifest.ts';
+import { currentTurnSignal } from './openrouter-bridge.ts';
 
 /** 'chat': trò chuyện và gọi tool. 'search': có google_search, hạn mức tính riêng với 'chat'. */
 export type GeminiCallKind = 'chat' | 'search';
@@ -118,7 +119,9 @@ export async function postGeminiChat(opts: {
     order.unshift(preferred);
   }
   const doFetch = opts.fetcher ?? fetch;
+  const stopped = currentTurnSignal();
   for (let idx = 0; idx < order.length; idx++) {
+    if (stopped?.aborted) return null;
     const model = order[idx];
     const circuitKey = `${opts.kind}:${model}`;
     const remainingMs = opts.deadline - Date.now();
@@ -136,7 +139,7 @@ export async function postGeminiChat(opts: {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-goog-api-key': opts.key },
           body: payload,
-          signal: AbortSignal.timeout(Math.min(perAttemptCap, rem)),
+          signal: stopped ? AbortSignal.any([stopped, AbortSignal.timeout(Math.min(perAttemptCap, rem))]) : AbortSignal.timeout(Math.min(perAttemptCap, rem)),
         });
         if (res.ok) {
           if (live) recordSuccess(circuitKey, stateScope, model);
@@ -149,6 +152,7 @@ export async function postGeminiChat(opts: {
         if (live) recordFailure(circuitKey, res.status, Date.now());
         break;
       } catch {
+        if (stopped?.aborted) return null; // Người dùng dừng, không phải model hỏng.
         if (live) recordFailure(circuitKey, null, Date.now());
         break;
       }

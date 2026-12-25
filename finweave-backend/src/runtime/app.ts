@@ -94,6 +94,8 @@ import { executeAgentTurnThreePhase } from './ai-agent-pipeline.ts';
 import { registerAiProactiveRoutes, runProactiveTick } from './ai-proactive.ts';
 import { executeGatedToolRequest, registerAiAgentGatewayRoutes } from './ai-agent-gateway.ts';
 import { applyUndo, captureUndo } from './ai-action-undo.ts';
+import { loadFinanceProfile } from './finance-profile.ts';
+import { beginAssistantTurn } from './ai-turn-cancel.ts';
 import { registerAiMultiStepPlanRoutes } from './ai-multi-step-plan.ts';
 import { registerAiFinancialAdvisorRoutes } from './ai-financial-advisor.ts';
 import { registerAiChatStreamRoutes } from './ai-chat-stream.ts';
@@ -373,8 +375,8 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       .filter((part) => part !== 'preview')
       .map((part) => (part === 'gemini' ? 'Gemini' : part === 'flash' ? 'Flash' : part === 'lite' ? 'Lite' : part === 'latest' ? 'Latest' : part))
       .join(' ');
-  const runMeteredAiTurn = <T>(http: FastifyRequest, endpoint: string, work: () => Promise<T>) =>
-    runAiTurnWithQuota(pool, endpoint, async (tx) => (await identity.actor(tx, endpointEnvelope(true), http)).identity, work);
+  const runMeteredAiTurn = <T>(http: FastifyRequest, endpoint: string, work: () => Promise<T>, signal?: AbortSignal) =>
+    runAiTurnWithQuota(pool, endpoint, async (tx) => (await identity.actor(tx, endpointEnvelope(true), http)).identity, work, signal);
   app.post('/v2/ai/chat', async (http, res) => {
     if (config.profile !== 'user' || http.headers.origin !== config.origin) fail('FORBIDDEN', 403);
     await unitOfWork(pool, async tx => {
@@ -417,6 +419,8 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       workspaceId?: string;
       question?: string;
       conversationId?: string;
+      turnId?: string;
+      paydayOfMonth?: number | null;
       history?: { role?: string; content?: string }[];
       selectedContext?: {
         route?: string;
@@ -446,13 +450,17 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
 
     // Rate limit in its own short transaction: holding the counter row lock for the whole AI call
     // would serialise every request of the same user behind the slowest Gemini response.
-    await unitOfWork(pool, async (tx) => {
+    const actorId = await unitOfWork(pool, async (tx) => {
       const actor = await identity.actor(tx, endpointEnvelope(true), http);
       const limited = await identity.rate(tx, 'ai-agent:' + actor.identity.id, 30, 60);
       if (limited) throw limited;
+      return String(actor.identity.id);
     });
+    const turn = beginAssistantTurn(actorId, body?.turnId);
     return runMeteredAiTurn(http, 'agent', () =>
       executeAgentTurnThreePhase({
+        signal: turn.signal,
+        paydayOfMonth: body?.paydayOfMonth,
         pool,
         http,
         identity,
@@ -475,8 +483,8 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
                 ...(Array.isArray(body.editStep.priorSteps) ? { priorSteps: body.editStep.priorSteps.slice(0, 10) } : {}),
               }
             : undefined,
-      }),
-    );
+      }), turn.signal,
+    ).finally(turn.end);
   });
   registerAiConversationRoutes(app, { config, pool, identity, endpointEnvelope, ownedWorkspaceIds });
   app.post('/v2/ai/tool-execute', async (http, res) => {
@@ -598,7 +606,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     if (config.profile !== 'user' || (http.headers.origin !== undefined && http.headers.origin !== config.origin)) {
       fail('FORBIDDEN', 403);
     }
-    const query = (http.query ?? {}) as { workspaceId?: string };
+    const query = (http.query ?? {}) as { workspaceId?: string; paydayOfMonth?: string };
     return unitOfWork(pool, async (tx) => {
       const actor = await identity.actor(tx, endpointEnvelope(false), http);
       const limited = await identity.rate(tx, 'ai-briefing:' + actor.identity.id, 30, 60);
@@ -611,24 +619,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       const w = await authorizeWorkspace(tx, actor, { ...endpointEnvelope(false), workspaceId: wsId });
       await tx.context(actor.identity.id, w.id);
       const factRow = await loadWorkspaceFacts(tx, w);
-      const profileOpts = await safeSubquery(
-        tx,
-        'briefing_profile',
-        async () => {
-          const pr = await tx.one(
-            `SELECT payday_of_month, default_statement_day, emergency_months_target
-             FROM fw_commerce.user_finance_profile WHERE workspace_id = $1`,
-            [w.id],
-          );
-          if (!pr) return undefined;
-          return {
-            paydayOfMonth: pr.payday_of_month ? Number(pr.payday_of_month) : null,
-            defaultStatementDay: pr.default_statement_day ? Number(pr.default_statement_day) : null,
-            emergencyMonthsTarget: pr.emergency_months_target ? Number(pr.emergency_months_target) : 3,
-          };
-        },
-        undefined,
-      );
+      const profileOpts = await loadFinanceProfile(tx, w.id, query.paydayOfMonth);
       return computeProactiveBriefing(factRow.payload, new Date(actor.now).toISOString(), profileOpts);
     });
   });

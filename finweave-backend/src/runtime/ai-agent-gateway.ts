@@ -233,11 +233,12 @@ export async function executeGatedToolRequest(params: {
     });
   }
 
-  const { undo = null, ...result } = await params.runTool();
+  const ran = await params.runTool();
   if (res.sent) {
     await release();
-    return result;
+    return ran;
   }
+  const { undo = null, ...result } = ran;
   const meta = getToolMetadata(toolName);
   const undoable = meta.xFwUndoable && undo !== null;
   const createdMs = Date.parse(nowIso) || Date.now();

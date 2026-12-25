@@ -1,5 +1,5 @@
 import type { Tx } from './uow.ts';
-import { safeSubquery } from './uow.ts';
+import { loadFinanceProfile } from './finance-profile.ts';
 import { computeProactiveBriefing, type BriefingProfileOptions, type ProactiveBriefingData } from './ai-briefing.ts';
 import type { AiAgentResponse, ToolCallProposal } from './ai-function-calling.ts';
 import { parseVietnameseMoneyVnd } from './ai-natural-parse.ts';
@@ -110,28 +110,9 @@ export async function loadBriefingWithProfile(
   factsPayload: any,
   clockIso: string,
 ): Promise<ProactiveBriefingData> {
-  let profileOpts: BriefingProfileOptions | undefined;
-  if (tx && workspaceId) {
-    profileOpts = await safeSubquery(
-      tx,
-      'routing_briefing_profile',
-      async () => {
-        const pr = await tx.one(
-          `SELECT payday_of_month, default_statement_day, emergency_months_target
-           FROM fw_commerce.user_finance_profile WHERE workspace_id = $1`,
-          [workspaceId],
-        );
-        if (!pr) return undefined;
-        return {
-          paydayOfMonth: pr.payday_of_month ? Number(pr.payday_of_month) : null,
-          defaultStatementDay: pr.default_statement_day ? Number(pr.default_statement_day) : null,
-          emergencyMonthsTarget: pr.emergency_months_target ? Number(pr.emergency_months_target) : 3,
-        };
-      },
-      undefined,
-    );
-  }
-  return computeProactiveBriefing(factsPayload ?? {}, clockIso, profileOpts ?? factsPayload?.__profile);
+  const known = factsPayload?.__profile as BriefingProfileOptions | undefined;
+  const profileOpts = tx && workspaceId ? await loadFinanceProfile(tx, workspaceId, known?.paydayOfMonth) : known;
+  return computeProactiveBriefing(factsPayload ?? {}, clockIso, profileOpts);
 }
 
 function computeAccountBalances(factsPayload: any, asOfDate: string): Array<{ id: string; name: string; kind: string; balanceVnd: number }> {

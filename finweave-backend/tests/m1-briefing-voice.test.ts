@@ -45,10 +45,11 @@ test('M1 Unit: computeProactiveBriefing calculates Safe-to-Spend, Runway, Price 
   assert(b.priceCreepAlerts[0].increasePct >= 20);
 
   // G17, ADR-0021: Tiêu được = B − O − S − G trong kỳ tới ngày nhận tiền (không lương: 30 ngày cuốn chiếu),
-  // không trừ quỹ dự phòng 3 tháng (đó là một mục tiêu nằm trong G). Hóa đơn 30 ngày đều trong kỳ, S = 0, G = 10.000.000.
+  // không trừ quỹ dự phòng 3 tháng (đó là một mục tiêu nằm trong G). S = 0, G = 10.000.000.
+  // behavior.md §5: hóa đơn máy tự đoán chỉ là gợi ý, chưa vào O cho tới khi người dùng xác nhận thành khoản định kỳ (B30, 25/12/2026).
   assert.equal(b.emergencyReserveVnd, 0);
-  assert.equal(b.safeToSpendVnd, 75_345_000 - b.upcomingBills30dTotalVnd - 10_000_000);
-  assert.equal(b.afterBillsVnd, 75_345_000 - b.upcomingBills30dTotalVnd);
+  assert.equal(b.safeToSpendVnd, 75_345_000 - 10_000_000);
+  assert.equal(b.afterBillsVnd, 75_345_000);
   assert(b.weightedDailyBurnVnd > 0);
   assert.equal(b.runwayDays, Math.floor(b.availableCashVnd / b.weightedDailyBurnVnd));
   assert.equal(b.weeklyRecap.thisWeekExpenseVnd, 265_000 + 320_000);

@@ -133,6 +133,23 @@ function collectLedgerCategories(factsPayload: any): string[] {
   return [...out.values()];
 }
 
+/** Danh mục có sẵn trên giao diện (features/Transactions.tsx, Budget). */
+const STANDARD_CATEGORIES = ['Ăn uống', 'Cà phê', 'Đi lại', 'Nhà ở', 'Hóa đơn', 'Mua sắm', 'Sức khỏe', 'Giải trí', 'Giáo dục', 'Dịch vụ số', 'Gia đình & Bạn bè', 'Phí', 'Khác'];
+
+/**
+ * Tên danh mục cho ngân sách: dùng đúng cách viết đang có trong sổ ("cà phê" -> "Cà phê"), để khoản chi khớp được với ngân sách.
+ * `used`: sổ đã có khoản chi nào thuộc danh mục này chưa.
+ */
+export function resolveBudgetCategory(raw: string, factsPayload: any): { category: string; used: boolean } {
+  const wanted = raw.trim().replace(/\s+/g, ' '), key = fold(wanted);
+  const known = [...collectLedgerCategories(factsPayload), ...STANDARD_CATEGORIES].find((c) => fold(c) === key);
+  const used = (Array.isArray(factsPayload?.events) ? factsPayload.events : []).some((e: any) => {
+    const p = e?.payload ?? e;
+    return p?.kind === 'expense' && p.posting === 'posted' && fold(String(p.category ?? '')) === key;
+  });
+  return { category: known ?? wanted.charAt(0).toLocaleUpperCase('vi') + wanted.slice(1), used };
+}
+
 function resolveCategoryChain(
   clause: string,
   kind: 'income' | 'expense',

@@ -577,7 +577,12 @@ export async function exportWorkspaceDataBundle(
   const overview = await getGovernanceOverview(tx, workspaceId, factsPayload);
   const events: any[] = factsPayload?.events ?? [];
   const header = 'id,date,kind,amount_vnd,category,account,source,description';
-  const rows = events.map((raw) => {
+  // CSV để mở bằng Excel: chỉ gồm giao dịch đang có hiệu lực. Bản JSON giữ đủ lịch sử, kể cả khoản đã xóa và dòng đảo.
+  const effective = events.filter((raw) => {
+    const p = raw.payload ?? raw;
+    return (p.posting ?? 'posted') === 'posted' && !p.reversalOf;
+  });
+  const rows = effective.map((raw) => {
     const p = raw.payload ?? raw;
     return [
       raw.id,

@@ -36,6 +36,9 @@ export interface LedgerPlan {
   holding?: string;
 }
 export interface LedgerGoal {
+  name?: string;
+  target?: bigint;
+  due?: IsoDate;
   status: string;
   allocations: { account: string; amount: bigint; date?: IsoDate }[];
   schedule?: { amount: bigint; start: IsoDate; day: number; skipMonths?: readonly string[] };
@@ -277,6 +280,7 @@ export function ledgerFromFacts(facts: any): Ledger {
       const p = r.payload ?? r, schedule = p.contributionSchedule;
       const own = p.allocations ?? (facts?.allocations ?? []).filter((a: any) => a.active && a.goal_id === r.id);
       return {
+        name: text(p.name), target: vnd(p.target), due: text(p.due ?? p.dueDate).slice(0, 10) || undefined,
         status: text(p.status),
         allocations: own.map((a: any) => ({ account: text(a.account_id ?? a.account), amount: vnd(a.amount), date: text(a.business_date ?? a.date).slice(0, 10) || undefined })),
         ...(schedule ? { schedule: { amount: vnd(schedule.amount), start: text(schedule.start).slice(0, 10), day: Number(schedule.dayOfMonth ?? schedule.day ?? 1), skipMonths: schedule.skipMonths ?? [] } } : {}),

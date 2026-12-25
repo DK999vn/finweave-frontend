@@ -32,13 +32,17 @@ export interface AiCallMeter {
   /** Chi phí thật OpenRouter báo về (USD). */
   costUsd: number;
   models: Set<string>;
+  signal?: AbortSignal;
 }
 
 const meterStore = new AsyncLocalStorage<AiCallMeter>();
 
-export function newAiCallMeter(): AiCallMeter {
-  return { calls: 0, failedCalls: 0, promptTokens: 0, completionTokens: 0, costUsd: 0, models: new Set() };
+export function newAiCallMeter(signal?: AbortSignal): AiCallMeter {
+  return { calls: 0, failedCalls: 0, promptTokens: 0, completionTokens: 0, costUsd: 0, models: new Set(), ...(signal ? { signal } : {}) };
 }
+
+/** Tín hiệu Dừng của lượt hỏi đang chạy, nếu có. */
+export const currentTurnSignal = (): AbortSignal | undefined => meterStore.getStore()?.signal;
 
 /** Chạy `fn` với một bộ đếm riêng; mọi lời gọi model bên trong (kể cả lồng sâu) được cộng vào bộ đếm này. */
 export function withAiCallMeter<T>(meter: AiCallMeter, fn: () => Promise<T>): Promise<T> {

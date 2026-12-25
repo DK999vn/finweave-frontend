@@ -1,3 +1,4 @@
+import { resolveBudgetCategory } from './ai-natural-record.ts';
 import { aiProviderKey } from './openrouter-bridge.ts';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -1235,10 +1236,12 @@ function buildProposalFromActionArgs(
 
   if (actionName === 'create_budget') {
     const amountVnd = parsePositiveAmount(args.amountVnd) ?? parseMoneyAmount(question);
-    const explicitCat =
+    const askedCat =
       (typeof args.category === 'string' && args.category.trim()) ||
       ['Ăn uống', 'Cà phê', 'Đi lại', 'Nhà ở', 'Hóa đơn', 'Mua sắm', 'Sức khỏe', 'Giải trí', 'Giáo dục', 'Dịch vụ số', 'Gia đình & Bạn bè', 'Phí', 'Khác'].find((c) => q.includes(fold(c))) ||
       null;
+    const budgetCat = askedCat ? resolveBudgetCategory(askedCat, factsPayload) : null;
+    const explicitCat = budgetCat?.category ?? null;
     const missing: string[] = [];
     if (!amountVnd) missing.push('amountVnd');
     if (!explicitCat) missing.push('category');
@@ -1264,6 +1267,7 @@ function buildProposalFromActionArgs(
         { label: 'Tháng áp dụng', value: monthLabel, tone: 'info' },
         { label: 'Danh mục', value: explicitCat!, tone: 'info' },
         { label: 'Hạn mức mới', value: fmtVnd(amountVnd!), tone: 'positive' },
+        ...(budgetCat!.used ? [] : [{ label: 'Lưu ý', value: `Sổ chưa có khoản chi nào ở danh mục ${explicitCat}. Ngân sách này chỉ tính các khoản được xếp vào danh mục đó.`, tone: 'warning' as const }]),
       ],
     };
   }
@@ -4140,7 +4144,7 @@ export async function executeConfirmedToolCall(params: {
 
   if (toolName === 'create_budget') {
     const month = parseIsoMonthOrNull(args.month);
-    const category = typeof args.category === 'string' && args.category.trim() ? args.category.trim() : null;
+    const category = typeof args.category === 'string' && args.category.trim() ? resolveBudgetCategory(args.category, f).category : null;
     const amountVnd = parsePositiveAmount(args.amountVnd);
     if (!month || !category || !amountVnd) fail('NEED_INPUT', 400);
     const existing = (f.budgets ?? []).find((b: any) => b.payload?.month === month);

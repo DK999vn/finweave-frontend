@@ -2,6 +2,7 @@ import type { Pool } from 'pg';
 import type { FastifyRequest } from 'fastify';
 import { safeSubquery, unitOfWork, type Tx } from './uow.ts';
 import { fail } from './errors.ts';
+import { loadFinanceProfile } from './finance-profile.ts';
 import { getWorkspaceConsents, isReadOnlyAiPermission } from './data-governance.ts';
 import { persistAgentTurn } from './ai-conversations.ts';
 import { resolveFollowUpUtterance } from './ai-followup.ts';
@@ -239,6 +240,9 @@ export async function executeAgentTurnThreePhase(params: {
   requestedConvId?: string;
   selectedContext?: AiAgentSelectedContext;
   editStep?: AiStepEditRequest;
+  /** Ngày lương người dùng đã trả lời; null hoặc bỏ trống nghĩa là chưa biết. */
+  paydayOfMonth?: number | null;
+  signal?: AbortSignal;
 }): Promise<AiAgentResponse & { conversationId: string }> {
   // Phase 1: short read-only transaction to snapshot facts, consents, profile, perks, and line items.
   const snap = await unitOfWork(params.pool, async (tx) => {
@@ -254,19 +258,7 @@ export async function executeAgentTurnThreePhase(params: {
       ? (await params.loadWorkspaceFacts(tx, w)).payload
       : { workspaceId: w.id, accounts: [], events: [], budgets: [], goals: [], plans: [] };
     const isReadOnly = await isReadOnlyAiPermission(tx, w.id);
-    const profileOpts = await safeSubquery(tx, 'agent_profile', async () => {
-      const pr = await tx.one(
-        `SELECT payday_of_month, default_statement_day, emergency_months_target FROM fw_commerce.user_finance_profile WHERE workspace_id = $1`,
-        [w.id],
-      );
-      return pr
-        ? {
-            paydayOfMonth: pr.payday_of_month ? Number(pr.payday_of_month) : null,
-            defaultStatementDay: pr.default_statement_day ? Number(pr.default_statement_day) : null,
-            emergencyMonthsTarget: pr.emergency_months_target ? Number(pr.emergency_months_target) : 3,
-          }
-        : undefined;
-    }, undefined);
+    const profileOpts = await loadFinanceProfile(tx, w.id, params.paydayOfMonth);
     const paymentPerks = await safeSubquery(tx, 'agent_perks', async () => {
       const res = await tx.query(
         `SELECT id, provider_name, title, category_scope, cashback_rate, max_discount_vnd, min_spend_vnd FROM fw_commerce.payment_perks WHERE workspace_id = $1 AND active = true`,
@@ -335,6 +327,9 @@ export async function executeAgentTurnThreePhase(params: {
     selectedContext: params.selectedContext,
     editStep: params.editStep,
   });
+
+  // Người dùng đã bấm Dừng: không lưu câu trả lời vào cuộc trò chuyện.
+  if (params.signal?.aborted) return { ...result, conversationId: params.requestedConvId ?? '' };
 
   // Phase 3: short transaction to persist conversation turn.
   const conversationId = await unitOfWork(params.pool, async (tx) => {

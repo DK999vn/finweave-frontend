@@ -285,8 +285,11 @@ export function formatEnglishSqlSummary(sqlResult: StructuredQueryResult): strin
   if (sqlResult.intent === 'budget_status') {
     return `Budget status: ${sqlResult.metrics.map((m) => `${m.label}: ${m.value}`).join(' · ')}.`;
   }
+  if (sqlResult.intent === 'monthly_spending') {
+    return `Total spending: ${m0?.value ?? '0 ₫'}. By month — ${sqlResult.rows.map((r) => `${r['Tháng']}: ${r['Chi']}`).join('; ')}.`;
+  }
   if (sqlResult.intent === 'search_transactions') {
-    return `Found ${m0?.value ?? '0'} matching transactions totaling ${m1?.value ?? '0 ₫'}.`;
+    return `Found ${m0?.value ?? '0'} matching transactions, spending ${m1?.value ?? '0 ₫'}.`;
   }
   return null;
 }

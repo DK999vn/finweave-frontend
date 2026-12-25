@@ -85,6 +85,7 @@ export interface StructuredQueryResult {
   | 'mom_compare'
   | 'top_categories'
   | 'cashflow_summary'
+  | 'monthly_spending'
   | 'search_transactions'
   | 'transfer_summary'
   | 'budget_status'

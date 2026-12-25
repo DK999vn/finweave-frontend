@@ -5,6 +5,8 @@ import { canRunCluster, startProdLikeApp, vnShiftDays, vnToday, type ProdApp } f
 
 const envelope = (operationId: string, workspaceId: string, input: unknown, mutation: unknown = null) => ({ contractVersion: '2.0.0', requestId: 'uat-' + Math.random().toString(36).slice(2, 12), workspaceId, operationId, input, mutation });
 
+const threeMonthsStart = () => { const [y, m] = vnToday().split('-').map(Number); return new Date(Date.UTC(y!, m! - 3, 1)).toISOString().slice(0, 10); };
+
 test('UAT 25/12: máy chủ', { skip: !canRunCluster && 'cần Postgres', timeout: 300_000 }, async (t) => {
   const saved = { gemini: process.env.GEMINI_API_KEY, openrouter: process.env.OPENROUTER_API_KEY };
   delete process.env.GEMINI_API_KEY;
@@ -154,6 +156,26 @@ test('UAT 25/12: máy chủ', { skip: !canRunCluster && 'cần Postgres', timeou
       assert.equal(before.safeToSpendVnd - after.safeToSpendVnd, 1_000_000);
       const answer = await A.ask('Hôm nay mình tiêu được bao nhiêu?');
       assert.match(answer.body.narrative ?? '', /1\.000\.000 ₫ đã để dành cho mục tiêu/);
+    });
+
+    await t.test('B31: lượt đã bấm Dừng không lưu câu trả lời vào cuộc trò chuyện', async () => {
+      const messages = async () => Number((await db.query('SELECT count(*)::int AS n FROM fw_assistant.messages WHERE workspace_id=$1', [ws])).rows[0].n);
+      const before = await messages();
+      await A.clearRates();
+      assert.equal((await A.call('POST', '/v2/ai/turns/turn-uat-0001/cancel', {})).statusCode, 200);
+      const stopped = await A.call('POST', '/v2/ai/agent', { workspaceId: ws, question: 'Tháng này chi bao nhiêu?', turnId: 'turn-uat-0001' });
+      assert.equal(stopped.statusCode, 200, stopped.body);
+      assert.equal(await messages(), before);
+      await A.call('POST', '/v2/ai/agent', { workspaceId: ws, question: 'Tháng này chi bao nhiêu?', turnId: 'turn-uat-0002' });
+      assert.equal(await messages(), before + 1);
+    });
+
+    await t.test('B32: câu hỏi ba tháng qua đúng đường của Trợ lý', async () => {
+      const answer = await A.ask('Ba tháng gần đây mình chi bao nhiêu?');
+      const spent = (await A.ledger.events()).filter((e) => e.kind === 'expense' && e.posting === 'posted' && !e.reversalOf && !/^\[ĐÃ/.test(e.description ?? '') && e.date <= vnToday() && e.date >= threeMonthsStart());
+      const refunds = (await A.ledger.events()).filter((e) => e.kind === 'refund' && e.posting === 'posted' && !e.reversalOf && e.date <= vnToday() && e.date >= threeMonthsStart());
+      const total = spent.reduce((s, e) => s + e.amount, 0) - refunds.reduce((s, e) => s + e.amount, 0);
+      assert.ok((answer.body.narrative ?? '').includes(new Intl.NumberFormat('vi-VN').format(total) + ' ₫'), answer.raw.slice(0, 600));
     });
   } finally {
     await app?.close();

@@ -49,6 +49,19 @@ describe('Pages staging cache policy', () => {
     for (const response of [market, preflight, unavailable]) expect(response.headers.get('Cache-Control')).toBe('no-store');
   });
 
+  it('serves the policy pages without a redirect loop (R9, UAT 25/12/2026)', async () => {
+    // Pages chuyển hướng đường dẫn có đuôi .html về bản không đuôi.
+    const assets = { fetch: vi.fn(async (r: Request) => {
+      const { pathname } = new URL(r.url);
+      return pathname.endsWith('.html')
+        ? new Response(null, { status: 308, headers: { Location: pathname.slice(0, -5) } })
+        : new Response('<!doctype html>', { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+    }) };
+    for (const path of ['/chinh-sach', '/dieu-khoan']) {
+      expect((await pages.fetch(request(path), { ...env, ASSETS: assets as any })).status).toBe(200);
+    }
+  });
+
   it('caches hashed assets and blocks developer-only resources', async () => {
     const asset = await pages.fetch(request('/assets/index-AbCd1234.js'), env);
     expect(asset.headers.get('Cache-Control')).toContain('immutable');

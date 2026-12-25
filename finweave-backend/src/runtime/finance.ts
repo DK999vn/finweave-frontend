@@ -59,7 +59,7 @@ export async function applyFinance(tx: Tx, a: Actor, w: any, req: Envelope): Pro
             if (!opts?.skipHoldingQuantity) {
                 decimal(p.quantity.value, true);
                 const prevQty = await holdingQuantity(tx, w.id, h.id, p.date);
-                await move(h, p.quantity, p.date, 'delta', id, 'Investment purchase');
+                await move(h, p.quantity, p.date, 'delta', id, 'Mua đầu tư');
                 const scaled = (x: string) => { const d = decimal(x); return d.coefficient * 10n ** BigInt(8 - d.scale); };
                 const unit = h.payload.kind === 'gold' ? 'chi' : 'share';
                 const nextQty = formatQuantity(scaled(prevQty) + scaled(quantity(p.quantity.value, p.quantity.unit, h.payload.kind)));
@@ -78,7 +78,7 @@ export async function applyFinance(tx: Tx, a: Actor, w: any, req: Envelope): Pro
         }
         await group(tx, w.id, id, version, posting(p)); await touch('accounts', account);
         if (p.kind === 'transfer' && p.fee?.value && p.fee.value !== '0') {
-            const fid = token(), fee = { kind: 'expense', amount: p.fee, date: p.date, accountId: p.accountId, description: 'Transfer fee', category: 'fee', posting: 'posted', reference: p.reference, originId: id };
+            const fid = token(), fee = { kind: 'expense', amount: p.fee, date: p.date, accountId: p.accountId, description: 'Phí chuyển tiền', category: 'Phí', posting: 'posted', reference: p.reference, originId: id };
             await eventRevision(tx, w.id, fid, 0, fee); await group(tx, w.id, fid, 0, posting(fee)); touched[fid] = 0; await history(tx, a, w.id, fid, 0, 'transferFee');
         }
     };
