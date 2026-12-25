@@ -18,7 +18,7 @@ import { DataProcessorsTable } from '../components/DataProcessorsTable';
 import { PrivacySections } from '../components/PrivacySections';
 import { PrivacyExportDeletePanel } from '../components/PrivacyExportDeletePanel';
 import { PrivacyLineageSupportPanel } from '../components/PrivacyLineageSupportPanel';
-import { HygieneCleanupModal, cleanupChanges, merchantPattern } from '../components/HygieneCleanupModal';
+import { HygieneCleanupModal, cleanupChanges, cleanupLeft, merchantPattern } from '../components/HygieneCleanupModal';
 import { eventSourceLabel } from '../domain/event-view';
 import { loadLocalAgentWallet, saveLocalAgentWallet } from '../domain/agent-wallet';
 import { AGENT_PAYMENTS_ENABLED } from '../domain/product-scope';
@@ -778,7 +778,7 @@ export function PrivacyCenter() {
         <DataProcessorsTable />
         <PrivacyExportDeletePanel masked={masked} onNotice={setToast} />
         <PrivacyLineageSupportPanel lineage={lineage} masked={masked} setMasked={setMasked} onNotice={setToast} />
-        {cleanup && <HygieneCleanupModal changes={cleanup} busy={busy} onClose={() => setCleanup(null)} onConfirm={(selected) => void handleCleanLedger(selected)} />}
+        {cleanup && <HygieneCleanupModal changes={cleanup} left={hygiene ? cleanupLeft(hygiene.issues) : 0} busy={busy} onClose={() => setCleanup(null)} onConfirm={(selected) => void handleCleanLedger(selected)} />}
       </div>
     </div>
   );

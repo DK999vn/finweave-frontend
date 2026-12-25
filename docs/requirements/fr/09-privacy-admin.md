@@ -32,7 +32,7 @@
 
 ### FR-PRIV-03. Nguồn gốc và chất lượng dữ liệu
 
-**Yêu cầu chi tiết:** mỗi giao dịch có nguồn và độ tin cậy (FR-REC-06); danh sách quy tắc cửa hàng đã học, sửa hoặc xóa được; quét chất lượng sổ (trùng, thiếu danh mục, bất thường) dẫn tới Đối soát. **Dọn sổ theo gợi ý** luôn mở bản xem trước từng thay đổi, bỏ chọn được, chỉ ghi khi bấm Xác nhận và hoàn tác được. Mọi con số ở trang này và file CSV chỉ tính giao dịch đang có hiệu lực, cùng một bộ đếm.
+**Yêu cầu chi tiết:** mỗi giao dịch có nguồn và độ tin cậy (FR-REC-06); danh sách quy tắc cửa hàng đã học, sửa hoặc xóa được; quét chất lượng sổ (trùng, thiếu danh mục, bất thường) dẫn tới Đối soát. **Dọn sổ theo gợi ý** luôn mở bản xem trước từng thay đổi, bỏ chọn được, chỉ ghi khi bấm Xác nhận và hoàn tác được. Mỗi lần tối đa 5 khoản thiếu danh mục và 3 tên cửa hàng, còn nữa thì báo số mục còn lại. Đoán danh mục theo chữ có dấu ("trả" khác "trà"); khoản thu chỉ được gợi ý danh mục thu. Mọi con số ở trang này và file CSV chỉ tính giao dịch đang có hiệu lực, cùng một bộ đếm.
 
 **Ưu tiên:** Should · **Nguồn:** UC-32.
 

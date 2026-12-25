@@ -6,18 +6,22 @@ import { MoneyValue } from '../app/context';
 import { Button, Modal } from './ui';
 
 /** Các thay đổi sẽ hỏi trong một lần dọn: gắn danh mục còn thiếu và nhớ tên cửa hàng. */
-export function cleanupChanges(issues: readonly HygieneIssue[]): HygieneIssue[] {
+export function cleanupChanges(issues: readonly HygieneIssue[], maxCategories = 5, maxMerchants = 3): HygieneIssue[] {
   return [
-    ...issues.filter((i) => i.type === 'uncategorized' && i.suggestedCategory).slice(0, 5),
-    ...issues.filter((i) => i.type === 'dirty_merchant' && i.suggestedCanonicalMerchant).slice(0, 3),
+    ...issues.filter((i) => i.type === 'uncategorized' && i.suggestedCategory).slice(0, maxCategories),
+    ...issues.filter((i) => i.type === 'dirty_merchant' && i.suggestedCanonicalMerchant).slice(0, maxMerchants),
   ];
 }
+
+/** Số mục chưa đưa vào lần dọn này. */
+export const cleanupLeft = (issues: readonly HygieneIssue[]) => cleanupChanges(issues, Infinity, Infinity).length - cleanupChanges(issues).length;
 
 /** Đoạn chữ trên sao kê dùng để nhận ra cửa hàng ở các lần sau. */
 export const merchantPattern = (issue: HygieneIssue) => issue.currentDescription.split(/\s+/)[0] || issue.currentDescription;
 
-export function HygieneCleanupModal({ changes, busy, onConfirm, onClose }: {
+export function HygieneCleanupModal({ changes, left, busy, onConfirm, onClose }: {
   changes: HygieneIssue[];
+  left: number;
   busy: boolean;
   onConfirm: (selected: HygieneIssue[]) => void;
   onClose: () => void;
@@ -37,6 +41,7 @@ export function HygieneCleanupModal({ changes, busy, onConfirm, onClose }: {
             </span>
           </label>
         ))}
+        {left > 0 && <p className="small muted">Còn {left} mục nữa. Dọn xong lần này, bạn bấm lại để xem tiếp.</p>}
         <p className="small muted">Số tiền và số dư không đổi. Bạn hoàn tác được ở mục Nhật ký AI.</p>
         <div className="dialog-footer">
           <Button disabled={busy} onClick={onClose}>Hủy</Button>

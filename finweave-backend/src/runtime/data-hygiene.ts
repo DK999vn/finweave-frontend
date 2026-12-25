@@ -279,17 +279,31 @@ function daysBetweenIso(a: string, b: string): number {
   return Math.round(Math.abs(ta - tb) / 86400000);
 }
 
-function inferCategoryFromText(description: string, learnedRules: readonly MerchantAliasRule[]): string | undefined {
+/** Từ khóa để đoán danh mục khoản chi, viết có dấu, xét từ trên xuống. */
+const CATEGORY_WORDS: readonly [category: string, words: string][] = [
+  ['Nhà ở', 'tiền nhà(?! hàng)|thuê nhà|tiền trọ|thuê trọ|tiền phòng'],
+  ['Hóa đơn', 'tiền điện|tiền nước|điện nước|tiền mạng|hóa đơn|hoá đơn'],
+  ['Ăn uống', 'cơm|phở|bún|trà|cà phê|cafe|nước(?! (?:rửa|giặt|xả|hoa))|bánh|thịt|rau|siêu thị|nhà hàng|ăn'],
+  ['Đi lại', 'xăng|gửi xe|taxi|grab|vé xe|vé máy bay|cầu đường'],
+  ['Hóa đơn', 'điện(?! (?:thoại|máy))|nạp (?:tiền )?điện thoại|internet|wifi|cước'],
+  ['Sức khỏe', 'thuốc|khám|bệnh viện|khẩu trang|vitamin'],
+  ['Mua sắm', 'áo|quần|giấy|rửa chén|giấy vệ sinh|mua'],
+];
+
+/** Ghi chú có dấu thì so cả dấu ("trả" khác "trà", "phố" khác "phở"); gõ không dấu thì so theo chữ đã bỏ dấu. */
+function hasWords(description: string, words: string): boolean {
+  const lower = description.normalize('NFC').toLowerCase();
+  const plain = foldHygieneText(description);
+  const accented = lower !== plain;
+  const text = accented ? lower : plain.replace(/\btra (?=(?:tien|no|gop|lai|phi|luong|hoa don)\b)/g, '');
+  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${accented ? words : foldHygieneText(words)})(?![\\p{L}\\p{N}])`, 'u').test(text);
+}
+
+function inferCategoryFromText(description: string, kind: string, learnedRules: readonly MerchantAliasRule[]): string | undefined {
+  if (kind === 'income') return hasWords(description, 'lương|thưởng|hoàn tiền|cổ tức') ? 'Thu nhập' : undefined;
   const norm = normalizeMerchantName(description, learnedRules);
   if (norm.suggestedCategory && norm.suggestedCategory !== 'Khác') return norm.suggestedCategory;
-  const f = foldHygieneText(description);
-  if (/\b(com|pho|bun|tra|ca phe|cafe|nuoc|banh|thit|rau|sieu thi|an)\b/.test(f)) return 'Ăn uống';
-  if (/\b(xang|gui xe|taxi|grab|ve xe|ve may bay|cau duong)\b/.test(f)) return 'Đi lại';
-  if (/\b(dien|nuoc|internet|wifi|dien thoai|cuoc)\b/.test(f)) return 'Hóa đơn';
-  if (/\b(thuoc|kham|benh vien|khau trang|vitamin)\b/.test(f)) return 'Sức khỏe';
-  if (/\b(luong|thuong|hoan tien|co tuc)\b/.test(f)) return 'Thu nhập';
-  if (/\b(ao|quan|giay|rua chen|giay ve sinh|mua)\b/.test(f)) return 'Mua sắm';
-  return undefined;
+  return CATEGORY_WORDS.find(([, words]) => hasWords(description, words))?.[0];
 }
 
 /**
@@ -445,11 +459,11 @@ export function detectOutlierAndQualityIssues(
   // 4. Uncategorized or clearly misfiled 'Khác' entries
   for (const e of active) {
     const catFold = foldHygieneText(e.category || '').trim();
-    const inferred = inferCategoryFromText(e.description, learnedRules);
+    const inferred = inferCategoryFromText(e.description, e.kind, learnedRules);
     const isUnset = !catFold || catFold === 'chua phan loai' || catFold === 'uncategorized';
     const isMisfiledOther = catFold === 'khac' && Boolean(inferred && inferred !== 'Khác');
     if (isUnset || isMisfiledOther) {
-      const suggestedCategory = inferred ?? 'Khác';
+      const suggestedCategory = inferred ?? (e.kind === 'income' ? 'Thu nhập' : 'Khác');
       issues.push({
         id: `iss_cat_${e.id}`,
         type: 'uncategorized',
