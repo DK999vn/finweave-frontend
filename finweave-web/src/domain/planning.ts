@@ -95,9 +95,8 @@ export function projectGoal(s:Store,goal:Goal){
   extraContributions:schedule?Decimal.max(0,D(goal.target).minus(total)).div(schedule.amount).ceil().toNumber():null};
 }
 
-/** Find unlinked posted transactions matching a PlanItem by kind, account, holding, and date window. */
-export function matchingPlanCandidates(s:Store,item:PlanItem):Event[]{
- return s.events.filter(e=>
+/** Giao dịch gắn được với kế hoạch: đã ghi sổ, chưa gắn, cùng loại, tài khoản, tài sản và nằm trong thời gian của kế hoạch. */
+export const fitsPlan=(s:Store,item:PlanItem,e:Event)=>
   e.posting==='posted'&&
   !e.reversal&&
   !e.plan&&
@@ -107,7 +106,17 @@ export function matchingPlanCandidates(s:Store,item:PlanItem):Event[]{
   e.date>=item.date&&
   e.date<=item.end&&
   e.date<=day(s.clock)&&
-  e.kind===item.kind
- );
+  e.kind===item.kind;
+
+/** Khoản nên gợi ý: gắn được, và đúng số tiền hoặc cùng danh mục với số tiền lệch không quá một nửa. Khoản sát số tiền nhất đứng trước. */
+export function suggestedPlanEvents(s:Store,item:PlanItem):Event[]{
+ const off=(e:Event)=>D(e.amount).minus(item.amount).abs();
+ return s.events.filter(e=>fitsPlan(s,item,e)&&(off(e).isZero()||e.category===item.category&&off(e).lte(D(item.amount).div(2)))).sort((a,b)=>off(a).cmp(off(b)));
+}
+
+/** Mọi khoản gắn được để người dùng tự chọn, khoản nên gợi ý xếp trước. */
+export function matchingPlanCandidates(s:Store,item:PlanItem):Event[]{
+ const suggested=suggestedPlanEvents(s,item);
+ return [...suggested,...s.events.filter(e=>fitsPlan(s,item,e)&&!suggested.includes(e))];
 }
 

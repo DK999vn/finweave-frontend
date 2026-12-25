@@ -23,7 +23,7 @@
 
 **Yêu cầu chi tiết:**
 1. Lịch thu nhập (ngày, số tiền dự kiến); thu nhập không đều thì khai khoảng.
-2. Khoản định kỳ (tiền nhà, điện thoại, gói, trả góp): ngày trừ, tài khoản bị trừ, số tiền. Ngày bắt đầu là hôm nay hoặc sau đó; ngày đã qua thì báo "Ngày bắt đầu không được trước hôm nay." Lịch góp của mục tiêu (FR-PLAN-04) theo cùng quy tắc. Lịch hàng tháng điền sẵn 12 lần kể từ ngày bắt đầu; ngày đến hạn đi theo ngày bắt đầu cho tới khi người dùng tự sửa. Gắn giao dịch thật với kế hoạch: chọn kỳ hạn gần nhất đã đến tính tới ngày của giao dịch, không gợi ý giao dịch ngày tương lai.
+2. Khoản định kỳ (tiền nhà, điện thoại, gói, trả góp): ngày trừ, tài khoản bị trừ, số tiền. Ngày bắt đầu là hôm nay hoặc sau đó; ngày đã qua thì báo "Ngày bắt đầu không được trước hôm nay." Lịch góp của mục tiêu (FR-PLAN-04) theo cùng quy tắc. Lịch hàng tháng điền sẵn 12 lần kể từ ngày bắt đầu; ngày đến hạn đi theo ngày bắt đầu cho tới khi người dùng tự sửa. Gắn giao dịch thật với kế hoạch: chọn kỳ hạn gần nhất đã đến tính tới ngày của giao dịch, không gợi ý giao dịch ngày tương lai. Thẻ kế hoạch chỉ gợi ý khoản đúng số tiền, hoặc cùng danh mục và số tiền lệch không quá một nửa; các khoản gắn được khác vẫn chọn tay được. Từ chi tiết giao dịch, chỉ hiện những kế hoạch gắn được; đang gắn rồi thì chỉ có thể gỡ.
 3. Khoản Radar tự phát hiện (FR-ANA-02) được đánh dấu riêng, **chỉ thành khoản định kỳ khi người dùng xác nhận**.
 4. Báo trước ngày trừ khi tài khoản bị trừ không đủ tiền ("Ngày mai Netflix trừ 260.000 ₫, ví MoMo chỉ còn 120.000 ₫").
 5. Gói có vẻ đã hủy (quá 1,5 chu kỳ không thấy) thì hỏi lại.
