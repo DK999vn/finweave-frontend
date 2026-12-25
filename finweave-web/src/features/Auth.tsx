@@ -17,6 +17,7 @@ import { nativeCollector, nativeShellAvailable } from '../native/collector';
 import { clearPresentationDrafts } from '../services/presentation';
 import { clearAiPrivateData } from '../services/ai-advisor';
 import { clearTagRulesLocalCache } from '../domain/tag-rules';
+import { clearLocalPlanAimWorkbook } from '../services/plan-aim';
 import { realCall, selectWorkspace, invalidateTransport } from '../services/real-transport';
 import { getSavedRealAccount, LAST_EMAIL_STORAGE_KEY } from '../services/mock-auth';
 import { authenticateWithPasskey, registerPasskey } from '../services/passkey';
@@ -128,7 +129,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const clear = () => {
       if (live) {
         sessionStorage.removeItem(sessionKey);
-        sessionStorage.removeItem('fw:forecast:v2');
+        sessionStorage.removeItem('fw:forecast:v3');
         sessionStorage.removeItem('fw:gold-profile');
         clearAiPrivateData();
         clearTagRulesLocalCache();
@@ -224,7 +225,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearPresentationDrafts();
     clearAiPrivateData();
     clearTagRulesLocalCache();
-    sessionStorage.removeItem('fw:forecast:v2');
+    clearLocalPlanAimWorkbook();
+    sessionStorage.removeItem('fw:forecast:v3');
     sessionStorage.removeItem('fw:gold-profile');
     sessionStorage.removeItem('fw:synthetic-challenge');
     if (isSandboxIdentity(user)) { try { localStorage.removeItem('finweave.vault.store.v1'); } catch {} }

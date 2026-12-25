@@ -3,7 +3,7 @@ import {day,eligible,plannedRows,snapshot} from './selectors';
 import {currentPlanningPeriod} from './planning';
 
 export type ForecastSettings={months:number;income:string|null;expense:string|null;incomeGrowth:number;inflation:number;cashReturn:number;stockReturn:number;goldReturn:number;stockVolatility:number;goldVolatility:number;incomeVolatility:number;expenseVolatility:number;reserveMonths:number;investSurplus:number;goldWeight:number;debt:string|null;debtAPR:number;debtPayment:string;stress:boolean;stressStart:number;stressMonths:number;incomeDrop:number;stockShock:number;inflationShock:number;realMoney:boolean;poolCash:boolean};
-export const DEFAULT_FORECAST:ForecastSettings={months:60,income:null,expense:null,incomeGrowth:5,inflation:3.5,cashReturn:2,stockReturn:7,goldReturn:3,stockVolatility:18,goldVolatility:14,incomeVolatility:3,expenseVolatility:8,reserveMonths:3,investSurplus:30,goldWeight:25,debt:null,debtAPR:8,debtPayment:'0',stress:false,stressStart:3,stressMonths:12,incomeDrop:20,stockShock:-25,inflationShock:2,realMoney:false,poolCash:true};
+export const DEFAULT_FORECAST:ForecastSettings={months:60,income:null,expense:null,incomeGrowth:5,inflation:3.5,cashReturn:2,stockReturn:7,goldReturn:3,stockVolatility:18,goldVolatility:14,incomeVolatility:3,expenseVolatility:8,reserveMonths:3,investSurplus:0,goldWeight:25,debt:null,debtAPR:8,debtPayment:'0',stress:false,stressStart:3,stressMonths:12,incomeDrop:20,stockShock:-25,inflationShock:2,realMoney:false,poolCash:true};
 export const FORECAST_PRESETS=[
  {id:'base',name:'Cơ sở',description:'Tăng trưởng vừa phải',patch:{inflation:3.5,incomeGrowth:5,stockReturn:7,goldReturn:3,stockVolatility:18,stress:false}},
  {id:'inflation',name:'Lạm phát cao',description:'Chi phí tăng nhanh hơn thu nhập',patch:{inflation:7,incomeGrowth:3,stockReturn:5,goldReturn:5,stockVolatility:22,stress:false}},
@@ -29,12 +29,20 @@ const days=(a:string,b:string)=>(millis(b)-millis(a))/86400000;
 const number=(value:string|null)=>value===null?0:Number(value);
 const vnd=(n:number)=>Math.round(n).toFixed(0);
 
-/** Calendar coverage is inferred only from the workspace's declared tracking window. */
+/** Mức nền thu–chi một tháng. 'history': trung bình các tháng đã qua có ghi thu hoặc chi (tối đa 5 tháng gần nhất, bỏ tháng trống).
+ * 'current': các tháng đã qua chưa ghi thu nên dùng tháng này. 'no-income': sổ chưa có thu nhập, thu bằng 0 cho tới khi người dùng nhập. */
+export type BaselineBasis='history'|'current'|'no-income';
+export const baselineSource=(b:{basis:BaselineBasis;months:number})=>b.basis==='history'?`${b.months} tháng đã qua có ghi thu chi`:b.basis==='current'?'tháng này':'sổ chưa có thu nhập';
+/** Màu của tỷ lệ mô phỏng đủ tiền: chỉ tô "tốt" khi thật sự cao. */
+export const solvencyTone=(percent:number):'good'|'medium'|'low'=>percent>=80?'good':percent>=50?'medium':'low';
 export function forecastBaseline(s:Store,scope=s.accounts.filter(a=>!a.archived).map(a=>a.id)){
  const now=day(s.clock),start=monthStart(shiftMonth(now,-5));
- const months:string[]=[];for(let m=start;m<=monthStart(now);m=shiftMonth(m,1))if(m>=s.tracking&&monthEnd(m)<=now)months.push(m);
- const complete=months.length>0;
- if(!complete)months.push(monthStart(now));
+ const recorded=s.events.filter(e=>eligible(e)&&(e.kind==='income'||e.kind==='expense')&&e.date>=s.tracking&&e.date<=now&&scope.includes(e.account));
+ const has=(m:string,kind?:string)=>recorded.some(e=>monthStart(e.date)===m&&(!kind||e.kind===kind));
+ const past:string[]=[];for(let m=start;m<=monthStart(now);m=shiftMonth(m,1))if(m>=s.tracking&&monthEnd(m)<=now&&has(m))past.push(m);
+ const pastIncome=past.some(m=>has(m,'income')),currentIncome=has(monthStart(now),'income');
+ const complete=past.length>0&&(pastIncome||!currentIncome),months=complete?past:[monthStart(now)];
+ const basis:BaselineBasis=!pastIncome&&!currentIncome?'no-income':complete?'history':'current';
  const history=months.map(m=>{
   const p={...currentPlanningPeriod(s,scope),start:m,end:shiftMonth(m,1)};const row=snapshot(s,p);
   return {date:monthEnd(m)>now?now:monthEnd(m),income:row.income,expense:row.gross,refund:row.refund,net:row.net};
@@ -45,7 +53,7 @@ export function forecastBaseline(s:Store,scope=s.accounts.filter(a=>!a.archived)
   return [...map.values()].map(b=>({...b,amount:Math.max(0,b.amount/months.length)}));
  };
  const snap=snapshot(s,currentPlanningPeriod(s,scope)),incomes=buckets('income'),expenses=buckets('expense');
- return {snap,history,incomes,expenses,income:incomes.reduce((a,b)=>a+b.amount,0),expense:expenses.reduce((a,b)=>a+b.amount,0),complete,months:months.length,hasEvents:events.some(e=>e.kind==='income'||e.kind==='expense'),scope};
+ return {snap,history,incomes,expenses,income:incomes.reduce((a,b)=>a+b.amount,0),expense:expenses.reduce((a,b)=>a+b.amount,0),complete,basis,months:months.length,hasEvents:events.some(e=>e.kind==='income'||e.kind==='expense'),scope};
 }
 
 export function goalSchedule(goal:Goal,after:string,until:string){

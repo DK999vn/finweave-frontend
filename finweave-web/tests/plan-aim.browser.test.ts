@@ -173,14 +173,14 @@ test('E2E journey: AI creates Plan & Aim workbook -> 3 Excel sheets, ECharts, sa
   await expect(page.getByRole('button', { name: 'Lưu bảng tính', exact: true })).toBeEnabled();
 
   // Sheet 2: Verify PMT formula in formula bar and 2 ECharts canvases
-  await page.getByRole('tab', { name: /Sheet 2/ }).click();
+  await page.getByRole('tab', { name: /Trang 2/ }).click();
   await expect(canvases).toHaveCount(2);
-  await page.getByLabel('Nghĩa vụ trả góp vay (PMT/tháng)').or(page.locator('.pa-kpi-card', { hasText: 'PMT/tháng' })).click();
+  await page.locator('.pa-kpi-card', { hasText: 'Trả góp vay mỗi tháng' }).click();
   await expect(page.locator('.pa-formula-bar')).toContainText('FiveYear!M13');
   await expect(page.locator('.pa-formula-bar')).toContainText('PMT(');
 
   // Sheet 3: Verify 4 ECharts canvases, toggle What-If 'X', save & verify persistence
-  await page.getByRole('tab', { name: /Sheet 3/ }).click();
+  await page.getByRole('tab', { name: /Trang 3/ }).click();
   await expect(canvases).toHaveCount(4);
 
   const firstMarginCard = page.locator('.pa-kpi-card').first();
@@ -193,19 +193,19 @@ test('E2E journey: AI creates Plan & Aim workbook -> 3 Excel sheets, ECharts, sa
   expect(await firstMarginCard.innerText()).not.toBe(marginBefore);
 
   await page.getByRole('button', { name: 'Lưu bảng tính', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Đã đồng bộ', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Đã lưu', exact: true })).toBeVisible();
 
   // Navigate away to /ai and back to verify persisted workbook loads back
   await page.getByRole('button', { name: 'Quay lại Trợ lý AI', exact: true }).click();
   await expect(page).toHaveURL(/\/ai/);
   await page.goto('/plan/sheet');
   await expect(page).toHaveURL(/\/plan\/sheet/);
-  await page.getByRole('tab', { name: /Sheet 3/ }).click();
+  await page.getByRole('tab', { name: /Trang 3/ }).click();
   await expect(page.locator('.pa-toggle-btn').first()).toHaveText(toggleAfter);
 
   // Mobile viewport responsive overflow check across all 3 sheets
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const tabRegex of [/Sheet 1/, /Sheet 2/, /Sheet 3/]) {
+  for (const tabRegex of [/Trang 1/, /Trang 2/, /Trang 3/]) {
     await page.getByRole('tab', { name: tabRegex }).click();
     const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 2);
     expect(fits).toBe(true);

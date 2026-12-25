@@ -23,6 +23,7 @@ describe('Plan & Aim Excel Workbook Engine + Frontend AI Agent', () => {
   it('evaluates 3 Excel sheets (Financial Goals, 5-Year Plan w/ PMT, What-If 4 Scenarios)', () => {
     const store = fixture();
     const wb = buildWorkbookFromLedger(store, store.clock, null);
+    wb.whatIfSheet.fixedItems[0].annualCost = 18_000_000; // khoản người dùng tự điền; bảng mới dựng để 0
     const ev = evaluateWorkbookFormulas(wb);
 
     expect(ev.goals.itemsWithDiff.length).toBeGreaterThanOrEqual(4);
@@ -43,9 +44,9 @@ describe('Plan & Aim Excel Workbook Engine + Frontend AI Agent', () => {
     // CSV export starts with UTF-8 BOM and contains all 3 sheet sections
     const csv = exportWorkbookToCsv(wb, evAfter);
     expect(csv.charCodeAt(0)).toBe(0xfeff);
-    expect(csv).toContain('FINANCIAL GOALS & ACTUAL');
-    expect(csv).toContain('5-YEAR FINANCIAL PLAN');
-    expect(csv).toContain('WHAT-IF 4 SCENARIOS');
+    expect(csv).toContain('MỤC TIÊU THÁNG NÀY');
+    expect(csv).toContain('KẾ HOẠCH 5 NĂM');
+    expect(csv).toContain('SO SÁNH 4 KỊCH BẢN');
   });
 
   it('computes Goal & Aim roadmap + custom 3-sheet workbook for house & car goals', () => {

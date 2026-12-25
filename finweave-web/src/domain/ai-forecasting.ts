@@ -147,8 +147,8 @@ export function computeStoreForecastRadar(
     byMonthIncome.set(m, (byMonthIncome.get(m) ?? 0) + Number(ev.amount || 0));
   }
   const incVals = [...byMonthIncome.values()].sort((a, b) => a - b);
-  const monthlyIncomeVnd = incVals.length ? incVals[Math.floor(incVals.length / 2)] : 25_000_000;
-  const monthlyBurnVnd = Math.max(3_000_000, briefing.weightedDailyBurnVnd * 30);
+  const monthlyIncomeVnd = incVals.length ? incVals[Math.floor(incVals.length / 2)] : 0; // sổ chưa có thu thì để 0, không đoán
+  const monthlyBurnVnd = briefing.weightedDailyBurnVnd * 30;
 
   let points: CashflowProjectionPoint[] = [];
   if (store.accounts.length > 0) {
@@ -175,7 +175,7 @@ export function computeStoreForecastRadar(
     const netDelta = monthlyIncomeVnd - monthlyBurnVnd - briefing.monthlyGoalAllocationVnd;
     for (let m = 0; m < 6; m++) {
       const p50 = Math.round(briefing.availableCashVnd + netDelta * m);
-      const spread = Math.round(Math.max(1_500_000, monthlyBurnVnd * 0.12 * Math.sqrt(m + 0.5)));
+      const spread = Math.round(monthlyBurnVnd * 0.12 * Math.sqrt(m + 0.5));
       const safeAtPoint = Math.max(0, p50 - briefing.upcomingBills30dTotalVnd - briefing.monthlyGoalAllocationVnd);
       points.push({
         label: m === 0 ? 'Tháng này' : `+${m}T`,

@@ -2,6 +2,7 @@
  * Chuẩn hóa thu/chi hàng tháng cho lập kế hoạch & AI Insight:
  * Vào đầu tháng (ngày < 25), không lấy số chi mới cộng dồn vài ngày đầu tháng làm chi tiêu cả tháng;
  * ưu tiên trung bình các tháng trước đã hoàn tất (tối đa 3 tháng gần nhất).
+ * Sổ chưa ghi thu (hoặc chi) thì trả 0, không điền số thay người dùng.
  */
 export interface MonthBucket {
   income: number;
@@ -19,6 +20,8 @@ export function computeMonthlyBaseline(params: {
   monthlyExpense: number;
   usedPriorMonths: number;
   latestCompletedMonth: string | null;
+  /** Các tháng đã dùng để ra mức chi: các tháng trước (lấy trung bình) hoặc chính tháng này. */
+  expenseMonths: string[];
 } {
   const completedKeys = [...params.allMonthBuckets.keys()]
     .filter((m) => m < params.curMonth && (params.allMonthBuckets.get(m)?.expense ?? 0) > 0)
@@ -26,12 +29,6 @@ export function computeMonthlyBaseline(params: {
     .slice(-3);
 
   const latestCompletedMonth = completedKeys.at(-1) ?? null;
-
-  if (completedKeys.length === 0) {
-    const monthlyIncome = params.curIncome > 0 ? params.curIncome : 25_000_000;
-    const monthlyExpense = params.curNetExpense > 0 ? params.curNetExpense : Math.round(monthlyIncome * 0.62);
-    return { monthlyIncome, monthlyExpense, usedPriorMonths: 0, latestCompletedMonth };
-  }
 
   let incSum = 0;
   let expSum = 0;
@@ -44,21 +41,22 @@ export function computeMonthlyBaseline(params: {
       incCount += 1;
     }
   }
-  const avgPriorExpense = Math.round(expSum / completedKeys.length);
-  const avgPriorIncome = incCount > 0 ? Math.round(incSum / incCount) : 25_000_000;
+  const avgPriorExpense = completedKeys.length > 0 ? Math.round(expSum / completedKeys.length) : 0;
+  const avgPriorIncome = incCount > 0 ? Math.round(incSum / incCount) : 0;
 
-  const monthlyIncome = params.curIncome > 0 ? params.curIncome : avgPriorIncome;
   const isIncompleteMonth = params.dayOfMonth < 25;
-  const monthlyExpense = isIncompleteMonth
-    ? Math.max(params.curNetExpense, avgPriorExpense)
-    : params.curNetExpense > 0
-      ? params.curNetExpense
-      : avgPriorExpense;
+  const monthlyIncome = isIncompleteMonth
+    ? Math.max(params.curIncome, avgPriorIncome)
+    : params.curIncome > 0
+      ? params.curIncome
+      : avgPriorIncome;
+  const useCurrentExpense = params.curNetExpense > 0 && (!isIncompleteMonth || params.curNetExpense >= avgPriorExpense);
 
   return {
     monthlyIncome,
-    monthlyExpense,
+    monthlyExpense: useCurrentExpense ? params.curNetExpense : avgPriorExpense,
     usedPriorMonths: completedKeys.length,
     latestCompletedMonth,
+    expenseMonths: useCurrentExpense ? [params.curMonth] : completedKeys,
   };
 }

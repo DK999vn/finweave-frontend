@@ -300,8 +300,8 @@ Người dùng sửa danh mục thì hệ thống hỏi "Áp dụng cho các l�
 
 | Quy tắc | Chi tiết |
 |---|---|
-| Ngưỡng | 80% và 100% hạn mức |
-| Dự báo vượt | Theo tốc độ chi hiện tại (tuyến tính): "Với tốc độ này sẽ vượt vào ngày X" khi X còn trước cuối kỳ |
+| Ngưỡng | 80% và 100% hạn mức. Đúng 100% ghi "đã dùng hết hạn mức", cao hơn mới ghi "đã vượt" kèm số tiền |
+| Dự báo vượt | Theo tốc độ chi hiện tại (tuyến tính): "Với tốc độ này sẽ vượt vào ngày X" khi X còn trước cuối kỳ. Chỉ tính từ ngày 10 và khi có chi ở ít nhất 3 ngày khác nhau. Khoản chiếm từ nửa tổng chi trở lên (tiền nhà, học phí) coi là trả một lần: tốc độ = (đã chi − khoản đó) / số ngày đã qua |
 | Khi nào kiểm | Theo sự kiện `TransactionRecorded`, cộng bản tóm tắt lúc 20:00 |
 | Khử trùng | Mỗi ngưỡng của một ngân sách chỉ cảnh báo **một lần mỗi kỳ** |
 | Giờ yên lặng | 22:00–07:00: không đẩy thông báo, chỉ hiện khi mở app |

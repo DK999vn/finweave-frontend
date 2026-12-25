@@ -14,7 +14,7 @@ import {
 } from '../domain/plan-aim-engine';
 import { CATEGORY_OPTIONS, formatDescriptionWithTag, loadTagRules, matchTagRule } from '../domain/tag-rules';
 import { chatLineItems, isBlocked } from '../domain/screenshot-review';
-import { periodPreset, snapshot } from '../domain/selectors';
+import { eligible, periodPreset, snapshot } from '../domain/selectors';
 import {
   buildCuratedShoppingCatalog,
   extractBudgetCapVnd,
@@ -1567,6 +1567,10 @@ export async function askAiAgent(params: {
   };
 }
 
+/** Thu đã ghi trong tháng; chưa ghi thì '0', không đoán lương. */
+const recordedIncome = (store: Store, month: string) =>
+  store.events.filter((e) => eligible(e) && e.kind === 'income' && e.date.startsWith(month)).reduce((sum, e) => sum + BigInt(e.amount), 0n).toString();
+
 function cleanText(v: unknown, fallback: string, max = 80): string {
   return String(v ?? '').trim().slice(0, max).trim() || fallback;
 }
@@ -1687,8 +1691,8 @@ export async function confirmAiToolCall(params: {
         payload: JSON.stringify({
           month,
           accountIds: store.accounts.filter((a) => !a.archived).map((a) => a.id),
-          income: existing?.income ?? '25000000',
-          reserve: existing?.reserve ?? '5000000',
+          income: existing?.income ?? recordedIncome(store, month),
+          reserve: existing?.reserve ?? '0',
           categories: cats,
         }),
       },

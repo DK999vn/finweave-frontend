@@ -10,7 +10,7 @@
 **Yêu cầu chi tiết:**
 1. Ba bước: Phân bổ → Theo dõi → Điều chỉnh; hiện kế hoạch so với thực tế theo từng danh mục.
 2. Gợi ý mức ban đầu từ trung bình 3 tháng gần nhất (nếu có dữ liệu).
-3. Cảnh báo ở 80% và 100%, mỗi ngưỡng một lần mỗi kỳ; dự báo vượt theo tốc độ chi ("Với tốc độ này sẽ vượt vào ngày X"), báo từ ngày 10 (Hành vi §5.4).
+3. Cảnh báo ở 80% và 100%, mỗi ngưỡng một lần mỗi kỳ; dự báo vượt theo tốc độ chi ("Với tốc độ này sẽ vượt vào ngày X"), báo từ ngày 10 và khi danh mục có chi ở ít nhất 3 ngày khác nhau; khoản lớn trả một lần không nhân lên theo ngày (Hành vi §5.4). Chi đúng bằng hạn mức là "đã dùng hết", chỉ cao hơn mới là "đã vượt".
 4. Ngân sách là một phần của S và E trong công thức Tiêu được.
 
 **Tiêu chí chấp nhận:** Given ngân sách ăn uống 3.000.000 ₫, đã chi 2.400.000 ₫, Then có đúng một cảnh báo 80%.
@@ -57,6 +57,7 @@
 2. Góp tiền, cột mốc, phân bổ tiền hiện có; khoản góp của kỳ là G trong công thức Tiêu được.
 3. Khả năng kịp hạn nói bằng lời ("Khả năng kịp hạn đang thấp. Góp thêm 300.000 ₫/tháng là kịp"); dự kiến ngày đạt.
 4. Mô phỏng: đổi số tiền góp hoặc hạn và thấy kết quả ngay.
+5. Mức nền của mô phỏng là trung bình các tháng đã qua có ghi thu chi (bỏ tháng trống). Các tháng đó chưa ghi thu thì dùng tháng này và nói rõ; sổ chưa có khoản thu nào thì không hiện tỷ lệ phần trăm. Không tự tính đầu tư khi người dùng chưa chọn.
 
 **Tiêu chí chấp nhận:** so với oracle Python: ngày dự kiến đạt và số góp cần thêm trùng.
 
@@ -67,12 +68,14 @@
 **Mô tả:** Người dùng có một bảng tính 3 sheet đồng bộ với sổ thật để lập kế hoạch nhiều năm, không phải tự dựng Excel.
 
 **Yêu cầu chi tiết:**
-1. Sheet 1 mục tiêu so với thực tế; Sheet 2 kế hoạch 5 năm (thu, chi, tài sản, nợ, tài sản ròng, trả góp `PMT`); Sheet 3 so sánh 4 kịch bản.
+1. Trang 1 mục tiêu so với thực tế; Trang 2 kế hoạch 5 năm (thu, chi, tài sản, nợ, tài sản ròng, trả góp `PMT`); Trang 3 so sánh 4 kịch bản.
 2. Ô nhập sửa trực tiếp; thanh công thức hiện tham chiếu ô; tính lại tức thì; xuất CSV.
 3. Lưu qua `GET/PUT` workbook có `version` (lệch thì 409).
 4. Trợ lý dựng được bảng từ hội thoại (FR-AGT-06) rồi mở `/plan/sheet`.
 5. Biểu đồ đi kèm có bảng thay thế.
+6. **Bảng dựng từ sổ chỉ dùng số có trong sổ.** Khoản nào sổ chưa có thì để 0 để người dùng tự điền, không điền số mẫu. Số dư cuối kỳ thực tế bằng tổng tiền đang có; đầu tư, chỉnh số dư và tiền chuyển ra ngoài hiện ở dòng "Khoản khác". Máy chủ và web dựng ra cùng một bảng.
+7. Bảng lưu theo tài khoản và sổ trên máy chủ, không cất trong trình duyệt. Không tải được thì báo lỗi và cho thử lại, không mở bảng mới đè lên. Bảng tạo từ bản cũ có nút "Dựng lại từ sổ", chỉ thay bảng đã lưu khi người dùng bấm Lưu.
 
-**Tiêu chí chấp nhận:** sửa một ô thu nhập → các ô phụ thuộc và biểu đồ cập nhật trong ≤ 200 ms; PMT khớp oracle.
+**Tiêu chí chấp nhận:** sửa một ô thu nhập → các ô phụ thuộc và biểu đồ cập nhật trong ≤ 200 ms; PMT khớp oracle. Given sổ có 23.660.000 ₫ và chưa lưu bảng nào, Then số dư cuối kỳ thực tế là 23.660.000 ₫.
 
 **Ưu tiên:** Should · **Nguồn:** UC-18, UC-21.

@@ -66,16 +66,16 @@ test('GATE 5: Auto-Match #5, Live-Sync PlanAimSheet #6, and #Tag Breakdown Home/
   // 6. #6 on /plan/sheet: Live-Sync Actual badge + toggle + Apply Sheet 1 to Monthly Budget
   await page.getByRole('link', { name: 'Bảng tính Plan & Aim', exact: true }).click();
   await expect(page).toHaveURL(/\/plan\/sheet/);
-  await expect(page.getByText(/Actual đồng bộ trực tiếp sổ cái v\d+/)).toBeVisible();
+  await expect(page.getByText('Cột thực tế tự cập nhật theo sổ', { exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Đóng băng Actual', exact: true }).click();
-  await expect(page.getByText('Đã đóng băng snapshot Actual', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Bật Live-Sync Actual', exact: true }).click();
-  await expect(page.getByText(/Actual đồng bộ trực tiếp sổ cái v\d+/).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Tự sửa cột thực tế', exact: true }).click();
+  await expect(page.getByText('Cột thực tế đang sửa tay', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Lấy lại số từ sổ', exact: true }).click();
+  await expect(page.getByText('Cột thực tế tự cập nhật theo sổ', { exact: true }).first()).toBeVisible();
 
   await page.getByRole('button', { name: 'Áp dụng sang Ngân sách tháng', exact: true }).click();
-  await expect(page.getByRole('dialog')).toContainText('Áp dụng Sheet 1 sang Ngân sách tháng');
-  await page.getByRole('button', { name: 'Xác nhận áp dụng ngân sách', exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('Đưa kế hoạch sang Ngân sách tháng');
+  await page.getByRole('button', { name: 'Xác nhận', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   // 7. #9 on /plan (Ngân sách tháng): monthly budget saved & #Siêu thị tag breakdown drills down cleanly
