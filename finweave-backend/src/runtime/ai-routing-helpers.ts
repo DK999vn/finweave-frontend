@@ -381,12 +381,13 @@ export async function buildSafeToSpendResponse(params: {
   const briefing = await loadBriefingWithProfile(params.tx, params.workspaceId, params.factsPayload, params.clockIso);
   const todayText = fmtVnd(briefing.safeToSpendTodayVnd);
   const periodText = fmtVnd(briefing.safeToSpendVnd);
-  const cashText = fmtVnd(briefing.availableCashVnd);
+  const minus = ([['đã để dành cho mục tiêu', briefing.earmarkedVnd], ['khoản phải trả trong Kế hoạch', briefing.obligationsDueVnd], ['phần cần góp cho mục tiêu', briefing.goalUnfundedVnd]] as const).filter(([, amount]) => amount > 0);
+  const steps = `Tiền hiện có ${fmtVnd(briefing.availableCashVnd)}${minus.length ? minus.map(([label, amount]) => `, trừ ${fmtVnd(amount)} ${label}`).join('') : ', chưa có khoản nào phải trừ'}`;
   return {
     mode: 'text_to_sql',
     turnId: params.turnId,
     conclusion: `Tiêu được hôm nay: ${todayText}.`,
-    narrative: `Hôm nay mức Tiêu được là ${todayText} (Tiêu được còn lại trong kỳ: ${periodText}, tính từ Tiền hiện có ${cashText} sau khi trừ hóa đơn sắp tới và mục tiêu).`,
+    narrative: `Hôm nay mức Tiêu được là ${todayText}. Tiêu được còn lại trong kỳ là ${periodText}: ${steps}.`,
     model: 'finweave-briefing-deterministic-v1',
     piiRedaction: params.pii ?? { redactedCount: 0, redactedTypes: [] },
     outputVerified: true,

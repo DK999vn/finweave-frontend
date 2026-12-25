@@ -1,6 +1,5 @@
-import { computeSafeToSpend } from '../../../packages/domain/src/safe-to-spend.ts';
+import { ledgerFromFacts, safeToSpendFromLedger } from '../../../packages/domain/src/ledger-safe-to-spend.ts';
 import { normalizeMerchantName, type NeedTier } from './data-hygiene';
-import { ESSENTIAL_CATEGORIES } from './safe-to-spend';
 import { viPct } from './vi-text';
 
 export interface UpcomingBillItem {
@@ -330,23 +329,8 @@ export function computeProactiveBriefing(
   const burn7d = spend7d / 7;
   const burn30d = spend30d / 30;
   const weightedDailyBurnVnd = Math.round(burn7d > 0 || burn30d > 0 ? 0.6 * burn7d + 0.4 * burn30d : 0);
-  const payday = profileOpts?.paydayOfMonth ? Number(profileOpts.paydayOfMonth) : 0;
-  const daysToPay = payday ? computeDaysUntilDom(asOfDate, payday) : 0;
-  const startEssential = addDaysIso(asOfDate, -55);
-  const essentialSpend = expenses
-    .filter((e) => e.date >= startEssential && ESSENTIAL_CATEGORIES.includes(e.category.toLowerCase()))
-    .reduce((s, e) => s + e.amountVnd, 0);
-  const sts = computeSafeToSpend({
-    today: asOfDate,
-    nextIncomeDate: daysToPay > 0 ? addDaysIso(asOfDate, daysToPay) : null,
-    spendableBalances: [BigInt(Math.round(availableCashVnd))],
-    creditCardDebt: 0n,
-    obligations: upcomingBills30d.map((b) => ({ amount: BigInt(Math.round(b.expectedAmountVnd)), due: b.dueDate })),
-    sinkingUnfunded: 0n,
-    goalUnfunded: BigInt(Math.round(monthlyGoalAllocationVnd)),
-    essentialPerDay: BigInt(Math.round(essentialSpend / 56)),
-    spentToday: BigInt(expenses.filter((e) => e.date === asOfDate).reduce((s, e) => s + e.amountVnd, 0)),
-  });
+  const payday = Number(profileOpts?.paydayOfMonth ?? 0) || null;
+  const sts = safeToSpendFromLedger(ledgerFromFacts(factsOrStore), asOfDate, payday);
   const emergencyReserveVnd = 0;
   const safeToSpendVnd = Number(sts.safeToSpend);
   const runwayDays = weightedDailyBurnVnd > 0 ? Math.max(0, Math.floor(availableCashVnd / weightedDailyBurnVnd)) : 999;

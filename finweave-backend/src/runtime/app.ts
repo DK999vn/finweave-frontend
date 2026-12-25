@@ -93,6 +93,7 @@ import { ownedWorkspaceIds } from './workspace.ts';
 import { executeAgentTurnThreePhase } from './ai-agent-pipeline.ts';
 import { registerAiProactiveRoutes, runProactiveTick } from './ai-proactive.ts';
 import { executeGatedToolRequest, registerAiAgentGatewayRoutes } from './ai-agent-gateway.ts';
+import { applyUndo, captureUndo } from './ai-action-undo.ts';
 import { registerAiMultiStepPlanRoutes } from './ai-multi-step-plan.ts';
 import { registerAiFinancialAdvisorRoutes } from './ai-financial-advisor.ts';
 import { registerAiChatStreamRoutes } from './ai-chat-stream.ts';
@@ -504,10 +505,12 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
         nowIso: new Date(actor.now).toISOString(),
         runTool: async () => {
           if (toolName === 'add_transaction' && reqArgs.expectedWorkspaceVersion !== undefined) {
-            const freshness = checkProposalFreshness((await loadWorkspaceFacts(tx, w)).payload, w.version, reqArgs);
+            const freshness = checkProposalFreshness((await loadWorkspaceFacts(tx, w)).payload, w.version, reqArgs, new Date(actor.now).toISOString());
             if (freshness.stale) return res.code(409).send({ executed: false, code: 'STALE_PROPOSAL', message: freshness.message, diff: freshness }) as any;
           }
-          return executeConfirmedToolCall({ tx, config, actor, workspace: w, runtimeStateDir, toolName, args: reqArgs });
+          const before = (await loadWorkspaceFacts(tx, w)).payload;
+          const result = await executeConfirmedToolCall({ tx, config, actor, workspace: w, runtimeStateDir, toolName, args: reqArgs });
+          return { ...result, undo: captureUndo(toolName, reqArgs, before, result) };
         },
       });
     });
@@ -630,7 +633,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
     });
   });
   registerAiProactiveRoutes(app, { config, pool, identity, authorizeWorkspace, loadWorkspaceFacts, ownedWorkspaceIds });
-  registerAiAgentGatewayRoutes(app, { config, pool, identity, authorizeWorkspace, ownedWorkspaceIds });
+  registerAiAgentGatewayRoutes(app, { config, pool, identity, authorizeWorkspace, ownedWorkspaceIds, undo: (tx, actor, workspace, spec) => applyUndo({ tx, config, actor, workspace, runtimeStateDir }, spec) });
   registerAiMultiStepPlanRoutes(app, { config, pool, runtimeStateDir, identity, authorizeWorkspace, loadWorkspaceFacts, ownedWorkspaceIds });
   registerAiFinancialAdvisorRoutes(app, { pool, config });
   app.post('/v2/ai/transcribe', { bodyLimit: 6 * 1024 * 1024 }, async (http) => {

@@ -1,9 +1,6 @@
 import { normalizeMerchantName, type NeedTier } from './data-hygiene.ts';
 import { vnTodayIso } from './vn-date.ts';
-import { computeSafeToSpend } from '../../../packages/domain/src/safe-to-spend.ts';
-
-/** Danh mục thiết yếu để ước lượng E, giống finweave-web/src/domain/safe-to-spend.ts (glossary §3). */
-const ESSENTIAL_CATEGORIES = ['ăn uống', 'đi lại', 'di chuyển'];
+import { ledgerFromFacts, safeToSpendFromLedger } from '../../../packages/domain/src/ledger-safe-to-spend.ts';
 
 export interface UpcomingBillItem {
   id: string;
@@ -56,6 +53,12 @@ export interface FinanceCycleInsights {
 export interface ProactiveBriefingData {
   asOfDate: string;
   availableCashVnd: number;
+  /** Phần của Tiền hiện có đã để dành cho mục tiêu; Tiêu được không gồm phần này. */
+  earmarkedVnd: number;
+  /** Khoản phải trả trong Kế hoạch từ hôm nay tới ngày nhận tiền. */
+  obligationsDueVnd: number;
+  /** Phần chưa góp cho mục tiêu trong kỳ, theo lịch góp. */
+  goalUnfundedVnd: number;
   /** "Tiêu được" tới ngày nhận tiền (ADR-0021), có thể âm. */
   safeToSpendVnd: number;
   /** "Tiêu được hôm nay", "Còn sau hóa đơn", "Tiền rảnh": cùng hàm với Tổng quan. */
@@ -226,7 +229,8 @@ export function computeProactiveBriefing(
       if (!srcActive && dstActive) availableCashVnd += e.amountVnd;
     }
   }
-  availableCashVnd = Math.max(0, Math.round(availableCashVnd));
+  const ledgerCashVnd = Math.round(availableCashVnd);
+  availableCashVnd = Math.max(0, ledgerCashVnd);
 
   // 2. Group expenses by canonical merchant to detect recurring bills & price creep
   const expenses = events
@@ -384,23 +388,9 @@ export function computeProactiveBriefing(
   const weightedDailyBurnVnd = Math.round(burn7d > 0 || burn30d > 0 ? 0.6 * burn7d + 0.4 * burn30d : 0);
   // G17, ADR-0021: cùng công thức "thác tiền 3 tầng" với Tổng quan (packages/domain): không trừ quỹ dự phòng
   // 3 tháng (quỹ dự phòng là một mục tiêu có khoản góp, đã nằm trong G), kỳ tới ngày nhận tiền, không chặn ở 0.
-  const payday = (profileOpts ?? factsOrStore?.__profile)?.paydayOfMonth ? Number((profileOpts ?? factsOrStore?.__profile).paydayOfMonth) : 0;
-  const daysToPay = payday ? computeDaysUntilDom(asOfDate, payday) : 0;
-  const startEssential = addDaysIso(asOfDate, -55);
-  const essentialSpend = expenses
-    .filter((e) => e.date >= startEssential && ESSENTIAL_CATEGORIES.includes(e.category.toLowerCase()))
-    .reduce((s, e) => s + e.amountVnd, 0);
-  const sts = computeSafeToSpend({
-    today: asOfDate,
-    nextIncomeDate: daysToPay > 0 ? addDaysIso(asOfDate, daysToPay) : null,
-    spendableBalances: [BigInt(Math.round(availableCashVnd))],
-    creditCardDebt: 0n,
-    obligations: upcomingBills30d.map((b) => ({ amount: BigInt(Math.round(b.expectedAmountVnd)), due: b.dueDate })),
-    sinkingUnfunded: 0n,
-    goalUnfunded: BigInt(Math.round(monthlyGoalAllocationVnd)),
-    essentialPerDay: BigInt(Math.round(essentialSpend / 56)),
-    spentToday: BigInt(expenses.filter((e) => e.date === asOfDate).reduce((s, e) => s + e.amountVnd, 0)),
-  });
+  // Đầu vào cũng dựng bằng hàm chung (ledger-safe-to-spend.ts), nên con số luôn trùng với Tổng quan.
+  const payday = Number((profileOpts ?? factsOrStore?.__profile)?.paydayOfMonth ?? 0) || null;
+  const sts = safeToSpendFromLedger(ledgerFromFacts(factsOrStore), asOfDate, payday);
   const emergencyReserveVnd = 0;
   const safeToSpendVnd = Number(sts.safeToSpend);
   const runwayDays = weightedDailyBurnVnd > 0 ? Math.max(0, Math.floor(availableCashVnd / weightedDailyBurnVnd)) : 999;
@@ -482,6 +472,9 @@ export function computeProactiveBriefing(
   return {
     asOfDate,
     availableCashVnd,
+    earmarkedVnd: Math.max(0, ledgerCashVnd - Number(sts.spendable)),
+    obligationsDueVnd: Number(sts.obligationsDue),
+    goalUnfundedVnd: Number(sts.goalUnfunded),
     safeToSpendVnd,
     safeToSpendTodayVnd: Number(sts.safeToSpendToday),
     afterBillsVnd: Number(sts.tier1AfterBills),

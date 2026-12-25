@@ -8,7 +8,7 @@ import { command } from './replay.ts';
 
 import { opening, accountBalances, accountProjection, history, checkObjectVersions } from './finance-store.ts';
 import { previewCheck } from './finance-preview.ts';
-import { facts, checkContext, defaultContext } from './business.ts';
+import { facts, checkContext, defaultContext, snapshotAt } from './business.ts';
 import { overview } from '../engine/business.ts';
 // Public Workspace owner ports; callers coordinate using their existing Tx, never a second pool.
 export async function ownedWorkspaceIds(tx: Tx, subject: string) { return (await tx.query('SELECT id FROM fw_finance.workspaces WHERE subject_id=$1 AND NOT blocked ORDER BY id', [subject])).rows.map(x => x.id as string); }
@@ -53,12 +53,12 @@ export async function workspaceOperation(tx: Tx, config: Config, a: Actor, req: 
   const account = req.input.id ? await tx.one('SELECT * FROM fw_finance.accounts WHERE workspace_id=$1 AND id=$2 FOR UPDATE', [w.id, req.input.id]) : null;
   if (req.input.id && !account) fail('NOT_FOUND', 404);
   if (req.operationId === 'getAccount') {
-    if (req.input.context) { const r = await facts(tx, w, req.input.context.snapshotVersion); checkContext(r.payload, req.input.context); const value = overview(r.payload, w.id, r.version, req.input.context, new Date(r.recorded_at).getTime()).accounts.find((a: any) => a.id === req.input.id); if (!value) fail('NOT_FOUND', 404); return { data: value, version: r.version }; }
-    const r = await facts(tx, w), value = overview(r.payload, w.id, r.version, defaultContext(w, a.now), new Date(r.recorded_at).getTime()).accounts.find((a: any) => a.id === req.input.id); if (!value) fail('NOT_FOUND', 404); return { data: value, version: r.version };
+    if (req.input.context) { const r = await facts(tx, w, req.input.context.snapshotVersion); checkContext(r.payload, req.input.context); const value = overview(r.payload, w.id, r.version, req.input.context, snapshotAt(r, w, a.now)).accounts.find((a: any) => a.id === req.input.id); if (!value) fail('NOT_FOUND', 404); return { data: value, version: r.version }; }
+    const r = await facts(tx, w), value = overview(r.payload, w.id, r.version, defaultContext(w, a.now), snapshotAt(r, w, a.now)).accounts.find((a: any) => a.id === req.input.id); if (!value) fail('NOT_FOUND', 404); return { data: value, version: r.version };
   }
   return command(tx, config, a.identity.id, req, w.version, async () => {
     if (!previewMode) await previewCheck(tx, a, w, req);
-    await checkObjectVersions(tx, w.id, req.mutation!.expectedObjectVersions, false);
+    await checkObjectVersions(tx, w.id, req.mutation!.expectedObjectVersions);
     const id = account?.id ?? token();
     if (account && req.mutation!.expectedObjectVersions[id] !== account.version) fail('VERSION_CONFLICT', 409);
     if (req.operationId === 'createAccount') {

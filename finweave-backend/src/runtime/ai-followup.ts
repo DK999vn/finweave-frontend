@@ -1,5 +1,6 @@
 // Hợp nhất ngữ cảnh cho các câu hỏi tiếp nối ngắn ("còn tháng 10 thì sao?", "thế còn tuần trước?", "ví momo", "40k").
 import { parseVietnameseMoneyVnd } from './ai-natural-parse.ts';
+import { namesPurchase } from './ai-natural-record.ts';
 
 const fold = (s: string) =>
   s
@@ -17,6 +18,8 @@ export function resolvePendingRecordFollowUp(
 ): { mergedQuestion: string; kind: 'account' | 'amount' | 'category' | 'date' } | null {
   const clean = String(question ?? '').trim();
   if (!clean || !history?.length || clean.length > 60 || clean.includes('?')) return null;
+  // "hôm qua đổ xăng 60k" có đủ món và tiền: là khoản mới, không ghép vào câu đang chờ.
+  if (parseVietnameseMoneyVnd(clean) !== null && namesPurchase(clean)) return null;
 
   let lastAssistantIdx = -1;
   for (let i = history.length - 1; i >= 0; i--) {
