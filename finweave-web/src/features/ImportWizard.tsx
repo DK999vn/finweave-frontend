@@ -1,21 +1,90 @@
-import {useState,useRef,useEffect} from 'react';
-import {useQuery} from '@tanstack/react-query';
-import {Upload} from 'lucide-react';
-import {useApp,MoneyValue} from '../app/context';
-import {useView} from '../app/view';
-import {services,queryOptions} from '../services/api';
-import {Button,Badge,Evidence} from '../components/ui';
-import {csvCells} from '../domain/import';
-import type {DTO} from '../contracts/schemas';
-export function ImportWizard(){
- const {store,masked,generation}=useApp(),{setAction}=useView();const [csv,setCsv]=useState<string|null>(null),[account,setAccount]=useState('bank'),[batch,setBatch]=useState('BATCH-EXTRA-01'),[preview,setPreview]=useState<DTO<'ImportPreview'>|null>(null),[selected,setSelected]=useState<string[]>([]),[error,setError]=useState(''),[busy,setBusy]=useState(false),[mapping,setMapping]=useState<Record<string,string>>({});const lock=useRef(false),epoch=useRef(0);
- const template=useQuery({queryKey:['fw','1.1.0','W-DEMO','importTemplate'],queryFn:async({signal})=>(await services.getImportTemplate({},queryOptions(signal))).data});const text=csv??template.data?.csv??'';let cells:string[][]=[];try{cells=csvCells(text);}catch{}const headers=cells[0]||[];
- const invalidate=()=>{epoch.current++;setPreview(null);setSelected([]);};
- useEffect(()=>{invalidate();},[store?.version]);
- useEffect(()=>{setCsv(null);setMapping({});setError('');invalidate();},[generation]);
- useEffect(()=>{const eligible=store?.accounts.filter(a=>!a.archived&&a.kind==='bank')||[];if(!eligible.some(a=>a.id===account)){setAccount(eligible[0]?.id||'');invalidate();}},[store?.accounts,account]);
- if(!store)return null;
- const runPreview=async()=>{if(lock.current)return;if(!/^[A-Za-z0-9_-]{1,80}$/.test(batch)){setError('Batch id cần1–80 ký tự ASCII: chữ, số, _ hoặc -.');return;}lock.current=true;const requestEpoch=epoch.current;setBusy(true);setError('');try{const map:DTO<'ImportMapping'>={date:mapping.date||headers.find(x=>['date','ngày'].includes(x.toLowerCase()))||'date',amount:mapping.amount||'amount',debit:mapping.debit||headers.find(x=>['debit','nợ'].includes(x.toLowerCase()))||'debit',credit:mapping.credit||headers.find(x=>['credit','có'].includes(x.toLowerCase()))||'credit',description:mapping.description||headers.find(x=>['description','nội dung'].includes(x.toLowerCase()))||'description',reference:mapping.reference||headers.find(x=>['reference','ref'].includes(x.toLowerCase()))||null,currency:mapping.currency||headers.find(x=>['currency','tiền tệ'].includes(x.toLowerCase())),dateFormat:mapping.dateFormat==='dd/MM/yyyy'?'dd/MM/yyyy':'yyyy-MM-dd',amountFormat:headers.some(x=>x.toLowerCase()===(mapping.amount||'amount').toLowerCase())?'signed_integer_vnd':'debit_credit_vnd',encoding:'UTF-8'};const response=await services.previewImport({accountId:account,fileName:batch.trim()+'.csv',csv:text,mapping:map,expectedWorkspaceVersion:store.version},queryOptions());if(requestEpoch!==epoch.current)return;setPreview(response.data);setSelected(response.data.rows.filter(r=>r.status==='valid').map(r=>r.id));}catch(e){if(requestEpoch===epoch.current)setError((e as Error).message);}finally{setBusy(false);lock.current=false;}};
- const confirm=()=>{if(!preview)return;setAction({kind:'import',title:'Xác nhận subset CSV',description:'Preview bind file/mapping/owner/version. Confirm tạo job; completion mới ghi toàn bộ subset và Review.',data:{batch,previewId:preview.id,previewToken:preview.previewToken,selectedRowIds:JSON.stringify(selected)},fields:[],onDone:invalidate});};
- return <section className="card stack" id="import"><div className="card-head" style={{marginBottom:0}}><div><h2>Nhập sao kê CSV</h2><p className="small muted">UTF-8 CSV · tối đa 20 dòng · VND nguyên · date ISO hoặc dd/MM/yyyy.</p></div><Upload size={22}/></div>{masked?<div className="notice">Đang ẩn nội dung. Bật hiển thị để xem/nhập CSV.</div>:<><div className="form-grid"><div className="field"><label htmlFor="import-account">Tài khoản nhận dữ liệu</label><select id="import-account" value={account} onChange={e=>{setAccount(e.target.value);invalidate();}}>{store.accounts.filter(a=>!a.archived&&a.kind==='bank').map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></div><div className="field"><label htmlFor="import-batch">Batch id (idempotency)</label><input id="import-batch" maxLength={80} value={batch} onChange={e=>{setBatch(e.target.value);invalidate();}}/></div><div className="field wide"><label htmlFor="csv-content">Nội dung CSV</label><textarea disabled={template.isPending} id="csv-content" rows={6} spellCheck={false} value={text} onChange={e=>{setCsv(e.target.value);invalidate();}}/></div><div className="field wide"><label htmlFor="csv-file">Hoặc chọn tệp CSV từ máy</label><input id="csv-file" type="file" accept=".csv,text/csv" onChange={async e=>{const f=e.target.files?.[0];if(!f)return;if(f.size>65536){setError('CSV tối đa 64KB.');return;}setCsv(await f.text());invalidate();}}/></div></div><details className="chart-table"><summary>Ánh xạ cột</summary><div className="form-grid">{['date','reference','amount','debit','credit','description','currency'].map(k=><div className="field" key={k}><label htmlFor={'map-'+k}>{k}</label><select id={'map-'+k} value={mapping[k]||''} onChange={e=>{setMapping({...mapping,[k]:e.target.value});invalidate();}}><option value="">Tự nhận header / alias</option>{headers.map((h,i)=><option key={i}>{h}</option>)}</select></div>)}<div className="field"><label htmlFor="map-dateFormat">Định dạng ngày</label><select id="map-dateFormat" value={mapping.dateFormat||'yyyy-MM-dd'} onChange={e=>{setMapping({...mapping,dateFormat:e.target.value});invalidate();}}><option>yyyy-MM-dd</option><option>dd/MM/yyyy</option></select></div></div></details><div className="row"><Button variant="primary" onClick={runPreview} disabled={busy||!text||!batch.trim()||!store.accounts.some(a=>a.id===account&&!a.archived)}>{busy?'Đang preview…':'Preview CSV'}</Button><Button disabled={template.isPending} onClick={()=>{setCsv(template.data?.csv||'');invalidate();setMapping({});setError('');}}>Khôi phục CSV mẫu</Button></div>{template.error&&<div role="alert" className="notice error">{template.error.message}<Button onClick={()=>template.refetch()}>Tải lại mẫu CSV</Button></div>}{error&&<div className="notice error" role="alert">{error}</div>}{preview&&<><Evidence>Preview {preview.rows.length} dòng · {selected.length} chọn. Chưa ghi event/job/Review. v{preview.workspaceVersion}</Evidence><div className="table-wrap"><table><caption className="sr-only">Preview CSV raw và normalized</caption><thead><tr><th>Chọn</th><th>Raw → Normalized</th><th className="num">Amount (VND)</th><th>Trạng thái / bằng chứng</th></tr></thead><tbody>{preview.rows.map(r=><tr key={r.id}><td><label className="table-check"><input type="checkbox" aria-label={'Chọn dòng '+r.index} disabled={r.status!=='valid'} checked={selected.includes(r.id)} onChange={e=>setSelected(e.target.checked?[...selected,r.id]:selected.filter(x=>x!==r.id))}/></label></td><td><strong>Dòng{r.index}: {r.normalized?.description||'Cần kiểm tra'}</strong><p className="meta muted break">Raw: {cells[r.index]?.join(' | ')}</p><p className="meta muted">{r.normalized?.date||'Ngày thiếu/không hợp lệ'} · {r.normalized?.kind||'Chưa chuẩn hóa'} · {r.normalized?.reference||'Reference thiếu'}</p></td><td className="num"><MoneyValue value={r.normalized?.amount.value??null}/></td><td><Badge tone={r.status==='valid'?'':r.status==='duplicate'?'warning':'error'}>{({valid:'Hợp lệ',invalid:'Chặn',duplicate:'Nghi trùng'})[r.status]}</Badge><p className="meta muted">{r.errors.map(e=>e.message).join(' · ')||'Có thể ghi'}</p></td></tr>)}</tbody></table></div><div className="row"><Button onClick={()=>{invalidate();setError('');}}>Hủy preview</Button><Button variant="primary" onClick={confirm} disabled={!selected.length||busy}>Xem tác động subset đã chọn</Button></div></>}</>}</section>;
+import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
+import { useQuery } from '@tanstack/react-query';
+import { Upload } from 'lucide-react';
+import { useApp, MoneyValue } from '../app/context';
+import { useView } from '../app/view';
+import { dataMode, queryOptions, services } from '../services/api';
+import { IMPORT_LIMIT, IMPORT_MAX_BYTES, importCommandData, previewCsv, type CsvPreview } from '../services/import-csv';
+import { Badge, Button, Evidence } from '../components/ui';
+import { csvCells } from '../domain/import';
+import { IMPORT_COLUMNS, type ChosenColumns } from '../domain/import-view';
+import './import-wizard.css';
+
+const demo = dataMode === 'synthetic_mock';
+const STATUS = { valid: { label: 'Nhập được', tone: '' }, duplicate: { label: 'Nghi trùng', tone: 'warning' }, invalid: { label: 'Chưa nhập được', tone: 'error' } } as const;
+
+export function ImportWizard() {
+  const { store, masked, generation } = useApp(), { setAction } = useView();
+  const [csv, setCsv] = useState<string | null>(null), [fileName, setFileName] = useState(''), [account, setAccount] = useState('');
+  const [chosen, setChosen] = useState<ChosenColumns>({}), [preview, setPreview] = useState<CsvPreview | null>(null), [selected, setSelected] = useState<string[]>([]);
+  const [error, setError] = useState(''), [busy, setBusy] = useState(false), [done, setDone] = useState('');
+  const lock = useRef(false), epoch = useRef(0);
+  // Mẫu chỉ dùng ở bản giả lập; trên sổ thật ô này để trống để không ai nhập nhầm giao dịch mẫu.
+  const template = useQuery({ queryKey: ['fw', '1.1.0', 'W-DEMO', 'importTemplate'], queryFn: async ({ signal }) => (await services.getImportTemplate({}, queryOptions(signal))).data, enabled: demo });
+  const text = csv ?? template.data?.csv ?? '';
+  let headers: string[] = [];
+  try { headers = csvCells(text.replace(/^\uFEFF/, ''))[0] ?? []; } catch { /* báo lỗi khi bấm Xem trước */ }
+
+  const accounts = store?.accounts.filter((a) => !a.archived && a.kind !== 'cash') ?? [];
+  const reset = () => { epoch.current++; setPreview(null); setSelected([]); };
+  const change = (next: string | null, name = '') => { setCsv(next); setFileName(name); setError(''); setDone(''); reset(); };
+  useEffect(() => { reset(); }, [store?.version]);
+  useEffect(() => { change(null); setChosen({}); }, [generation]);
+  useEffect(() => { if (!accounts.some((a) => a.id === account)) { setAccount(accounts[0]?.id ?? ''); reset(); } }, [store?.accounts, account]);
+  if (!store) return null;
+
+  const run = async () => {
+    if (lock.current) return;
+    lock.current = true;
+    const started = epoch.current;
+    setBusy(true); setError(''); setDone('');
+    try {
+      const next = await previewCsv({ store, accountId: account, csv: text, fileName, chosen });
+      if (started !== epoch.current) return;
+      setPreview(next);
+      setSelected(next.rows.filter((r) => r.status === 'valid').slice(0, IMPORT_LIMIT).map((r) => r.id));
+    } catch (e) {
+      if (started === epoch.current) setError((e as Error).message);
+    } finally { setBusy(false); lock.current = false; }
+  };
+  const pickFile = async (file?: File) => {
+    if (!file) return;
+    if (file.size > IMPORT_MAX_BYTES) { setError('File lớn hơn 64 KB. Tách file thành nhiều phần rồi nhập từng phần.'); return; }
+    change(await file.text(), file.name);
+  };
+  const confirm = () => {
+    if (!preview) return;
+    const name = accounts.find((a) => a.id === preview.accountId)?.name ?? '', count = selected.length;
+    setAction({ kind: 'import', skipForm: true, title: `Nhập ${count} giao dịch vào ${name}`, description: 'Xem số tiền thay đổi thế nào. Chỉ khi bạn bấm Xác nhận, các giao dịch này mới được ghi vào sổ.', data: importCommandData(preview, selected), fields: [], onDone: () => { change(null); setDone(`Đã nhập ${count} giao dịch vào ${name}.`); } });
+  };
+  const count = (status: keyof typeof STATUS) => preview?.rows.filter((r) => r.status === status).length ?? 0;
+
+  return <section className="card stack" id="import">
+    <div className="card-head" style={{ marginBottom: 0 }}><div><h2>Nhập sao kê CSV</h2><p className="small muted">Chọn file .csv tải từ ngân hàng hoặc ví. Mỗi lần nhập tối đa {IMPORT_LIMIT} giao dịch, file không quá 64 KB.</p></div><Upload size={22} aria-hidden="true" /></div>
+    {masked ? <div className="notice">Đang ẩn số liệu. Bật hiển thị để xem và nhập file.</div> : !accounts.length ? <div className="notice">Chưa có tài khoản ngân hàng hoặc ví nào. Thêm tài khoản trước rồi quay lại nhập file.</div> : <>
+      {done && <div className="notice info" role="status">{done} <Link to="/transactions">Xem trong Sổ giao dịch</Link></div>}
+      <div className="form-grid">
+        <div className="field"><label htmlFor="import-account">Tài khoản nhận giao dịch</label><select id="import-account" value={account} onChange={(e) => { setAccount(e.target.value); setDone(''); reset(); }}>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></div>
+        <div className="field"><label htmlFor="csv-file">Chọn file CSV</label><input id="csv-file" type="file" accept=".csv,text/csv" onChange={(e) => { void pickFile(e.target.files?.[0]); e.target.value = ''; }} />{fileName && <span className="meta muted break">Đang dùng: {fileName}</span>}</div>
+        <div className="field wide"><label htmlFor="csv-content">Hoặc dán nội dung CSV</label><textarea id="csv-content" rows={6} spellCheck={false} disabled={demo && template.isPending} value={text} placeholder={'Ngày,Số tiền,Nội dung,Mã giao dịch\n2026-12-02,-250000,Tiền điện,GD001\n2026-12-05,500000,Hoàn tiền,GD002'} onChange={(e) => change(e.target.value)} /></div>
+      </div>
+      <details className="chart-table"><summary>Ghép cột (chỉ cần khi file đặt tên cột khác)</summary><div className="form-grid">
+        {IMPORT_COLUMNS.map(({ key, label }) => <div className="field" key={key}><label htmlFor={'map-' + key}>{label}</label><select id={'map-' + key} value={chosen[key] ?? ''} onChange={(e) => { setChosen({ ...chosen, [key]: e.target.value }); reset(); }}><option value="">Tự nhận</option>{headers.map((h, i) => <option key={i} value={h}>{h}</option>)}</select></div>)}
+        <div className="field"><label htmlFor="map-dateFormat">Kiểu ngày</label><select id="map-dateFormat" value={chosen.dateFormat ?? ''} onChange={(e) => { setChosen({ ...chosen, dateFormat: e.target.value }); reset(); }}><option value="">Tự nhận</option><option value="yyyy-MM-dd">năm-tháng-ngày (2026-12-25)</option><option value="dd/MM/yyyy">ngày/tháng/năm (25/12/2026)</option></select></div>
+      </div></details>
+      <div className="row"><Button variant="primary" onClick={run} disabled={busy || !text.trim() || !account}>{busy ? 'Đang đọc file…' : 'Xem trước'}</Button>{demo && <Button disabled={template.isPending} onClick={() => { change(template.data?.csv ?? ''); setChosen({}); }}>Dùng file mẫu</Button>}</div>
+      {error && <div className="notice error" role="alert">{error}</div>}
+      {preview && <>
+        <Evidence>File có {preview.rows.length} dòng: {count('valid')} nhập được, {count('duplicate')} nghi trùng, {count('invalid')} chưa nhập được. Chưa có gì được ghi vào sổ.</Evidence>
+        {count('valid') > IMPORT_LIMIT && <p className="notice">Mỗi lần nhập tối đa {IMPORT_LIMIT} giao dịch. Nhập xong lượt này, chọn lại file để nhập tiếp; các dòng đã nhập sẽ được nhận ra và bỏ qua.</p>}
+        <ul className="import-rows" aria-label="Các dòng trong file">{preview.rows.map((r) => <li key={r.id} data-status={r.status}>
+          <label className="table-check"><input type="checkbox" aria-label={`Chọn dòng ${r.index}: ${r.title}`} disabled={r.status !== 'valid' || (!selected.includes(r.id) && selected.length >= IMPORT_LIMIT)} checked={selected.includes(r.id)} onChange={(e) => setSelected(e.target.checked ? [...selected, r.id] : selected.filter((x) => x !== r.id))} /></label>
+          <div className="import-row-text"><strong className="break">{r.title}</strong><p className="meta muted">Dòng {r.index}{r.date && ` · ${r.date}`}{r.money && ` · ${r.money.kind === 'income' ? 'Tiền vào' : 'Tiền ra'}`}</p>{r.note && <p className="small">{r.note}</p>}</div>
+          <div className="import-row-side">{r.money && <span className="num"><MoneyValue value={r.money.amount} /></span>}<Badge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Badge></div>
+        </li>)}</ul>
+        <div className="row"><Button onClick={() => { reset(); setError(''); }}>Hủy xem trước</Button><Button variant="primary" onClick={confirm} disabled={!selected.length || busy}>{selected.length ? `Nhập ${selected.length} giao dịch` : 'Chưa chọn dòng nào'}</Button></div>
+      </>}
+    </>}
+  </section>;
 }

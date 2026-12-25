@@ -1489,7 +1489,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
           }
           else if (financeOperations.includes(op)) delivery = await financeOperation(tx, config, actor, req);
           else if (businessOperations.includes(op)) delivery = await businessOperation(tx, config, actor, req);
-          else if (importOperations.includes(op)) delivery = await importOperation(tx, config, actor, req);
+          else if (importOperations.includes(op)) delivery = await importOperation(tx, config, actor, req, Boolean(ports.inlineWorkers));
           else if (assistantOperations.includes(op)) delivery = await assistantOperation(tx, config, actor, req, conversation);
           else if (sourceOperations.includes(op)) delivery = await sourceOperation(tx, config, actor, req);
           else if (['createWorkspace', 'listWorkspaces', 'getWorkspace', 'listAccounts', 'getAccount', 'createAccount', 'archiveAccount', 'getCommandOutcome'].includes(op)) delivery = await workspaceOperation(tx, config, actor, req);
@@ -1509,7 +1509,7 @@ export async function buildApp(config: Config, pool: Pool, mail: MailSink, telem
       if (config.profile === 'user' && ports.inlineWorkers) {
         if (op === 'startForecastRun' && ports.inlineWorkers.runForecast) {
           await ports.inlineWorkers.runForecast().catch(() => false);
-        } else if (['confirmImport', 'ingestNotifications'].includes(op) && ports.inlineWorkers.runIngestion) {
+        } else if (op === 'ingestNotifications' && ports.inlineWorkers.runIngestion) {
           await ports.inlineWorkers.runIngestion().catch(() => false);
         } else if (['startAgentRun', 'answerAgentRun'].includes(op) && ports.inlineWorkers.runAgent) {
           await ports.inlineWorkers.runAgent().catch(() => false);

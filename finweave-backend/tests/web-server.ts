@@ -4,6 +4,7 @@
 import { Pool } from 'pg';
 import { startCluster } from '../scripts/runtime-cluster.ts';
 import { buildApp } from '../src/runtime/app.ts';
+import { AsyncPipeline } from '../src/runtime/async-pipeline.ts';
 import { contract, revision } from '../src/runtime/contracts.ts';
 import { token } from '../src/runtime/crypto.ts';
 
@@ -13,7 +14,9 @@ const cluster = await startCluster('web-server-' + Date.now());
 const pool = new Pool({ connectionString: cluster.configs.user.databaseUrl, max: 8 });
 pool.on('error', () => {});
 const mails: any[] = [];
-const app = await buildApp(cluster.configs.user, pool, { async send(m: any) { mails.push(m); } } as any);
+// Như bản thật (main.ts): không có tiến trình worker riêng, job chạy ngay trong máy chủ web bằng chính quyền CSDL của web.
+const ingestion = new AsyncPipeline(pool, 'ingestion');
+const app = await buildApp(cluster.configs.user, pool, { async send(m: any) { mails.push(m); } } as any, () => {}, { inlineWorkers: { runIngestion: () => ingestion.runOnce() } } as any);
 const origin = cluster.configs.user.origin;
 const headers = { 'content-type': 'application/json', 'x-fw-contract-revision': revision, 'x-fw-client': 'web', origin };
 

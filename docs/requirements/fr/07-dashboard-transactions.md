@@ -152,6 +152,10 @@
 ### FR-TXN-06. Nhập file sao kê (CSV)
 
 **Yêu cầu chi tiết:** ghép cột; xem trước; báo lỗi từng dòng; chọn dòng cần nhập; khử trùng cứng (cùng tài khoản, ngày, số tiền, mô tả) bỏ qua có ghi chú, nghi trùng mềm vào "Cần bạn xem"; ghi theo lô 200 dòng, lô lỗi thì "ghi một phần" kèm nút ghi tiếp (Hành vi §4.2, §5.7).
+- Nhập vào tài khoản ngân hàng hoặc ví. Tự nhận tên cột tiếng Việt và tiếng Anh, tự nhận kiểu ngày; người dùng chọn lại được ở "Ghép cột".
+- Mỗi lần xác nhận nhập tối đa 100 dòng, file không quá 64 KB. File dài hơn thì nhập tiếp nhiều lượt; dòng đã nhập được nhận ra và bỏ qua.
+- Dòng chưa nhập được nói rõ lý do của chính dòng đó bằng tiếng Việt, không hiện mã lỗi. Dòng trùng nói rõ trùng với khoản nào.
+- Trước khi xác nhận phải thấy tiền hiện có, thu và chi thay đổi thế nào.
 
 **Tiêu chí chấp nhận:** nhập cùng một file hai lần: lần hai không tạo giao dịch mới.
 
