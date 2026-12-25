@@ -5,7 +5,7 @@ import { useOperational } from '../app/operational-context';
 import { readPresentation, previewAction, executeAction } from '../services/presentation';
 import { Button, Modal } from '../components/ui';
 import { MoneyInput } from '../components/MoneyInput';
-import { day, D } from '../domain/selectors';
+import { day, D, quantityLabel } from '../domain/selectors';
 
 export function GoldValuation({ holding, onClose }: { holding: Holding; onClose: () => void }) {
     const { store, setToast } = useApp(), op = useOperational();
@@ -25,7 +25,7 @@ export function GoldValuation({ holding, onClose }: { holding: Holding; onClose:
         } catch (e) { setError((e as { code?: string }).code === 'UNIT_INCOMPATIBLE' ? 'Không lưu được báo giá do thông tin nguồn, đơn vị hoặc thời điểm chưa hợp lệ. Hãy kiểm tra ngày giá và thử lại.' : (e as Error).message); } finally { setBusy(false); }
     };
     return <Modal open onClose={onClose} lockClose={busy} title="Định giá vàng" description="Chọn đúng sản phẩm và thương hiệu. Dùng giá mua vào để ước tính số tiền có thể bán."><div className="stack">
-        <p><strong>{holding.quantity} chỉ</strong> · Giá vốn <MoneyValue value={holding.cost?.amount ?? null} />. Số lượng và giá vốn được giữ nguyên.</p>
+        <p><strong>{quantityLabel(holding.quantity)} chỉ</strong> · Giá vốn <MoneyValue value={holding.cost?.amount ?? null} />. Số lượng và giá vốn được giữ nguyên.</p>
         <div className="form-grid"><div className="field"><label htmlFor="gv-product">Loại vàng</label><select id="gv-product" value={product} disabled={busy} onChange={e => { setProduct(e.target.value); reset(); }}><option value="ring">Nhẫn trơn 9999</option><option value="bar">Vàng miếng 9999</option></select></div>
             <div className="field"><label htmlFor="gv-brand">Thương hiệu</label><select id="gv-brand" value={brand} disabled={busy} onChange={e => { setBrand(e.target.value); reset(); }}><option value="">Chọn thương hiệu…</option>{['PNJ', 'SJC', 'DOJI', 'BTMC', 'OTHER'].map(b => <option key={b} value={b}>{b === 'OTHER' ? 'Thương hiệu khác / tiệm vàng' : b === 'BTMC' ? 'Bảo Tín Minh Châu' : b}</option>)}</select></div></div>
         {automatic ? <><div className="field"><label htmlFor="gv-zone">Khu vực bảng giá PNJ</label><select id="gv-zone" value={zone} disabled={busy} onChange={e => { setZone(e.target.value); reset(); }}>{[['00', 'Hồ Chí Minh'], ['07', 'Cần Thơ'], ['11', 'Hà Nội'], ['13', 'Đà Nẵng'], ['14', 'Tây Nguyên'], ['21', 'Đông Nam Bộ']].map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></div><Button disabled={busy} onClick={() => void fetchPrice()}>Lấy giá mua vào {brand}</Button><a href="https://www.pnj.com.vn/site/gia-vang" target="_blank" rel="noreferrer">Xem bảng giá {brand} chính thức</a></> : brand && <p className="notice info">Lựa chọn này chưa có giá tự động. Bạn nhập giá mua vào mà thương hiệu hoặc tiệm vàng đang niêm yết.</p>}
@@ -33,7 +33,7 @@ export function GoldValuation({ holding, onClose }: { holding: Holding; onClose:
         <div className="field"><label htmlFor="gv-at">Thời điểm bảng giá</label><input id="gv-at" type="datetime-local" disabled={busy} value={at ? new Date(Date.parse(at) + 7 * 3600000).toISOString().slice(0, 16) : ''} onChange={e => setAt(e.target.value ? e.target.value + ':00+07:00' : '')} /></div>
         {at && store && Date.parse(store.clock) - Date.parse(at) > 36 * 3600000 && <p className="notice warning">Đây là báo giá cũ. Giá trị tính theo báo giá này chỉ để tham khảo, chưa phản ánh giá thị trường hôm nay.</p>}
         {source && at && <p className="small muted">{source} · {new Date(at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}. Giá sẽ được lưu khi bạn xác nhận.</p>}
-        {price && /^\d+$/.test(price) && <div className="notice info"><p>Giá trị tham khảo = {holding.quantity} chỉ × <MoneyValue value={price} /> = <strong><MoneyValue value={D(holding.quantity).mul(price).toFixed(0)} /></strong></p><p>Lãi/lỗ so với giá vốn: <MoneyValue value={holding.cost ? D(holding.quantity).mul(price).minus(holding.cost.amount).toFixed(0) : null} /></p><p className="small">Giá trị này được cộng vào tổng tài sản sau khi lưu. Giá thu mua thực tế phụ thuộc kiểm định và chính sách cửa hàng.</p></div>}
+        {price && /^\d+$/.test(price) && <div className="notice info"><p>Giá trị tham khảo = {quantityLabel(holding.quantity)} chỉ × <MoneyValue value={price} /> = <strong><MoneyValue value={D(holding.quantity).mul(price).toFixed(0)} /></strong></p><p>Lãi/lỗ so với giá vốn: <MoneyValue value={holding.cost ? D(holding.quantity).mul(price).minus(holding.cost.amount).toFixed(0) : null} /></p><p className="small">Giá trị này được cộng vào tổng tài sản sau khi lưu. Giá thu mua thực tế phụ thuộc kiểm định và chính sách cửa hàng.</p></div>}
         {error && <div className="notice error" role="alert">{error}</div>}<div className="dialog-footer"><Button onClick={onClose} disabled={busy}>Hủy</Button><Button variant="primary" disabled={busy || !brand || !price || !at} onClick={() => void save()}>{busy ? 'Đang xử lý…' : 'Lưu định giá vàng'}</Button></div>
     </div></Modal>;
 }

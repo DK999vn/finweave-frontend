@@ -2,7 +2,10 @@ import type {Store} from './model';
 import {addDays} from './planning';
 import {D,day,eligible,movement,sum} from './selectors';
 
-export function transactionHistoryUrl(store:Store,accountId?:string,asOf=day(store.clock),basePath='/transactions'){
+/** Ngày cuối của toàn bộ lịch sử: hôm nay, hoặc xa hơn khi có khoản ghi nhầm ngày tương lai. */
+export const historyEnd=(store:Store,accountId?:string)=>store.events.filter(e=>!accountId||e.account===accountId||e.to===accountId).reduce((end,e)=>e.date>end?e.date:end,day(store.clock));
+
+export function transactionHistoryUrl(store:Store,accountId?:string,asOf=historyEnd(store,accountId),basePath='/transactions'){
   const account=store.accounts.find(item=>item.id===accountId);
   const query=new URLSearchParams({
     start:account?.date??store.tracking,

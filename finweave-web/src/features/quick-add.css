@@ -1,8 +1,4 @@
 /* FR-TXN-01: nút (+) Ghi nhanh nổi bật giữa thanh điều hướng dưới trên điện thoại. */
-.bottom-nav.has-quick-add {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-}
-
 .quick-add {
   position: relative;
   display: flex;

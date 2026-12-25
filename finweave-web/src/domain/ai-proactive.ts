@@ -1,5 +1,7 @@
 import type { Store } from '../domain/model';
 import { computeProactiveBriefing } from './ai-briefing';
+import { nearestGoalPace } from '../../../packages/domain/src/goal-pace.ts';
+import { paydayDay, readPayday } from '../services/payday';
 import { viPct } from './vi-text';
 import type { AiAgentResponse } from '../services/ai-agent';
 
@@ -175,7 +177,7 @@ function detectStrictHiddenFeesLocal(store: Store) {
 }
 
 export function computeLocalAssistantHomeSummary(store: Store, clockIso: string, markDedup = false): AssistantHomeSummary {
-  const briefing = computeProactiveBriefing(store, clockIso);
+  const briefing = computeProactiveBriefing(store, clockIso, { paydayOfMonth: paydayDay(readPayday()) });
   const asOfDate = briefing.asOfDate;
   const periodKey = asOfDate.slice(0, 7);
   const dates = store.events
@@ -231,22 +233,21 @@ export function computeLocalAssistantHomeSummary(store: Store, clockIso: string,
       confidencePct: 92,
     });
   }
-  if (store.goals[0]) {
-    const g = store.goals[0];
-    const target = Number(g.target) || 0;
-    const saved = Array.isArray(g.allocations) ? g.allocations.reduce((s, a) => s + (Number(a.amount) || 0), 0) : 0;
-    if (target > saved) {
-      const m = Math.round((target - saved) / 6);
-      radarSignals.push({
-        modelId: 'goal_on_track',
-        title: `Tiến độ mục tiêu: ${g.name}`,
-        rangeText: formatMillionRangeVnd(m * 0.9, m * 1.1),
-        summary: `Cần góp đều ${formatMillionRangeVnd(m * 0.9, m * 1.1)}/tháng để kịp tiến độ.`,
-        actionLabel: 'Điều chỉnh lịch góp',
-        actionPrompt: `Tăng mức góp hàng tháng cho mục tiêu ${g.name}`,
-        confidencePct: 80,
-      });
-    }
+  const pace = nearestGoalPace(
+    store.goals.map((g) => ({ name: g.name, status: g.status, target: BigInt(g.target || 0), saved: g.allocations.reduce((sum, x) => sum + BigInt(x.amount || 0), 0n), due: g.due })),
+    asOfDate,
+  );
+  if (pace) {
+    const m = Number(pace.monthly);
+    radarSignals.push({
+      modelId: 'goal_on_track',
+      title: `Tiến độ mục tiêu: ${pace.name}`,
+      rangeText: formatMillionRangeVnd(m * 0.9, m * 1.1),
+      summary: `Cần góp đều ${formatMillionRangeVnd(m * 0.9, m * 1.1)}/tháng trong ${pace.monthsLeft} tháng để kịp hạn.`,
+      actionLabel: 'Điều chỉnh lịch góp',
+      actionPrompt: `Tăng mức góp hàng tháng cho mục tiêu ${pace.name}`,
+      confidencePct: 80,
+    });
   }
 
   const quietHoursActive = isQuietHoursVn(clockIso);

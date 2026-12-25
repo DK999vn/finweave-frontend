@@ -11,7 +11,8 @@ import { useView } from '../app/view';
 import { useOperational } from '../app/operational-context';
 import { operational } from '../services/operational';
 import type { OpInput, OpOutput } from '../contracts/operational';
-import { fmtDate } from '../domain/selectors';
+import { fmtDate, quantityLabel } from '../domain/selectors';
+import { parseQuantity, quantityField, quantityIssue } from '../domain/quantity-input';
 import './operational.css';
 export function AssetSetup({ onClose, holdingId }: {
     onClose: () => void;
@@ -19,7 +20,7 @@ export function AssetSetup({ onClose, holdingId }: {
 }) {
     const { store, masked } = useApp(), op = useOperational();
     const existing = store?.holdings.find(h => h.id === holdingId);
-    const [kind, setKind] = useState<'stock' | 'gold'>(existing?.kind ?? 'stock'), [search, setSearch] = useState(''), [catalogId, setCatalog] = useState(''), [quantity, setQuantity] = useState(existing?.quantity ?? ''), [cost, setCost] = useState(existing?.cost?.amount ?? ''), [date, setDate] = useState(existing?.date ?? store?.clock.slice(0, 10) ?? ''), [confirmed, setConfirmed] = useState(false), [error, setError] = useState('');
+    const [kind, setKind] = useState<'stock' | 'gold'>(existing?.kind ?? 'stock'), [search, setSearch] = useState(''), [catalogId, setCatalog] = useState(''), [quantity, setQuantity] = useState(quantityField(existing?.quantity)), [cost, setCost] = useState(existing?.cost?.amount ?? ''), [date, setDate] = useState(existing?.date ?? store?.clock.slice(0, 10) ?? ''), [confirmed, setConfirmed] = useState(false), [error, setError] = useState('');
     const [goldBrand,setGoldBrand]=useState('');const [createdGold,setCreatedGold]=useState<Holding>();
     const [preview, setPreview] = useState<{
         result: OpOutput<'previewHolding'>;
@@ -39,9 +40,9 @@ export function AssetSetup({ onClose, holdingId }: {
         }
         catch { }
     } }, [kind]);
-    const input: OpInput<'previewHolding'> = { existingId: holdingId ?? null, kind, catalogId, quantity: quantity.replace(',', '.'), date, cost: cost || null, profileConfirmed: kind === 'stock' || confirmed };
+    const input: OpInput<'previewHolding'> = { existingId: holdingId ?? null, kind, catalogId, quantity: parseQuantity(quantity) ?? quantity, date, cost: cost || null, profileConfirmed: kind === 'stock' || confirmed };
     useEffect(() => { setPreview(null); setError(''); }, [kind, catalogId, quantity, date, cost, confirmed]);
-    const submit = async () => { try {
+    const submit = async () => { const issue = quantityIssue(quantity); if (issue) { setError(issue); return; } try {
         const result = await op.execute('previewHolding', input);
         setPreview({ result, input });
     }
@@ -60,7 +61,7 @@ export function AssetSetup({ onClose, holdingId }: {
         catch { } }}>Xác nhận loại vàng này</Button>}</div>}</div>}
    <div className="form-grid"><div className="field"><label htmlFor="asset-quantity">{kind === 'stock' ? 'Số cổ phiếu' : 'Số chỉ vàng'} *</label><input id="asset-quantity" required inputMode="decimal" value={quantity} onChange={e => setQuantity(e.target.value)} disabled={!!existing || kind === 'gold' && !confirmed} placeholder={kind === 'stock' ? '100' : '1,5'} aria-describedby={kind === 'gold' && !confirmed ? 'asset-quantity-hint' : undefined}/>{kind === 'gold' && !confirmed && !existing && <span id="asset-quantity-hint" className="meta muted">Xác nhận loại vàng ở trên thì ô này mới mở.</span>}</div><div className="field"><label htmlFor="asset-date">Ngày khai báo số lượng *</label><input id="asset-date" type="date" disabled={!!existing} required min={store?.tracking} max={store?.clock.slice(0, 10)} value={date} onChange={e => setDate(e.target.value)}/></div></div>
    <details><summary>Thêm giá vốn (tùy chọn)</summary><div className="field"><label htmlFor="asset-cost">Tổng giá vốn</label><MoneyInput id="asset-cost" disabled={!!existing} value={cost} onValueChange={setCost}/><p className="small muted">Giá vốn giúp theo dõi chênh lệch định giá; không tạo khoản chi mới.</p></div></details>
-   {preview && <section className="notice info stack"><strong>{preview.result.name}</strong><p>{preview.input.quantity} {preview.result.unit} · khai báo ngày {fmtDate(date)}</p><p className="small">Giá trị cần giá tương thích với mã hoặc bảng giá đã chọn. Cập nhật giá sau khi xác nhận; lịch sử và số lượng được giữ.</p></section>}
+   {preview && <section className="notice info stack"><strong>{preview.result.name}</strong><p>{quantityLabel(preview.input.quantity)} {kind === 'gold' ? 'chỉ' : 'cổ phiếu'} · khai báo ngày {fmtDate(date)}</p><p className="small">Giá trị cần giá tương thích với mã hoặc bảng giá đã chọn. Cập nhật giá sau khi xác nhận; lịch sử và số lượng được giữ.</p></section>}
    {(error || op.actionError) && <div role="alert" className="notice error">{error || op.actionError}</div>}
    <div className="dialog-footer"><Button type="button" onClick={onClose}>Hủy</Button>{preview ? <Button type="button" variant="primary" disabled={op.busy || preview.result.version !== store?.version || Date.parse(preview.result.expiresAt) <= Date.now()} onClick={async () => { try {
             await op.execute('confirmHolding', { ...preview.input, token: preview.result.token });

@@ -4,11 +4,23 @@ export const D=(s:Decimal.Value=0)=>new Decimal(s);export const sum=(xs:Decimal.
 export const money=(v:string|number|null)=>v===null?'Chưa biết':new Intl.NumberFormat('vi-VN',{maximumFractionDigits:0}).format(typeof v==='string'&&/^-?\d+$/.test(v)?BigInt(v):Number(v))+' ₫';
 export const quantityLabel=(v:string|null)=>{if(v===null)return 'Chưa biết';const [whole,fraction]=D(v).toFixed(8).split('.');const tail=fraction.replace(/0+$/,'');return new Intl.NumberFormat('vi-VN',{maximumFractionDigits:0}).format(BigInt(whole))+(tail?','+tail:'');};export const day=(date:string|null)=>(date??'').slice(0,10);export const fmtDate=(date:string|null)=>date===null?'Chưa có':day(date).split('-').reverse().join('/');
 export const isStale=(clock:string,time:string|null,hours:number)=>!time||new Date(clock).getTime()-new Date(time.includes('T')?time:time+'T18:00:00+07:00').getTime()>hours*3600000;
-export function periodPreset(name:string,s:Store):Period{let start=s.clock.slice(0,7)+'-01',end=new Date(Date.UTC(Number(start.slice(0,4)),Number(start.slice(5,7)),1)).toISOString().slice(0,10),label='Tháng '+Number(start.slice(5,7))+'/'+start.slice(0,4);if(name==='quarter'){start='2026-10-01';end='2027-01-01';label='Quý IV/2026';}if(name==='year'){start='2026-01-01';end='2027-01-01';label='Năm 2026';}if(name==='nov'){start='2026-11-01';end='2026-12-01';label='Tháng 11/2026';}return {start,end,label,scope:s.accounts.filter(a=>!a.archived).map(a=>a.id)};}
+/** Kỳ báo cáo tính theo ngày của sổ, không viết cứng năm nào. 'nov' là tên cũ của lựa chọn "Tháng trước" còn nằm trong liên kết đã lưu. */
+export function periodPreset(name:string,s:Store):Period{
+ const year=Number(s.clock.slice(0,4)),month=Number(s.clock.slice(5,7));
+ const first=(m:number)=>new Date(Date.UTC(year,m,1)).toISOString().slice(0,10);
+ const monthRange=(m:number)=>({start:first(m),end:first(m+1),label:'Tháng '+Number(first(m).slice(5,7))+'/'+first(m).slice(0,4)});
+ const q=Math.floor((month-1)/3);
+ const range=name==='quarter'?{start:first(q*3),end:first(q*3+3),label:'Quý '+['I','II','III','IV'][q]+'/'+year}
+  :name==='year'?{start:first(0),end:first(12),label:'Năm '+year}
+  :monthRange(name==='prev'||name==='nov'?month-2:month-1);
+ return {...range,scope:s.accounts.filter(a=>!a.archived).map(a=>a.id)};
+}
 /** Giao dịch được tính vào số liệu, cùng luật với máy chủ (engine/business.ts): đã ghi sổ và đang có hiệu lực.
  * Bản đã đảo và dòng đảo luôn triệt tiêu nhau nên bỏ cả hai; bản nháp bị xóa cũng mang nhãn 'reversed' nhưng không có dòng đảo. */
 export const eligible=(e:Event)=>e.posting==='posted'&&!e.reversal;
 export function movement(e:Event,account:string):Decimal{if(!eligible(e))return D();let n=D(e.amount).mul(e.reversal?-1:1);if(e.kind==='transfer')return (e.account===account?n.neg():D()).plus(e.to===account&&!e.oneLeg?n:D());if(e.account!==account)return D();return ['expense','investment'].includes(e.kind)?n.neg():n;}
+/** Mọi giao dịch có ngày trong kỳ, kể cả khoản ghi nhầm ngày tương lai (chưa tính vào số dư): danh sách phải cho thấy để người dùng sửa. */
+export const periodEvents=(s:Store,p:Period)=>s.events.filter(e=>e.date>=p.start&&e.date>=s.tracking&&e.date<p.end&&(p.scope.includes(e.account)||!!e.to&&p.scope.includes(e.to)));
 export function snapshot(s:Store,p:Period){
  const cutoff=day(s.clock)<p.end?day(s.clock)+'~':p.end;const active=s.accounts.filter(a=>p.scope.includes(a.id));
  const balances=active.map(a=>({...a,balance:sum([a.date<cutoff?a.opening:0,...s.events.filter(e=>e.date>=a.date&&e.date<cutoff).map(e=>movement(e,a.id))])}));
@@ -51,6 +63,10 @@ export function plannedRows(s:Store,item:Store['plans'][number]){
  return rows.map(row=>({...row,remaining:Decimal.max(0,D(row.amount).minus(row.actual)).toFixed(0),overspend:Decimal.max(0,D(row.actual).minus(row.amount)).toFixed(0)}));
 }
 
+/** Giá vốn còn dùng được khi nó khai cho đúng số lượng đang có. */
+export const costMatchesQuantity = (h: { cost?: { quantity?: string }; quantityAt: string | null }) =>
+  !!h.cost && h.quantityAt !== null && (h.cost.quantity === undefined || D(h.cost.quantity).eq(h.quantityAt));
+
 export type LiveBoardLike = {
   gold?: Array<{ catalogId?: string; price: string; unit?: string }>;
   stocks?: Array<{ catalogId?: string; symbol?: string; price: string; unit?: string }>;
@@ -80,6 +96,8 @@ export function portfolioPerformance(
   for (const h of holdings) {
     if (!h.cost || !D(h.cost.amount).gt(0)) continue;
     if (asof && h.cost.date && h.cost.date > asof) continue;
+    // Số lượng đã đổi sau khi khai giá vốn thì hai số không còn cùng một lượng tài sản: chưa tính lãi lỗ.
+    if (!costMatchesQuantity(h)) continue;
 
     let currentVal: string | null = h.value;
     if (h.quantityAt !== null && liveQuotes.length > 0) {

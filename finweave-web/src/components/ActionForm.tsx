@@ -16,12 +16,13 @@ import {extractCounterparty, loadTagRules, upsertTagRule} from '../domain/tag-ru
 import type {Command,Store} from '../domain/model';
 import {overdraftWarning} from '../domain/balance-warning';
 import {fieldIssues} from '../domain/form-rules';
+import {parseQuantity} from '../domain/quantity-input';
 import {fmtDate} from '../domain/selectors';
 import {maskMoneyInText} from '../domain/privacy-mask';
 import {MoneyInput} from './MoneyInput';
 import {PlanningPreview} from './PlanningResults';
 
-export type Field={key:string;label:string;/** Nhãn đổi theo lựa chọn khác trong form. */labelFor?:(v:Record<string,string>)=>string;/** Ngày muộn nhất được chọn (ô ngày). */max?:string;type?:'text'|'money'|'quantity'|'date'|'select'|'textarea';options?:{value:string;label:string}[];optionsFor?:(v:Record<string,string>)=>{value:string;label:string}[];required?:boolean;hint?:string;initial?:string;when?:(v:Record<string,string>)=>boolean};
+export type Field={key:string;label:string;/** Nhãn đổi theo lựa chọn khác trong form. */labelFor?:(v:Record<string,string>)=>string;/** Ngày muộn nhất được chọn (ô ngày). */max?:string;type?:'text'|'money'|'quantity'|'date'|'select'|'textarea';options?:{value:string;label:string}[];optionsFor?:(v:Record<string,string>)=>{value:string;label:string}[];required?:boolean;hint?:string;initial?:string;/** Giá trị đi theo ô khác cho tới khi người dùng tự sửa ô này. */follow?:(v:Record<string,string>)=>string|undefined;when?:(v:Record<string,string>)=>boolean};
 export type ActionSpec={title:string;kind:string;fields:Field[];data?:Record<string,string>;description?:string;onDone?:(command?:Command,store?:Store)=>void;/** Không cần nhập gì: mở ra là tính và hiện ngay bước xem trước. */skipForm?:boolean};
 export function ActionForm({spec,onClose}:{spec:ActionSpec;onClose:()=>void}){
  const {store,perform,masked,refetch,period}=useApp();const {setAction}=useView();const {settings:forecastSettings}=useForecast();
@@ -34,15 +35,18 @@ export function ActionForm({spec,onClose}:{spec:ActionSpec;onClose:()=>void}){
  const schema=useMemo(()=>z.object(Object.fromEntries(spec.fields.map(f=>[f.key,z.string()]))).superRefine((data,ctx)=>{
   for(const issue of fieldIssues(spec.fields,data))ctx.addIssue({code:'custom',path:[issue.key],message:issue.message});
  }),[spec]);
- const {register,control,handleSubmit,watch,setValue,setError:setFieldError,formState:{errors}}=useForm<Record<string,string>>({resolver:zodResolver(schema),defaultValues:Object.fromEntries(spec.fields.map(f=>[f.key,f.initial||'']))});
+ const {register,control,handleSubmit,watch,setValue,setError:setFieldError,formState:{errors,dirtyFields}}=useForm<Record<string,string>>({resolver:zodResolver(schema),defaultValues:Object.fromEntries(spec.fields.map(f=>[f.key,f.initial||'']))});
  const values=watch();
  useEffect(()=>{for(const field of spec.fields){if(!field.optionsFor||field.when&&!field.when(values))continue;const opts=field.optionsFor(values);if(!opts.some(o=>o.value===values[field.key]))setValue(field.key,opts[0]?.value??'');}},[values.kind,values.account,spec,setValue]);
+ useEffect(()=>{for(const field of spec.fields){if(!field.follow||dirtyFields[field.key])continue;const next=field.follow(values);if(next!==undefined&&next!==values[field.key])setValue(field.key,next);}},[JSON.stringify(values),spec,setValue]);
  const review=async(data:Record<string,string>)=>{
   if(!store||busyLock.current)return;
   busyLock.current=true;setBusy(true);setError('');setUncertain(false);
   try{
    const normalized={...spec.data,...data};
+   for(const field of spec.fields)if(field.type==='quantity'&&normalized[field.key])normalized[field.key]=parseQuantity(normalized[field.key])??normalized[field.key];
    if(spec.kind==='event'&&normalized.kind==='transfer')normalized.category='Chuyển tiền';
+   if(spec.kind==='event'&&normalized.kind==='investment')normalized.category='Đầu tư';
    if(spec.kind==='plan'){
     if(normalized.recurrence==='once'){normalized.end=normalized.date;normalized.day=normalized.date.slice(-2);}
     if(normalized.kind==='investment')normalized.category='Đầu tư';

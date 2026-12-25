@@ -1,5 +1,6 @@
 import type { Store } from '../domain/model';
 import type { AiAgentResponse } from './ai-agent';
+import { errorMessage } from './error-messages';
 import { tryBuildMockAnalyticsResponse, type AnalyticsChartPayload } from '../domain/ai-analytics';
 import { tryBuildMockWebSafetyResponse } from '../domain/ai-web-safety';
 import { tryBuildMockProactiveResponse, type ActionSuggestionChip } from '../domain/ai-proactive';
@@ -37,19 +38,29 @@ const TOOL_POLICY: Record<string, { operationId: string; undoable: boolean; step
 };
 
 const ACTION_HISTORY_KEY = 'fw.ai.action_history.v1';
-const IDEMP_KEYS_MAP = new Map<string, string>();
 const EXECUTED_IDEMP_MAP = new Map<string, Record<string, unknown>>();
 
 export function getToolOperationPolicy(toolName: string) {
   return TOOL_POLICY[toolName] ?? { operationId: `assistant_${toolName}`, undoable: true, stepUp: false, deepLink: '/ai' };
 }
 
-export function getOrCreateToolIdempotencyKey(proposalId: string): string {
-  const existing = IDEMP_KEYS_MAP.get(proposalId);
-  if (existing) return existing;
-  const fresh = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `idem-${Date.now()}`;
-  IDEMP_KEYS_MAP.set(proposalId, fresh);
-  return fresh;
+/** Khóa suy thẳng từ mã đề xuất: tải lại trang vẫn ra đúng khóa cũ, nên một thẻ không ghi được hai lần (lỗi B29, UAT 25/12/2026). */
+export const toolIdempotencyKey = (proposalId: string): string => `ai-tool:${proposalId}`;
+
+/** Thẻ nào đã ghi hoặc đã hoàn tác, đọc từ lịch sử việc Trợ lý đã làm để mở lại hội thoại vẫn hiện đúng trạng thái. */
+export function toolStatesFromHistory(proposalIds: readonly string[], history: readonly AssistantActionHistoryEntry[]) {
+  const byKey = new Map(history.map((entry) => [entry.idempotencyKey, entry]));
+  const executed: Record<string, boolean> = {}, undone: Record<string, boolean> = {}, entries: Record<string, AssistantActionHistoryEntry> = {};
+  for (const id of proposalIds) {
+    // Hóa đơn tách theo từng món ghi bằng khóa "-split-N": có món đầu là thẻ gốc đã được ghi.
+    const entry = byKey.get(toolIdempotencyKey(id)) ?? byKey.get(toolIdempotencyKey(`${id}-split-1`));
+    if (!entry) continue;
+    executed[id] = true;
+    if (entry.idempotencyKey !== toolIdempotencyKey(id)) continue;
+    undone[id] = entry.status === 'undone';
+    if (entry.undoable) entries[id] = entry;
+  }
+  return { executed, undone, entries };
 }
 
 export function getExecutedIdempotencyResult(key: string): Record<string, unknown> | undefined {
@@ -110,7 +121,7 @@ export async function postBackendToolExecuteIdempotent(params: {
   workspaceVersion: number;
   editedArgs: Record<string, unknown>;
 }) {
-  const idempotencyKey = String(params.editedArgs.idempotencyKey || getOrCreateToolIdempotencyKey(params.proposalId));
+  const idempotencyKey = String(params.editedArgs.idempotencyKey || toolIdempotencyKey(params.proposalId));
   const cached = getExecutedIdempotencyResult(idempotencyKey);
   if (cached) return { ...cached, idempotentReplay: true };
   const res = await fetch(`${params.baseUrl}/v2/ai/tool-execute`, {
@@ -127,7 +138,7 @@ export async function postBackendToolExecuteIdempotent(params: {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err?.message || `Thực thi hàm thất bại (HTTP ${res.status})`);
+    throw new Error(errorMessage(err?.message, err?.code));
   }
   const json = await res.json();
   saveExecutedIdempotencyResult(idempotencyKey, json);

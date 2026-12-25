@@ -1,7 +1,7 @@
 import type {Store} from '../domain/model';
 import type {ActionSpec,Field} from '../components/ActionForm';
 import {accountAvailable,day,money} from '../domain/selectors';
-import {addDays,cleanAssetName,nextMonthEnd} from '../domain/planning';
+import {addDays,cleanAssetName,nextMonthEnd,yearFrom} from '../domain/planning';
 import {EXPENSE_CATEGORY_OPTIONS} from '../domain/tag-rules';
 
 type Option={value:string;label:string};
@@ -17,8 +17,8 @@ export function planningAction(s:Store,kind:string,id?:string,defaultKind='incom
   text('name','Tên kế hoạch',plan?.name),select('kind','Loại kế hoạch',options(['income','expense','investment']).map(o=>({...o,label:({income:'Thu nhập',expense:'Chi tiêu',investment:'Đầu tư'} as Record<string,string>)[o.value]})),plan?.kind??defaultKind),
   text('amount','Số tiền mỗi lần',plan?.amount??'','money'),select('account','Tài khoản',accounts,plan?.account),
   select('recurrence','Tần suất',[{value:'once',label:'Một lần'},{value:'monthly',label:'Hàng tháng'}],plan?.recurrence??'once'),text('date','Ngày bắt đầu',plan?.date??next,'date'),
-  {...text('end','Ngày kết thúc',plan?.end??end,'date'),when:v=>v.recurrence==='monthly'},
-  {...text('day','Ngày đến hạn trong tháng (1–31)',String(plan?.day??Number(next.slice(-2)))),when:v=>v.recurrence==='monthly',hint:'Ví dụ nhập 5: dự kiến thực hiện ngày 5 hàng tháng. Ngày 29–31 được chuyển về cuối tháng ngắn hơn.'},
+  {...text('end','Ngày kết thúc',plan?.end??end,'date'),when:v=>v.recurrence==='monthly',...(plan?.recurrence==='monthly'?{}:{follow:(v:Record<string,string>)=>v.recurrence==='monthly'&&v.date?yearFrom(v.date):undefined}),hint:'Điền sẵn 12 lần, bạn đổi được.'},
+  {...text('day','Ngày đến hạn trong tháng (1–31)',String(plan?.day??Number(next.slice(-2)))),when:v=>v.recurrence==='monthly',...(plan?.recurrence==='monthly'?{}:{follow:(v:Record<string,string>)=>v.date?String(Number(v.date.slice(-2))):undefined}),hint:'Ví dụ nhập 5: dự kiến thực hiện ngày 5 hàng tháng. Ngày 29–31 được chuyển về cuối tháng ngắn hơn.'},
   {...select('category','Danh mục',options(['Khác',...EXPENSE_CATEGORY_OPTIONS]),plan?.category??'Khác'),when:v=>v.kind!=='investment',optionsFor:v=>options([...new Set([...(v.kind==='income'?['Khác','Lương','Thưởng','Kinh doanh','Lãi đầu tư']:['Khác',...EXPENSE_CATEGORY_OPTIONS]),...(plan?.category?[plan.category]:[])])])},
   {...select('goalId','Hỗ trợ mục tiêu (tùy chọn)',[{value:'',label:'Không gắn mục tiêu'},...s.goals.filter(g=>g.status==='active').map(g=>({value:g.id,label:g.name}))],plan?.goalId),required:false,when:v=>v.kind==='investment',hint:'Chỉ liên kết mục đích. Giao dịch mua không tự trở thành tiền đã dành cho mục tiêu.'},
   {...select('holding','Tài sản muốn đầu tư',holdings,plan?.holding),when:v=>v.kind==='investment',hint:holdings.length?'Số lượng mua sẽ được dự tính theo giá hiện tại.':'Hãy thêm tài sản tại Tài khoản & Tài sản trước.'}
@@ -38,7 +38,7 @@ export function planningAction(s:Store,kind:string,id?:string,defaultKind='incom
   {...text('contribution','Góp dự kiến mỗi tháng',goal?.contributionSchedule?.amount??'','money',false),hint:'Có thể bỏ trống nếu bạn muốn dành một khoản tiền hiện có cho mục tiêu.'},
   {...select('contributionAccount','Tài khoản góp',accounts,goal?.contributionSchedule?.account),when:v=>!!v.contribution},
   {...text('contributionStart','Bắt đầu góp từ ngày',goal?.contributionSchedule?.start??next,'date'),when:v=>!!v.contribution},
-  {...text('contributionDay','Ngày góp mỗi tháng',String(goal?.contributionSchedule?.day??Number(next.slice(-2)))),when:v=>!!v.contribution,hint:'Nếu ngày này đã qua trong tháng bắt đầu, lần góp đầu tiên sẽ ở tháng tiếp theo.'}
+  {...text('contributionDay','Ngày góp mỗi tháng',String(goal?.contributionSchedule?.day??Number(next.slice(-2)))),when:v=>!!v.contribution,...(goal?.contributionSchedule?{}:{follow:(v:Record<string,string>)=>v.contributionStart?String(Number(v.contributionStart.slice(-2))):undefined}),hint:'Nếu ngày này đã qua trong tháng bắt đầu, lần góp đầu tiên sẽ ở tháng tiếp theo.'}
  ]};
  return {kind:'simulate',title:'Thử kịch bản cho mục tiêu',description:'So sánh tác động nếu dùng tiền hiện có để tiết kiệm, chi tiêu hoặc đầu tư.',fields:[
   select('goal','Mục tiêu',s.goals.filter(g=>g.status==='active').map(g=>({value:g.id,label:g.name})),id),

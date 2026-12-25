@@ -7,7 +7,9 @@ import {TURNSTILE_OPERATIONS,takeTurnstileHeader} from './turnstile';
 export const API_REVISION=revision;
 function validateWire(validate: ValidateFunction, name: string, value: unknown) {
   if (!validate(value)) {
-    throw new ApiError('Dữ liệu không khớp ' + name + '.', 'CONTRACT_INVALID', 422, false, validate.errors ?? []);
+    // Tên khuôn dữ liệu chỉ để tra lỗi, không đưa vào câu cho người dùng.
+    console.warn('CONTRACT_INVALID', name, (validate.errors ?? []).map((e) => e.instancePath + ' ' + e.keyword).join('; '));
+    throw new ApiError(name.endsWith('Request') ? 'Có ô nhập chưa đúng định dạng. Kiểm tra lại số tiền, số lượng và ngày rồi thử lại.' : 'Máy chủ trả về dữ liệu chưa đọc được. Tải lại trang rồi thử lại.', 'CONTRACT_INVALID', 422, false, validate.errors ?? []);
   }
 }
 function operationFor(operation: string) {

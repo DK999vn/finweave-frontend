@@ -1,5 +1,6 @@
 import type {Event} from './model';
 import {D,eligible,movement} from './selectors';
+import {listCategory} from './event-view';
 
 export type FlowNode={name:string;label:string;value:string;color:string;depth:number;filter?:Record<string,string>;note?:string};
 export type FlowLink={source:string;target:string;value:number};
@@ -24,7 +25,8 @@ export function cashflowGraph(events:Event[],scope:string[],grouping:'category'|
    const group=event.kind==='expense'?'Chi tiêu':event.kind==='investment'?'Đầu tư':event.kind==='transfer'?'Chuyển ra phạm vi':event.kind==='income'?'Đảo thu nhập':event.kind==='refund'?'Đảo hoàn tiền':'Điều chỉnh giảm & chi khác';
    const name='out:'+group,color=event.kind==='expense'?'#e4ac32':event.kind==='investment'?'#8b6bb9':event.kind==='transfer'?'#499fb2':'#da7c66';
    add(groups,{name,label:group,value:amount.abs().toFixed(0),color,depth:2,filter:{type:event.kind}});
-   add(leaves,{name:name+':'+category,label:category,value:amount.abs().toFixed(0),color:palette[leaves.size%palette.length],depth:3,filter:{type:event.kind,category},note:name});
+   const leaf=event.kind==='adjustment'?listCategory(event):category;
+   add(leaves,{name:name+':'+leaf,label:leaf==='Điều chỉnh'?'Điều chỉnh số dư':leaf,value:amount.abs().toFixed(0),color:palette[leaves.size%palette.length],depth:3,filter:{type:event.kind,category:leaf},note:name});
   }
  }
  const change=inflow.minus(outflow),volume=inflow.greaterThan(outflow)?inflow:outflow,nodes:FlowNode[]=[...sources.values()],links:FlowLink[]=[];

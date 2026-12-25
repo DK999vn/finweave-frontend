@@ -53,6 +53,8 @@ import { loadGovernanceState } from '../domain/data-governance';
 import { buildUnclearClarificationResponse, isUnclearOrGibberishInput } from '../domain/ai-smalltalk';
 import type { GroundingSearchSuggestions } from '../domain/grounding-suggestions';
 export type { GroundingSearchSuggestions } from '../domain/grounding-suggestions';
+import { errorMessage } from './error-messages';
+import { paydayDay, readPayday } from './payday';
 import { API_REVISION, activeWorkspace } from './real-transport';
 import { savePlanAimWorkbook } from './plan-aim';
 import { scanScreenshot, type ScreenshotScan } from './screenshots';
@@ -834,17 +836,24 @@ export async function askAiAgent(params: {
   history?: ChatHistoryTurn[];
   selectedContext?: AiAgentSelectedContext;
   editStep?: AiStepEditRequest;
+  /** Mã lượt hỏi do trình duyệt đặt, để nút Dừng hủy đúng lượt này trên máy chủ. */
+  turnId?: string;
+  signal?: AbortSignal;
 }): Promise<AiAgentResponse> {
   const { mode, workspaceId, actorId, store, question } = params;
   const clockIso = params.clockIso || store.clock || new Date().toISOString();
   const history = Array.isArray(params.history) ? params.history.slice(-8) : [];
 
   if (mode === 'backend') {
+    const payday = paydayDay(readPayday());
     const res = await fetch(`${apiBase()}/v2/ai/agent`, {
       method: 'POST',
       credentials: 'include',
       headers: backendHeaders(),
+      signal: params.signal,
       body: JSON.stringify({
+        ...(params.turnId ? { turnId: params.turnId } : {}),
+        ...(payday ? { paydayOfMonth: payday } : {}),
         workspaceId: workspaceId || activeWorkspace() || '',
         question,
         ...(params.conversationId ? { conversationId: params.conversationId } : {}),
@@ -855,7 +864,7 @@ export async function askAiAgent(params: {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new Error(err?.message || `AI Agent trả lỗi HTTP ${res.status}`);
+      throw new Error(errorMessage(err?.message, err?.code ?? (res.status >= 500 ? 'SERVICE_UNAVAILABLE' : null)));
     }
     return (await res.json()) as AiAgentResponse;
   }

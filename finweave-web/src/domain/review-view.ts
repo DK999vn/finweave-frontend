@@ -64,6 +64,7 @@ export function describeReview(store: Store, r: Review, masked = false): ReviewV
       ? { title: `${name} thiếu ${money(gap.abs().toFixed(0))} so với sổ`, explain: `${counted} Có thể bạn quên ghi một khoản chi.`, actions: [{ key: 'expense', label: 'Ghi khoản chi quên' }, ...actions] }
       : { title: `${name} thừa ${money(gap.toFixed(0))} so với sổ`, explain: `${counted} Có thể bạn quên ghi một khoản tiền vào.`, actions };
   }
+  if (r.status !== 'open') return { title: e ? `${{ transfer: 'Chuyển tiền', pending: 'Khoản chờ xác nhận', refund: 'Khoản hoàn', category: 'Chọn danh mục', duplicate: 'Khoản nghi trùng' }[r.type as string] ?? 'Mục đã xem'}: ${named}` : generic, explain: 'Mục này đã xử lý xong.', actions };
   if (r.type === 'transfer' && e) return { title: `Chưa thấy ${money(e.amount)} vào ${account(e.to)}`, explain: `Bạn đã chuyển từ ${account(e.account)} ngày ${fmtDate(e.date)}. Khi tiền tới nơi, bấm “Tiền đã vào” để cộng vào số dư.`, actions };
   if (r.type === 'pending' && e) return { title: `${named} đang chờ bạn xác nhận`, explain: `Khoản này chưa tính vào số dư ${account(e.account)}. Nếu đúng là của bạn, bấm “Ghi vào sổ”.`, actions };
   if (r.type === 'refund' && e) return { title: `Khoản hoàn ${money(e.amount)} chưa gắn với khoản chi nào`, explain: 'Chọn khoản chi ban đầu để tổng chi tiêu được trừ đúng.', actions };

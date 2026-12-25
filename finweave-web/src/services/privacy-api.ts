@@ -2,6 +2,7 @@ import { readCsrfCookie as readCsrf } from './csrf';
 import type { AgentWalletConfig } from '../domain/agent-wallet';
 import type { AiPermissionTier, ConsentPurpose } from '../domain/data-governance';
 import type { HygieneScanResult, MerchantAliasRule } from '../domain/data-hygiene';
+import { errorMessage } from './error-messages';
 import { API_REVISION, activeWorkspace } from './real-transport';
 
 const apiBase = () => String((import.meta as any).env?.VITE_API_URL ?? '');
@@ -23,16 +24,16 @@ function headers(withCsrf = false): Record<string, string> {
   return out;
 }
 
-async function callJson<T>(path: string, method: 'GET' | 'POST', body?: unknown): Promise<T> {
+async function callJson<T>(path: string, method: 'GET' | 'POST' | 'DELETE', body?: unknown): Promise<T> {
   const res = await fetch(`${apiBase()}${path}`, {
     method,
     credentials: 'include',
-    headers: headers(method === 'POST'),
+    headers: headers(method !== 'GET'),
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
   const payload = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error((payload as any)?.message || `Yêu cầu ${path} thất bại (HTTP ${res.status})`);
+    throw new Error(errorMessage((payload as any)?.message ?? (payload as any)?.error?.message, (payload as any)?.code ?? (payload as any)?.error?.code));
   }
   return payload as T;
 }
@@ -151,3 +152,31 @@ export const syncBackendRightToBeForgotten = () =>
     aiPermissionTier: AiPermissionTier;
     walletPaused: boolean;
   }>('/v2/privacy/forget', 'POST', wsBody({}));
+
+export interface SupportAccessState {
+  active: boolean;
+  expiresAtIso: string | null;
+  logs: { id: string; actorLabel: string; accessedAtIso: string; scope: string }[];
+}
+
+/** Trạng thái quyền hỗ trợ luôn đọc từ máy chủ: trình duyệt tự nhớ thì dễ báo "đang khóa" khi thật ra đang mở. */
+export const fetchSupportAccess = () => callJson<SupportAccessState>(`/v2/privacy/support-access${wsQuery()}`, 'GET');
+export const changeSupportAccess = (grant: boolean) =>
+  grant
+    ? callJson<SupportAccessState>('/v2/privacy/support-access', 'POST', wsBody({}))
+    : callJson<SupportAccessState>(`/v2/privacy/support-access${wsQuery()}`, 'DELETE');
+
+export interface AccountDeletionState {
+  status: 'none' | 'frozen' | 'erased' | 'cancelled';
+  mode: '7d' | 'immediate';
+  scheduledEraseAtIso: string | null;
+}
+export const fetchAccountDeletion = () => callJson<AccountDeletionState>(`/v2/privacy/delete/status${wsQuery()}`, 'GET');
+export const cancelAccountDeletion = () => callJson<AccountDeletionState>('/v2/privacy/delete/cancel', 'POST', wsBody({}));
+
+/** Tải tệp từ liên kết dùng một lần. Lỗi thì ném ra để màn hình không báo "đã tải" khi chưa có tệp. */
+export async function downloadPrivacyExport(url: string): Promise<{ text: string; type: string }> {
+  const res = await fetch(`${apiBase()}${url}`, { credentials: 'include', headers: { 'X-FW-Client': 'web' } });
+  if (!res.ok) throw new Error(res.status === 410 ? 'Liên kết đã dùng hoặc hết hạn. Hãy tạo liên kết mới.' : 'Chưa tải được tệp. Hãy tạo liên kết mới rồi thử lại.');
+  return { text: await res.text(), type: res.headers.get('content-type') ?? 'application/octet-stream' };
+}

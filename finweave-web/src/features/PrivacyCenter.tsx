@@ -18,6 +18,8 @@ import { DataProcessorsTable } from '../components/DataProcessorsTable';
 import { PrivacySections } from '../components/PrivacySections';
 import { PrivacyExportDeletePanel } from '../components/PrivacyExportDeletePanel';
 import { PrivacyLineageSupportPanel } from '../components/PrivacyLineageSupportPanel';
+import { HygieneCleanupModal, cleanupChanges, merchantPattern } from '../components/HygieneCleanupModal';
+import { eventSourceLabel } from '../domain/event-view';
 import { loadLocalAgentWallet, saveLocalAgentWallet } from '../domain/agent-wallet';
 import { AGENT_PAYMENTS_ENABLED } from '../domain/product-scope';
 import {
@@ -37,7 +39,7 @@ import {
   type ConsentPurpose,
   type LocalAuditEntry,
 } from '../domain/data-governance';
-import { DEFAULT_MERCHANT_ALIASES, detectOutlierAndQualityIssues } from '../domain/data-hygiene';
+import { DEFAULT_MERCHANT_ALIASES, detectOutlierAndQualityIssues, type HygieneIssue } from '../domain/data-hygiene';
 import { dataMode } from '../services/api';
 import {
   fetchBackendPrivacyExport,
@@ -114,6 +116,7 @@ export function PrivacyCenter() {
   const [canonAlias, setCanonAlias] = useState('');
   const [aliasCategory, setAliasCategory] = useState('Đi lại');
   const [exportNotice, setExportNotice] = useState('');
+  const [cleanup, setCleanup] = useState<HygieneIssue[] | null>(null);
 
   const refreshBackendOverview = async () => {
     if (!isBackend) return;
@@ -168,11 +171,11 @@ export function PrivacyCenter() {
   const handleConsentsChange = async (nextList: ConsentPurpose[]) => {
     if (isBackend) {
       await refreshBackendOverview();
-      setToast('Đã đồng bộ đồng thuận Nghị định 356/2025/NĐ-CP lên máy chủ.');
+      setToast('Đã lưu lựa chọn đồng ý của bạn.');
       return;
     }
     setGov(saveConsentPurposes(nextList));
-    setToast('Đã cập nhật đồng thuận xử lý dữ liệu theo Nghị định 356/2025/NĐ-CP.');
+    setToast('Đã lưu lựa chọn đồng ý của bạn.');
   };
 
   const toggleConsent = async (purpose: ConsentPurpose) => {
@@ -186,7 +189,7 @@ export function PrivacyCenter() {
         await syncBackendConsents(nextList);
         await handleConsentsChange(nextList);
       } catch (err: any) {
-        setToast(err?.message || 'Không thể đồng bộ đồng thuận lên máy chủ.', 'error');
+        setToast(err?.message || 'Chưa lưu được lựa chọn đồng ý.', 'error');
       } finally {
         setBusy(false);
       }
@@ -202,7 +205,7 @@ export function PrivacyCenter() {
       try {
         await syncBackendAiPermission({ tier, expiresInDays: 30 });
         await refreshBackendOverview();
-        setToast(`Đã lưu mức quyền AI ${tier} trên máy chủ (hiệu lực 30 ngày).`);
+        setToast(`Đã chuyển quyền AI sang ${AI_TIER_LABELS[tier] ?? tier}, có hiệu lực 30 ngày.`);
       } catch (err: any) {
         setToast(err?.message || 'Không thể cập nhật phân quyền AI.', 'error');
       } finally {
@@ -223,7 +226,7 @@ export function PrivacyCenter() {
       try {
         await syncBackendAiPermission({ revoke: true });
         await refreshBackendOverview();
-        setToast('Đã thu hồi quyền AI chủ động trên máy chủ: Read-Only & tạm dừng Ví AI.');
+        setToast('Đã thu hồi quyền AI: Trợ lý chỉ còn được đọc.');
       } catch (err: any) {
         setToast(err?.message || 'Không thể thu hồi quyền AI.', 'error');
       } finally {
@@ -234,7 +237,7 @@ export function PrivacyCenter() {
     const res = revokeAiPermissionNow();
     setGov(res.state);
     setWallet(res.wallet);
-    setToast('Đã thu hồi quyền AI chủ động: chuyển về Read-Only và tạm dừng Ví AI.');
+    setToast('Đã thu hồi quyền AI: Trợ lý chỉ còn được đọc.');
   };
 
   const handleToggleWalletPause = async () => {
@@ -260,20 +263,23 @@ export function PrivacyCenter() {
     setGov(
       appendLocalAuditEntry({
         actionType: 'agent_wallet',
-        summary: nextPaused ? 'Bật Kill-Switch tạm dừng Ví Ủy Quyền AI' : 'Mở lại hoạt động Ví Ủy Quyền AI',
+        summary: nextPaused ? 'Tạm dừng Ví Ủy Quyền AI' : 'Mở lại hoạt động Ví Ủy Quyền AI',
       }),
     );
     setToast(nextPaused ? 'Đã tạm dừng Ví Ủy Quyền AI.' : 'Đã mở lại Ví Ủy Quyền AI.');
   };
 
-  const handleAiCleanLedger = async () => {
+  const openCleanup = () => {
     if (masked || busy) return;
-    const targets = hygiene.issues.filter((iss) => iss.type === 'uncategorized' && iss.suggestedCategory).slice(0, 5);
-    const dirtyTargets = hygiene.issues.filter((iss) => iss.type === 'dirty_merchant').slice(0, 3);
-    if (!targets.length && !dirtyTargets.length) {
-      setToast('Sổ cái đã sạch, không còn giao dịch bất thường cần AI dọn.');
-      return;
-    }
+    const changes = cleanupChanges(hygiene.issues);
+    if (changes.length) setCleanup(changes);
+    else setToast(hygiene.issueCount ? 'Các mục còn lại cần bạn tự xem trong Kiểm tra dữ liệu.' : 'Sổ đã gọn, không còn gì cần dọn.');
+  };
+
+  const handleCleanLedger = async (selected: HygieneIssue[]) => {
+    if (masked || busy) return;
+    const targets = selected.filter((iss) => iss.type === 'uncategorized');
+    const dirtyTargets = selected.filter((iss) => iss.type === 'dirty_merchant');
     setBusy(true);
     try {
       if (isBackend) {
@@ -287,7 +293,7 @@ export function PrivacyCenter() {
             .filter((dt) => dt.suggestedCanonicalMerchant)
             .map((dt) => ({
               type: 'learn_merchant' as const,
-              rawPattern: dt.currentDescription.split(/\s+/)[0] || dt.currentDescription,
+              rawPattern: merchantPattern(dt),
               canonicalName: dt.suggestedCanonicalMerchant!,
               category: dt.suggestedCategory || 'Đi lại',
             })),
@@ -295,7 +301,8 @@ export function PrivacyCenter() {
         const res = await syncBackendHygieneApply(actions);
         await qc?.invalidateQueries({ queryKey: ['fw'] });
         await refreshBackendOverview();
-        setToast(`Đã dọn sạch ${res.appliedCount} mục trên máy chủ (Audit: ${res.auditId.slice(0, 8)}).`);
+        setCleanup(null);
+        setToast(`Đã dọn ${res.appliedCount} mục. Hoàn tác được ở mục Nhật ký AI.`);
         return;
       }
 
@@ -308,7 +315,7 @@ export function PrivacyCenter() {
           data: {
             id: iss.eventId,
             category: iss.suggestedCategory,
-            reason: 'AI Dọn sạch sổ cái',
+            reason: 'Dọn sổ theo gợi ý đã xác nhận',
           },
           version: curVersion,
           key: crypto.randomUUID(),
@@ -320,7 +327,7 @@ export function PrivacyCenter() {
       for (const dt of dirtyTargets) {
         if (dt.suggestedCanonicalMerchant) {
           nextGov = addLearnedMerchantAlias(
-            dt.currentDescription.split(/\s+/)[0] || dt.currentDescription,
+            merchantPattern(dt),
             dt.suggestedCanonicalMerchant,
             dt.suggestedCategory || 'Đi lại',
           );
@@ -328,13 +335,14 @@ export function PrivacyCenter() {
       }
       nextGov = appendLocalAuditEntry({
         actionType: 'hygiene_cleanup',
-        summary: `AI Dọn sạch ${undoEvents.length} giao dịch chưa phân loại & chuẩn hóa ${dirtyTargets.length} merchant`,
+        summary: `Dọn sổ: phân loại ${undoEvents.length} giao dịch, nhớ ${dirtyTargets.length} tên cửa hàng`,
         undoEvents,
       });
       setGov(nextGov);
-      setToast(`Đã dọn sạch ${undoEvents.length} danh mục & chuẩn hóa ${dirtyTargets.length} thương hiệu.`);
+      setCleanup(null);
+      setToast(`Đã phân loại ${undoEvents.length} giao dịch và nhớ ${dirtyTargets.length} tên cửa hàng.`);
     } catch (err: any) {
-      setToast(err?.message || 'Lỗi khi chạy AI Dọn sạch sổ cái.', 'error');
+      setToast(err?.message || 'Chưa dọn được sổ, chưa có gì thay đổi. Hãy thử lại.', 'error');
     } finally {
       setBusy(false);
     }
@@ -358,7 +366,7 @@ export function PrivacyCenter() {
           data: {
             id: rev.eventId,
             category: rev.previousCategory,
-            reason: 'Hoàn tác thao tác AI Audit',
+            reason: 'Hoàn tác lần dọn sổ',
           },
           version: curVersion,
           key: crypto.randomUUID(),
@@ -388,9 +396,9 @@ export function PrivacyCenter() {
         await refreshBackendOverview();
         setRawAlias('');
         setCanonAlias('');
-        setToast('Đã lưu quy tắc chuẩn hóa thương hiệu lên PostgreSQL.');
+        setToast('Đã nhớ tên cửa hàng này.');
       } catch (err: any) {
-        setToast(err?.message || 'Không thể lưu Merchant Alias.', 'error');
+        setToast(err?.message || 'Chưa lưu được tên cửa hàng.', 'error');
       } finally {
         setBusy(false);
       }
@@ -399,7 +407,7 @@ export function PrivacyCenter() {
     setGov(addLearnedMerchantAlias(rawAlias, canonAlias, aliasCategory));
     setRawAlias('');
     setCanonAlias('');
-    setToast('Đã lưu quy tắc chuẩn hóa thương hiệu tự học.');
+    setToast('Đã nhớ tên cửa hàng này.');
   };
 
   // G13: xuất dữ liệu cần xác thực lại; dẫn người dùng tới mục Xuất dữ liệu có ô xác thực lại.
@@ -437,7 +445,7 @@ export function PrivacyCenter() {
       try {
         const bundle = await fetchBackendPrivacyExport();
         triggerDownload('finweave-transactions-backend.csv', 'text/csv;charset=utf-8', bundle.csvTransactions);
-        setExportNotice('Đã xuất CSV toàn bộ giao dịch từ máy chủ đúng chuẩn RFC-4180.');
+        setExportNotice('Đã xuất CSV các giao dịch đang có hiệu lực.');
       } catch (err: any) {
         setToast(reauthHint(err) || err?.message || 'Không thể xuất CSV từ máy chủ.', 'error');
       } finally {
@@ -447,7 +455,7 @@ export function PrivacyCenter() {
     }
     const csv = buildTransactionsCsv(store);
     triggerDownload(`finweave-transactions-${store.scenario.toLowerCase()}.csv`, 'text/csv;charset=utf-8', csv);
-    setExportNotice(`Đã xuất CSV ${store.events.length} giao dịch đúng chuẩn RFC-4180.`);
+    setExportNotice(`Đã xuất CSV ${store.events.length} giao dịch.`);
   };
 
   const phraseMatched = forgetPhrase.trim().toUpperCase() === FORGET_PHRASE;
@@ -462,9 +470,9 @@ export function PrivacyCenter() {
         setConfirmForget(false);
         setForgetPhrase('');
         setExportNotice(
-          `Đã xóa ${res.deletedMemoryChunks} dữ liệu ghi nhớ AI, thu hồi ${res.revokedConsents} đồng thuận & khóa Ví AI.`,
+          `Đã xóa ${res.deletedMemoryChunks} dữ liệu ghi nhớ AI và rút ${res.revokedConsents} mục đồng ý.`,
         );
-        setToast('Đã thực thi xóa dữ liệu theo yêu cầu trên máy chủ theo Nghị định 356/2025.');
+        setToast('Đã xóa bộ nhớ AI.');
       } catch (err: any) {
         setToast(err?.message || 'Không thể thực thi xóa dữ liệu AI.', 'error');
       } finally {
@@ -477,8 +485,8 @@ export function PrivacyCenter() {
     setWallet(res.wallet);
     setConfirmForget(false);
     setForgetPhrase('');
-    setExportNotice('Đã xóa vĩnh viễn bộ nhớ AI, Wishlist & thu hồi toàn bộ đồng thuận (Right to be Forgotten).');
-    setToast('Đã xóa bộ nhớ AI & khóa quyền tự động theo Nghị định 356/2025.');
+    setExportNotice('Đã xóa vĩnh viễn bộ nhớ AI, danh sách muốn mua và rút toàn bộ mục đồng ý.');
+    setToast('Đã xóa bộ nhớ AI.');
   };
 
   const displayAliases =
@@ -488,6 +496,7 @@ export function PrivacyCenter() {
       document.getElementById('processors')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }, []);
+  const AUDIT_LABELS: Record<string, string> = { hygiene_apply: 'Dọn sổ', hygiene_cleanup: 'Dọn sổ', consent_update: 'Đổi lựa chọn đồng ý', ai_permission: 'Đổi quyền AI', agent_wallet: 'Ví AI', right_to_be_forgotten: 'Xóa bộ nhớ AI' };
   const AI_TIER_LABELS: Record<string, string> = { read_only: 'Chỉ đọc', co_pilot: 'Cùng làm (xác nhận trước khi ghi)', propose_with_confirm: 'Cùng làm (xác nhận trước khi ghi)', auto_envelope: 'Tự động trong hạn mức', auto_with_cap: 'Tự động trong hạn mức' };
 
   return (
@@ -529,7 +538,7 @@ export function PrivacyCenter() {
           </div>
 
           <div className="privacy-badges-row">
-            <Badge>TLS 1.3 In-Transit</Badge>
+            <Badge>Mã hóa khi truyền</Badge>
             <Badge>
               {isBackend && remoteOv?.securityAndPrivacy.encryption
                 ? remoteOv.securityAndPrivacy.encryption.fieldLevelActive
@@ -537,14 +546,14 @@ export function PrivacyCenter() {
                   : 'Lưu trữ chuẩn & Cách ly từng tài khoản (chưa bật khóa riêng)'
                 : 'Mã hóa dữ liệu & Cách ly từng tài khoản'}
             </Badge>
-            <Badge>PII Gate (đã ẩn {totalPiiRedacted} PII)</Badge>
+            <Badge>Đã che {totalPiiRedacted} thông tin định danh trước khi gửi AI</Badge>
           </div>
           <p className="small muted" style={{ margin: 0 }}>
             Tất cả 6 mục đồng ý theo Nghị định 356/2025/NĐ-CP được quản lý tập trung tại khối &quot;Đồng ý theo mục đích&quot; ngay phía trên.
           </p>
         </section>
 
-        {/* PILLAR 2: Data Lineage & AI Audit Trail (Undo) */}
+        {/* PILLAR 2: Data Lineage & AI Audit Trail */}
         <section className="card stack" aria-label="Trụ cột 2: Nguồn gốc dữ liệu và Nhật ký AI Audit">
           <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
             <span className="row" style={{ gap: 8 }}>
@@ -558,7 +567,7 @@ export function PrivacyCenter() {
             {lineage.bySource.map((src) => (
               <div key={src.source} className="privacy-lineage-pill">
                 <span>
-                  {src.source}: <strong>{src.count}</strong>
+                  {eventSourceLabel(src.source)}: <strong>{src.count}</strong>
                 </span>
                 <span className="small muted">
                   <MoneyValue value={String(src.totalVnd)} />
@@ -575,13 +584,13 @@ export function PrivacyCenter() {
                     <PrivateText replacement="Nhật ký AI đã ẩn">{a.summary}</PrivateText>
                   </strong>
                   <span className="meta muted">
-                    {a.actionType} · {new Date(a.createdAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}
+                    {AUDIT_LABELS[a.actionType] ?? 'Thao tác'} · {new Date(a.createdAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}
                     {a.undoneAt ? ' · Đã hoàn tác' : ''}
                   </span>
                 </div>
                 {a.canUndo ? (
                   <Button disabled={masked || busy} onClick={() => void handleUndoAudit(a)}>
-                    <RotateCcw size={14} /> Hoàn tác (Undo)
+                    <RotateCcw size={14} /> Hoàn tác
                   </Button>
                 ) : a.undoneAt ? (
                   <Badge tone="warning">Đã hoàn tác</Badge>
@@ -591,12 +600,12 @@ export function PrivacyCenter() {
           </div>
         </section>
 
-        {/* PILLAR 3: Data Quality & Learned Merchant Aliases */}
-        <section className="card stack" aria-label="Trụ cột 3: Chất lượng dữ liệu và Merchant Aliases">
+        {/* PILLAR 3: Data Quality */}
+        <section className="card stack" aria-label="Trụ cột 3: Chất lượng dữ liệu và tên cửa hàng">
           <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
             <span className="row" style={{ gap: 8 }}>
               <Database size={18} />
-              <h2>3. Chất lượng Dữ liệu &amp; Merchant Aliases</h2>
+              <h2>3. Chất lượng dữ liệu &amp; tên cửa hàng</h2>
             </span>
             <Badge tone={hygiene.healthScore >= 85 ? 'positive' : 'warning'}>
               Độ sạch dữ liệu: {hygiene.healthScore}/100
@@ -606,10 +615,10 @@ export function PrivacyCenter() {
           <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
             <span className="small">
               Phát hiện <strong>{hygiene.issueCount} vấn đề</strong> ({hygiene.summaryByType.uncategorized} chưa phân loại ·{' '}
-              {hygiene.summaryByType.dirty_merchant} merchant chưa chuẩn hóa · {hygiene.summaryByType.possible_duplicate} nghi trùng)
+              {hygiene.summaryByType.dirty_merchant} tên cửa hàng chưa rõ · {hygiene.summaryByType.possible_duplicate} nghi trùng)
             </span>
-            <Button variant="primary" disabled={masked || busy} onClick={() => void handleAiCleanLedger()}>
-              <Sparkles size={14} /> AI Dọn sạch sổ cái
+            <Button variant="primary" disabled={masked || busy} onClick={openCleanup}>
+              <Sparkles size={14} /> Dọn sổ theo gợi ý
             </Button>
           </div>
 
@@ -640,7 +649,7 @@ export function PrivacyCenter() {
               <option value="Mua sắm">Mua sắm</option>
             </select>
             <Button type="submit" disabled={masked || busy || !rawAlias.trim() || !canonAlias.trim()}>
-              Lưu Alias
+              Nhớ tên này
             </Button>
           </form>
 
@@ -653,7 +662,7 @@ export function PrivacyCenter() {
           </div>
         </section>
 
-        {/* PILLAR 4: User Control (Tier Revoke, Export, Right to be Forgotten) */}
+        {/* PILLAR 4: User Control (Tier Revoke, Export, Forget) */}
         <section className="card stack" aria-label="Trụ cột 4: Kiểm soát người dùng">
           <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
             <span className="row" style={{ gap: 8 }}>
@@ -663,8 +672,9 @@ export function PrivacyCenter() {
             <ShieldCheck size={18} />
           </div>
 
-          <div className="stack" style={{ gap: 6 }}>
-            <strong className="small">Nguồn dữ liệu &amp; Công tắc Ví AI</strong>
+          {/* Bộ công tắc này chỉ đổi trong trình duyệt nên không hiện khi chạy với máy chủ thật. */}
+          {!isBackend && <div className="stack" style={{ gap: 6 }}>
+            <strong className="small">Nguồn dữ liệu</strong>
             {gov.sourceConnections.map((src) => {
               const checked = src.consentPurpose ? activeConsents.includes(src.consentPurpose) : src.enabled;
               return (
@@ -679,15 +689,15 @@ export function PrivacyCenter() {
                     }}
                   />
                   <span className="small">
-                    <strong>{src.name}</strong> ({src.scope})
+                    <strong>{src.name}</strong>
                   </span>
                 </label>
               );
             })}
-          </div>
+          </div>}
 
           <div className="stack" style={{ gap: 6 }}>
-            <strong className="small">Phân quyền AI &amp; Kill-Switch</strong>
+            <strong className="small">Quyền của Trợ lý AI</strong>
             <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
               {(['read_only', 'co_pilot', 'auto_envelope'] as AiPermissionTier[]).map((tier) => (
                 <Button
@@ -712,18 +722,18 @@ export function PrivacyCenter() {
 
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
             <Button disabled={masked || busy} onClick={() => void handleExportJson()}>
-              <Download size={14} /> Export JSON
+              <Download size={14} /> Xuất JSON
             </Button>
             <Button disabled={masked || busy} onClick={() => void handleExportCsv()}>
-              <Download size={14} /> Export CSV
+              <Download size={14} /> Xuất CSV
             </Button>
             <p className="small muted" style={{ flexBasis: '100%', margin: 0 }}>
-              Xóa bộ nhớ AI sẽ xóa dữ liệu ghi nhớ AI, quy tắc tự học, wishlist, nội dung nhật ký AI và hủy lệnh thanh toán đang chờ; quyền AI về Chỉ đọc và Ví AI bị tạm dừng.
-              Sổ cái giao dịch và các món hàng trên hóa đơn được giữ lại (hãy Export trước nếu cần).
+              Xóa bộ nhớ AI sẽ xóa dữ liệu ghi nhớ AI, quy tắc tự học, danh sách muốn mua, nội dung nhật ký AI và hủy lệnh thanh toán đang chờ; quyền AI về Chỉ đọc và Ví AI bị tạm dừng.
+              Sổ cái giao dịch và các món hàng trên hóa đơn được giữ lại (hãy xuất dữ liệu trước nếu cần).
             </p>
             {!confirmForget ? (
               <Button variant="danger" disabled={masked || busy} onClick={() => setConfirmForget(true)}>
-                <Trash2 size={14} /> Xóa bộ nhớ AI (Right to be Forgotten)
+                <Trash2 size={14} /> Xóa bộ nhớ AI
               </Button>
             ) : (
               <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -759,7 +769,7 @@ export function PrivacyCenter() {
         <section className="card row between" style={{ padding: 12, gap: 8, flexWrap: 'wrap' }}>
           <span className="small">
             <strong>Công tắc Trợ lý AI &amp; Minh bạch:</strong> Tắt hẳn AI bất cứ lúc nào (sổ cái và nhập tay vẫn chạy).{' '}
-            <a href="/ai-system">Mô tả hệ thống AI (`/ai-system`)</a>
+            <a href="/ai-system">Xem mô tả hệ thống AI</a>
           </span>
           <Button onClick={() => { const next = localStorage.getItem('fw.ai.killed.v1') !== 'true'; localStorage.setItem('fw.ai.killed.v1', String(next)); setExportNotice(next ? 'Đã tắt hẳn Trợ lý AI (sổ cái & nhập tay vẫn hoạt động).' : 'Đã bật lại Trợ lý AI.'); }}>
             Bật / Tắt AI
@@ -767,7 +777,8 @@ export function PrivacyCenter() {
         </section>
         <DataProcessorsTable />
         <PrivacyExportDeletePanel masked={masked} onNotice={setToast} />
-        <PrivacyLineageSupportPanel store={store} masked={masked} setMasked={setMasked} onNotice={setToast} />
+        <PrivacyLineageSupportPanel lineage={lineage} masked={masked} setMasked={setMasked} onNotice={setToast} />
+        {cleanup && <HygieneCleanupModal changes={cleanup} busy={busy} onClose={() => setCleanup(null)} onConfirm={(selected) => void handleCleanLedger(selected)} />}
       </div>
     </div>
   );

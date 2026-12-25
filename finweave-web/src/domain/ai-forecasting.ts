@@ -1,6 +1,7 @@
 import { computeProactiveBriefing, type PriceCreepAlert, type UpcomingBillItem } from './ai-briefing';
 import { DEFAULT_FORECAST, simulateForecast } from './forecast';
 import type { Store } from './model';
+import { paydayDay, readPayday } from '../services/payday';
 import { analyzePriceSignal, type PriceSignalVerdict } from './shopping-decision';
 
 export interface CashflowProjectionPoint {
@@ -137,7 +138,7 @@ export function computeStoreForecastRadar(
   store: Store,
   options: { watchlistItems?: ForecastWatchlistInput[] } = {},
 ): FinancialForecastRadar {
-  const briefing = computeProactiveBriefing(store, store.clock);
+  const briefing = computeProactiveBriefing(store, store.clock, { paydayOfMonth: paydayDay(readPayday()) });
   const asOfDate = briefing.asOfDate;
 
   const byMonthIncome = new Map<string, number>();
