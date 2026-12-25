@@ -47,7 +47,7 @@ test('GATE M1: AI-First Live HUD, Safe-to-Spend, Weekly Recap, Dual-Path Voice, 
   const briefing = page.getByRole('region', { name: 'Tóm tắt chủ động và Bản tin tuần' });
   await expect(briefing).toBeVisible();
   await expect(briefing).toContainText('VNPT Internet');
-  await expect(briefing).toContainText('+20.5%');
+  await expect(briefing).toContainText('+20,5%');
 
   // 2. Dual-path Voice (SpeechRecognition vi-VN) populates Vietnamese currency into composer
   page.on('dialog', (d) => void d.accept());
