@@ -179,6 +179,49 @@ test('UAT 25/12: máy chủ', { skip: !canRunCluster && 'cần Postgres', timeou
       const total = spent.reduce((s, e) => s + e.amount, 0) - refunds.reduce((s, e) => s + e.amount, 0);
       assert.ok((answer.body.narrative ?? '').includes(new Intl.NumberFormat('vi-VN').format(total) + ' ₫'), answer.raw.slice(0, 600));
     });
+
+    // Ba ca dưới gọi đúng đường, đúng tiêu đề mà finweave-web/src/services/privacy-api.ts gửi.
+    await t.test('B22: cấp rồi thu hồi quyền hỗ trợ, đọc lại ra đúng trạng thái', async () => {
+      await A.clearRates();
+      const url = `/v2/privacy/support-access?workspaceId=${ws}`;
+      const read = async () => { const r = await A.call('GET', url); assert.equal(r.statusCode, 200, r.body); return r.json() as any; };
+      assert.equal((await read()).active, false);
+      const granted = await A.call('POST', '/v2/privacy/support-access', { workspaceId: ws });
+      assert.equal(granted.statusCode, 200, granted.body);
+      assert.equal((await read()).active, true);
+      const revoked = await A.call('DELETE', url);
+      assert.equal(revoked.statusCode, 200, revoked.body);
+      assert.equal((await read()).active, false);
+    });
+
+    await t.test('B38: liên kết xuất dữ liệu cần xác thực lại và chỉ tải được một lần', async () => {
+      await A.clearRates();
+      const create = () => A.call('POST', '/v2/privacy/export-link', { workspaceId: ws, format: 'json' });
+      await db.query('UPDATE fw_auth.sessions SET reauth_at=NULL');
+      assert.notEqual((await create()).statusCode, 200);
+      await db.query('UPDATE fw_auth.sessions SET reauth_at=clock_timestamp()');
+      const link = await create();
+      assert.equal(link.statusCode, 200, link.body);
+      const url = (link.json() as any).downloadUrl as string;
+      const file = await A.call('GET', url);
+      assert.equal(file.statusCode, 200, file.body.slice(0, 300));
+      assert.ok(Object.keys(JSON.parse(file.body)).length > 0);
+      assert.equal((await A.call('GET', url)).statusCode, 410);
+    });
+
+    await t.test('B39: hẹn xóa tài khoản rồi hủy, đọc lại thấy đã hủy', async () => {
+      await A.clearRates();
+      const status = async () => { const r = await A.call('GET', `/v2/privacy/delete/status?workspaceId=${ws}`); assert.equal(r.statusCode, 200, r.body); return r.json() as any; };
+      const cancel = () => A.call('POST', '/v2/privacy/delete/cancel', { workspaceId: ws });
+      assert.equal((await cancel()).statusCode, 409, 'chưa hẹn xóa thì không có gì để hủy');
+      await db.query('UPDATE fw_auth.sessions SET reauth_at=clock_timestamp()');
+      const asked = await A.call('POST', '/v2/privacy/delete', { workspaceId: ws, mode: 'account_7d', confirmPhrase: 'XOA TAI KHOAN' });
+      assert.equal(asked.statusCode, 200, asked.body);
+      assert.equal((await status()).status, 'frozen');
+      const done = await cancel();
+      assert.equal(done.statusCode, 200, done.body);
+      assert.equal((await status()).status, 'cancelled');
+    });
   } finally {
     await app?.close();
     if (saved.gemini !== undefined) process.env.GEMINI_API_KEY = saved.gemini;
