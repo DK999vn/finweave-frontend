@@ -10,6 +10,7 @@ import { fail } from './errors.ts';
 import { object,history } from './finance-store.ts';
 import { enqueue,businessObject } from './business.ts';
 import { dateAt,metric } from '../engine/business.ts';
+import { commitImport } from './import-commit.ts';
 export const importOperations=['getImportTemplate','previewImport','confirmImport','getImportJob','listImportJobs'];
 export function parseCSV(csv:string) {
  const rows:string[][]=[],row:string[]=[];let value='',quoted=false,closed=false;
@@ -19,7 +20,8 @@ export function parseCSV(csv:string) {
   else {if(closed)fail('CSV_INVALID');value+=c;}
  }if(quoted)fail('CSV_INVALID');if(value||row.length){row.push(value);rows.push([...row]);}if(rows.length<2||rows.length>1001)fail('CSV_LIMIT');return rows;
 }
-export async function importOperation(tx:Tx,config:Config,a:Actor,req:Envelope):Promise<any> {
+/** `inline`: bản chạy một tiến trình, không có worker nhận job nên ghi ngay khi xác nhận. */
+export async function importOperation(tx:Tx,config:Config,a:Actor,req:Envelope,inline=false):Promise<any> {
  const w=await authorizeWorkspace(tx,a,req),i=req.input,op=req.operationId;
  if(op==='getImportTemplate')return {data:{csv:'date,amount,description,reference,currency\n2026-10-01,-100000,Chi tiêu,REF-001,VND\n'},version:w.version};
  if(op==='getImportJob')return {data:(await businessObject(tx,w.id,'imports',i.id)).payload,version:w.version};
@@ -52,7 +54,12 @@ export async function importOperation(tx:Tx,config:Config,a:Actor,req:Envelope):
    if(new Set(i.selectedRowIds).size!==i.selectedRowIds.length)fail('SELECTION_INVALID');const rows=p.payload.pins.filter((r:any)=>i.selectedRowIds.includes(r.id));if(rows.length!==i.selectedRowIds.length)fail('SELECTION_INVALID');const account=await object(tx,w.id,'accounts',p.payload.output.accountId);if(account.payload.archived||account.version!==p.payload.accountVersion||req.mutation!.expectedObjectVersions[account.id]!==account.version)fail('STALE_PROPOSAL',409);
    if(await tx.one('SELECT id FROM fw_business.imports WHERE workspace_id=$1 AND preview_id=$2',[w.id,p.id]))fail('PREVIEW_ALREADY_CONFIRMED',409);
    const id=token(),date=new Date(a.now).toISOString(),job={id,version:0,state:'pending',previewId:p.id,accountId:account.id,sourceId:'csv-owner',profileVersion:'csv-v1',mappingVersion:1,selectedRowIds:[...i.selectedRowIds].sort(),committedEventIds:[],reviewCaseIds:[],resultWorkspaceVersion:null,errorCode:null,createdAt:date,updatedAt:date};
-   await tx.query('INSERT INTO fw_business.imports VALUES($1,$2,$3,$4,$5)',[w.id,id,p.id,{rows,accountVersion:account.version,mapping:p.payload.mapping},job]);await history(tx,a,w.id,id,0,op);await enqueue(tx,a,w,'import',id);return {data:job,version:w.version};
+   const input={rows,accountVersion:account.version,mapping:p.payload.mapping},save=(payload:any)=>tx.query('INSERT INTO fw_business.imports VALUES($1,$2,$3,$4,$5)',[w.id,id,p.id,input,payload]);
+   if(inline){
+    const {version,...done}=await commitImport(tx,a,w,account,rows),completed={...job,...done,state:'completed',resultWorkspaceVersion:version};
+    await save(completed);await history(tx,a,w.id,id,0,op);return {data:completed,version};
+   }
+   await save(job);await history(tx,a,w.id,id,0,op);await enqueue(tx,a,w,'import',id);return {data:job,version:w.version};
   }fail('ACTION_NOT_ALLOWED');
  };return op==='previewImport'?work():command(tx,config,a.identity.id,req,w.version,work);
 }

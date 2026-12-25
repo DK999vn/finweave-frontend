@@ -170,7 +170,7 @@ test('OP07 browser makes native and APK unavailability explicit while retaining 
  await page.goto('/data/android');await expect(page.getByText(/Bạn đang xem giao diện web/)).toBeVisible();
  await expect(page.getByRole('button',{name:'Mở cài đặt quyền Android'})).toHaveCount(0);
  await page.getByRole('link',{name:'Để sau, sử dụng nhập tay hoặc CSV'}).click();await expect(page).toHaveURL(/\/data$/);
- await expect(page.getByRole('button',{name:'Preview CSV',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Xem trước',exact:true})).toBeVisible();
  await page.getByRole('link',{name:'Thiết bị & đồng bộ',exact:true}).first().click();
  await expect(page.getByText(/Chưa có APK đã ký được công bố/)).toBeVisible();await expect(page.locator('a[href$=".apk"]')).toHaveCount(0);
  await capture(page,'OP07-native-not-claimed');

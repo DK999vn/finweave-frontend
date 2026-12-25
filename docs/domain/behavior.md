@@ -117,6 +117,7 @@ stateDiagram-v2
 
 - Dòng nghi trùng hoặc lỗi không chặn cả lô: những dòng đó vào hàng đợi duyệt (UC-15).
 - Ghi theo lô 200 dòng mỗi transaction. Lô nào lỗi thì trạng thái là `partially_committed`, kèm danh sách dòng chưa ghi và nút "ghi tiếp".
+- **Hiện tại (25/12/2026):** mỗi lần xác nhận tối đa 100 dòng, ghi hết trong một transaction; lỗi một dòng thì không ghi dòng nào. Bản chạy một tiến trình (Render) ghi ngay khi xác nhận, vì quyền CSDL của web không được nhận job; bản có worker riêng vẫn ghi qua job `import`.
 
 ### 4.3. `ActionProposal`: Tool Card của AI (`assistant`)
 
