@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { fail } from './errors.ts';
 import { unitOfWork, type Tx } from './uow.ts';
+import type { UndoSpec } from './ai-action-undo.ts';
 
 export type ToolRiskLevel = 'low' | 'medium' | 'high';
 
@@ -131,7 +132,9 @@ export const TOOL_OPERATION_CATALOG: Record<string, ToolOperationMetadata> = {
 };
 
 const idempotencyResults = new Map<string, { atMs: number; payload: Record<string, unknown> }>();
-const actionHistoryByWs = new Map<string, AssistantActionRecord[]>();
+/** Chỉ dùng khi yêu cầu không có khóa idempotency; bình thường lịch sử nằm trong fw_finance.commands. */
+const actionHistoryByWs = new Map<string, StoredAction[]>();
+interface StoredAction { record: AssistantActionRecord; undo: UndoSpec | null }
 
 export function requiresStepUpAuth(toolName: string, args: Record<string, unknown>): boolean {
   const meta = TOOL_OPERATION_CATALOG[toolName];
@@ -165,7 +168,8 @@ export async function executeGatedToolRequest(params: {
   idempotencyKey?: string;
   stepUpConfirmed?: boolean;
   nowIso: string;
-  runTool: () => Promise<Record<string, unknown>>;
+  /** `undo`: bản chụp để hoàn tác (ai-action-undo.ts); không có thì thao tác không hiện nút Hoàn tác. Không trả về trình duyệt. */
+  runTool: () => Promise<Record<string, unknown> & { undo?: UndoSpec | null }>;
   /** G16, FR-AGT-03: có tx thì khóa idempotency lưu bền trong fw_finance.commands (cùng transaction với lần ghi). */
   tx?: Tx;
   subjectId?: string;
@@ -187,7 +191,7 @@ export async function executeGatedToolRequest(params: {
         [subjectId, workspaceId, idemKey],
       );
       if (prior?.digest !== toolName) fail('IDEMPOTENCY_CONFLICT', 409);
-      if (prior?.result) return { ...(prior.result as Record<string, unknown>), idempotentReplay: true };
+      if (prior?.result) return { ...withoutUndo(prior.result), idempotentReplay: true };
       fail('IDEMPOTENCY_CONFLICT', 409);
     }
   } else if (cacheKey) {
@@ -229,12 +233,14 @@ export async function executeGatedToolRequest(params: {
     });
   }
 
-  const result = await params.runTool();
+  const ran = await params.runTool();
   if (res.sent) {
     await release();
-    return result;
+    return ran;
   }
+  const { undo = null, ...result } = ran;
   const meta = getToolMetadata(toolName);
+  const undoable = meta.xFwUndoable && undo !== null;
   const createdMs = Date.parse(nowIso) || Date.now();
   const actionRecord: AssistantActionRecord = {
     id: `act-${createdMs}-${Math.random().toString(36).slice(2, 7)}`,
@@ -246,28 +252,41 @@ export async function executeGatedToolRequest(params: {
     idempotencyKey: idemKey || `auto-${createdMs}`,
     createdAtIso: new Date(createdMs).toISOString(),
     undoDeadlineIso: new Date(createdMs + 86_400_000).toISOString(),
-    undoable: meta.xFwUndoable,
-    ...(meta.nonUndoableNotice ? { nonUndoableNotice: meta.nonUndoableNotice } : {}),
+    undoable,
+    ...(undoable ? {} : { nonUndoableNotice: meta.nonUndoableNotice ?? 'Loại giao dịch này không hoàn tác tự động được. Bạn mở Giao dịch để chỉnh tay.' }),
     sourceEventId: typeof result.eventId === 'string' ? result.eventId : typeof result.id === 'string' ? result.id : undefined,
     deepLink: meta.deepLink,
     summary: String(result.message ?? `Đã thực thi ${toolName} (v${workspaceVersion}).`).slice(0, 220),
   };
-  const list = actionHistoryByWs.get(workspaceId) ?? [];
-  actionHistoryByWs.set(workspaceId, [actionRecord, ...list].slice(0, 100));
-
-  const out = { ...result, actionRecord, deepLink: meta.deepLink, undoable: meta.xFwUndoable };
+  const out = { ...result, actionRecord, deepLink: meta.deepLink, undoable };
   if (durable) {
     await tx!.query(
       `UPDATE fw_finance.commands SET result = $4::jsonb, result_ref = 'done'
        WHERE subject_id = $1 AND workspace_id = $2 AND operation = 'aiToolExecute' AND key = $3`,
-      [subjectId, workspaceId, idemKey, JSON.stringify(out)],
+      [subjectId, workspaceId, idemKey, JSON.stringify({ ...out, undo })],
     );
-  } else if (cacheKey) idempotencyResults.set(cacheKey, { atMs: Date.now(), payload: out });
+  } else {
+    actionHistoryByWs.set(workspaceId, [{ record: actionRecord, undo }, ...(actionHistoryByWs.get(workspaceId) ?? [])].slice(0, 100));
+    if (cacheKey) idempotencyResults.set(cacheKey, { atMs: Date.now(), payload: out });
+  }
   return out;
 }
 
-export function listWorkspaceAssistantActions(workspaceId: string): AssistantActionRecord[] {
-  return actionHistoryByWs.get(workspaceId) ?? [];
+function withoutUndo(stored: Record<string, unknown>): Record<string, unknown> {
+  const { undo: _undo, ...rest } = stored;
+  return rest;
+}
+
+/** Lịch sử việc Trợ lý đã làm: đọc từ CSDL để còn nguyên sau khi máy chủ khởi động lại (lỗi B28). */
+export async function listWorkspaceAssistantActions(tx: Tx, subjectId: string, workspaceId: string): Promise<AssistantActionRecord[]> {
+  const rows = (await tx.query(
+    `SELECT result->'actionRecord' AS record FROM fw_finance.commands
+     WHERE subject_id = $1 AND workspace_id = $2 AND operation = 'aiToolExecute' AND result ? 'actionRecord'
+     ORDER BY result->'actionRecord'->>'createdAtIso' DESC LIMIT 100`,
+    [subjectId, workspaceId],
+  )).rows.map((r: any) => r.record as AssistantActionRecord);
+  return [...rows, ...(actionHistoryByWs.get(workspaceId) ?? []).map((a) => a.record)]
+    .sort((a, b) => b.createdAtIso.localeCompare(a.createdAtIso)).slice(0, 100);
 }
 
 export function registerAiAgentGatewayRoutes(
@@ -278,10 +297,11 @@ export function registerAiAgentGatewayRoutes(
     identity: { actor: (tx: Tx, env: any, http: FastifyRequest) => Promise<any> };
     authorizeWorkspace: (tx: Tx, actor: any, req: any) => Promise<any>;
     ownedWorkspaceIds: (tx: Tx, identityId: string) => Promise<string[]>;
+    undo: (tx: Tx, actor: any, workspace: any, spec: UndoSpec) => Promise<string | null>;
   },
 ): void {
   const env = (mutate: boolean) => ({ mutate, actorRequired: true });
-  const withWs = async <T>(http: FastifyRequest, wsInput: string | undefined, mutate: boolean, fn: (wId: string, now: number) => Promise<T>) => {
+  const withWs = async <T>(http: FastifyRequest, wsInput: string | undefined, mutate: boolean, fn: (wId: string, now: number, ctx: { tx: Tx; actor: any; workspace: any }) => Promise<T>) => {
     if (deps.config.profile !== 'user' || (http.headers.origin !== undefined && http.headers.origin !== deps.config.origin)) fail('FORBIDDEN', 403);
     return unitOfWork(deps.pool, async (tx) => {
       const actor = await deps.identity.actor(tx, env(mutate), http);
@@ -289,7 +309,7 @@ export function registerAiAgentGatewayRoutes(
       if (!wsId) fail('NOT_FOUND', 404);
       const w = await deps.authorizeWorkspace(tx, actor, { ...env(false), workspaceId: wsId });
       await tx.context(actor.identity.id, String(w.id));
-      return fn(String(w.id), actor.now);
+      return fn(String(w.id), actor.now, { tx, actor, workspace: w });
     });
   };
 
@@ -301,34 +321,50 @@ export function registerAiAgentGatewayRoutes(
 
   app.get('/v2/ai/actions', async (http) => {
     const q = (http.query ?? {}) as { workspaceId?: string };
-    return withWs(http, q.workspaceId, false, async (wsId) => ({
+    return withWs(http, q.workspaceId, false, async (wsId, _now, { tx, actor }) => ({
       workspaceId: wsId,
-      actions: listWorkspaceAssistantActions(wsId),
+      actions: await listWorkspaceAssistantActions(tx, actor.identity.id, wsId),
     }));
   });
 
   app.post('/v2/ai/actions/:id/undo', async (http, res) => {
     const p = (http.params ?? {}) as { id?: string };
     const body = (http.body ?? {}) as { workspaceId?: string };
-    return withWs(http, body.workspaceId, true, async (wsId, now) => {
-      const list = actionHistoryByWs.get(wsId) ?? [];
-      const item = list.find((a) => a.id === p.id);
-      if (!item) return res.code(404).send({ undone: false, code: 'ACTION_NOT_FOUND' });
+    return withWs(http, body.workspaceId, true, async (wsId, now, { tx, actor, workspace }) => {
+      // Khóa dòng: hai lần bấm Hoàn tác cùng lúc chỉ ghi một bút toán đảo.
+      const row = await tx.one(
+        `SELECT key, result FROM fw_finance.commands
+         WHERE subject_id = $1 AND workspace_id = $2 AND operation = 'aiToolExecute' AND result->'actionRecord'->>'id' = $3 FOR UPDATE`,
+        [actor.identity.id, wsId, p.id ?? ''],
+      );
+      const stored: StoredAction | undefined = row
+        ? { record: (row.result as any).actionRecord, undo: (row.result as any).undo ?? null }
+        : (actionHistoryByWs.get(wsId) ?? []).find((a) => a.record.id === p.id);
+      const item = stored?.record;
+      if (!stored || !item) return res.code(404).send({ undone: false, code: 'ACTION_NOT_FOUND' });
       if (item.status === 'undone') return { undone: true, action: item };
-      if (!item.undoable) {
-        return res.code(400).send({ undone: false, code: 'NOT_UNDOABLE', message: item.nonUndoableNotice ?? 'Hành động này không hỗ trợ hoàn tác tự động.' });
+      if (!item.undoable || !stored.undo) {
+        return res.code(400).send({ undone: false, code: 'NOT_UNDOABLE', message: item.nonUndoableNotice ?? 'Thao tác này không hoàn tác tự động được. Bạn mở Giao dịch hoặc Kế hoạch để chỉnh tay.' });
       }
       if (now > Date.parse(item.undoDeadlineIso)) {
         return res.code(409).send({
           undone: false,
           code: 'UNDO_WINDOW_EXPIRED',
-          message: 'Đã quá 24 giờ hoàn tác một chạm. Bạn vẫn có thể mở /transactions để tạo bút toán đảo thủ công.',
+          message: 'Đã quá 24 giờ nên không hoàn tác một chạm được nữa. Bạn mở Giao dịch để xóa hoặc sửa khoản này.',
           deepLink: '/transactions',
         });
       }
+      const reversalEventId = await deps.undo(tx, actor, workspace, stored.undo);
       item.status = 'undone';
       item.undoneAtIso = new Date(now).toISOString();
-      item.reversalEventId = `rev-${now}`;
+      if (reversalEventId) item.reversalEventId = reversalEventId;
+      if (row) {
+        await tx.query(
+          `UPDATE fw_finance.commands SET result = jsonb_set(result, '{actionRecord}', $4::jsonb)
+           WHERE subject_id = $1 AND workspace_id = $2 AND operation = 'aiToolExecute' AND key = $3`,
+          [actor.identity.id, wsId, row.key, JSON.stringify(item)],
+        );
+      }
       return { undone: true, action: item, deepLink: item.deepLink };
     });
   });

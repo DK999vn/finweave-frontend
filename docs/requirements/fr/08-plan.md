@@ -23,7 +23,7 @@
 
 **Yêu cầu chi tiết:**
 1. Lịch thu nhập (ngày, số tiền dự kiến); thu nhập không đều thì khai khoảng.
-2. Khoản định kỳ (tiền nhà, điện thoại, gói, trả góp): ngày trừ, tài khoản bị trừ, số tiền. Ngày bắt đầu là hôm nay hoặc sau đó; ngày đã qua thì báo "Ngày bắt đầu không được trước hôm nay." Lịch góp của mục tiêu (FR-PLAN-04) theo cùng quy tắc.
+2. Khoản định kỳ (tiền nhà, điện thoại, gói, trả góp): ngày trừ, tài khoản bị trừ, số tiền. Ngày bắt đầu là hôm nay hoặc sau đó; ngày đã qua thì báo "Ngày bắt đầu không được trước hôm nay." Lịch góp của mục tiêu (FR-PLAN-04) theo cùng quy tắc. Lịch hàng tháng điền sẵn 12 lần kể từ ngày bắt đầu; ngày đến hạn đi theo ngày bắt đầu cho tới khi người dùng tự sửa. Gắn giao dịch thật với kế hoạch: chọn kỳ hạn gần nhất đã đến tính tới ngày của giao dịch, không gợi ý giao dịch ngày tương lai.
 3. Khoản Radar tự phát hiện (FR-ANA-02) được đánh dấu riêng, **chỉ thành khoản định kỳ khi người dùng xác nhận**.
 4. Báo trước ngày trừ khi tài khoản bị trừ không đủ tiền ("Ngày mai Netflix trừ 260.000 ₫, ví MoMo chỉ còn 120.000 ₫").
 5. Gói có vẻ đã hủy (quá 1,5 chu kỳ không thấy) thì hỏi lại.
@@ -41,7 +41,7 @@
 1. **Cổ phiếu:** mã (tra danh mục, mã mơ hồ thì hỏi, không đoán), số lượng, giá vốn tùy chọn; giá từ VNDIRECT 🟡 (kiểm điều khoản dùng thương mại), do trình duyệt người dùng lấy vì VNDIRECT không trả lời máy chủ (25/12/2026).
 2. **Vàng:** loại (SJC, nhẫn 9999…), đơn vị chỉ hoặc lượng (1 lượng = 10 chỉ); giá tự động chỉ có nhẫn trơn PNJ 🟡; loại và thương hiệu khác thì người dùng tự nhập giá mua vào. BTMC tạm bỏ từ 25/12/2026 vì nguồn chặn máy chủ và không cho trình duyệt đọc.
 3. Giá lấy theo kiểu singleflight, giữ giá gần nhất khi nguồn lỗi kèm nhãn cũ; thiếu giá thì "chưa có giá", không gán 0.
-4. **Đổi giá chỉ đổi giá trị tài sản, không tạo thu nhập**; mua đầu tư từ tài khoản tiền là chuyển khoản, không tính là chi sinh hoạt.
+4. **Đổi giá chỉ đổi giá trị tài sản, không tạo thu nhập**; mua đầu tư từ tài khoản tiền là chuyển khoản, không tính là chi sinh hoạt. Đổi số lượng sau khi khai giá vốn thì lãi lỗ là "Chưa biết" cho tới khi khai lại giá vốn.
 5. Không dự báo giá, không khuyến nghị mua bán.
 
 **Tiêu chí chấp nhận:** 100 cổ × 25.000 ₫ = 2.500.000 ₫; giá lên 26.000 ₫ → 2.600.000 ₫, thu nhập không đổi (kế thừa AC-34). 2 chỉ × 8.000.000 ₫ = 16.000.000 ₫ (AC-35).
@@ -55,7 +55,7 @@
 **Yêu cầu chi tiết:**
 1. Tạo mục tiêu: tên, số tiền, hạn, ưu tiên; quỹ dự phòng là một mục tiêu (gợi ý mặc định 1–3 tháng chi thiết yếu).
 2. Góp tiền, cột mốc, phân bổ tiền hiện có; khoản góp của kỳ là G trong công thức Tiêu được.
-3. Khả năng kịp hạn nói bằng lời ("Khả năng kịp hạn đang thấp. Góp thêm 300.000 ₫/tháng là kịp"); dự kiến ngày đạt.
+3. Khả năng kịp hạn nói bằng lời ("Khả năng kịp hạn đang thấp. Góp thêm 300.000 ₫/tháng là kịp"); dự kiến ngày đạt. Đã đủ tiền ở ngày nào thì không cảnh báo thiếu cho các lần góp sau ngày đó. Trợ lý nói mức góp theo mục tiêu đang chạy, gần hạn nhất, chia theo số tháng còn lại.
 4. Mô phỏng: đổi số tiền góp hoặc hạn và thấy kết quả ngay.
 5. Mức nền của mô phỏng là trung bình các tháng đã qua có ghi thu chi (bỏ tháng trống). Các tháng đó chưa ghi thu thì dùng tháng này và nói rõ; sổ chưa có khoản thu nào thì không hiện tỷ lệ phần trăm. Không tự tính đầu tư khi người dùng chưa chọn.
 

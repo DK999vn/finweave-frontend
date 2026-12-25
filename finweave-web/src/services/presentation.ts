@@ -18,6 +18,8 @@ export const businessClockView=(timestamp:string)=>new Date(Date.parse(timestamp
 export const readPresentation=async(signal?:AbortSignal)=>{const reply=await services.getPresentationSnapshot({},queryOptions(signal));if(reply.data.snapshotVersion!==reply.data.data.version||reply.workspaceVersion!==reply.data.snapshotVersion)throw Error('Số liệu vừa thay đổi trong lúc tải. Hãy tải lại dữ liệu.');if(dataMode==='backend'&&activeVersion()!==null&&reply.workspaceVersion<activeVersion()!)throw new ApiError('Số liệu vừa thay đổi trong lúc tải. Hãy tải lại dữ liệu.','STALE_RESPONSE',409,true);return dataMode==='backend'?{...reply.data.data,events:withSignedAdjustments(reply.data.data.events as Store["events"]),clock:businessClockView(reply.data.data.clock)} as Store:reply.data.data as Store;};
 const values=(r:DTO<'Report'>)=>({cash:r.cash.value?.value??null,assets:r.assets.value?.value??null,income:r.income.value?.value??null,gross:r.grossExpense.value?.value??null,refund:r.refunds.value?.value??null,net:r.netExpense.value?.value??null});
 const ledgerReport=async(s:Store)=>await services.getOverview({context:{period:{start:s.tracking,endExclusive:new Date(Date.parse(s.clock.slice(0,10)+'T00:00:00Z')+86400000).toISOString().slice(0,10),timezone:'Asia/Ho_Chi_Minh'},accountIds:[],snapshotVersion:s.version}},queryOptions());
+/** Kỳ hạn gần nhất đã đến tính tới ngày của giao dịch. */
+export const occurrenceForEvent=(items:{item:{id:string};occurrenceId:string;date:string}[],planId:string,eventDate:string)=>items.filter(row=>row.item.id===planId&&row.date<=eventDate).sort((a,b)=>a.date.localeCompare(b.date)).at(-1)?.occurrenceId;
 export async function previewAction(c:Command,s:Store,viewContext?:{start:string;end:string;scope:string[]}) {
  if(syntheticCommand(c)){const r=await services.getOverview({context:{period:{start:s.clock.slice(0,7)+'-01',endExclusive:'2026-12-01',timezone:'Asia/Ho_Chi_Minh'},accountIds:s.accounts.map(a=>a.id),snapshotVersion:s.version}},queryOptions());return {version:s.version,before:values(r.data),after:values(r.data),note:'Synthetic settings/scenario control; không ghi tiền qua preview.'};}
  if(c.kind==='import'&&c.data.retryJobId){const store=await readPresentation();return {version:store.version,before:{cash:null,assets:null,income:'0',gross:'0',refund:'0',net:'0'},after:{cash:null,assets:null,income:'0',gross:'0',refund:'0',net:'0'},note:'Gửi lại đúng yêu cầu đã xác nhận, không nhập thêm bản sao.'};}
@@ -38,6 +40,14 @@ export async function previewAction(c:Command,s:Store,viewContext?:{start:string
   const transaction=await realCall('getTransaction',{id:c.data.event});const forecast=await realCall('getPlanForecast',{horizon:[s.clock.slice(0,10),...s.plans.map(p=>p.end)].sort().at(-1)});
   const link=forecast.data.items.flatMap((row:any)=>row.links).find((l:any)=>l.id===transaction.data.planLinkId);if(!link)throw new ApiError('Không còn liên kết kế hoạch trong snapshot.','NOT_FOUND',404);
   input={id:link.id,reason:input.reason};objects={...objects,[link.id]:link.version};
+ }
+ // Máy chủ đặt mã riêng cho từng kỳ hạn của kế hoạch; đoán mã ở trình duyệt thì luôn bị từ chối (UAT 25/12, B10).
+ if(dataMode==='backend'&&operation==='linkPlanActual'){
+  const plan=s.plans.find(p=>p.id===c.data.plan),event=s.events.find(e=>e.id===c.data.event);
+  const forecast=await realCall('getPlanForecast',{horizon:[s.clock.slice(0,10),plan?.end??''].sort().at(-1)});
+  const occurrenceId=occurrenceForEvent(forecast.data.items,c.data.plan,event?.date??'');
+  if(!occurrenceId)throw new ApiError('Giao dịch này diễn ra trước kỳ hạn đầu tiên của kế hoạch nên không gắn được.','ACTION_NOT_ALLOWED',409);
+  input={...input,occurrenceId};
  }
  // Hợp đồng API005 đã ghim không có `context` ở previewMutation: gửi kèm thì bộ kiểm chặn ngay trên trình duyệt.
  const previewContext = viewContext && dataMode!=='backend' ? { period: { start: viewContext.start, endExclusive: viewContext.end, timezone: 'Asia/Ho_Chi_Minh' as const }, accountIds: viewContext.scope, snapshotVersion: c.version } : undefined;

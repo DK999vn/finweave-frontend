@@ -156,13 +156,15 @@ export async function runAiTurnWithQuota<T>(
   endpoint: string,
   actorOf: (tx: Tx) => Promise<{ id: string; email?: string | null }>,
   work: () => Promise<T>,
+  /** Người dùng bấm Dừng: các lời gọi model đang chạy bị ngắt, không gọi thêm. */
+  signal?: AbortSignal,
 ): Promise<T> {
   const decision = await unitOfWork(pool, async (tx) => {
     const actor = await actorOf(tx);
     return reserveAiTurn(tx, { subjectId: actor.id, email: actor.email ?? '', endpoint });
   });
   if (decision.error) throw decision.error;
-  const meter = newAiCallMeter();
+  const meter = newAiCallMeter(signal);
   try {
     return await withAiCallMeter(meter, work);
   } finally {

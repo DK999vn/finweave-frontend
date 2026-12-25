@@ -286,8 +286,8 @@ test('Home page displays 4 updated KPI tiles (Thu nhập, Chi tiêu, Hiệu su�
   await expect(txSubtabs).toBeVisible();
   await expect(txSubtabs).not.toContainText('Hoàn tiền');
 
-  // Transfers tab shows historical transfers even when period is switched to another month (nov)
-  await page.getByLabel('Kỳ báo cáo').selectOption('nov');
+  // Transfers tab shows historical transfers even when period is switched to another month (tháng trước)
+  await page.getByLabel('Kỳ báo cáo').selectOption('prev');
   await txSubtabs.getByRole('button', { name: 'Chuyển tiền', exact: true }).click();
   await expect(page.locator('.desktop-transactions tbody tr')).toHaveCount(2);
 

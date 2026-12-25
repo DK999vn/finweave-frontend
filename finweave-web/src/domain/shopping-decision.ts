@@ -1,5 +1,6 @@
 import { computeProactiveBriefing } from './ai-briefing';
 import { calcPmt } from './plan-aim-engine';
+import { paydayDay, readPayday } from '../services/payday';
 import { classifyPurchaseTier, pickFeaturedProduct } from './shopping-helpers';
 
 export { classifyPurchaseTier, pickFeaturedProduct };
@@ -285,7 +286,7 @@ export function simulatePurchaseDecision(
   } = {},
 ): PurchaseDecisionSimulation {
   const clockIso = options.clockIso || factsOrStore?.clock || new Date().toISOString();
-  const briefing = computeProactiveBriefing(factsOrStore, clockIso);
+  const briefing = computeProactiveBriefing(factsOrStore, clockIso, { paydayOfMonth: paydayDay(readPayday()) });
   const tier = classifyPurchaseTier(item.priceVnd, `${item.query ?? ''} ${item.title}`);
   const category = item.category || 'Mua sắm';
   const bestPerk = pickBestPaymentPerk(item.priceVnd, category, options.perks);

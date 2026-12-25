@@ -12,13 +12,13 @@ import { duplicateWarning, pickDuplicate } from '../engine/duplicate.ts';
 import { posting, quantity, formatQuantity } from '../engine/posting.ts';
 import { object, checkObjectVersions, history, histories, eventRevision, group, balance, vnd, metric, accountProjection, holdingProjection, holdingProjections, holdingQuantity, eventProjection } from './finance-store.ts';
 import { previewCheck, previewDigest } from './finance-preview.ts';
-import { businessMutations, applyBusiness, facts, checkContext, defaultContext } from './business.ts';
+import { businessMutations, applyBusiness, facts, checkContext, defaultContext, snapshotAt } from './business.ts';
 import { eventDTO, overview, dateAt, addDays } from '../engine/business.ts';
 export const financeMutations = ['createHolding', 'confirmHolding', 'updateHoldingQuantity', 'updateHoldingCost', 'recordPriceQuote', 'createEvent', 'updateDraft', 'postDraft', 'correctPostedEvent', 'linkRefund', 'updateCategory', 'recordCashCount', 'resolveReviewCase', 'updateTrackingSettings'];
 export const financeOperations = [...financeMutations, 'previewMutation', 'previewHolding', 'listHoldings', 'getHolding', 'listHoldingMovements', 'listPriceQuotes', 'searchInstruments', 'getGoldProfiles', 'listTransactions', 'getTransaction', 'getReviewCase', 'listReviewCases'];
 const needsPreview = new Set(['createHolding', 'updateHoldingQuantity', 'updateHoldingCost', 'recordPriceQuote', 'correctPostedEvent', 'linkRefund', 'postDraft', 'resolveReviewCase', 'updateTrackingSettings']);
 async function checkVersions(tx: Tx, w: string, versions: Record<string, number>) {
-    return checkObjectVersions(tx, w, versions, true);
+    return checkObjectVersions(tx, w, versions);
 }
 async function catalog(tx: Tx, id: string, kind: string) { const r = await tx.one('SELECT * FROM fw_finance.catalog WHERE id=$1 AND kind=$2', [id, kind]); if (!r) fail('NOT_FOUND', 404); return r; }
 async function refundLimit(tx: Tx, w: string, p: any, exclude: string | null = null) {
@@ -59,7 +59,7 @@ export async function applyFinance(tx: Tx, a: Actor, w: any, req: Envelope): Pro
             if (!opts?.skipHoldingQuantity) {
                 decimal(p.quantity.value, true);
                 const prevQty = await holdingQuantity(tx, w.id, h.id, p.date);
-                await move(h, p.quantity, p.date, 'delta', id, 'Investment purchase');
+                await move(h, p.quantity, p.date, 'delta', id, 'Mua đầu tư');
                 const scaled = (x: string) => { const d = decimal(x); return d.coefficient * 10n ** BigInt(8 - d.scale); };
                 const unit = h.payload.kind === 'gold' ? 'chi' : 'share';
                 const nextQty = formatQuantity(scaled(prevQty) + scaled(quantity(p.quantity.value, p.quantity.unit, h.payload.kind)));
@@ -78,7 +78,7 @@ export async function applyFinance(tx: Tx, a: Actor, w: any, req: Envelope): Pro
         }
         await group(tx, w.id, id, version, posting(p)); await touch('accounts', account);
         if (p.kind === 'transfer' && p.fee?.value && p.fee.value !== '0') {
-            const fid = token(), fee = { kind: 'expense', amount: p.fee, date: p.date, accountId: p.accountId, description: 'Transfer fee', category: 'fee', posting: 'posted', reference: p.reference, originId: id };
+            const fid = token(), fee = { kind: 'expense', amount: p.fee, date: p.date, accountId: p.accountId, description: 'Phí chuyển tiền', category: 'Phí', posting: 'posted', reference: p.reference, originId: id };
             await eventRevision(tx, w.id, fid, 0, fee); await group(tx, w.id, fid, 0, posting(fee)); touched[fid] = 0; await history(tx, a, w.id, fid, 0, 'transferFee');
         }
     };
@@ -289,9 +289,9 @@ export async function financeOperation(tx: Tx, config: Config, a: Actor, req: En
             return applyFinance(tx, a, w, req);
         });
         if (i.context && ['getTransaction', 'getHolding', 'listTransactions'].includes(op)) {
-            const frozen = await facts(tx, w, i.context.snapshotVersion), f = frozen.payload; checkContext(f, i.context); const clockEnd = addDays(dateAt(new Date(frozen.recorded_at).getTime()), 1), cutoff = i.context.period.endExclusive < clockEnd ? i.context.period.endExclusive : clockEnd;
+            const frozen = await facts(tx, w, i.context.snapshotVersion), f = frozen.payload; checkContext(f, i.context); const clockEnd = addDays(dateAt(snapshotAt(frozen, w, a.now)), 1), cutoff = i.context.period.endExclusive < clockEnd ? i.context.period.endExclusive : clockEnd;
             if (op === 'getTransaction') { const r = f.events.find((r: any) => r.id === i.id); if (!r || r.payload.date >= cutoff || r.payload.date < i.context.period.start || i.context.accountIds.length && !i.context.accountIds.includes(r.payload.accountId) && !i.context.accountIds.includes(r.payload.toAccountId)) fail('NOT_FOUND', 404); return { data: eventDTO(f, r), version: frozen.version }; }
-            if (op === 'getHolding') { const h = overview(f, w.id, frozen.version, i.context, new Date(frozen.recorded_at).getTime()).holdings.find((h: any) => h.id === i.id); if (!h) fail('NOT_FOUND', 404); if (h.quantity === null) fail('INSUFFICIENT_DATA', 409); return { data: h, version: frozen.version }; }
+            if (op === 'getHolding') { const h = overview(f, w.id, frozen.version, i.context, snapshotAt(frozen, w, a.now)).holdings.find((h: any) => h.id === i.id); if (!h) fail('NOT_FOUND', 404); if (h.quantity === null) fail('INSUFFICIENT_DATA', 409); return { data: h, version: frozen.version }; }
             if (op === 'listTransactions') {
                 if (i.accountId && !f.accounts.some((a: any) => a.id === i.accountId) || i.planItemId && !f.plans.some((p: any) => p.id === i.planItemId)) fail('NOT_FOUND', 404);
                 const rows = f.events.filter((r: any) => { const p = r.payload; return p.kind !== 'opening' && (!i.planItemId || f.links.some((l: any) => l.active && l.plan_id === i.planItemId && l.event_family === r.family)) && p.date >= i.context.period.start && p.date < cutoff && (i.kind === 'all' || p.kind === i.kind) && (i.posting === 'all' || p.posting === i.posting) && (i.reconciliation === 'all' || (p.reconciliation ?? 'clear') === i.reconciliation) && (!i.category || p.category === i.category) && (!i.accountId || p.accountId === i.accountId || p.toAccountId === i.accountId) && (!i.context.accountIds.length || i.context.accountIds.includes(p.accountId) || i.context.accountIds.includes(p.toAccountId)) && p.description.toLowerCase().includes(i.search.toLowerCase()); }).sort((a: any, b: any) => a.payload.date.localeCompare(b.payload.date) || a.id.localeCompare(b.id));
@@ -300,8 +300,8 @@ export async function financeOperation(tx: Tx, config: Config, a: Actor, req: En
                 return { data: { items, nextCursor: start + selected.length < rows.length ? selected.at(-1)!.id : null, snapshotVersion: frozen.version, totalCount: null }, version: frozen.version };
             }
         }
-        if (op === 'getHolding') { const row = await facts(tx, w), h = overview(row.payload, w.id, row.version, defaultContext(w, a.now), new Date(row.recorded_at).getTime()).holdings.find((h: any) => h.id === i.id); if (!h) fail('NOT_FOUND', 404); return { data: h, version: row.version }; }
-        if (op === 'getTransaction') { const row = await facts(tx, w), r = row.payload.events.find((r: any) => r.id === i.id); if (!r || r.payload.date >= addDays(dateAt(new Date(row.recorded_at).getTime()), 1)) fail('NOT_FOUND', 404); return { data: eventDTO(row.payload, r), version: row.version }; }
+        if (op === 'getHolding') { const row = await facts(tx, w), h = overview(row.payload, w.id, row.version, defaultContext(w, a.now), snapshotAt(row, w, a.now)).holdings.find((h: any) => h.id === i.id); if (!h) fail('NOT_FOUND', 404); return { data: h, version: row.version }; }
+        if (op === 'getTransaction') { const row = await facts(tx, w), r = row.payload.events.find((r: any) => r.id === i.id); if (!r || r.payload.date >= addDays(dateAt(snapshotAt(row, w, a.now)), 1)) fail('NOT_FOUND', 404); return { data: eventDTO(row.payload, r), version: row.version }; }
         if (op === 'getReviewCase') return { data: await reviewProjection(tx, await object(tx, w.id, 'reviews', i.id)), version: w.version };
         if (op === 'listHoldings') {
             const cursor = req.input.page.cursor;

@@ -23,12 +23,19 @@ test('GATE M5: 4-Pillar Privacy & Governance Center (/privacy-center), AI Cleanu
   await expect(page.getByRole('region', { name: /Trụ cột 3/ })).toBeVisible();
   await expect(page.getByRole('region', { name: /Trụ cột 4/ })).toBeVisible();
 
-  // 2. Run 1-tap AI Dọn sạch sổ cái -> logs Audit Trail -> click Hoàn tác (Undo)
+  // 2. Dọn sổ: xem trước từng thay đổi, Hủy thì không ghi gì, Xác nhận mới ghi, rồi Hoàn tác (lỗi B20)
   const p3 = page.getByRole('region', { name: /Trụ cột 3/ });
   const p2 = page.getByRole('region', { name: /Trụ cột 2/ });
-  await p3.getByRole('button', { name: /AI Dọn sạch sổ cái/i }).click();
-  await expect(p2).toContainText('AI Dọn sạch');
-  await p2.getByRole('button', { name: /Hoàn tác \(Undo\)/i }).first().click();
+  const cleanup = page.getByRole('dialog', { name: 'Xem trước khi dọn sổ' });
+  await p3.getByRole('button', { name: 'Dọn sổ theo gợi ý' }).click();
+  await expect(cleanup).toContainText('Chưa có gì được lưu');
+  await cleanup.getByRole('button', { name: 'Hủy', exact: true }).click();
+  await expect(cleanup).toHaveCount(0);
+  await expect(p2.getByRole('button', { name: 'Hoàn tác', exact: true })).toHaveCount(0);
+  await p3.getByRole('button', { name: 'Dọn sổ theo gợi ý' }).click();
+  await cleanup.getByRole('button', { name: /^Xác nhận \d+ thay đổi$/ }).click();
+  await expect(p2).toContainText('Dọn sổ: phân loại');
+  await p2.getByRole('button', { name: 'Hoàn tác', exact: true }).first().click();
   await expect(p2).toContainText('Đã hoàn tác');
 
   // 3. One-tap Revoke AI Permission -> Read-Only & Agent Wallet paused
@@ -36,10 +43,10 @@ test('GATE M5: 4-Pillar Privacy & Governance Center (/privacy-center), AI Cleanu
   await p4.getByRole('button', { name: /Thu hồi quyền AI ngay/i }).click();
   await expect(page.locator('.privacy-center-page')).toContainText('Quyền AI: Chỉ đọc');
 
-  // 4. Export JSON & Export CSV
-  await p4.getByRole('button', { name: /Export JSON/i }).click();
+  // 4. Xuất JSON và CSV
+  await p4.getByRole('button', { name: 'Xuất JSON' }).click();
   await expect(p4).toContainText('Đã xuất JSON toàn bộ dữ liệu');
-  await p4.getByRole('button', { name: /Export CSV/i }).click();
+  await p4.getByRole('button', { name: 'Xuất CSV' }).click();
   await expect(p4).toContainText('Đã xuất CSV');
 
   // 5. Right to be Forgotten (2-step + typed confirmation phrase XOA DU LIEU)
@@ -55,7 +62,7 @@ test('GATE M5: 4-Pillar Privacy & Governance Center (/privacy-center), AI Cleanu
   await page.getByRole('button', { name: 'Ẩn thông tin tài chính', exact: true }).click();
   await expect(p2).toContainText('•••• ₫');
   await expect(p2).toContainText('Nhật ký AI đã ẩn');
-  await expect(p3.getByRole('button', { name: /AI Dọn sạch sổ cái/i })).toBeDisabled();
+  await expect(p3.getByRole('button', { name: 'Dọn sổ theo gợi ý' })).toBeDisabled();
   await page.getByRole('button', { name: 'Hiện thông tin tài chính', exact: true }).click();
 
   // 7. Mobile 390x844 responsive check

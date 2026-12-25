@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Download, Trash2, AlertTriangle, RotateCcw } from 'lucide-react';
 import { Badge, Button } from './ui';
 import { dataMode } from '../services/api';
 import { activeWorkspace } from '../services/real-transport';
 import { readCsrfCookie } from '../services/csrf';
+import { cancelAccountDeletion, downloadPrivacyExport, fetchAccountDeletion } from '../services/privacy-api';
 import { ReauthPrompt } from './ReauthPrompt';
 
 // G13: header cho route privacy; CSRF bắt buộc với lệnh ghi dùng cookie (FR-AUTH-08).
@@ -41,6 +42,35 @@ export function PrivacyExportDeletePanel({
   const [exportLink, setExportLink] = useState<{ url: string; expiresAt: string; used: boolean } | null>(null);
   const [delPhrase, setDelPhrase] = useState('');
   const [delState, setDelState] = useState<LocalDeletionState>(() => loadDelState());
+
+  // Trạng thái xóa tài khoản lấy từ máy chủ, không tin bản nhớ trong trình duyệt.
+  useEffect(() => {
+    if (dataMode !== 'backend') return;
+    let alive = true;
+    fetchAccountDeletion().then((state) => { if (alive) setDelState({ status: state.status, mode: state.mode, scheduledEraseAtIso: state.scheduledEraseAtIso }); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
+  const handleDownload = async () => {
+    if (!exportLink || exportLink.used) return;
+    try {
+      if (dataMode === 'backend') {
+        const file = await downloadPrivacyExport(exportLink.url);
+        const href = URL.createObjectURL(new Blob([file.text], { type: file.type }));
+        const a = document.createElement('a');
+        a.href = href;
+        a.download = file.type.includes('csv') ? 'finweave-giao-dich.csv' : 'finweave-du-lieu.json';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(href), 1000);
+      }
+      setExportLink({ ...exportLink, used: true });
+      onNotice('Đã tải tệp về máy. Liên kết này không dùng lại được.');
+    } catch (e) {
+      onNotice((e as Error).message, 'error');
+    }
+  };
 
   const saveDel = (next: LocalDeletionState) => {
     setDelState(next);
@@ -119,13 +149,12 @@ export function PrivacyExportDeletePanel({
 
   const handleCancelDelete = async () => {
     if (dataMode === 'backend') {
-      const base = (import.meta as { env?: Record<string, string> }).env?.VITE_API_URL ?? '';
-      await fetch(`${base}/v2/privacy/delete/cancel`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: privacyHeaders(),
-        body: JSON.stringify({ workspaceId: activeWorkspace() }),
-      }).catch(() => {});
+      try {
+        await cancelAccountDeletion();
+      } catch (e) {
+        onNotice('Chưa hủy được yêu cầu xóa, tài khoản vẫn đang chờ xóa. ' + (e as Error).message, 'error');
+        return;
+      }
     }
     saveDel({ status: 'cancelled', mode: '7d', scheduledEraseAtIso: null });
     onNotice('Đã hủy yêu cầu xóa tài khoản.');
@@ -154,10 +183,7 @@ export function PrivacyExportDeletePanel({
             <span>Hết hạn: {new Date(exportLink.expiresAt).toLocaleString('vi-VN')}</span>
             <Button
               disabled={exportLink.used}
-              onClick={() => {
-                setExportLink({ ...exportLink, used: true });
-                onNotice('Đã tải tệp xuất và vô hiệu hóa link dùng 1 lần.');
-              }}
+              onClick={() => void handleDownload()}
             >
               {exportLink.used ? 'Link đã sử dụng' : 'Tải ngay (1 lần)'}
             </Button>

@@ -5,6 +5,7 @@ import { computeProactiveBriefing, type ProactiveBriefingData } from '../domain/
 import { fmtVnd } from '../domain/plan-aim-engine';
 import { dataMode } from '../services/api';
 import { activeWorkspace } from '../services/real-transport';
+import { paydayDay, readPayday } from '../services/payday';
 import { Badge, Button } from './ui';
 import { viPct } from '../domain/vi-text';
 
@@ -23,7 +24,7 @@ export function AiWorkspaceHud({
   onNavigate: (path: string) => void;
   onLoadMoMoDemo?: () => void;
 }) {
-  const localBriefing = useMemo(() => computeProactiveBriefing(store, store.clock), [store]);
+  const localBriefing = useMemo(() => computeProactiveBriefing(store, store.clock, { paydayOfMonth: paydayDay(readPayday()) }), [store]);
   const [remoteBriefing, setRemoteBriefing] = useState<ProactiveBriefingData | null>(null);
 
   useEffect(() => {
@@ -34,7 +35,9 @@ export function AiWorkspaceHud({
     let cancelled = false;
     const base = (import.meta as any).env?.VITE_API_URL ?? '';
     const ws = activeWorkspace();
-    const qs = ws ? `?workspaceId=${encodeURIComponent(ws)}` : '';
+    const payday = paydayDay(readPayday());
+    const query = new URLSearchParams({ ...(ws ? { workspaceId: ws } : {}), ...(payday ? { paydayOfMonth: String(payday) } : {}) });
+    const qs = query.size ? `?${query}` : '';
     void fetch(`${base}/v2/ai/briefing${qs}`, {
       method: 'GET',
       credentials: 'include',

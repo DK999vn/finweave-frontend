@@ -51,10 +51,14 @@ export function AiActionHistoryCard({
                   {({
                     assistant_add_transaction: 'Ghi giao dịch mới',
                     assistant_update_transaction: 'Cập nhật giao dịch',
-                    assistant_delete_transaction: 'Hoàn tác giao dịch',
-                    assistant_create_budget: 'Tạo ngân sách tháng',
-                    assistant_create_plan: 'Tạo kế hoạch tài chính',
-                    assistant_create_goal: 'Tạo mục tiêu tích lũy',
+                    assistant_reverse_transaction: 'Xóa giao dịch',
+                    assistant_upsert_budget: 'Đặt ngân sách tháng',
+                    assistant_delete_budget: 'Xóa ngân sách',
+                    assistant_update_plan_goal: 'Sửa kế hoạch hoặc mục tiêu',
+                    assistant_save_plan_aim: 'Lưu kế hoạch dài hạn',
+                    assistant_manage_shared_funds: 'Ghi nợ hoặc quỹ chung',
+                    assistant_manage_automation: 'Đặt quy tắc tự động',
+                    assistant_configure_wallet: 'Đổi hạn mức Ví AI',
                   } as Record<string, string>)[item.operationId] ?? 'Thao tác Trợ lý'} ·{' '}
                   {new Date(item.createdAtIso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}
                 </span>

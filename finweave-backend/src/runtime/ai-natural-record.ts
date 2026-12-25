@@ -2,6 +2,8 @@ import type { Tx } from './uow.ts';
 import type { AiAgentResponse, NeedInputResult, ToolCallProposal } from './ai-function-calling.ts';
 import { loadLearnedMerchantAliases } from './hygiene-service.ts';
 import { safeSubquery } from './uow.ts';
+import { vnTodayIso } from './vn-date.ts';
+import { accountAvailableBalances, ledgerFromFacts } from '../../../packages/domain/src/ledger-safe-to-spend.ts';
 import { buildSourceProvenance, detectDuplicateAndAnomaly } from './ai-record-checks.ts';
 import { isUnclearOrGibberishInput } from './ai-smalltalk.ts';
 import { fmtVnDate, isInternalTransferOrAtmWithdrawal, isThirdPartyTransferRequest } from './ai-routing-helpers.ts';
@@ -100,6 +102,12 @@ const CATEGORY_KEYWORDS: ReadonlyArray<[RegExp, string]> = [
   [/\b(?:mua|ao|quan|giay|tai nghe|laptop|dien thoai|shopee|lazada|tiki|mua sam)\b/u, 'Mua sắm'],
 ];
 
+/** Câu tự nêu món đã mua ("đổ xăng", "ăn phở"), nên là một khoản mới chứ không phải phần trả lời còn thiếu. */
+export const namesPurchase = (text: string): boolean => {
+  const f = fold(text).replace(/\bmua\b/g, ' ');
+  return CATEGORY_KEYWORDS.some(([re]) => re.test(f));
+};
+
 const HISTORY_STOPWORDS = new Set([
   'sang', 'trua', 'chieu', 'ngay', 'tuan', 'thang', 'truoc', 'tien', 'khoan', 'thanh', 'toan',
   'giao', 'dich', 'khong', 'phai', 'muoi', 'tram', 'nghin', 'ngan', 'trieu', 'canh', 'dong', 'chuc', 'ruoi', 'cung', 'viec', 'hang',
@@ -123,6 +131,23 @@ function collectLedgerCategories(factsPayload: any): string[] {
     }
   }
   return [...out.values()];
+}
+
+/** Danh mục có sẵn trên giao diện (features/Transactions.tsx, Budget). */
+const STANDARD_CATEGORIES = ['Ăn uống', 'Cà phê', 'Đi lại', 'Nhà ở', 'Hóa đơn', 'Mua sắm', 'Sức khỏe', 'Giải trí', 'Giáo dục', 'Dịch vụ số', 'Gia đình & Bạn bè', 'Phí', 'Khác'];
+
+/**
+ * Tên danh mục cho ngân sách: dùng đúng cách viết đang có trong sổ ("cà phê" -> "Cà phê"), để khoản chi khớp được với ngân sách.
+ * `used`: sổ đã có khoản chi nào thuộc danh mục này chưa.
+ */
+export function resolveBudgetCategory(raw: string, factsPayload: any): { category: string; used: boolean } {
+  const wanted = raw.trim().replace(/\s+/g, ' '), key = fold(wanted);
+  const known = [...collectLedgerCategories(factsPayload), ...STANDARD_CATEGORIES].find((c) => fold(c) === key);
+  const used = (Array.isArray(factsPayload?.events) ? factsPayload.events : []).some((e: any) => {
+    const p = e?.payload ?? e;
+    return p?.kind === 'expense' && p.posting === 'posted' && fold(String(p.category ?? '')) === key;
+  });
+  return { category: known ?? wanted.charAt(0).toLocaleUpperCase('vi') + wanted.slice(1), used };
 }
 
 function resolveCategoryChain(
@@ -217,33 +242,10 @@ function resolveAccountChain(
   };
 }
 
-export function computeSpendableCashVnd(factsPayload: any): bigint {
-  const accounts: any[] = Array.isArray(factsPayload?.accounts) ? factsPayload.accounts : [];
-  const spendableIds = new Set(
-    accounts
-      .filter((a) => !(a?.payload?.archived ?? a?.archived) && ['cash', 'bank', 'wallet'].includes(String(a?.payload?.kind ?? a?.kind ?? 'bank')))
-      .map((a) => String(a.id)),
-  );
-  let total = 0n;
-  for (const a of accounts) {
-    if (!spendableIds.has(String(a.id))) continue;
-    const ob = a?.payload?.opening?.value ?? a?.payload?.openingBalance?.value ?? a?.openingBalance ?? '0';
-    total += BigInt(String(ob).replace(/[^\d-]/g, '') || '0');
-  }
-  for (const raw of Array.isArray(factsPayload?.events) ? factsPayload.events : []) {
-    const p = raw?.payload ?? raw;
-    if (!p || p.posting !== 'posted' || p.kind === 'opening' || p.reversalOf) continue;
-    const val = BigInt(String(p.amount?.value ?? p.amount ?? '0').replace(/[^\d-]/g, '') || '0');
-    if (p.kind === 'income' || p.kind === 'refund') {
-      if (spendableIds.has(String(p.accountId))) total += val;
-    } else if (p.kind === 'expense') {
-      if (spendableIds.has(String(p.accountId))) total -= val;
-    } else if (p.kind === 'transfer') {
-      if (spendableIds.has(String(p.accountId))) total -= val;
-      if (spendableIds.has(String(p.toAccountId))) total += val;
-    }
-  }
-  return total;
+/** Tiền hiện có tới hết hôm nay, cùng cách cộng với Tổng quan: gồm điều chỉnh và đầu tư, không gồm giao dịch ghi ngày tương lai. */
+export function computeSpendableCashVnd(factsPayload: any, clockIso: string): bigint {
+  const ledger = { ...ledgerFromFacts(factsPayload), goals: [] };
+  return [...accountAvailableBalances(ledger, vnTodayIso(clockIso)).values()].reduce((sum, balance) => sum + balance, 0n);
 }
 
 export interface NaturalRecordRouterHints {
@@ -391,7 +393,7 @@ export function parseNaturalRecordUtterance(input: {
     };
   }
 
-  const currentCash = computeSpendableCashVnd(input.factsPayload);
+  const currentCash = computeSpendableCashVnd(input.factsPayload, input.clockIso);
   let runningCash = currentCash;
   const proposals: ToolCallProposal[] = [];
 
@@ -451,6 +453,7 @@ export function checkProposalFreshness(
   factsPayload: any,
   workspaceVersion: number,
   args: Record<string, unknown>,
+  clockIso: string,
 ):
   | { stale: false }
   | {
@@ -467,7 +470,7 @@ export function checkProposalFreshness(
   }
   const expectedVerNum = Number(expVer);
   if (expectedVerNum === workspaceVersion) return { stale: false };
-  const currentCash = String(computeSpendableCashVnd(factsPayload));
+  const currentCash = String(computeSpendableCashVnd(factsPayload, clockIso));
   const expectedCash = typeof args.expectedCashVnd === 'string' ? args.expectedCashVnd : null;
   return {
     stale: true,

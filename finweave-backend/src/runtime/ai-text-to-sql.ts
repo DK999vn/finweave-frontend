@@ -11,6 +11,7 @@ import {
   resolveSqlPeriodBounds,
   type ResolvedSqlPeriod,
 } from './ai-bilingual-patterns.ts';
+import { formatMonthlySpending, formatTransactionList, MONTHLY_SPENDING_SQL, monthlyRowsFromRecords, resolveLedgerRange, type LedgerRange } from './ai-period-ledger.ts';
 export { extractTopicFilter };
 
 export interface SafeSqlValidation {
@@ -32,6 +33,7 @@ export interface StructuredQueryResult {
     | 'largest_expense'
     | 'account_balances'
     | 'cashflow_summary'
+    | 'monthly_spending'
     | 'search_transactions'
     | 'transfer_summary'
     | 'budget_status'
@@ -206,6 +208,7 @@ export function compileStructuredQuery(question: string, clockIso: string): {
   periodBounds: ResolvedSqlPeriod;
   targetAccountFilter?: string;
   explicitMonth?: { month: string; start: string; end: string };
+  range?: LedgerRange;
 } {
   const q = fold(question);
   const periodBounds = resolveSqlPeriodBounds(question, clockIso);
@@ -281,6 +284,8 @@ WHERE b.month = $2`;
     };
   }
 
+  const range = resolveLedgerRange(question, clockIso) ?? undefined;
+  const spanBounds = range ? { ...periodBounds, explicit: true, label: `khoảng ${range.label}`, start: range.start, end: range.end } : periodBounds;
   const isLargestExpense =
     /\b(?:khoan\s*chi|giao\s*dich|chi\s*tieu)\b.*\b(?:lon\s*nhat|cao\s*nhat|nhieu\s*nhat|dat\s*nhat|ton\s*nhat)\b|\b(?:khoan|cai)\s*nao\s*(?:ton|lon|cao|dat)\s*nhat\b|\b(?:chi|tieu)\s*(?:gi|dau)?\s*(?:nhieu\s*nhat|lon\s*nhat|dat\s*nhat|ton\s*nhat)\b|\b(?:largest|biggest|highest)\s*(?:expense|transaction|spend)\b/.test(
       q,
@@ -298,15 +303,12 @@ WHERE kind = 'expense'
   AND date >= $2::date AND date < $3::date
 ORDER BY ledger_transactions.amount_vnd DESC, ledger_transactions.date DESC
 LIMIT 5`;
-    return {
-      intent: 'largest_expense',
-      sql,
-      params: [periodBounds.start, periodBounds.end],
-      topic,
-      bounds,
-      periodBounds,
-      explicitMonth,
-    };
+    return { intent: 'largest_expense', sql, params: [spanBounds.start, spanBounds.end], topic, bounds, periodBounds: spanBounds, explicitMonth };
+  }
+
+  const asksList = /liet ke|tim giao dich|giao dich nao|danh sach.*giao dich|cac giao dich/.test(q);
+  if (range && range.months.length > 1 && !asksList) {
+    return { intent: 'monthly_spending', sql: MONTHLY_SPENDING_SQL, params: [range.start, range.end], topic, bounds, periodBounds: spanBounds, range };
   }
 
   const isMomCompare =
@@ -344,9 +346,10 @@ WHERE kind = 'expense'
     return { intent: 'mom_compare', sql, params, topic, bounds, periodBounds, explicitMonth };
   }
 
-  if (/liet ke|tim giao dich|giao dich nao|chi tiet|giao dich gan day|gan day nhat|danh sach.*giao dich|cac giao dich/.test(q)) {
+  if (asksList || /chi tiet|giao dich gan day|gan day nhat/.test(q)) {
+    const listed = range ?? (periodBounds.explicit ? periodBounds : { start: bounds.prevStart, end: bounds.curEnd });
     const sql = `SELECT id, to_char(date, 'YYYY-MM-DD') AS date, kind, amount_vnd::text AS amount_vnd, category, description, account_name FROM ledger_transactions WHERE date >= $2::date AND date < $3::date ORDER BY date DESC, id DESC LIMIT 20`;
-    return { intent: 'search_transactions', sql, params: [bounds.prevStart, periodBounds.end], topic, bounds, periodBounds, explicitMonth };
+    return { intent: 'search_transactions', sql, params: [listed.start, listed.end], topic, bounds, periodBounds: { ...periodBounds, start: listed.start, end: listed.end }, explicitMonth };
   }
 
   if (/nhom chi|danh muc|lon nhat|nhieu nhat|top/.test(q)) {
@@ -773,32 +776,13 @@ export function formatSqlQuerySummary(
   }
 
   if (intent === 'search_transactions') {
-    const matched = records
-      .filter((r) => r.date >= bounds.prevStart && r.date < bounds.curEnd && matchesTopic(r))
-      .sort((a, b) => b.date.localeCompare(a.date))
-      .slice(0, 15);
-    const total = matched.reduce((s, r) => s + Number(r.amount), 0);
-    return {
-      intent,
-      sql: renderSqlWithPreviewParams(sql, params),
-      params,
-      summary: `Tìm thấy ${matched.length} giao dịch khớp trong sổ cái (${bounds.prevStart} → ${bounds.curEnd}), tổng giá trị ${fmtVnd(total)}.`,
-      columns: ['Ngày', 'Loại', 'Danh mục', 'Số tiền', 'Mô tả'],
-      rows: matched.map((r) => ({
-        'Ngày': r.date,
-        'Loại': r.kind,
-        'Danh mục': r.category,
-        'Số tiền': fmtVnd(Number(r.amount)),
-        'Mô tả': r.description,
-      })),
-      metrics: [
-        { label: 'Số giao dịch', value: `${matched.length} GD`, tone: 'info' },
-        { label: 'Tổng giá trị', value: fmtVnd(total), tone: 'info' },
-      ],
-      matchedTransactions: matched,
-      executionMs,
-      verifiedZeroHallucination: true,
-    };
+    return { intent, sql: renderSqlWithPreviewParams(sql, params), params, executionMs, verifiedZeroHallucination: true, ...formatTransactionList(records, periodBounds, matchesTopic) };
+  }
+
+  if (intent === 'monthly_spending' && compiled.range) {
+    // Lọc theo một món thì tính lại từ sổ vì câu SQL chỉ nhóm theo danh mục.
+    const grouped = topic.isAllExpense ? rows : monthlyRowsFromRecords(records, compiled.range, matchesTopic);
+    return { intent, sql: renderSqlWithPreviewParams(sql, params), params, executionMs, verifiedZeroHallucination: true, ...formatMonthlySpending(grouped, records, compiled.range, topic, matchesTopic, clockIso) };
   }
 
   const curMonthNum = Number(bounds.curMonth.slice(5, 7));
@@ -945,9 +929,11 @@ export function executeQueryOnFacts(factsOrStore: any, question: string, clockIs
       .map(([category, v]) => ({ category, tx_count: v.count, total_vnd: String(v.total) }))
       .sort((a, b) => Number(b.total_vnd) - Number(a.total_vnd) || a.category.localeCompare(b.category))
       .slice(0, 10);
+  } else if (intent === 'monthly_spending' && compiled.range) {
+    rows = monthlyRowsFromRecords(records, compiled.range, matchesTopic);
   } else if (intent === 'search_transactions') {
     rows = records
-      .filter((r) => r.date >= bounds.prevStart && r.date < bounds.curEnd && matchesTopic(r))
+      .filter((r) => r.date >= periodBounds.start && r.date < periodBounds.end && matchesTopic(r))
       .slice(0, 20)
       .map((r) => ({ ...r, amount_vnd: r.amount, account_name: r.accountName }));
   } else {

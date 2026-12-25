@@ -335,7 +335,7 @@ export function computeFinancialBaseline(store: Store, period: Period) {
   const allPosted = store.events.filter((e) => eligible(e) && !e.reversal && e.date <= today);
   const allMonthBuckets = new Map<string, { income: number; expense: number }>();
   for (const e of allPosted) {
-    if ((e.kind as string) === 'opening') continue;
+    if ((e.kind as string) === 'opening' || !period.scope.includes(e.account)) continue;
     const mk = e.date.slice(0, 7);
     const b = allMonthBuckets.get(mk) ?? { income: 0, expense: 0 };
     const v = Number(e.amount || '0');
@@ -354,9 +354,10 @@ export function computeFinancialBaseline(store: Store, period: Period) {
   const baseline = computeMonthlyBaseline({
     allMonthBuckets,
     curMonth,
-    curIncome: periodIncome,
-    curNetExpense: periodExpense,
-    dayOfMonth: isCurrentIncompletePeriod ? dayOfMonth : 28,
+    // Mức chi một tháng phải lấy từ tháng này, không lấy tổng của cả quý hay vài ngày đang xem (UAT 25/12, B3).
+    curIncome: allMonthBuckets.get(curMonth)?.income ?? 0,
+    curNetExpense: allMonthBuckets.get(curMonth)?.expense ?? 0,
+    dayOfMonth,
   });
 
   const monthlyIncomeAvg = baseline.monthlyIncome;

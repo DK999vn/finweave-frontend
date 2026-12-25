@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { fixture } from '../src/domain/fixtures';
 import { action } from '../src/app/actions';
 import { applyCommand } from '../src/domain/commands';
-import { CATEGORY_OPTIONS } from '../src/domain/tag-rules';
 import { periodPreset, portfolioPerformance, snapshot } from '../src/domain/selectors';
 import {
   buildWorkbookFromLedger,
@@ -184,7 +183,10 @@ describe('Plan & Aim Excel Workbook Engine + Frontend AI Agent', () => {
     const kindField = eventSpec.fields.find((f) => f.key === 'kind');
     const categoryField = eventSpec.fields.find((f) => f.key === 'category');
     expect(kindField?.options?.map((o) => o.value)).not.toContain('refund');
-    expect(categoryField?.options?.map((o) => o.value)).toEqual(expect.arrayContaining([...CATEGORY_OPTIONS]));
+    // Danh mục đi theo loại giao dịch (UAT 25/12, B2): khoản chi không hiện danh mục thu và ngược lại.
+    expect(categoryField?.optionsFor?.({ kind: 'expense' }).map((o) => o.value)).toEqual(expect.arrayContaining(['Ăn uống', 'Đi lại', 'Chưa phân loại']));
+    expect(categoryField?.optionsFor?.({ kind: 'expense' }).map((o) => o.value)).not.toContain('Lương');
+    expect(categoryField?.optionsFor?.({ kind: 'income' }).map((o) => o.value)).toEqual(expect.arrayContaining(['Lương', 'Thưởng']));
     expect(eventSpec.data?.posting).toBe('posted');
     expect(eventSpec.fields.some((f) => f.key === 'fee')).toBe(false);
     expect(eventSpec.fields.some((f) => f.key === 'origin')).toBe(false);

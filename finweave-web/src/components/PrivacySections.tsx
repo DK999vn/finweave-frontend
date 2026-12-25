@@ -3,9 +3,7 @@ import { ShieldCheck, CheckCircle2 } from 'lucide-react';
 import type { ConsentPurpose } from '../domain/data-governance';
 import { dataMode } from '../services/api';
 import { fetchBackendPrivacyOverview, syncBackendConsents } from '../services/privacy-api';
-import { Badge } from './ui';
 
-export const ND_CONSENT_VERSION = 'nd-356-2025-v1';
 
 export interface PurposeConsentSpec {
   key: 'transaction_analysis' | 'ocr_receipts' | 'voice_recording' | 'ai_memory' | 'personalized_advice' | 'analytics_per_user';
@@ -52,6 +50,8 @@ export const ND356_PURPOSE_SPECS: readonly PurposeConsentSpec[] = [
     risk: 'Ghi nhận thao tác ẩn danh gắn theo mã nội bộ phiên làm việc.',
   },
 ];
+
+const PURPOSE_TITLES = Object.fromEntries(ND356_PURPOSE_SPECS.map((spec) => [spec.key, spec.title])) as Record<PurposeConsentSpec['key'], string>;
 
 export const PRIVACY_SECTION_LINKS = [
   { id: 'processors', label: 'Dữ liệu đi đâu' },
@@ -104,7 +104,6 @@ export function PrivacySections({
   const [purposes, setPurposes] = useState<Record<string, boolean>>(() =>
     activeConsents ? consentsListToMap(activeConsents) : isBackend ? {} : loadPurposes(),
   );
-  const [policyAckVersion] = useState(ND_CONSENT_VERSION);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState('');
 
@@ -141,8 +140,8 @@ export function PrivacySections({
         await onConsentsChange?.(nextList);
         setNotice(
           granted
-            ? `Đã ghi nhận đồng ý "${key}" (${ND_CONSENT_VERSION}) trên máy chủ.`
-            : `Đã rút đồng ý "${key}" — có hiệu lực ngay ở lượt sau.`,
+            ? `Đã ghi nhận đồng ý "${PURPOSE_TITLES[key]}".`
+            : `Đã rút đồng ý "${PURPOSE_TITLES[key]}" — có hiệu lực ngay ở lượt sau.`,
         );
       } catch (err: any) {
         setPurposes(prev);
@@ -157,7 +156,7 @@ export function PrivacySections({
       localStorage.setItem(PURPOSE_STORAGE_KEY, JSON.stringify(nextMap));
     } catch {}
     await onConsentsChange?.(nextList);
-    setNotice(granted ? `Đã ghi nhận đồng ý "${key}" (phiên bản ${ND_CONSENT_VERSION}).` : `Đã rút đồng ý "${key}" — có hiệu lực ngay ở lượt sau.`);
+    setNotice(granted ? `Đã ghi nhận đồng ý "${PURPOSE_TITLES[key]}".` : `Đã rút đồng ý "${PURPOSE_TITLES[key]}" — có hiệu lực ngay ở lượt sau.`);
   };
 
   return (
@@ -176,7 +175,6 @@ export function PrivacySections({
             <ShieldCheck size={16} />
             <h2>Đồng ý theo mục đích (Nghị định 356/2025)</h2>
           </span>
-          <Badge>{policyAckVersion}</Badge>
         </div>
         <p className="small muted">Mỗi mục đích là một ô chọn độc lập, mặc định chưa đồng ý; bạn có thể rút lại bất cứ lúc nào.</p>
         {notice && (

@@ -4,6 +4,8 @@ import {D,accountAvailable,day,goalSummary,occurrences,periodPreset,planSummary,
 
 export const cleanAssetName=(name:string)=>name==='DEMO-A'?'Cổ phiếu':name.replace(/DEMO(?:-VN)?/gi,'').replace(/mẫu/gi,'').trim();
 export const addDays=(date:string,n:number)=>new Date(Date.parse(date+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
+/** Lịch hàng tháng mặc định kéo dài đúng 12 lần kể từ ngày bắt đầu (UAT 25/12, B8). */
+export const yearFrom=(date:string)=>{const [y,m,d]=date.split('-').map(Number);const last=new Date(Date.UTC(y+1,m,0)).getUTCDate();return addDays(new Date(Date.UTC(y+1,m-1,Math.min(d,last))).toISOString().slice(0,10),-1);};
 export function nextMonthEnd(date:string){const [y,m]=date.split('-').map(Number);return new Date(Date.UTC(y,m+1,0)).toISOString().slice(0,10);}
 export function currentPlanningPeriod(s:Store,scope=s.accounts.filter(a=>!a.archived).map(a=>a.id)):Period{return {...periodPreset('month',s),scope};}
 
@@ -84,7 +86,7 @@ export function projectGoal(s:Store,goal:Goal){
  });
  let available=schedule?D(accountAvailable(s,schedule.account)):D();
  const sourceSteps=forecast.items.filter(i=>i.account===schedule?.account).flatMap(i=>i.rows.filter(r=>r.date<=goal.due&&D(r.remaining).gt(0)).map(r=>({date:r.date,amount:D(r.remaining).mul(i.kind==='income'?1:-1),reserve:false})));
- const fundingSteps=[...sourceSteps,...reservations.filter(r=>r.account===schedule?.account).map(r=>({date:r.date,amount:D(r.amount).neg(),reserve:true})),...dates.map(r=>({date:r.date,amount:D(r.amount).neg(),reserve:true}))].sort((a,b)=>a.date.localeCompare(b.date)||Number(a.reserve)-Number(b.reserve)||b.amount.cmp(a.amount));
+ const fundingSteps=[...sourceSteps,...reservations.filter(r=>r.account===schedule?.account).map(r=>({date:r.date,amount:D(r.amount).neg(),reserve:true})),...dates.filter(r=>!achievedAt||r.date<=achievedAt).map(r=>({date:r.date,amount:D(r.amount).neg(),reserve:true}))].sort((a,b)=>a.date.localeCompare(b.date)||Number(a.reserve)-Number(b.reserve)||b.amount.cmp(a.amount));
  let shortage:{date:string;amount:string}|null=null;
  for(const step of fundingSteps){available=available.plus(step.amount);if(!shortage&&available.lt(0))shortage={date:step.date,amount:available.neg().toFixed(0)};}
  return {funded,projected:total.toFixed(0),scheduled:sum(dates.map(r=>r.amount)),gap:Decimal.max(0,D(goal.target).minus(total)).toFixed(0),required,dates,timeline,achievedAt,shortage,
@@ -104,6 +106,7 @@ export function matchingPlanCandidates(s:Store,item:PlanItem):Event[]{
   (item.kind!=='investment'||e.holding===item.holding)&&
   e.date>=item.date&&
   e.date<=item.end&&
+  e.date<=day(s.clock)&&
   e.kind===item.kind
  );
 }

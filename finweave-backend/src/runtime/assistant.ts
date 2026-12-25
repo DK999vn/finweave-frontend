@@ -6,7 +6,7 @@ import type {Actor} from './identity.ts';
 import type {Envelope} from './contracts.ts';
 import {authorizeWorkspace,page} from './workspace.ts';
 import {command} from './replay.ts';
-import {facts,checkContext,defaultContext} from './business.ts';
+import {facts,checkContext,defaultContext,snapshotAt} from './business.ts';
 import {token,jcs} from './crypto.ts';
 import {fail} from './errors.ts';
 import {overview,planForecast,dateAt,goalDTO} from '../engine/business.ts';
@@ -48,7 +48,7 @@ export async function assistantOperation(tx:Tx,config:Config,a:Actor,req:Envelop
   if(op==='sendAssistantMessage'){
    const c=(await row(tx,w.id,'conversations',i.conversationId)).payload,text=screenText(i.text),ctx=i.context;if(conversation&&(conversation.workspaceVersion!==w.version||conversation.conversationVersion!==c.version))fail('STALE_PROPOSAL',409);
    if(!text)fail('VALIDATION');if(ctx.workspaceVersion!==w.version||ctx.query.snapshotVersion!==w.version||ctx.snapshotRefs.workspaceVersion!==w.version)fail('STALE_PROPOSAL',409);
-   const f=await facts(tx,w);checkContext(f.payload,ctx.query);const snap=overview(f.payload,w.id,w.version,ctx.query,new Date(f.recorded_at).getTime());
+   const f=await facts(tx,w);checkContext(f.payload,ctx.query);const snap=overview(f.payload,w.id,w.version,ctx.query,snapshotAt(f,w,a.now));
    if(jcs(ctx.snapshotRefs)!==jcs(snap.snapshotRefs))fail('STALE_PROPOSAL',409);
    if(ctx.selected){const key={account:'accounts',holding:'holdings',event:'events',review:'reviews',plan:'plans',goal:'goals'}[ctx.selected.type as string];if(key&&!f.payload[key].some((r:any)=>r.id===ctx.selected.id))fail('NOT_FOUND',404);if(ctx.selected.type==='simulation')await tx.one('SELECT payload FROM fw_business.simulations WHERE workspace_id=$1 AND id=$2',[w.id,ctx.selected.id]).then(r=>{if(!r)fail('NOT_FOUND',404);});if(ctx.selected.type==='formula')fail('ACTION_NOT_ALLOWED');}
    const id=token(),now=new Date(a.now).toISOString(),p={id,conversationId:c.id,version:0,role:'user',text,context:ctx,state:'completed',result:null,errorCode:null,createdAt:now,processingKind:'single_tool',agentRunId:null,planningDraftId:null},replyId=token();
@@ -84,7 +84,7 @@ export async function assistantOperation(tx:Tx,config:Config,a:Actor,req:Envelop
     const body=op==='reviseDraft'?i.body:p.body;if(op==='reviseDraft')screenText(i.reason);materializePlanning(f.payload,body,w.tracking_start,a.now);const next={...p,body,version:p.version+1,baseVersion:w.version,state:'draft',preview:null,revisions:[...p.revisions,op==='refreshDraft'?'OWNER_REFRESHED_CONTEXT':'OWNER_REVISED']};await save(tx,w.id,'drafts',next);return delivery(next);
    }
    if(p.baseVersion!==w.version)fail('STALE_PROPOSAL',409);
-   if(op==='simulatePlanningDraft'){const simulation=evaluatePlanning(f.payload,p.body,w,new Date(f.recorded_at).getTime(),token());await tx.query('INSERT INTO fw_assistant.simulations VALUES($1,$2,$3,$4,$5)',[w.id,simulation.simulationId,p.id,{draftVersion:p.version,baseVersion:w.version,draftDigest:draftDigest(p),asOf:new Date(f.recorded_at).toISOString(),engineDigest,runtimeVersion:process.version},simulation]);return delivery(simulation);}
+   if(op==='simulatePlanningDraft'){const simulation=evaluatePlanning(f.payload,p.body,w,snapshotAt(f,w,a.now),token());await tx.query('INSERT INTO fw_assistant.simulations VALUES($1,$2,$3,$4,$5)',[w.id,simulation.simulationId,p.id,{draftVersion:p.version,baseVersion:w.version,draftDigest:draftDigest(p),asOf:new Date(f.recorded_at).toISOString(),engineDigest,runtimeVersion:process.version},simulation]);return delivery(simulation);}
    materializePlanning(f.payload,p.body,w.tracking_start,a.now);
    if(op==='previewPlanningDraft'){const next={...p,state:'previewed',version:p.version+1,preview:null};next.preview={token:token(),digest:draftDigest(next),expiresAt:new Date(a.now+300000).toISOString(),version:w.version};await save(tx,w.id,'drafts',next);return delivery(next);}
    if(p.state!=='previewed'||!p.preview||p.preview.token!==i.token||p.preview.digest!==i.digest||draftDigest(p)!==i.digest)fail('PREVIEW_MISMATCH',409);
@@ -99,9 +99,9 @@ export async function assistantOperation(tx:Tx,config:Config,a:Actor,req:Envelop
    const current=i.draftId?(await row(tx,w.id,'drafts',i.draftId)).payload:null;
    if(current&&(current.baseVersion!==w.version||current.conversationId!==i.conversationId||!['draft','previewed'].includes(current.state)))fail('STALE_PROPOSAL',409);
    const p={id:token(),conversationId:i.conversationId,version:0,intent:i.intent,state:'queued',baseVersion:w.version,context:i.context,goalId:i.goalId,settings:i.settings,questionId:null,draftId:current?.id??null,summary:'Queued; decision mode is recorded in run evidence.',steps:[],evidence:[],createdAt:new Date(a.now).toISOString(),due:a.now+86400000,toolCalls:0};
-   const captured=overview(f.payload,w.id,w.version,context,new Date(f.recorded_at).getTime());
+   const captured=overview(f.payload,w.id,w.version,context,snapshotAt(f,w,a.now));
    const aiContext={navigation:i.intent==='investigation'?'transactions':'plan',route:i.context.route,query:context,transactionFilter:null,selected:i.goalId?{type:'goal',id:i.goalId}:null,workspaceVersion:w.version,snapshotRefs:captured.snapshotRefs,capturedAt:new Date(a.now).toISOString()};
-   const input={workspace:w,facts:f.payload,asOf:new Date(f.recorded_at).getTime(),context,scope,mode:'deterministic',proposalBody:i.proposalBody??current?.body??null,reserveConfirmed:i.reserveConfirmed??true,aiContext};
+   const input={workspace:w,facts:f.payload,asOf:snapshotAt(f,w,a.now),context,scope,mode:'deterministic',proposalBody:i.proposalBody??current?.body??null,reserveConfirmed:i.reserveConfirmed??true,aiContext};
    if(input.proposalBody){materializePlanning(f.payload,input.proposalBody,w.tracking_start,a.now);try{checkHardConstraints({run:p,input:{...input,reserveConfirmed:true}},input.proposalBody);}catch{fail('VALIDATION');}}
    if(current){const next={...current,runId:p.id,version:current.version+1,state:'draft',preview:null};await save(tx,w.id,'drafts',next);}
    if(Buffer.byteLength(jcs(input))>512*1024)fail('CONTEXT_LIMIT',413);
@@ -134,7 +134,7 @@ export async function prepareConversation(tx:Tx,config:Config,a:Actor,req:Envelo
  const old=await tx.one('SELECT result FROM fw_finance.commands WHERE subject_id=$1 AND workspace_id=$2 AND operation=$3 AND key=$4',[a.identity.id,w.id,req.operationId,req.mutation!.idempotencyKey]);if(old)return null;
  const c=(await row(tx,w.id,'conversations',i.conversationId)).payload,text=screenText(i.text),ctx=i.context;
  if(!text)fail('VALIDATION');if(ctx.workspaceVersion!==w.version||ctx.query.snapshotVersion!==w.version||ctx.snapshotRefs.workspaceVersion!==w.version)fail('STALE_PROPOSAL',409);
- const f=await facts(tx,w);checkContext(f.payload,ctx.query);const snap=overview(f.payload,w.id,w.version,ctx.query,new Date(f.recorded_at).getTime());if(jcs(ctx.snapshotRefs)!==jcs(snap.snapshotRefs))fail('STALE_PROPOSAL',409);
+ const f=await facts(tx,w);checkContext(f.payload,ctx.query);const snap=overview(f.payload,w.id,w.version,ctx.query,snapshotAt(f,w,a.now));if(jcs(ctx.snapshotRefs)!==jcs(snap.snapshotRefs))fail('STALE_PROPOSAL',409);
  if(ctx.selected){const key={account:'accounts',holding:'holdings',event:'events',review:'reviews',plan:'plans',goal:'goals'}[ctx.selected.type as string];if(key&&!f.payload[key].some((r:any)=>r.id===ctx.selected.id))fail('NOT_FOUND',404);}
  const simulation=ctx.selected?.type==='simulation'?(await tx.one('SELECT payload FROM fw_business.simulations WHERE workspace_id=$1 AND id=$2',[w.id,ctx.selected.id]))?.payload:null;if(ctx.selected?.type==='simulation'&&!simulation)fail('NOT_FOUND',404);const basis=buildShortAnswer(text,f.payload,snap,ctx,a.now,simulation),factsList:ConversationPacket['facts']=[];
  const add=(label:string,display:string,classification='actual')=>factsList.push({ref:'F'+factsList.length,label:privateText(label),display,classification});

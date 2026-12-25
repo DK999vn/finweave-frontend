@@ -1,4 +1,5 @@
 import type { Tx } from './uow.ts';
+import { resolveLedgerRange } from './ai-period-ledger.ts';
 import type { AiAgentResponse, AiCitation, NeedInputResult } from './ai-function-calling.ts';
 import { executeScopedLedgerSql, type StructuredQueryResult } from './ai-text-to-sql.ts';
 import { BILINGUAL_QA_PERSONAL_RE } from './ai-bilingual-patterns.ts';
@@ -108,6 +109,10 @@ export function parseRelativePeriodVn(question: string, clockIso: string): Perio
   const y = Number(today.slice(0, 4));
   const m = Number(today.slice(5, 7));
   const f = fold(question);
+
+  // "Ba tháng gần đây", "tháng 10, 11, 12", "từ 01/10 đến 25/12": trước đây rơi về tháng này (lỗi B32, UAT 25/12/2026).
+  const range = /\b(?:quy|nam) nay\b/.test(f) ? null : resolveLedgerRange(question, clockIso);
+  if (range) return { label: `khoảng ${range.label}`, start: range.start, end: addDaysIso(range.end, -1) };
 
   const explicitMonth = f.match(/\bthang\s*(\d{1,2})(?:\s*[/-]\s*(\d{4}))?\b/);
   if (explicitMonth) {

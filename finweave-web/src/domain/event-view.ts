@@ -5,9 +5,14 @@ export const isCurrentEvent = (e: Event) => !e.reversal && e.posting !== 'revers
 
 /** Máy chủ chỉ gửi số không âm; khoản chỉnh số dư làm giảm tiền mang nhãn danh mục này. */
 const ADJUSTMENT_DOWN = 'adjustment-decrease';
+/** Sổ cũ còn lưu vài chữ tiếng Anh do máy chủ tự đặt. */
+const OLD_TEXT: Record<string, string> = { 'Transfer fee': 'Phí chuyển tiền', fee: 'Phí', 'Investment purchase': 'Mua đầu tư' };
 /** Đổi về số có dấu ngay khi đọc sổ, để mọi phép cộng số dư phía sau đều đúng chiều. */
 export const withSignedAdjustments = (events: Event[]): Event[] =>
-  events.map((e) => (e.kind === 'adjustment' && e.category === ADJUSTMENT_DOWN && !e.amount.startsWith('-') ? { ...e, amount: '-' + e.amount } : e));
+  events.map((e) => {
+    const signed = e.kind === 'adjustment' && e.category === ADJUSTMENT_DOWN && !e.amount.startsWith('-') ? { ...e, amount: '-' + e.amount } : e;
+    return OLD_TEXT[e.description] || OLD_TEXT[e.category] ? { ...signed, description: OLD_TEXT[e.description] ?? e.description, category: OLD_TEXT[e.category] ?? e.category } : signed;
+  });
 
 /** Danh sách chỉ hiện bản mới nhất. Bản cũ chỉ hiện khi lọc "Đã sửa hoặc xóa"; dòng đảo không bao giờ hiện. */
 export const listedByPosting = (e: Event, posting: string) =>
@@ -45,7 +50,13 @@ const EVENT_SOURCES: Record<string, string> = { 'manual-owner': 'Bạn tự nh�
 /** Giao dịch này đến từ đâu, để hiện cho người dùng. */
 export const eventSourceLabel = (source: string) => EVENT_SOURCES[source] ?? source;
 /** Lý do đổi số lượng tài sản; sổ cũ còn lưu câu tiếng Anh. */
-export const holdingReasonLabel = (reason: string) => (reason === 'Owner declaration' ? 'Bạn khai báo' : reason);
+export const holdingReasonLabel = (reason: string) =>
+  reason === 'Owner declaration' ? 'Bạn khai báo'
+  : /^\[ĐÃ XÓA\] Đảo giao dịch đầu tư/.test(reason) ? 'Hoàn lại số lượng vì giao dịch mua đã xóa'
+  : /^Đảo giao dịch đầu tư/.test(reason) ? 'Hoàn lại số lượng vì giao dịch mua đã sửa'
+  : OLD_TEXT[reason] ?? reason;
+const PRODUCTS: Record<string, string> = { ring: 'Nhẫn trơn', bar: 'Vàng miếng', gold: 'Vàng', stock: 'Cổ phiếu', share: 'Cổ phiếu' };
+export const productLabel = (product: string) => PRODUCTS[product] ?? product;
 /** Khi ẩn số liệu: "Tài khoản 1", "Tài khoản 2"… theo thứ tự trong sổ, không lộ tên và không hiện mã. */
 export const hiddenAccountName = (accounts: { id: string }[], id: string) => `Tài khoản ${accounts.findIndex((a) => a.id === id) + 1}`;
 

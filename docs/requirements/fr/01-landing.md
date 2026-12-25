@@ -131,6 +131,7 @@ Câu trong dải A11 là chữ thật trong HTML, không phải ảnh: "Tháng n
    - `/sandbox`: trang trong app; Turnstile và việc tạo Sandbox chạy ở đó, không chạy trên landing;
    - nút Cài (FR-LAND-06).
 4. Không gọi API cần đăng nhập; không đọc `localStorage` hay IndexedDB của app.
+5. Trang `/chinh-sach` và `/dieu-khoan` để Pages tự trả tệp `.html`; Pages Function không viết lại đường dẫn (viết lại sẽ thành vòng lặp chuyển hướng).
 
 **Tiêu chí chấp nhận:**
 - CI so danh sách file JS của landing với của app: không trùng.

@@ -8,12 +8,13 @@ import { sumMoney,valueHolding } from '../engine/exact.ts';
 import { LEGACY_UNCLASSIFIED,UNCLASSIFIED } from './category.ts';
 const financeVersionTables=['accounts','holdings','event_heads','reviews'] as const;
 const businessVersionTables=['budgets','plans','goals','links','allocations','forecasts'] as const;
-/** Batch-verify expected object versions in a single UNION ALL SQL round-trip to prevent O(N) queries. */
-export async function checkObjectVersions(tx:Tx,workspaceId:string,versions:Record<string,number>,includeBusiness=true) {
+/** Batch-verify expected object versions in a single UNION ALL SQL round-trip to prevent O(N) queries.
+ * Web gửi phiên bản của mọi đối tượng trong sổ, nên lệnh nào cũng phải tra cả bảng kế hoạch, mục tiêu, ngân sách. */
+export async function checkObjectVersions(tx:Tx,workspaceId:string,versions:Record<string,number>) {
  const entries=Object.entries(versions);if(!entries.length)return;
  const parts=[
   ...financeVersionTables.map(t=>`SELECT id,version FROM fw_finance.${t} WHERE workspace_id=$1 AND id=ANY($2::text[])`),
-  ...(includeBusiness?businessVersionTables.map(t=>`SELECT id,version FROM fw_business.${t} WHERE workspace_id=$1 AND id=ANY($2::text[])`):[]),
+  ...businessVersionTables.map(t=>`SELECT id,version FROM fw_business.${t} WHERE workspace_id=$1 AND id=ANY($2::text[])`),
  ];
  const rows=(await tx.query(`SELECT id,version FROM (${parts.join(' UNION ALL ')}) v`,[workspaceId,entries.map(([id])=>id)])).rows;
  const found=new Map<string,number>(rows.map((r:any)=>[r.id,r.version]));

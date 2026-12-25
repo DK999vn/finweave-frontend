@@ -3,6 +3,8 @@ import type { Pool } from 'pg';
 import { computeProactiveBriefing, unwrapMoneyVnd } from './ai-briefing.ts';
 import { fail } from './errors.ts';
 import { unitOfWork, type Tx } from './uow.ts';
+import { ledgerFromFacts } from '../../../packages/domain/src/ledger-safe-to-spend.ts';
+import { nearestGoalPace } from '../../../packages/domain/src/goal-pace.ts';
 
 export type RadarModelId =
   | 'cashflow_safe_to_spend'
@@ -186,13 +188,9 @@ export function computeProactiveHomeSummary(params: {
   const briefing = computeProactiveBriefing(params.factsPayload, params.clockIso, params.factsPayload?.__profile as any);
   const asOfDate = briefing.asOfDate;
   const periodKey = asOfDate.slice(0, 7);
-  const events = Array.isArray(params.factsPayload.events)
-    ? (params.factsPayload.events as Record<string, unknown>[])
-    : [];
-  const validDates = events
-    .filter((e) => e && !e.reversal && e.posting !== 'reversed' && typeof e.date === 'string')
-    .map((e) => Date.parse(`${String(e.date).slice(0, 10)}T00:00:00Z`))
-    .filter((ms) => Number.isFinite(ms));
+  const ledger = ledgerFromFacts(params.factsPayload);
+  const events = ledger.events.filter((e) => e.effective && e.date <= asOfDate);
+  const validDates = events.map((e) => Date.parse(`${e.date}T00:00:00Z`)).filter((ms) => Number.isFinite(ms));
   const minMs = validDates.length ? Math.min(...validDates) : Date.now();
   const maxMs = validDates.length ? Math.max(...validDates) : minMs;
   const dataSpanDays = validDates.length ? Math.max(1, Math.round((maxMs - minMs) / 86_400_000) + 1) : 0;
@@ -202,9 +200,8 @@ export function computeProactiveHomeSummary(params: {
   // Rolling 30d irregular income range
   const cutoff30 = Date.parse(`${asOfDate}T00:00:00Z`) - 30 * 86_400_000;
   const recentIncomes = events
-    .filter((e) => e && e.kind === 'income' && !e.reversal && e.posting !== 'reversed')
-    .filter((e) => Date.parse(`${String(e.date ?? '').slice(0, 10)}T00:00:00Z`) >= cutoff30)
-    .map((e) => Math.abs(unwrapMoneyVnd(e.amount)))
+    .filter((e) => e.kind === 'income' && Date.parse(`${e.date}T00:00:00Z`) >= cutoff30)
+    .map((e) => Number(e.amount))
     .filter((v) => v > 0);
   const irregularIncomeTotal = recentIncomes.reduce((s, v) => s + v, 0);
   const irregularIncomeRangeText =
@@ -264,23 +261,18 @@ export function computeProactiveHomeSummary(params: {
       confidencePct: 92,
     });
   }
-  const goals = Array.isArray(params.factsPayload.goals) ? (params.factsPayload.goals as Record<string, unknown>[]) : [];
-  if (goals.length > 0) {
-    const g = goals[0];
-    const target = Math.max(1, unwrapMoneyVnd(g.target));
-    const current = Math.max(0, unwrapMoneyVnd(g.current));
-    if (current < target) {
-      const needMonthly = Math.round((target - current) / 6);
-      radarSignals.push({
-        modelId: 'goal_on_track',
-        title: `Tiến độ mục tiêu: ${String(g.name ?? 'Mục tiêu chính')}`,
-        rangeText: formatMillionRangeVnd(Math.round(needMonthly * 0.9), Math.round(needMonthly * 1.1)),
-        summary: `Cần góp đều ${formatMillionRangeVnd(Math.round(needMonthly * 0.9), Math.round(needMonthly * 1.1))}/tháng để kịp tiến độ.`,
-        actionLabel: 'Điều chỉnh lịch góp',
-        actionPrompt: `Tăng mức góp hàng tháng cho mục tiêu ${String(g.name ?? 'chính')}`,
-        confidencePct: 80,
-      });
-    }
+  const pace = nearestGoalPace(ledger.goals.map((g) => ({ name: g.name ?? '', status: g.status, target: g.target ?? 0n, saved: g.allocations.reduce((s, a) => s + a.amount, 0n), due: g.due ?? '' })), asOfDate);
+  if (pace) {
+    const monthly = `${pace.monthly.toLocaleString('vi-VN')} ₫/tháng`;
+    radarSignals.push({
+      modelId: 'goal_on_track',
+      title: `Tiến độ mục tiêu: ${pace.name}`,
+      rangeText: monthly,
+      summary: `Cần góp đều ${monthly} trong ${pace.monthsLeft} tháng để kịp hạn ${pace.due.slice(8, 10)}/${pace.due.slice(5, 7)}/${pace.due.slice(0, 4)}.`,
+      actionLabel: 'Điều chỉnh lịch góp',
+      actionPrompt: `Tăng mức góp hàng tháng cho mục tiêu ${pace.name}`,
+      confidencePct: 80,
+    });
   }
 
   const quietHoursActive = isQuietHoursVn(clockIsoOrNow(params.clockIso));

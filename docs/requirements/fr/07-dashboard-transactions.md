@@ -17,6 +17,9 @@
 3. Bấm vào số mở phần "Cách tính" bằng lời: số dư trừ những gì.
 4. Chưa biết ngày nhận tiền thì dùng 30 ngày cuốn chiếu và hỏi một lần "Ngày lương của bạn là ngày mấy?".
 5. `/home` chuyển hướng sang `/dashboard`.
+6. **Một nguồn tính duy nhất:** Tổng quan, Trợ lý, Recap và thẻ đề xuất cùng dùng `packages/domain/src/ledger-safe-to-spend.ts`, cùng ngày lương người dùng đã trả lời, nên không ra hai con số khác nhau.
+7. **Ngày "hôm nay"** là ngày Việt Nam lúc hỏi, không phải ngày của lần ghi gần nhất. App đang mở qua 0 giờ thì tự tải lại.
+8. Kỳ báo cáo (tháng này, tháng trước, quý, năm) tính theo ngày hôm nay, không viết cứng năm.
 
 **Tiêu chí chấp nhận:** so với oracle trên 100 bộ dữ liệu tổng hợp: trùng tới đồng; Given ghi một khoản 45.000 ₫, Then "Tiêu được hôm nay" cập nhật trong ≤ 1 giây ở tab hiện tại và ≤ 30 giây ở tab khác.
 
@@ -93,7 +96,7 @@
 
 ### FR-TXN-02. Danh sách và tìm kiếm
 
-**Yêu cầu chi tiết:** tìm theo ranh giới từ (không dấu cũng tìm được, tránh khớp nhầm chuỗi con giữa hai từ khác nhau), lọc theo kỳ, loại, tài khoản, danh mục, `#Tag`, nguồn, trạng thái; tải thêm khi cuộn (cursor). Danh sách chỉ hiện bản đang có hiệu lực: giao dịch đã sửa hiện một dòng với nhãn "Đã sửa"; bản cũ và khoản đã xóa chỉ hiện khi lọc "Đã sửa hoặc xóa"; bút toán đảo không hiện thành dòng riêng. Giao dịch chuyển tiền và điều chỉnh số dư không hiện danh mục chi tiêu; lọc và tìm theo "Chuyển tiền".
+**Yêu cầu chi tiết:** tìm theo ranh giới từ (không dấu cũng tìm được, tránh khớp nhầm chuỗi con giữa hai từ khác nhau), lọc theo kỳ, loại, tài khoản, danh mục, `#Tag`, nguồn, trạng thái; tải thêm khi cuộn (cursor). Danh sách chỉ hiện bản đang có hiệu lực: giao dịch đã sửa hiện một dòng với nhãn "Đã sửa"; bản cũ và khoản đã xóa chỉ hiện khi lọc "Đã sửa hoặc xóa"; bút toán đảo không hiện thành dòng riêng. Giao dịch chuyển tiền và điều chỉnh số dư không hiện danh mục chi tiêu; lọc và tìm theo "Chuyển tiền". Thẻ chuyển tiền hiện cả nơi chuyển và nơi nhận. Khoản cũ lỡ ghi ngày tương lai vẫn nằm trong danh sách với nhãn "Ngày tương lai, chưa tính" để người dùng sửa.
 
 **Tiêu chí chấp nhận:** tìm "pho" ra "Phở Thìn"; gõ nhanh bằng bộ gõ tiếng Việt không bị lặp chữ; sửa một giao dịch xong danh sách vẫn đúng một dòng cho giao dịch đó.
 
@@ -116,6 +119,8 @@
 4. Hai thiết bị sửa cùng lúc: `version` lệch → 409 → hiện hai bản để chọn (Hành vi §8).
 5. **Ghi khi mất mạng:** chỉ cho tạo giao dịch mới (ID sinh ở máy + idempotency key), đồng bộ khi có mạng; sửa, xóa cần có mạng.
 6. **Ngày:** giao dịch thật không được có ngày sau hôm nay (giờ Việt Nam); web và máy chủ cùng chặn, báo "Ngày không được ở tương lai."
+9. **Danh mục theo loại:** khoản thu chỉ có danh mục thu, khoản chi chỉ có danh mục chi; đổi loại thì danh mục đổi theo.
+10. **Số lượng và đơn giá** nhận cách viết Việt Nam ("1,5", "12.500.000"); nhập sai thì báo ngay cạnh ô.
 7. **Số dư âm:** khoản làm tài khoản xuống dưới 0 thì cảnh báo ở bước xem trước, nêu tên tài khoản và số tiền âm; không chặn lưu.
 8. **Máy chủ chậm:** chờ tối đa 45 giây, tự gửi lại một lần với cùng idempotency key rồi mới báo người dùng.
 

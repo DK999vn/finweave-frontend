@@ -114,12 +114,8 @@ export default {
       }
       request = new Request(new URL('/landing/', request.url), request);
     }
-    if (path === '/chinh-sach' && (request.method === 'GET' || request.method === 'HEAD')) {
-      request = new Request(new URL('/chinh-sach.html', request.url), request);
-    }
-    if (path === '/dieu-khoan' && (request.method === 'GET' || request.method === 'HEAD')) {
-      request = new Request(new URL('/dieu-khoan.html', request.url), request);
-    }
+    // /chinh-sach và /dieu-khoan để nguyên: Pages tự trả file .html tương ứng, còn hỏi thẳng bản .html thì Pages
+    // chuyển hướng 308 về đường dẫn không đuôi, viết lại ở đây sẽ thành vòng lặp (lỗi R9, UAT 25/12/2026).
     const response = await env.ASSETS.fetch(request);
     const headers = new Headers(response.headers);
     headers.delete('Access-Control-Allow-Origin');

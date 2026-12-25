@@ -36,6 +36,13 @@ export const EXPENSE_CATEGORY_OPTIONS = [
   'Khác',
 ] as const;
 
+export const INCOME_CATEGORY_OPTIONS = ['Thu nhập', 'Lương', 'Thưởng', 'Kinh doanh', 'Lãi đầu tư', 'Khác'] as const;
+
+/** Danh mục đúng với loại giao dịch; giữ thêm danh mục đang có của giao dịch để không tự đổi khi mở ra sửa. */
+export const categoriesFor = (kind: string, current?: string): string[] => [
+  ...new Set([...(kind === 'income' ? INCOME_CATEGORY_OPTIONS : kind === 'investment' ? ['Đầu tư'] : EXPENSE_CATEGORY_OPTIONS), ...(current ? [current] : []), 'Chưa phân loại']),
+];
+
 export const CATEGORY_OPTIONS = [
   ...EXPENSE_CATEGORY_OPTIONS,
   'Thu nhập',

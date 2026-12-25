@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { fail } from './errors.ts';
 import { unitOfWork, type Tx } from './uow.ts';
+import { cancelAssistantTurn } from './ai-turn-cancel.ts';
 
 export const GREETING_CATALOG_VERSION = '2026.11-m03';
 
@@ -297,10 +298,11 @@ export function registerAiChatStreamRoutes(
   });
 
   app.post('/v2/ai/turns/:id/cancel', async (http) => {
-    const p = (http.params ?? {}) as { id?: string };
-    const turnId = String(p.id ?? '');
+    const actor = await getActor(http, true);
+    const turnId = String(((http.params ?? {}) as { id?: string }).id ?? '');
+    cancelAssistantTurn(actor.id, turnId);
     const cur = turnStates.get(turnId);
-    turnStates.set(turnId, { status: 'cancelled', partialText: cur?.partialText ?? '', updatedAt: Date.now() });
+    if (cur) turnStates.set(turnId, { ...cur, status: 'cancelled', updatedAt: Date.now() });
     return { turnId, status: 'cancelled', label: 'Đã dừng' };
   });
 }

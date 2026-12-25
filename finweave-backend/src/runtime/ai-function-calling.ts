@@ -1,3 +1,4 @@
+import { resolveBudgetCategory } from './ai-natural-record.ts';
 import { aiProviderKey } from './openrouter-bridge.ts';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -86,6 +87,7 @@ import {
   tryBuildSmallTalkResponse,
 } from './ai-smalltalk.ts';
 import { resolveFollowUpUtterance } from './ai-followup.ts';
+import { listDebts, saveDebt } from './ai-debts.ts';
 import { BILINGUAL_SQL_SIGNAL_RE, isEnglishQuery } from './ai-bilingual-patterns.ts';
 import { evaluateAiOutputContentPolicy, recordContentPolicyViolation } from './ai-content-policy.ts';
 import { buildBackendShoppingResponse, buildRadarDetailedLines, formatEnglishSqlSummary, runReActWebSearchFallback } from './ai-react-helpers.ts';
@@ -1234,10 +1236,12 @@ function buildProposalFromActionArgs(
 
   if (actionName === 'create_budget') {
     const amountVnd = parsePositiveAmount(args.amountVnd) ?? parseMoneyAmount(question);
-    const explicitCat =
+    const askedCat =
       (typeof args.category === 'string' && args.category.trim()) ||
       ['Ăn uống', 'Cà phê', 'Đi lại', 'Nhà ở', 'Hóa đơn', 'Mua sắm', 'Sức khỏe', 'Giải trí', 'Giáo dục', 'Dịch vụ số', 'Gia đình & Bạn bè', 'Phí', 'Khác'].find((c) => q.includes(fold(c))) ||
       null;
+    const budgetCat = askedCat ? resolveBudgetCategory(askedCat, factsPayload) : null;
+    const explicitCat = budgetCat?.category ?? null;
     const missing: string[] = [];
     if (!amountVnd) missing.push('amountVnd');
     if (!explicitCat) missing.push('category');
@@ -1263,6 +1267,7 @@ function buildProposalFromActionArgs(
         { label: 'Tháng áp dụng', value: monthLabel, tone: 'info' },
         { label: 'Danh mục', value: explicitCat!, tone: 'info' },
         { label: 'Hạn mức mới', value: fmtVnd(amountVnd!), tone: 'positive' },
+        ...(budgetCat!.used ? [] : [{ label: 'Lưu ý', value: `Sổ chưa có khoản chi nào ở danh mục ${explicitCat}. Ngân sách này chỉ tính các khoản được xếp vào danh mục đó.`, tone: 'warning' as const }]),
       ],
     };
   }
@@ -2195,13 +2200,7 @@ export async function runGeminiReActLoop(params: {
             ? await safeSubquery(
                 params.tx,
                 'react_debts_list',
-                async () =>
-                  (
-                    await params.tx!.query(
-                      `SELECT id, kind, counterparty, amount_vnd, due_date, status, note FROM fw_commerce.debts_and_shared_funds WHERE workspace_id = $1 ORDER BY updated_at DESC LIMIT 20`,
-                      [params.workspaceId],
-                    )
-                  ).rows,
+                () => listDebts(params.tx!, params.workspaceId),
                 [],
               )
             : [];
@@ -3009,7 +3008,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
         id: `debt-${Date.now()}`,
         name: 'manage_debts_shared_funds',
         title: `Ghi Sổ nợ: ${counterparty} (${fmtVnd(parsedMoney)})`,
-        summary: 'Lưu khoản công nợ cá nhân vào fw_commerce.debts_and_shared_funds sau khi xác nhận.',
+        summary: 'Ghi vào Sổ nợ sau khi bạn xác nhận.',
         requiresConfirmation: true,
         args: {
           action: 'create',
@@ -3027,7 +3026,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
         mode: 'tool_proposal',
         turnId,
         conclusion: prop.title,
-        narrative: `AI đã chuẩn bị thẻ ghi Sổ nợ/Quỹ nhóm cho ${counterparty} (${fmtVnd(parsedMoney)}). Bấm Xác nhận thực thi để lưu vào PostgreSQL.`,
+        narrative: `AI đã chuẩn bị thẻ ghi Sổ nợ/Quỹ nhóm cho ${counterparty} (${fmtVnd(parsedMoney)}). Kiểm tra rồi bấm Xác nhận để lưu.`,
         model: 'FinWeave Debt & Shared Fund Assistant',
         piiRedaction: { redactedCount: pii.redactedCount, redactedTypes: pii.redactedTypes },
         outputVerified: true,
@@ -3041,13 +3040,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
       ? await safeSubquery(
           tx,
           'det_debts_list',
-          async () =>
-            (
-              await tx.query(
-                `SELECT id, kind, counterparty, amount_vnd, due_date, status FROM fw_commerce.debts_and_shared_funds WHERE workspace_id = $1 ORDER BY updated_at DESC LIMIT 20`,
-                [workspaceId],
-              )
-            ).rows,
+          () => listDebts(tx, workspaceId),
           [],
         )
       : [];
@@ -3093,7 +3086,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
         id: `rule-${Date.now()}`,
         name: 'manage_automation_rules',
         title: `Tạo quy tắc tự động: Trích ${pct}% khi lương về`,
-        summary: 'Lưu quy tắc tự động hóa vào fw_commerce.automation_rules sau khi xác nhận.',
+        summary: 'Lưu quy tắc tự động sau khi bạn xác nhận.',
         requiresConfirmation: true,
         args: {
           action: 'create',
@@ -3818,7 +3811,7 @@ async function runAiAgentOrchestratorCore(params: Parameters<typeof runAiAgentOr
   };
 }
 
-function mkEnv(
+export function mkEnv(
   workspaceId: string,
   op: string,
   input: any,
@@ -3840,7 +3833,7 @@ function mkEnv(
   };
 }
 
-function allVersions(f: any): Record<string, number> {
+export function allVersions(f: any): Record<string, number> {
   return Object.fromEntries(
     [
       ...(f?.accounts ?? []),
@@ -3866,9 +3859,11 @@ export async function executeConfirmedToolCall(params: {
   runtimeStateDir: string;
   toolName: AiToolName;
   args: Record<string, unknown>;
+  /** Người dùng bấm Hoàn tác: không phải Trợ lý ghi, nên mức quyền Chỉ đọc không chặn. */
+  isUndo?: boolean;
 }) {
   const { tx, config, actor, workspace: w, runtimeStateDir, toolName, args } = params;
-  if (await isReadOnlyAiPermission(tx, w.id)) {
+  if (!params.isUndo && (await isReadOnlyAiPermission(tx, w.id))) {
     fail('ACTION_NOT_ALLOWED', 403);
   }
   if (toolName === 'configure_agent_wallet') {
@@ -3985,7 +3980,7 @@ export async function executeConfirmedToolCall(params: {
       },
       undefined,
     );
-    return { toolName, executed: true, data: delivery.data, workspaceVersion: delivery.version };
+    return { toolName, executed: true, eventId: createdEventId, data: delivery.data, workspaceVersion: delivery.version };
   }
 
   if (toolName === 'update_transaction') {
@@ -4149,7 +4144,7 @@ export async function executeConfirmedToolCall(params: {
 
   if (toolName === 'create_budget') {
     const month = parseIsoMonthOrNull(args.month);
-    const category = typeof args.category === 'string' && args.category.trim() ? args.category.trim() : null;
+    const category = typeof args.category === 'string' && args.category.trim() ? resolveBudgetCategory(args.category, f).category : null;
     const amountVnd = parsePositiveAmount(args.amountVnd);
     if (!month || !category || !amountVnd) fail('NEED_INPUT', 400);
     const existing = (f.budgets ?? []).find((b: any) => b.payload?.month === month);
@@ -4195,7 +4190,7 @@ export async function executeConfirmedToolCall(params: {
     const month =
       typeof args.month === 'string' && /^\d{4}-\d{2}$/.test(args.month)
         ? args.month
-        : new Date(aNow(actor)).toISOString().slice(0, 7);
+        : vnMonth(new Date(aNow(actor)).toISOString());
     const existing = (f.budgets ?? []).find((b: any) => b.payload?.month === month);
     const activeAccountIds = (f.accounts ?? []).filter((a: any) => !a.payload?.archived).map((a: any) => a.id);
     const objVersions = existing ? { ...versions, [existing.id]: existing.version } : versions;
@@ -4366,29 +4361,8 @@ export async function executeConfirmedToolCall(params: {
   }
 
   if (toolName === 'manage_debts_shared_funds') {
-    const action = String(args.action ?? 'create');
-    if (action === 'settle' && args.id) {
-      await tx.query(
-        `UPDATE fw_commerce.debts_and_shared_funds SET status = 'settled', updated_at = clock_timestamp()
-         WHERE workspace_id = $1 AND id = $2`,
-        [w.id, String(args.id)],
-      );
-      return { toolName, executed: true, data: { settled: true, id: String(args.id) }, workspaceVersion: w.version };
-    }
-    const id = token();
-    const kind = ['lent', 'borrowed', 'shared_fund'].includes(String(args.kind)) ? String(args.kind) : 'lent';
-    const counterparty = typeof args.counterparty === 'string' ? args.counterparty.trim().slice(0, 120) : '';
-    const amountVnd = parsePositiveAmount(args.amountVnd);
-    if (!counterparty || !amountVnd) fail('NEED_INPUT', 400);
-    const dueDate = parseIsoDateOrNull(args.dueDate);
-    const note = String(args.note ?? '').slice(0, 300);
-    await tx.query(
-      `INSERT INTO fw_commerce.debts_and_shared_funds(
-         workspace_id, id, kind, counterparty, amount_vnd, due_date, status, note
-       ) VALUES ($1,$2,$3,$4,$5,$6,'open',$7)`,
-      [w.id, id, kind, counterparty, amountVnd, dueDate, note],
-    );
-    return { toolName, executed: true, data: { id, kind, counterparty, amountVnd, dueDate, status: 'open' }, workspaceVersion: w.version };
+    const data = await saveDebt(tx, w.id, args, parsePositiveAmount(args.amountVnd), parseIsoDateOrNull(args.dueDate));
+    return { toolName, executed: true, data, workspaceVersion: w.version };
   }
 
   if (toolName === 'manage_automation_rules') {
