@@ -28,7 +28,7 @@ export function AssistantWeeklyRecap({
           <Sparkles size={16} />
           <strong>Bản tin tuần chủ động</strong>
         </div>
-        {delta !== null && (
+        {!masked && delta !== null && (
           <Badge tone={delta > 10 ? 'warning' : 'positive'}>
             {delta >= 0 ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
             <span style={{ marginLeft: 4 }}>

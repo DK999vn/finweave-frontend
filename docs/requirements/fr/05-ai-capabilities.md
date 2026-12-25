@@ -131,7 +131,7 @@
 **Mô tả:** Trước khi ghi, Trợ lý báo khi khoản này có vẻ đã ghi rồi, hoặc số tiền lạ.
 
 **Yêu cầu chi tiết:**
-1. **Nghi trùng:** cùng tài khoản, cùng số tiền, ngày lệch ±1, mô tả giống nhau (`pg_trgm` ≥ 0,6), gồm cả trùng giữa ảnh, chat, file và nhập tay → hỏi "Có vẻ khoản này đã ghi lúc …, vẫn ghi?" (Hành vi §5.7).
+1. **Nghi trùng:** cùng tài khoản, cùng số tiền, ngày lệch ±1, mô tả giống nhau (độ giống kiểu `pg_trgm` ≥ 0,6, hoặc cùng nhắc một tên riêng như tên cửa hàng), gồm cả trùng giữa ảnh, chat, file và nhập tay → nói rõ trùng với khoản nào: ngày, nội dung, số tiền đã ghi, và để người dùng tự quyết (Hành vi §5.7). Cùng số tiền nhưng khác nội dung thì không báo.
 2. **Bất thường:** lớn hơn 5 lần trung vị của danh mục, hoặc hơn 50% thu nhập tháng → hỏi lại "Bạn chắc là 4.500.000 ₫ chứ không phải 45.000 ₫?".
 3. Không chặn; người dùng vẫn ghi được.
 

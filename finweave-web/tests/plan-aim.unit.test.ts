@@ -614,7 +614,7 @@ describe('Plan & Aim Excel Workbook Engine + Frontend AI Agent', () => {
     );
     const dupPreview = (await call('previewMutation', { operationId: manualSameDay.operation, input: manualSameDay.input, expectedWorkspaceVersion: v2, expectedObjectVersions: {} })).data;
     expect(dupPreview.warnings.length).toBe(1);
-    expect(dupPreview.warnings[0]).toContain('nghi trùng hóa đơn/ảnh OCR');
+    expect(dupPreview.warnings[0]).toContain('Có thể trùng: ngày 31/10/2026 bạn đã ghi "Siêu thị FujiMart (VnPay)"');
 
     // 3. Different amount or > 1 day apart produces no false-positive duplicate warning
     const farDay = commandOperation(

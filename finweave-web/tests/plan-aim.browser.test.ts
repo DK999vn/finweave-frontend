@@ -168,7 +168,15 @@ test('E2E journey: AI creates Plan & Aim workbook -> 3 Excel sheets, ECharts, sa
   expect(box1?.width ?? 0).toBeGreaterThan(100);
   expect(box1?.height ?? 0).toBeGreaterThan(100);
 
-  await page.getByLabel('Số dư đầu kỳ mục tiêu').fill('50000000');
+  // Gõ đè lên số cũ thì thay hẳn, không nối vào; rời ô thì có dấu phân cách nghìn.
+  const opening = page.getByLabel('Số dư đầu kỳ mục tiêu');
+  await opening.fill('60000000');
+  await opening.press('Tab');
+  await expect(opening).toHaveValue('60.000.000');
+  await opening.press('Control+a');
+  await page.keyboard.type('50.000.000');
+  await opening.press('Tab');
+  await expect(opening).toHaveValue('50.000.000');
   await page.getByRole('button', { name: 'Thêm' }).first().click();
   await expect(page.getByRole('button', { name: 'Lưu bảng tính', exact: true })).toBeEnabled();
 

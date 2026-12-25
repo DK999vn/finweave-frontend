@@ -82,6 +82,6 @@ describe('[S4][L-B7] Đồng ý theo mục đích ở ConsentGate (FR-AUTH-01, F
     expect(gate()).toMatch(/\[adult,\s*setAdult\]\s*=\s*useState\(false\)/);
   });
   it('[S4][L-B7] App gắn ConsentGate cho mọi màn sau đăng nhập', () => {
-    expect(read('finweave-web/src/app/App.tsx')).toMatch(/<ConsentGate\s*\/>/);
+    expect(read('finweave-web/src/app/App.tsx')).toMatch(/<ConsentGate[\s>]/);
   });
 });

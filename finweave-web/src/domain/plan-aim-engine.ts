@@ -876,7 +876,7 @@ export function computeGoalRoadmapAndWorkbook(
 
   const primaryAccId =
     storeOrFacts?.accounts?.find((a: any) => !(a.payload?.archived ?? a.archived))?.id ?? '';
-  // Plan & Goal contribution schedules must start strictly after current business clock day.
+  // Bản nháp gợi ý bắt đầu từ ngày mai để người dùng kịp xem lại; sổ cho phép bắt đầu từ hôm nay.
   const tomorrowDate = new Date(startDate.getTime() + 86_400_000);
   const startIso = tomorrowDate.toISOString().slice(0, 10);
   const safeDueDate = roadmap.dueDate > startIso

@@ -18,11 +18,11 @@ function restorePosition():Position{try{const value=JSON.parse(sessionStorage.ge
 
 export function FloatingPet({hidden=false}:{hidden?:boolean}){
  const chat=useChat(),mood=useMascot(),reduced=useReducedMotion();
- const [position,setPosition]=useState(restorePosition),[collapsed,setCollapsed]=useState(()=>sessionStorage.getItem('fw:mascot-collapsed')==='true'),[menu,setMenu]=useState(false),[dragging,setDragging]=useState(false);
+ const [position,setPosition]=useState(restorePosition),[collapsed,setCollapsed]=useState(()=>localStorage.getItem('fw:mascot-collapsed')==='true'),[menu,setMenu]=useState(false),[dragging,setDragging]=useState(false);
  const root=useRef<HTMLElement>(null),suppressClick=useRef(false),drag=useRef<{pointer:number;x:number;y:number;position:Position;moved:boolean}|null>(null);
  const lastHover=useRef(0);
  useEffect(()=>{sessionStorage.setItem(positionKey,JSON.stringify(position));},[position]);
- useEffect(()=>{sessionStorage.setItem('fw:mascot-collapsed',String(collapsed));},[collapsed]);
+ useEffect(()=>{localStorage.setItem('fw:mascot-collapsed',String(collapsed));},[collapsed]);
  useEffect(()=>{const resize=()=>setPosition(previous=>clampPosition(previous));window.addEventListener('resize',resize);return()=>window.removeEventListener('resize',resize);},[]);
  useEffect(()=>{if(hidden)setMenu(false);},[hidden]);
  useEffect(()=>{if(!menu)return;const dismiss=(event:globalThis.PointerEvent)=>{if(!root.current?.contains(event.target as Node))setMenu(false);};document.addEventListener('pointerdown',dismiss);return()=>document.removeEventListener('pointerdown',dismiss);},[menu]);

@@ -575,7 +575,7 @@ export function evaluatePurchaseDecision(
     metrics: [
       { label: 'Điểm an toàn AI', value: `${score}/100` },
       { label: 'Tiền mặt còn lại', value: money(String(cashAfterUpfront)) },
-      { label: 'Dự phòng sau chi', value: `${Math.max(0, newRunway).toFixed(1)} tháng` },
+      { label: 'Dự phòng sau chi', value: `${oneDecimal(Math.max(0, newRunway))} tháng` },
       { label: 'Áp lực/tháng', value: money(String(monthlyBurden)) },
     ],
     reasons,

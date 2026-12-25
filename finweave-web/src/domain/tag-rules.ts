@@ -122,17 +122,6 @@ export const DEFAULT_TAG_RULES: TagRule[] = [
     updatedAt: '2026-10-22T10:00:00+07:00',
   },
   {
-    id: 'RULE-KIEN',
-    pattern: 'DAM TRUNG KIEN',
-    matchField: 'counterparty',
-    category: 'Thu nhập',
-    customTag: 'Ví tự nạp từ ngân hàng',
-    kind: 'income',
-    autoConfirm: true,
-    hits: 2,
-    updatedAt: '2026-10-20T10:00:00+07:00',
-  },
-  {
     id: 'RULE-FUJIMART',
     pattern: 'FUJIMART',
     matchField: 'description',
@@ -215,17 +204,12 @@ export function extractCounterparty(description: string): string {
     return foldText(headerClean).toUpperCase().replace(/^SIEU THI\s+/, '').slice(0, 48);
   }
 
-  // TPBank pattern: "Toi: BAN MAU MOT DAM TRUNG KIEN chuyen tien QR"
+  // TPBank pattern: "Toi: BAN MAU MOT chuyen tien QR"
   const tpMatch = clean.match(
     /(?:T[ớo]i|Toi|Den|Đến)\s*:\s*(.+?)(?:\s+(?:chuyen\s*tien|chuyển\s*tiền|thanh\s*toan|thanh\s*toán|QR\b)|\s+[A-Z][a-z]+\s+[A-Z][a-z]+\s+[A-Z][a-z]+|$)/i,
   );
   if (tpMatch) {
-    let candidate = foldText(tpMatch[1]).toUpperCase().trim();
-    // Trim trailing account-owner signature if two 3-4-word uppercase names got concatenated
-    const words = candidate.split(/\s+/);
-    if (words.length >= 6 && words.slice(-3).join(' ') === 'DAM TRUNG KIEN') {
-      candidate = words.slice(0, -3).join(' ');
-    }
+    const candidate = foldText(tpMatch[1]).toUpperCase().trim();
     if (candidate.length >= 4) return candidate.slice(0, 64);
   }
 
@@ -252,6 +236,9 @@ export function extractCounterparty(description: string): string {
   return clean.split(/\s*[-–|]\s*/)[0].trim().slice(0, 48).toUpperCase();
 }
 
+/** Bản cũ từng cài sẵn một quy tắc mang tên người thật; gỡ khỏi máy và tài khoản đã lưu nó. */
+const withoutRetired = (rules: TagRule[]) => rules.filter((r) => r?.id !== 'RULE-KIEN');
+
 export function loadTagRules(): TagRule[] {
   try {
     if (typeof localStorage === 'undefined') return structuredClone(DEFAULT_TAG_RULES);
@@ -262,8 +249,9 @@ export function loadTagRules(): TagRule[] {
     }
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length) {
-      let migrated = false;
-      const next = parsed.map((r: TagRule) => {
+      const kept = withoutRetired(parsed);
+      let migrated = kept.length !== parsed.length;
+      const next = kept.map((r: TagRule) => {
         if (r?.id === 'RULE-FUJIMART' && r.category === 'Mua sắm' && Number(r.hits ?? 0) <= 3) {
           migrated = true;
           return { ...r, category: 'Ăn uống' };
@@ -303,9 +291,9 @@ export async function syncTagRulesFromServer(): Promise<TagRule[] | null> {
     const data = await res.json();
     if (Array.isArray(data?.rules) && data.rules.length > 0) {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(data.rules));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(withoutRetired(data.rules)));
       } catch {}
-      return data.rules as TagRule[];
+      return withoutRetired(data.rules);
     }
     return null;
   } catch {
