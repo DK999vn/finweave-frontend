@@ -540,6 +540,8 @@ Reporting-Endpoints: csp="/v2/csp-report"
 ### 9.7. Toàn vẹn số liệu hiển thị
 
 - Production **không bao giờ** trả số tổng hợp hay giả lập (sửa G-03). Nguồn lỗi thì trả giá thật gần nhất kèm `asOf` và cờ `stale`. Chưa có giá thật thì trả `503 MARKET_UNAVAILABLE`, giao diện hiện "Chưa có dữ liệu".
+- Backend chờ mỗi nguồn tối đa 3 giây và báo nguồn còn thiếu (`missing`). Nguồn không trả lời máy chủ backend thì gateway lấy nguyên dữ liệu gốc từ địa chỉ cố định (`infra/cloudflare/market-sources.ts`) rồi gửi `POST /internal/market/sources`; backend tự đọc và kiểm giá, chỉ nhận khi có `X-FW-Edge-Auth`. Gateway trả 404 cho mọi đường `/internal/` do người ngoài gọi.
+- Lưu giá vào sổ chỉ nhận đúng giá và thời điểm mà chính backend đã đọc từ nguồn trong 24 giờ qua.
 - Giá cổ phiếu tổng hợp chỉ được có trong Sandbox, có nhãn rõ ràng.
 - Số liệu tài chính do engine tính, không do LLM tính (§10).
 

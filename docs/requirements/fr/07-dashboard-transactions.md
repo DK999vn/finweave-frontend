@@ -69,9 +69,9 @@
 
 ### FR-DASH-07. Giá không thật phải có nhãn
 
-**Yêu cầu chi tiết:** giá từ nguồn dự phòng hoặc tổng hợp có nhãn "Không phải giá thật"; giá quá hạn (> 24 giờ) có nhãn "cũ"; thiếu giá thì "chưa có giá", không bao giờ tự gán 0.
+**Yêu cầu chi tiết:** giá từ nguồn dự phòng hoặc tổng hợp có nhãn "Không phải giá thật"; giá quá hạn (> 24 giờ) có nhãn "cũ"; thiếu giá thì "chưa có giá", không bao giờ tự gán 0. Mỗi nguồn (PNJ, BTMC, VNDIRECT) độc lập: một nguồn lỗi hoặc chậm không làm mất giá của nguồn khác, và bảng giá nói rõ nguồn nào chưa lấy được.
 
-**Tiêu chí chấp nhận:** Given nguồn giá lỗi, Then hiện giá gần nhất kèm thời điểm và nhãn.
+**Tiêu chí chấp nhận:** Given nguồn giá lỗi, Then hiện giá gần nhất kèm thời điểm và nhãn. Given hai trong ba nguồn không trả lời, Then giá của nguồn còn lại hiện trong 5 giây.
 
 **Ưu tiên:** Must · **Nguồn:** UC-09.
 

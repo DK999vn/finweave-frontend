@@ -16,5 +16,5 @@ test('stock data converts the quoted unit, keeps the source timestamp and never 
 });
 test('an unavailable market produces explicit missing data with no simulated prices',async()=>{
  const original=globalThis.fetch;globalThis.fetch=async()=>{throw Error('offline');};
- try{const board=await marketCollector().refresh();assert.equal(board.mode,'real');assert.deepEqual(board.gold,[]);assert.deepEqual(board.stocks,[]);assert.equal(board.errors.length,4);}finally{globalThis.fetch=original;}
+ try{const board=await marketCollector().refresh();assert.equal(board.mode,'real');assert.deepEqual(board.gold,[]);assert.deepEqual(board.stocks,[]);assert.deepEqual(board.missing,['pnj','btmc','vndirect']);assert.equal(board.errors.length,3);}finally{globalThis.fetch=original;}
 });

@@ -3,8 +3,10 @@ import {readPresentation,previewAction,executeAction,settleAction} from './prese
 const marketBase=()=>((typeof import.meta!=='undefined'?(import.meta as any).env?.VITE_API_URL:'')||'').replace(/\/$/,'');
 export type MarketQuote={catalogId:string;price:string;sell?:string;unit:'chi'|'share';currency:'VND';at:string;collectedAt:string;source:string;sourceId:string;url:string;symbol?:string;changePct?:number;zone?:string};
 export type MarketBoard={mode:'real';collectedAt:string|null;gold:MarketQuote[];stocks:MarketQuote[];errors:string[]};
-export async function readMarketBoard():Promise<MarketBoard>{const r=await fetch(`${marketBase()}/v2/market/live`);if(!r.ok)throw Error('Không tải được bảng giá thật.');const b=await r.json();if(b.mode!=='real'||!Array.isArray(b.gold)||!Array.isArray(b.stocks))throw Error('Nguồn bảng giá không hợp lệ.');return b;}
+export async function readMarketBoard():Promise<MarketBoard>{const r=await fetch(`${marketBase()}/v2/market/live`);if(!r.ok)throw Error('Chưa lấy được giá lúc này. Bấm Làm mới để thử lại.');const b=await r.json();if(b.mode!=='real'||!Array.isArray(b.gold)||!Array.isArray(b.stocks))throw Error('Nguồn bảng giá không hợp lệ.');return b;}
 export function matchingMarketQuote(catalogId:string|undefined,board:MarketBoard){return [...board.gold,...board.stocks].find(q=>q.catalogId===catalogId);}
+/** Máy chủ miễn phí ngủ khi vắng khách, lần gọi đầu có thể lỗi: tự thử lại hai lần rồi mới báo. */
+export const marketRetry={retry:2,retryDelay:4000} as const;
 let running:Promise<{updated:number;errors:string[]}>|null=null;
 export async function syncMarketHoldings(board:MarketBoard){if(running)return running;running=(async()=>{let current:Store=await readPresentation();let updated=0;const errors:string[]=[];
  for(const h of current.holdings.filter(h=>!h.archived)){
