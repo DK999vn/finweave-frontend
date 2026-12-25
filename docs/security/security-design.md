@@ -483,11 +483,12 @@ Test: mỗi operation được chạy với hai workspace và mọi chủ thể;
 **Chốt: B.** Header mục tiêu:
 
 ```
-Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; manifest-src 'self'; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'; upgrade-insecure-requests; require-trusted-types-for 'script'; report-to csp
+Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api-finfo.vndirect.com.vn; media-src 'self' blob:; worker-src 'self' blob:; manifest-src 'self'; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'; upgrade-insecure-requests; require-trusted-types-for 'script'; report-to csp
 Reporting-Endpoints: csp="/v2/csp-report"
 ```
 
 - Bỏ `https://generativelanguage.googleapis.com` khỏi `connect-src`: trình duyệt không gọi Gemini trực tiếp nữa (api-design.md đã chốt).
+- `api-finfo.vndirect.com.vn` trong `connect-src` (25/12/2026, chủ dự án duyệt): VNDIRECT không trả lời máy chủ ở nước ngoài nên app tự lấy giá cổ phiếu. Chỉ mở trong app, không mở ở landing và admin; yêu cầu không kèm cookie, địa chỉ trang hay mã người dùng đang giữ. VNDIRECT vẫn thấy địa chỉ IP của người dùng.
 - `'wasm-unsafe-eval'` và `worker-src blob:` cần cho VAD (`@ricky0123/vad-web` chạy ONNX Runtime bằng WebAssembly) 🟡 kiểm khi tích hợp. Model và tệp WASM của VAD phải tự host, không tải từ CDN.
 - `challenges.cloudflare.com` cho Turnstile (đã chốt Q7).
 - `style-src 'self'`: nếu thư viện giao diện chèn thẻ `<style>`, tạm cho `'unsafe-inline'` ở `style-src`. Rủi ro này nhỏ hơn nhiều so với script.
@@ -540,8 +541,9 @@ Reporting-Endpoints: csp="/v2/csp-report"
 ### 9.7. Toàn vẹn số liệu hiển thị
 
 - Production **không bao giờ** trả số tổng hợp hay giả lập (sửa G-03). Nguồn lỗi thì trả giá thật gần nhất kèm `asOf` và cờ `stale`. Chưa có giá thật thì trả `503 MARKET_UNAVAILABLE`, giao diện hiện "Chưa có dữ liệu".
-- Backend chờ mỗi nguồn tối đa 3 giây và báo nguồn còn thiếu (`missing`). Nguồn không trả lời máy chủ backend thì gateway lấy nguyên dữ liệu gốc từ địa chỉ cố định (`infra/cloudflare/market-sources.ts`) rồi gửi `POST /internal/market/sources`; backend tự đọc và kiểm giá, chỉ nhận khi có `X-FW-Edge-Auth`. Gateway trả 404 cho mọi đường `/internal/` do người ngoài gọi.
-- Lưu giá vào sổ chỉ nhận đúng giá và thời điểm mà chính backend đã đọc từ nguồn trong 24 giờ qua.
+- Backend chỉ đọc PNJ, chờ tối đa 3 giây. Cổ phiếu do trình duyệt lấy từ VNDIRECT (§9.5). Gateway trả 404 cho mọi đường `/internal/` do người ngoài gọi.
+- Lưu giá vàng vào sổ chỉ nhận đúng giá và thời điểm mà chính backend đã đọc từ PNJ trong 24 giờ qua.
+- Giá cổ phiếu do trình duyệt gửi (`vndirect-client`) thì backend không đối chiếu được, nên đáng tin ngang giá người dùng tự nhập và chỉ ảnh hưởng sổ của chính họ. Backend vẫn từ chối giá sai loại tài sản, sai đơn vị, không phải số nguyên dương, ở tương lai hoặc quá 7 ngày.
 - Giá cổ phiếu tổng hợp chỉ được có trong Sandbox, có nhãn rõ ràng.
 - Số liệu tài chính do engine tính, không do LLM tính (§10).
 

@@ -21,9 +21,9 @@ function render(board: MarketBoard) {
 
 describe('Bảng giá', () => {
   it('chỉ PNJ có giá: vẫn hiện giá PNJ và nói rõ nguồn nào chưa lấy được', () => {
-    const html = render({ mode: 'real', collectedAt: ago(0), gold: [gold(ago(1))], stocks: [], errors: ['BTMC: chưa lấy được giá.', 'VNDIRECT: chưa lấy được giá.'] });
+    const html = render({ mode: 'real', collectedAt: ago(0), gold: [gold(ago(1))], stocks: [], errors: ['VNDIRECT: chưa lấy được giá.'] });
     expect(html).toContain('12600000');
-    expect(html).toContain('BTMC: chưa lấy được giá.');
+    expect(html).toContain('VNDIRECT: chưa lấy được giá.');
     expect(html).toContain('Chưa có giá cổ phiếu.');
     expect(html).not.toContain('Giá cũ');
   });

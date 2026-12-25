@@ -20,8 +20,8 @@ export function DataLanding() {
                 <section className="grid two">
                     <article className="card stack fw-hover-lift">
                         <Coins size={28} />
-                        <h2>Định giá Vàng PNJ/BTMC &amp; 42+ Cổ phiếu HOSE/HNX</h2>
-                        <p className="small muted">Cập nhật trực tiếp giá vàng nhẫn/miếng PNJ &amp; BTMC và hơn 42 mã cổ phiếu Việt Nam từ VNDIRECT, đồng bộ thẳng vào tổng tài sản.</p>
+                        <h2>Giá vàng PNJ &amp; hơn 40 mã cổ phiếu</h2>
+                        <p className="small muted">Giá vàng nhẫn PNJ và giá cổ phiếu từ VNDIRECT, tính vào tổng tài sản của bạn.</p>
                         <Link className="btn" to="/home/assets">Mở Bảng giá &amp; Danh mục</Link>
                     </article>
                     <article className="card stack fw-hover-lift">

@@ -21,8 +21,11 @@
 .pet-menu>button{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:8px 6px;border:0;border-radius:8px;background:transparent;color:var(--color-ink);text-align:left;font-size:12px}
 .pet-menu>button:hover{background:var(--color-primary-soft);color:var(--color-primary-ink)}
 [data-theme='dark'] .pet-menu>button:hover{color:var(--color-primary-ink)}
-.floating-pet.is-collapsed{width:48px}
-.pet-restore{width:48px;height:48px;padding:3px;display:flex;align-items:center;justify-content:center;background:var(--color-surface);border:1px solid var(--color-border);border-radius:50%;box-shadow:var(--shadow-soft)}
+.floating-pet.is-collapsed{width:44px}
+/* Vùng bấm 44 px, phần nhìn thấy 26 px nằm trong lề trang nên không che chữ và số. */
+.pet-restore{width:44px;height:52px;padding:0;display:flex;align-items:center;justify-content:flex-end;background:none;border:0}
+.pet-tab{width:26px;height:48px;display:flex;align-items:center;justify-content:center;background:var(--color-surface);border:1px solid var(--color-border);border-right:0;border-radius:12px 0 0 12px;box-shadow:var(--shadow-soft)}
+.pet-restore:focus-visible{outline:3px solid var(--color-focus);outline-offset:-2px}
 .chat-mascot{display:flex;align-items:center;gap:12px;min-height:68px;padding-bottom:12px;border-bottom:1px solid var(--color-border)}
 .chat-mascot-character{padding:0;border:0;border-radius:16px;background:transparent;flex:none}
 .chat-mascot strong{display:block;font-size:15px;color:var(--color-primary)}

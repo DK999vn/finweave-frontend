@@ -38,6 +38,7 @@ import { AiShoppingDecisionCard } from './AiShoppingDecisionCard';
 import { Badge, Button } from './ui';
 import { maskMoneyInText } from '../domain/privacy-mask';
 import { SafeToSpendImpact } from '../features/SafeToSpendImpact';
+import { viPct } from '../domain/vi-text';
 import './ai-cards.css';
 
 echarts.use([LineChart, GridComponent, TooltipComponent, LegendComponent, SVGRenderer]);
@@ -799,7 +800,7 @@ export function AiForecastRadarCard({
           ))}
           {radar.recurringBills.priceCreepAlerts.map((pc) => (
             <span key={pc.merchant} className="small" style={{ color: '#b45309' }}>
-              Tăng phí ẩn: {pc.merchant} +{pc.increasePct}% ({fmt(pc.previousMedianVnd)} → {fmt(pc.latestAmountVnd)})
+              Tăng phí ẩn: {pc.merchant} +{viPct(pc.increasePct)} ({fmt(pc.previousMedianVnd)} → {fmt(pc.latestAmountVnd)})
             </span>
           ))}
         </div>
@@ -813,7 +814,7 @@ export function AiForecastRadarCard({
           ))}
           {radar.seasonalAlerts.slice(0, 1).map((sa) => (
             <span key={sa.eventName} className="small">
-              Mùa vụ {sa.eventName}: dự phòng +{sa.expectedSurgePct}% ({fmt(sa.recommendedReserveVnd)})
+              Mùa vụ {sa.eventName}: dự phòng +{viPct(sa.expectedSurgePct)} ({fmt(sa.recommendedReserveVnd)})
             </span>
           ))}
         </div>

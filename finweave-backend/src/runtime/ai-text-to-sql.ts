@@ -63,7 +63,7 @@ WITH ledger_transactions AS (
     (e.payload->>'date')::date AS date,
     e.payload->>'kind' AS kind,
     (e.payload->'amount'->>'value')::bigint AS amount_vnd,
-    COALESCE(e.payload->>'category', 'Chưa phân loại') AS category,
+    COALESCE(NULLIF(e.payload->>'category', 'uncategorized'), 'Chưa phân loại') AS category,
     COALESCE(e.payload->>'description', '') AS description,
     COALESCE(a.payload->>'name', e.payload->>'accountId') AS account_name,
     COALESCE(a2.payload->>'name', e.payload->>'toAccountId', '') AS to_account_name,

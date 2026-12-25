@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import pages from '../../infra/cloudflare/pages';
 
@@ -93,6 +94,16 @@ describe('Pages staging cache policy', () => {
       const response = await pages.fetch(request(path), revalidated);
       expect(response.headers.get('Content-Security-Policy')).not.toContain('https://challenges.cloudflare.com');
     }
+  });
+
+  it('app được gọi đúng một địa chỉ ngoài là VNDIRECT (giá cổ phiếu); landing thì không (FR-DASH-07)', async () => {
+    const html = { ...env, ASSETS: { fetch: async () => new Response('<!doctype html>', { headers: { 'Content-Type': 'text/html' } }) } };
+    const connect = async (path: string) => (await pages.fetch(request(path), html)).headers.get('Content-Security-Policy')!.split(';').find((d) => d.trim().startsWith('connect-src'))!.trim();
+    expect(await connect('/home')).toBe("connect-src 'self' https://api-finfo.vndirect.com.vn");
+    expect(await connect('/landing/')).toBe("connect-src 'self'");
+    const [app, landing] = readFileSync('public/_headers', 'utf8').split('/landing/*');
+    expect(app).toContain("connect-src 'self' https://api-finfo.vndirect.com.vn;");
+    expect(landing).toContain("connect-src 'self';");
   });
 
   it('keeps crawler metadata on staging out of the SPA fallback', async () => {

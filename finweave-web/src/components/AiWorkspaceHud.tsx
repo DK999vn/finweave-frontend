@@ -6,6 +6,7 @@ import { fmtVnd } from '../domain/plan-aim-engine';
 import { dataMode } from '../services/api';
 import { activeWorkspace } from '../services/real-transport';
 import { Badge, Button } from './ui';
+import { viPct } from '../domain/vi-text';
 
 export function AiWorkspaceHud({
   store,
@@ -151,7 +152,7 @@ export function AiWorkspaceHud({
               <div key={alert.merchant + alert.latestDate} className="ai-alert-pill warn">
                 <AlertTriangle size={14} />
                 <span>
-                  Tăng phí ẩn: <strong>{alert.merchant}</strong> +{alert.increasePct}% ({fmtVnd(alert.previousMedianVnd)} → {fmtVnd(alert.latestAmountVnd)})
+                  Tăng phí ẩn: <strong>{alert.merchant}</strong> +{viPct(alert.increasePct)} ({fmtVnd(alert.previousMedianVnd)} → {fmtVnd(alert.latestAmountVnd)})
                 </span>
               </div>
             ))}
@@ -159,7 +160,7 @@ export function AiWorkspaceHud({
               <div key={bill.id} className="ai-alert-pill info">
                 <CalendarClock size={14} />
                 <span>
-                  Sắp đến hạn ({bill.dueDate}): <strong>{bill.merchant}</strong> · {fmtVnd(bill.expectedAmountVnd)}
+                  Sắp đến hạn ({bill.dueDate.split('-').reverse().join('/')}): <strong>{bill.merchant}</strong> · {fmtVnd(bill.expectedAmountVnd)}
                 </span>
               </div>
             ))}
@@ -167,7 +168,7 @@ export function AiWorkspaceHud({
               <div key={b.category} className="ai-alert-pill warn">
                 <AlertTriangle size={14} />
                 <span>
-                  Ngân sách <strong>{b.category}</strong> đã dùng {b.usedPct}% ({fmtVnd(b.spentVnd)} / {fmtVnd(b.allocatedVnd)})
+                  Ngân sách <strong>{b.category}</strong> đã dùng {viPct(b.usedPct)} ({fmtVnd(b.spentVnd)} / {fmtVnd(b.allocatedVnd)})
                 </span>
               </div>
             ))}

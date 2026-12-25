@@ -1,5 +1,6 @@
 import type { Store } from '../domain/model';
 import { computeProactiveBriefing } from './ai-briefing';
+import { viPct } from './vi-text';
 import type { AiAgentResponse } from '../services/ai-agent';
 
 export type RadarModelId =
@@ -223,8 +224,8 @@ export function computeLocalAssistantHomeSummary(store: Store, clockIso: string,
     radarSignals.push({
       modelId: 'recurring_hidden_fee',
       title: `Khoản định kỳ & tăng phí: ${top.merchant}`,
-      rangeText: `+${top.increasePct}%`,
-      summary: `${top.merchant} tăng từ ${top.medianVnd.toLocaleString('vi-VN')} ₫ lên ${top.latestVnd.toLocaleString('vi-VN')} ₫ (+${top.increasePct}%).`,
+      rangeText: `+${viPct(top.increasePct)}`,
+      summary: `${top.merchant} tăng từ ${top.medianVnd.toLocaleString('vi-VN')} ₫ lên ${top.latestVnd.toLocaleString('vi-VN')} ₫ (+${viPct(top.increasePct)}).`,
       actionLabel: 'Kiểm tra gói định kỳ',
       actionPrompt: `Kiểm tra lịch sử thanh toán ${top.merchant} và xem giao dịch liên quan`,
       confidencePct: 92,
@@ -267,7 +268,7 @@ export function computeLocalAssistantHomeSummary(store: Store, clockIso: string,
       id,
       type: alertType,
       priority: PRIORITY[alertType],
-      title: `${b.category}: đã dùng ${b.usedPct}% ngân sách`,
+      title: `${b.category}: đã dùng ${viPct(b.usedPct)} ngân sách`,
       detail: `Đã chi ${b.spentVnd.toLocaleString('vi-VN')} ₫ / ${b.allocatedVnd.toLocaleString('vi-VN')} ₫.`,
       actionLabel: 'Điều chỉnh ngân sách',
       actionPrompt: `Tạo đề xuất điều chỉnh ngân sách ${b.category} tháng này`,
@@ -304,7 +305,7 @@ export function computeLocalAssistantHomeSummary(store: Store, clockIso: string,
       id: `creep:${periodKey}:${foldVi(fee.merchant)}`,
       type: 'price_creep',
       priority: PRIORITY.price_creep,
-      title: `Phát hiện tăng phí ẩn: ${fee.merchant} (+${fee.increasePct}%)`,
+      title: `Phát hiện tăng phí ẩn: ${fee.merchant} (+${viPct(fee.increasePct)})`,
       detail: `Trung vị ${fee.medianVnd.toLocaleString('vi-VN')} ₫ → kỳ mới ${fee.latestVnd.toLocaleString('vi-VN')} ₫.`,
       actionLabel: 'Rà soát gói định kỳ',
       actionPrompt: `Rà soát khoản tăng phí ${fee.merchant}`,

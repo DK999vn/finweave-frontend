@@ -11,13 +11,14 @@ import { extensionOperations } from './business-contract.ts';
 import { validateForecastSettings, runForecastPath } from '../engine/forecast.ts';
 import { presentation, evidenceWire } from './business-presentation.ts';
 import { engineDigest } from './engine-pin.ts';
+import { readableCategories } from './category.ts';
 
 import { history,object,checkObjectVersions } from './finance-store.ts';
 import { overview,goalDTO,planDTO,planForecast,occurrences,accountBalance,defaultProjection,dateAt,addDays,shiftMonth,metric,vnd,opaque,funding,eventDTO } from '../engine/business.ts';
 export const businessMutations=['saveMonthlyBudget','createPlanItem','updatePlanItem','archivePlanItem','linkPlanActual','unlinkPlanActual','createGoal','updateGoal','allocateGoal','releaseGoalAllocation','markGoalAchieved','archiveGoal','simulateGoalOutcome','startForecastRun','cancelForecastRun','setFinancialCoverage'];
 export const businessOperations=[...new Set([...businessMutations,...extensionOperations,'getSyncState','getPresentationSnapshot','getOverview','getSpendingReport','getPortfolio','getInsights','listPlanItems','getPlanForecast','listGoals','getGoalProgress','listSimulations','getSimulation','getForecastRun','getEvidence'])];
 export async function facts(tx:Tx,w:any,version:number|null=null) {
- const r=await tx.one('SELECT * FROM fw_business.facts WHERE workspace_id=$1 AND version=$2',[w.id,version??w.version]);if(!r)fail('SNAPSHOT_UNAVAILABLE',409);return r;
+ const r=await tx.one('SELECT * FROM fw_business.facts WHERE workspace_id=$1 AND version=$2',[w.id,version??w.version]);if(!r)fail('SNAPSHOT_UNAVAILABLE',409);readableCategories(r.payload);return r;
 }
 export async function businessObject(tx:Tx,w:string,table:string,id:string) {if(!['plans','goals','links','allocations','simulations','forecasts','evidence','imports'].includes(table))throw Error('TABLE_PORT');const r=await tx.one(`SELECT * FROM fw_business.${table} WHERE workspace_id=$1 AND id=$2`,[w,id]);if(!r)fail('NOT_FOUND',404);return r;}
 

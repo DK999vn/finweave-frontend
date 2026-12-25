@@ -1,6 +1,7 @@
 import { computeSafeToSpend } from '../../../packages/domain/src/safe-to-spend.ts';
 import { normalizeMerchantName, type NeedTier } from './data-hygiene';
 import { ESSENTIAL_CATEGORIES } from './safe-to-spend';
+import { viPct } from './vi-text';
 
 export interface UpcomingBillItem {
   id: string;
@@ -256,7 +257,7 @@ export function computeProactiveBriefing(
         latestAmountVnd: last.amountVnd,
         increasePct,
         latestDate: last.date,
-        summary: `${merchant} tăng ${increasePct}% (từ ${fmtVnd(priorMed)} lên ${fmtVnd(last.amountVnd)} ngày ${last.date}).`,
+        summary: `${merchant} tăng ${viPct(increasePct)} (từ ${fmtVnd(priorMed)} lên ${fmtVnd(last.amountVnd)} ngày ${last.date.split('-').reverse().join('/')}).`,
       });
     }
   }
@@ -370,9 +371,9 @@ export function computeProactiveBriefing(
     deltaPct === null
       ? 'Chưa đủ dữ liệu 4 tuần trước để so sánh.'
       : deltaPct > 0
-        ? `tăng ${deltaPct}% so với TB 4 tuần (${fmtVnd(avg4WeekExpenseVnd)})`
+        ? `tăng ${viPct(deltaPct)} so với TB 4 tuần (${fmtVnd(avg4WeekExpenseVnd)})`
         : deltaPct < 0
-          ? `giảm ${Math.abs(deltaPct)}% so với TB 4 tuần (${fmtVnd(avg4WeekExpenseVnd)})`
+          ? `giảm ${viPct(Math.abs(deltaPct))} so với TB 4 tuần (${fmtVnd(avg4WeekExpenseVnd)})`
           : `ngang bằng TB 4 tuần (${fmtVnd(avg4WeekExpenseVnd)})`;
   const summaryText = `7 ngày qua bạn chi ${fmtVnd(thisWeekExpenseVnd)}, ${deltaNote}${topCat ? ` · Nhiều nhất: ${topCat[0]} (${fmtVnd(topCat[1])})` : ''}.`;
 
@@ -399,7 +400,7 @@ export function computeProactiveBriefing(
   const suggestedPrompts: string[] = [];
   if (priceCreepAlerts.length > 0) {
     const topCreep = priceCreepAlerts[0];
-    suggestedPrompts.push(`Kiểm tra hóa đơn ${topCreep.merchant} tăng ${topCreep.increasePct}% gần đây`);
+    suggestedPrompts.push(`Kiểm tra hóa đơn ${topCreep.merchant} tăng ${viPct(topCreep.increasePct)} gần đây`);
   }
   if (upcomingBills7d.length > 0) {
     suggestedPrompts.push(`Hóa đơn ${upcomingBills7d[0].merchant} sắp tới ảnh hưởng Tiêu được thế nào?`);

@@ -384,8 +384,8 @@ Ai bấm cron (GitHub Actions, Cloudflare Cron Triggers hay cron trên host) th�
 
 | Job | Khi nào | Module |
 |---|---|---|
-| Giá vàng (PNJ, BTMC) | Lấy theo yêu cầu, TTL 15 phút; thêm một lần chốt ngày lúc 17:00 | `market` |
-| Giá cổ phiếu (VNDIRECT) | Theo yêu cầu, TTL 60 giây **trong giờ giao dịch**; ngoài giờ dùng giá đóng cửa; chốt lúc 15:05 các ngày giao dịch 🟡 (kiểm giờ HOSE) | `market` |
+| Giá vàng (PNJ) | Lấy theo yêu cầu, TTL 15 phút; thêm một lần chốt ngày lúc 17:00 | `market` |
+| Giá cổ phiếu (VNDIRECT) | Trình duyệt tự lấy khi mở app và khi người dùng bấm "Làm mới"; ngoài giờ dùng giá khớp cuối; tự lưu vào sổ tối đa một giá mỗi giờ cho mỗi tài sản; không lưu giá cũ hơn hoặc y hệt giá cùng nguồn đã có; tuổi của giá so với giờ hiện tại, không so với `clock` của sổ (là lúc sổ được ghi lần cuối) (25/12/2026) | Trình duyệt |
 | Tỷ giá | 08:30 hằng ngày | `market` |
 | Canh giá wishlist | 2 lần mỗi ngày (09:00, 19:00), chỉ cho món đang `watching` | `commerce` |
 | Kiểm ngân sách | Theo sự kiện + tóm tắt lúc 20:00 | `planning` |
@@ -412,7 +412,7 @@ Các job đêm gom vào khung 00:00–03:30 để DB thức một lần rồi ng
 | Gemini (OCR) | 30 giây | 2 lần (job) | Nhập tay, có điền sẵn phần đã đọc được | Thẻ "Không đọc được, nhập tay?" |
 | Gemini (embedding) | 10 giây | Job thử lại 5 lần | Tìm theo từ khóa | Không thấy khác biệt |
 | Groq (nhận giọng nói) | 15 giây | 1 lần | Chuyển sang gõ chữ | "Không nghe rõ, bạn gõ giúp nhé" |
-| PNJ, BTMC, VNDIRECT | 5 giây | 2 lần | Giá cuối cùng đã có kèm nhãn `stale` và thời điểm | Nhãn "Giá lúc 14:30" |
+| PNJ (máy chủ), VNDIRECT (trình duyệt) | 3 giây; 8 giây | 2 lần | Giá cuối cùng đã có kèm nhãn `stale` và thời điểm | Nhãn "Giá lúc 14:30" |
 | Resend (email) | 10 giây | Outbox 8 lần | Gmail SMTP | Gửi OTP lỗi thì hiện "Gửi lại" sau 60 giây |
 | Neon (DB) | Theo `statement_timeout` (data-design.md D-DATA-16) | Không tự thử lại lệnh ghi; client gửi lại cùng idempotency key | PWA hiện dữ liệu đã cache, chỉ đọc | Banner "Mất kết nối máy chủ" |
 

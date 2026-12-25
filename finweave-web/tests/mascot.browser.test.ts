@@ -1,11 +1,26 @@
 import {evidencePrefix} from './evidence-paths';
 import fs from 'node:fs';
 const petEvidence=`../docs/execution/evidence/${evidencePrefix}-screenshots`;fs.mkdirSync(petEvidence,{recursive:true});
+import type {Page} from '@playwright/test';
 import {test,expect} from './authenticated-fixture';
 import AxeBuilder from '@axe-core/playwright';
 import {injectFault} from './fault-harness';
 
+/** Linh vật mặc định thu gọn ở mép phải; các ca dưới cần bản mở to. */
+const openPet=(page:Page)=>page.getByRole('button',{name:'Hiện linh vật Thần tài',exact:true}).click();
+
+test('PET-00 starts as a slim tab inside the page margin and stays open once opened',async({page})=>{
+ for(const width of [360,390,768,1280]){
+  await page.setViewportSize({width,height:844});
+  const tab=(await page.locator('.pet-tab').boundingBox())!;expect(tab.width).toBeLessThanOrEqual(26);expect(tab.x+tab.width).toBeGreaterThanOrEqual(width-20);
+  const target=(await page.getByRole('button',{name:'Hiện linh vật Thần tài',exact:true}).boundingBox())!;expect(Math.min(target.width,target.height)).toBeGreaterThanOrEqual(44);
+ }
+ await openPet(page);await page.reload();
+ await expect(page.getByRole('button',{name:'Trò chuyện với Thần tài',exact:true})).toBeVisible();
+});
+
 test('PET-01 idle video has a transparent backdrop; hover celebrates once',async({page})=>{
+ await openPet(page);await page.mouse.move(10,10);
  const pet=page.locator('.floating-pet'),visual=pet.locator('.mascot-visual');
  await expect(visual).toHaveAttribute('data-mascot-state','idle');
  await expect(visual).toHaveAttribute('data-video-ready','true');
@@ -55,6 +70,7 @@ test.fixme('PET-02 thinking follows the request, success celebrates, cancelled a
 });
 
 test('PET-03 drag and keyboard movement stay on screen, minimise and motion preferences survive reload',async({page})=>{
+ await openPet(page);
  const character=page.getByRole('button',{name:'Trò chuyện với Thần tài',exact:true}),pet=page.locator('.floating-pet');
  const before=(await character.boundingBox())!;
  await page.mouse.move(before.x+before.width/2,before.y+before.height/2);await page.mouse.down();await page.mouse.move(before.x-180,before.y-100,{steps:8});await page.mouse.up();
@@ -77,7 +93,7 @@ test('PET-03 drag and keyboard movement stay on screen, minimise and motion pref
 });
 
 test('PET-04 reduced motion uses the static poster, pet stays clear of dialogs and logout',async({page})=>{
- await page.emulateMedia({reducedMotion:'reduce'});
+ await page.emulateMedia({reducedMotion:'reduce'});await openPet(page);
  await expect(page.locator('.pet-character .mascot-visual')).toHaveAttribute('data-animated','false');
  const poster=page.locator('.pet-character img');
  await expect(poster).toHaveAttribute('src',/mascot_idle(?:-[\w-]+)?\.webp$/);

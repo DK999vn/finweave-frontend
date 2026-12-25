@@ -6,6 +6,7 @@ import {SVGRenderer} from 'echarts/renderers';
 import {ChevronDown,EyeOff} from 'lucide-react';
 import {useApp,MoneyValue,PrivateText} from '../app/context';
 import {D,eligible,fmtDate,money,previousDay,snapshot,sum} from '../domain/selectors';
+import {hiddenAccountName} from '../domain/event-view';
 import './money-in-out.css';
 
 echarts.use([BarChart,GridComponent,TooltipComponent,SVGRenderer]);
@@ -54,7 +55,7 @@ export function MoneyInOut(){
  const start=selected+'-01'>store.tracking?selected+'-01':store.tracking;
  const end=previousDay(shiftMonth(selected,1)+'-01')<store.clock.slice(0,10)?previousDay(shiftMonth(selected,1)+'-01'):store.clock.slice(0,10);
  return <div className="money-in-out">
-  <div className="money-flow-toolbar"><span className="muted">{current.available?`${fmtDate(start)} – ${fmtDate(end)}`:monthLabel(selected)}</span><div className="money-flow-controls"><label><span className="sr-only">Tháng xem thu chi</span><input type="month" value={anchor} max={store.clock.slice(0,7)} onChange={e=>{if(/^\d{4}-\d{2}$/.test(e.target.value)){setAnchor(e.target.value);setSelected(e.target.value);}}}/></label><label><span className="sr-only">Tài khoản xem thu chi</span><select value={scope.length===1&&account!=='scope'?account:'scope'} onChange={e=>setAccount(e.target.value)}><option value="scope">{period.scope.length===store.accounts.filter(a=>!a.archived).length?'Tất cả tài khoản':'Phạm vi đã chọn'}</option>{store.accounts.filter(a=>period.scope.includes(a.id)).map(a=><option key={a.id} value={a.id}>{masked?'Tài khoản '+a.id:a.name}</option>)}</select></label></div></div>
+  <div className="money-flow-toolbar"><span className="muted">{current.available?`${fmtDate(start)} – ${fmtDate(end)}`:monthLabel(selected)}</span><div className="money-flow-controls"><label><span className="sr-only">Tháng xem thu chi</span><input type="month" value={anchor} max={store.clock.slice(0,7)} onChange={e=>{if(/^\d{4}-\d{2}$/.test(e.target.value)){setAnchor(e.target.value);setSelected(e.target.value);}}}/></label><label><span className="sr-only">Tài khoản xem thu chi</span><select value={scope.length===1&&account!=='scope'?account:'scope'} onChange={e=>setAccount(e.target.value)}><option value="scope">{period.scope.length===store.accounts.filter(a=>!a.archived).length?'Tất cả tài khoản':'Phạm vi đã chọn'}</option>{store.accounts.filter(a=>period.scope.includes(a.id)).map(a=><option key={a.id} value={a.id}>{masked?hiddenAccountName(store.accounts,a.id):a.name}</option>)}</select></label></div></div>
   <div className="money-flow-legend"><span><i className="income-dot"/>Thu nhập</span><span><i className="expense-dot"/>Chi tiêu</span><span className="muted">6 tháng gần nhất</span></div>
   {masked?<div key="privacy" className="privacy-placeholder"><EyeOff size={20}/>Biểu đồ đã ẩn cùng số tiền</div>:<div key="chart" className="money-flow-chart-scroll"><div className="money-flow-chart" ref={ref} aria-hidden="true"/></div>}
   <div className="money-flow-months" role="group" aria-label="Chọn tháng xem chi tiết">{months.map(m=><button key={m.month} type="button" aria-pressed={m.month===selected} onClick={()=>setSelected(m.month)}>{monthLabel(m.month)}</button>)}</div>

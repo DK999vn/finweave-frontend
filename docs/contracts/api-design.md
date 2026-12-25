@@ -349,7 +349,7 @@ Timeout, thử lại và dự phòng đã chốt ở `behavior.md` §7.1. Ở đ
 |---|---|---|---|---|
 | Gemini | Ngữ cảnh đã tối thiểu hóa và token hóa (CON-L06), chỉ khi có đồng ý mục đích 2 | Ghim model ổn định; bỏ bản `-preview` (CON-V05) | Structured output theo JSON Schema; sai thì yêu cầu sửa 1 lần | Paid tier: Google là bên xử lý dữ liệu (CON-V02); hiển thị `searchEntryPoint` khi dùng grounding (CON-V04) |
 | Groq (nhận giọng nói) | Đoạn audio của lượt nói | Ghim model | Kiểm độ dài văn bản và ngôn ngữ | Kiểm điều khoản dữ liệu ở `ai-design.md` 🟡 |
-| PNJ, BTMC, VNDIRECT | Không có dữ liệu người dùng | Bộ parse có version; sai định dạng thì `stale` | Kiểm khoảng giá hợp lý (giá lệch quá 20% so với lần trước thì giữ lại để người duyệt) | **Kiểm điều khoản cho phép lấy dữ liệu** (CON-L19) 🟡 |
+| PNJ (máy chủ gọi), VNDIRECT (trình duyệt gọi) | Không có dữ liệu người dùng: luôn hỏi cùng một danh sách mã | Bộ parse có version; sai định dạng thì `stale` | Kiểm khoảng giá hợp lý (giá lệch quá 20% so với lần trước thì giữ lại để người duyệt) | **Kiểm điều khoản cho phép lấy dữ liệu** (CON-L19) 🟡 |
 | Resend | Email, nội dung OTP | API v1 | Kiểm mã trạng thái | Không đưa số liệu tài chính vào email |
 | R2 | Ảnh chứng từ (nếu người dùng bật lưu) | API S3 | Link ký sẵn có hạn 5 phút | |
 

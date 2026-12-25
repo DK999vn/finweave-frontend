@@ -254,6 +254,7 @@ Giữ, vì đó là nét riêng của sản phẩm. Sửa hiệu năng (G-UX-03)
 - Xuất lại thành WebM có kênh trong suốt (VP9) cho Chrome và Android, HEVC có kênh trong suốt hoặc WebP động cho Safari 🟡 kiểm hỗ trợ trên iOS. Mỗi tệp ≤ 150 KB.
 - Bỏ vòng xử lý điểm ảnh trên canvas.
 - Chỉ tải khi màn có linh vật đang hiện. Dừng khi tab bị ẩn. Ảnh tĩnh khi người dùng bật Giảm chuyển động.
+- Mặc định thu gọn thành tab hẹp sát mép phải (vùng bấm 44 px, phần nhìn thấy 26 px) để không che số liệu; chỉ mở to khi người dùng bấm, và app nhớ lựa chọn đó (25/12/2026).
 
 ---
 

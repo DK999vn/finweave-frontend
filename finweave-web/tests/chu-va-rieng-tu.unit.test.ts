@@ -58,7 +58,7 @@ describe('V2, V3: chữ và ngày bắt đầu', () => {
   it('chi tiết tài sản dùng tiếng Việt và tên nguồn giá đọc được', () => {
     const detail = source('src/features/Details.tsx');
     for (const word of ['Holding ·', 'provenance', 'half-up', 'cost basis', 'as-of', 'Thiếu quote', '<dt>Quote', 'Nguồn / time', '<dt>FX', 'purity là metadata']) expect(detail, word).not.toContain(word);
-    expect(['pnj-official-sjc', 'btmc-official', 'vndirect-official', 'manual-owner'].map(quoteSourceLabel)).toEqual(['PNJ · giá mua vào', 'BTMC · giá mua vào', 'VNDIRECT · giá khớp', 'Giá bạn khai báo']);
+    expect(['pnj-official-sjc', 'btmc-official', 'vndirect-official', 'vndirect-client', 'manual-owner'].map(quoteSourceLabel)).toEqual(['PNJ · giá mua vào', 'BTMC · giá mua vào', 'VNDIRECT · giá khớp', 'VNDIRECT · giá khớp', 'Giá bạn khai báo']);
   });
   it('tài khoản tiền ghi số dư khai báo, không ghi "giá"', () => {
     expect(source('src/features/Home.tsx')).not.toMatch(/a\.source==='manual-owner'\?'Giá bạn khai báo'/);

@@ -457,7 +457,7 @@ export function computeProactiveBriefing(
   const suggestedPrompts: string[] = [];
   if (priceCreepAlerts.length > 0) {
     const topCreep = priceCreepAlerts[0];
-    suggestedPrompts.push(`Kiểm tra hóa đơn ${topCreep.merchant} tăng ${topCreep.increasePct}% gần đây`);
+    suggestedPrompts.push(`Kiểm tra hóa đơn ${topCreep.merchant} tăng ${String(topCreep.increasePct).replace('.', ',')}% gần đây`);
   }
   if (upcomingBills7d.length > 0) {
     suggestedPrompts.push(`Hóa đơn ${upcomingBills7d[0].merchant} sắp tới ảnh hưởng Tiêu được thế nào?`);

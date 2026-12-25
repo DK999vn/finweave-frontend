@@ -38,8 +38,8 @@
 **Mô tả:** Người dùng khai báo vàng và cổ phiếu đang giữ và thấy giá trị theo giá thị trường, mà không làm méo sổ thu chi.
 
 **Yêu cầu chi tiết:**
-1. **Cổ phiếu:** mã (tra danh mục, mã mơ hồ thì hỏi, không đoán), số lượng, giá vốn tùy chọn; giá từ VNDIRECT 🟡 (kiểm điều khoản dùng thương mại).
-2. **Vàng:** loại (SJC, nhẫn 9999…), đơn vị chỉ hoặc lượng (1 lượng = 10 chỉ); giá từ PNJ, BTMC 🟡.
+1. **Cổ phiếu:** mã (tra danh mục, mã mơ hồ thì hỏi, không đoán), số lượng, giá vốn tùy chọn; giá từ VNDIRECT 🟡 (kiểm điều khoản dùng thương mại), do trình duyệt người dùng lấy vì VNDIRECT không trả lời máy chủ (25/12/2026).
+2. **Vàng:** loại (SJC, nhẫn 9999…), đơn vị chỉ hoặc lượng (1 lượng = 10 chỉ); giá tự động chỉ có nhẫn trơn PNJ 🟡; loại và thương hiệu khác thì người dùng tự nhập giá mua vào. BTMC tạm bỏ từ 25/12/2026 vì nguồn chặn máy chủ và không cho trình duyệt đọc.
 3. Giá lấy theo kiểu singleflight, giữ giá gần nhất khi nguồn lỗi kèm nhãn cũ; thiếu giá thì "chưa có giá", không gán 0.
 4. **Đổi giá chỉ đổi giá trị tài sản, không tạo thu nhập**; mua đầu tư từ tài khoản tiền là chuyển khoản, không tính là chi sinh hoạt.
 5. Không dự báo giá, không khuyến nghị mua bán.
@@ -68,7 +68,7 @@
 **Mô tả:** Người dùng có một bảng tính 3 sheet đồng bộ với sổ thật để lập kế hoạch nhiều năm, không phải tự dựng Excel.
 
 **Yêu cầu chi tiết:**
-1. Trang 1 mục tiêu so với thực tế; Trang 2 kế hoạch 5 năm (thu, chi, tài sản, nợ, tài sản ròng, trả góp `PMT`); Trang 3 so sánh 4 kịch bản.
+1. Trang 1 mục tiêu so với thực tế; Trang 2 kế hoạch 5 năm (thu, chi, tài sản, nợ, tài sản ròng, trả góp `PMT`; năm không có nợ thì ghi "Không có nợ", không hiện tỷ lệ trả nợ); Trang 3 so sánh 4 kịch bản.
 2. Ô nhập sửa trực tiếp; thanh công thức hiện tham chiếu ô; tính lại tức thì; xuất CSV.
 3. Lưu qua `GET/PUT` workbook có `version` (lệch thì 409).
 4. Trợ lý dựng được bảng từ hội thoại (FR-AGT-06) rồi mở `/plan/sheet`.
