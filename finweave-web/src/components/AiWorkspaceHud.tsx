@@ -131,11 +131,11 @@ export function AiWorkspaceHud({
             <Sparkles size={16} />
             <strong>AI Bản tin tuần &amp; Cảnh báo chủ động</strong>
           </div>
-          {delta !== null && (
+          {!masked && delta !== null && (
             <Badge tone={delta > 10 ? 'warning' : 'positive'}>
               {delta >= 0 ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
               <span style={{ marginLeft: 4 }}>
-                {delta >= 0 ? `+${delta}%` : `${delta}%`} vs TB 4 tuần
+                {delta >= 0 ? '+' : ''}{String(delta).replace('.', ',')}% so với TB 4 tuần
               </span>
             </Badge>
           )}

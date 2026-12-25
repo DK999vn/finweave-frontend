@@ -131,7 +131,7 @@ test('GATE 4: Chat Multimodal OCR inside timeline, Ctrl+V paste, bulk save & Rev
 
   const dupWarning = page.getByRole('dialog').locator('.notice.warning');
   await expect(dupWarning).toBeVisible();
-  await expect(dupWarning).toContainText('nghi trùng hóa đơn/ảnh OCR');
+  await expect(dupWarning).toContainText('Có thể trùng');
   await page.getByRole('button', { name: 'Hủy', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 

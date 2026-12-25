@@ -11,3 +11,12 @@ export function priceKind(quote: Pick<Quote, 'source'>): PriceKind {
   if (quote.source === 'manual-owner') return 'owner';
   return 'not-real';
 }
+
+/** Tên nguồn giá để hiện cho người dùng; nguồn lạ thì giữ nguyên mã. */
+export function quoteSourceLabel(source: string): string {
+  if (source === 'btmc-official') return 'BTMC · giá mua vào';
+  if (source.startsWith('pnj-official-')) return 'PNJ · giá mua vào';
+  if (source === 'vndirect-official') return 'VNDIRECT · giá khớp';
+  if (source === 'manual-owner') return 'Giá bạn khai báo';
+  return source;
+}

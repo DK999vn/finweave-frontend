@@ -31,6 +31,7 @@ import {
   savePlanAimWorkbook,
 } from '../services/plan-aim';
 import { PlanAimCharts } from '../components/PlanAimCharts';
+import { SheetNumberInput } from '../components/SheetNumberInput';
 import { Subtabs } from '../components/Subtabs';
 import { Badge, Button, Modal } from '../components/ui';
 import { planTabs } from './MonthlyBudget';
@@ -41,12 +42,6 @@ const SHEET_TABS: { key: PlanAimSheetKey; title: string }[] = [
   { key: 'fiveYear', title: 'Trang 2: Kế hoạch 5 năm' },
   { key: 'whatIf', title: 'Trang 3: So sánh 4 kịch bản' },
 ];
-
-function safeNum(val: string, fallback = 0): number {
-  const cleaned = String(val).replace(/[^\d.-]/g, '');
-  const n = Number(cleaned);
-  return Number.isFinite(n) ? n : fallback;
-}
 
 export function PlanAimSheet() {
   const { store, location, masked, perform, setToast } = useApp();
@@ -191,7 +186,7 @@ export function PlanAimSheet() {
               ? it
               : {
                   ...it,
-                  [field]: field === 'label' ? rawVal : Math.max(0, Math.round(safeNum(rawVal))),
+                  [field]: field === 'label' ? rawVal : Math.max(0, Math.round(Number(rawVal))),
                 },
           ),
         },
@@ -435,30 +430,28 @@ export function PlanAimSheet() {
                   <td className="pa-row-num">3</td>
                   <td><strong>Số dư đầu kỳ</strong></td>
                   <td className="pa-num-cell">
-                    <input
-                      aria-label="Số dư đầu kỳ mục tiêu"
-                      className="pa-cell-input pa-num-cell"
-                      disabled={masked}
-                      value={masked ? '•••' : displayWorkbook.goalsSheet.startingBalanceGoal}
-                      onChange={(e) =>
+                    <SheetNumberInput
+                      masked={masked}
+                      label="Số dư đầu kỳ mục tiêu"
+                      value={displayWorkbook.goalsSheet.startingBalanceGoal}
+                      onValue={(n) =>
                         mutateWorkbook((prev) => ({
                           ...prev,
-                          goalsSheet: { ...prev.goalsSheet, startingBalanceGoal: safeNum(e.target.value) },
+                          goalsSheet: { ...prev.goalsSheet, startingBalanceGoal: n },
                         }))
                       }
                     />
                   </td>
                   <td className="pa-num-cell">
-                    <input
-                      aria-label="Số dư đầu kỳ thực tế"
-                      className="pa-cell-input pa-num-cell"
-                      disabled={masked}
-                      value={masked ? '•••' : displayWorkbook.goalsSheet.startingBalanceActual}
-                      onChange={(e) =>
+                    <SheetNumberInput
+                      masked={masked}
+                      label="Số dư đầu kỳ thực tế"
+                      value={displayWorkbook.goalsSheet.startingBalanceActual}
+                      onValue={(n) =>
                         mutateWorkbook(
                           (prev) => ({
                             ...prev,
-                            goalsSheet: { ...prev.goalsSheet, startingBalanceActual: safeNum(e.target.value) },
+                            goalsSheet: { ...prev.goalsSheet, startingBalanceActual: n },
                           }),
                           true,
                         )
@@ -514,24 +507,22 @@ export function PlanAimSheet() {
                               className={`pa-num-cell ${selectedRef === `Goals!C${rowNum}` ? 'pa-cell-selected' : ''}`}
                               onClick={() => setSelectedRef(`Goals!C${rowNum}`)}
                             >
-                              <input
-                                aria-label={`Mục tiêu dòng ${rowNum}`}
-                                className="pa-cell-input pa-num-cell"
-                                disabled={masked}
-                                value={masked ? '•••' : item.goal}
-                                onChange={(e) => handleGoalItemChange(item.id, 'goal', e.target.value)}
+                              <SheetNumberInput
+                                masked={masked}
+                                label={`Mục tiêu dòng ${rowNum}`}
+                                value={item.goal}
+                                onValue={(n) => handleGoalItemChange(item.id, 'goal', String(n))}
                               />
                             </td>
                             <td
                               className={`pa-num-cell ${selectedRef === `Goals!D${rowNum}` ? 'pa-cell-selected' : ''}`}
                               onClick={() => setSelectedRef(`Goals!D${rowNum}`)}
                             >
-                              <input
-                                aria-label={`Thực tế dòng ${rowNum}`}
-                                className="pa-cell-input pa-num-cell"
-                                disabled={masked}
-                                value={masked ? '•••' : item.actual}
-                                onChange={(e) => handleGoalItemChange(item.id, 'actual', e.target.value)}
+                              <SheetNumberInput
+                                masked={masked}
+                                label={`Thực tế dòng ${rowNum}`}
+                                value={item.actual}
+                                onValue={(n) => handleGoalItemChange(item.id, 'actual', String(n))}
                               />
                             </td>
                             <td
@@ -631,13 +622,12 @@ export function PlanAimSheet() {
                     <td>{row.label}</td>
                     {(['y1', 'y2', 'y3', 'y4', 'y5'] as const).map((yk) => (
                       <td key={yk} className="pa-num-cell">
-                        <input
-                          aria-label={`${row.label} ${yk}`}
-                          className="pa-cell-input pa-num-cell"
-                          disabled={masked}
-                          value={masked ? '•••' : row[yk]}
-                          onChange={(e) => {
-                            const val = Math.max(0, Math.round(safeNum(e.target.value)));
+                        <SheetNumberInput
+                          masked={masked}
+                          label={`${row.label} ${yk}`}
+                          value={row[yk]}
+                          onValue={(n) => {
+                            const val = Math.max(0, Math.round(n));
                             mutateWorkbook((prev) => ({
                               ...prev,
                               fiveYearSheet: {
@@ -750,13 +740,12 @@ export function PlanAimSheet() {
                       <td className="pa-row-num">{rowNum}</td>
                       <td>{loan.name}</td>
                       <td className="pa-num-cell">
-                        <input
-                          aria-label={`Gốc vay ${loan.name}`}
-                          className="pa-cell-input pa-num-cell"
-                          disabled={masked}
-                          value={masked ? '•••' : loan.principal}
-                          onChange={(e) => {
-                            const val = Math.max(0, Math.round(safeNum(e.target.value)));
+                        <SheetNumberInput
+                          masked={masked}
+                          label={`Gốc vay ${loan.name}`}
+                          value={loan.principal}
+                          onValue={(n) => {
+                            const val = Math.max(0, Math.round(n));
                             mutateWorkbook((prev) => ({
                               ...prev,
                               fiveYearSheet: {
@@ -770,13 +759,13 @@ export function PlanAimSheet() {
                         />
                       </td>
                       <td className="pa-num-cell">
-                        <input
-                          aria-label={`Lãi suất năm (%) ${loan.name}`}
-                          className="pa-cell-input pa-num-cell"
-                          disabled={masked}
-                          value={(loan.annualRate * 100).toFixed(1)}
-                          onChange={(e) => {
-                            const val = Math.max(0, Math.min(40, safeNum(e.target.value))) / 100;
+                        <SheetNumberInput
+                          masked={masked}
+                          decimal
+                          label={`Lãi suất năm (%) ${loan.name}`}
+                          value={loan.annualRate * 100}
+                          onValue={(n) => {
+                            const val = Math.max(0, Math.min(40, n)) / 100;
                             mutateWorkbook((prev) => ({
                               ...prev,
                               fiveYearSheet: {
@@ -790,13 +779,12 @@ export function PlanAimSheet() {
                         />
                       </td>
                       <td className="pa-num-cell">
-                        <input
-                          aria-label={`Số tháng vay ${loan.name}`}
-                          className="pa-cell-input pa-num-cell"
-                          disabled={masked}
+                        <SheetNumberInput
+                          masked={masked}
+                          label={`Số tháng vay ${loan.name}`}
                           value={loan.months}
-                          onChange={(e) => {
-                            const val = Math.max(1, Math.min(480, Math.round(safeNum(e.target.value, 12))));
+                          onValue={(n) => {
+                            const val = Math.max(1, Math.min(480, Math.round(n)));
                             mutateWorkbook((prev) => ({
                               ...prev,
                               fiveYearSheet: {
@@ -881,13 +869,12 @@ export function PlanAimSheet() {
                     <td className="pa-row-num">{13 + idx}</td>
                     <td>{fx.label}</td>
                     <td className="pa-num-cell">
-                      <input
-                        aria-label={`Chi phí năm ${fx.label}`}
-                        className="pa-cell-input pa-num-cell"
-                        disabled={masked}
-                        value={masked ? '•••' : fx.annualCost}
-                        onChange={(e) => {
-                          const val = Math.max(0, Math.round(safeNum(e.target.value)));
+                      <SheetNumberInput
+                        masked={masked}
+                        label={`Chi phí năm ${fx.label}`}
+                        value={fx.annualCost}
+                        onValue={(n) => {
+                          const val = Math.max(0, Math.round(n));
                           mutateWorkbook((prev) => ({
                             ...prev,
                             whatIfSheet: {
@@ -935,13 +922,12 @@ export function PlanAimSheet() {
                     <td className="pa-row-num">{30 + idx}</td>
                     <td>{vr.label} (mỗi tháng)</td>
                     <td className="pa-num-cell">
-                      <input
-                        aria-label={`${vr.label} gốc mỗi tháng`}
-                        className="pa-cell-input pa-num-cell"
-                        disabled={masked}
-                        value={masked ? '•••' : vr.monthlyBase}
-                        onChange={(e) => {
-                          const val = Math.max(0, Math.round(safeNum(e.target.value)));
+                      <SheetNumberInput
+                        masked={masked}
+                        label={`${vr.label} gốc mỗi tháng`}
+                        value={vr.monthlyBase}
+                        onValue={(n) => {
+                          const val = Math.max(0, Math.round(n));
                           mutateWorkbook((prev) => ({
                             ...prev,
                             whatIfSheet: {
@@ -956,12 +942,13 @@ export function PlanAimSheet() {
                     </td>
                     {(['s1Pct', 's2Pct', 's3Pct', 's4Pct'] as const).map((pk) => (
                       <td key={pk} className="pa-num-cell">
-                        <input
-                          aria-label={`${vr.label} ${pk} (%)`}
-                          className="pa-cell-input pa-num-cell"
+                        <SheetNumberInput
+                          masked={masked}
+                          decimal
+                          label={`${vr.label} ${pk} (%)`}
                           value={Math.round(vr[pk] * 100)}
-                          onChange={(e) => {
-                            const val = Math.max(0, Math.min(300, safeNum(e.target.value, 100))) / 100;
+                          onValue={(n) => {
+                            const val = Math.max(0, Math.min(300, n)) / 100;
                             mutateWorkbook((prev) => ({
                               ...prev,
                               whatIfSheet: {
@@ -988,13 +975,12 @@ export function PlanAimSheet() {
                     <td className="pa-row-num">{47 + idx}</td>
                     <td>{inc.label}</td>
                     <td className="pa-num-cell">
-                      <input
-                        aria-label={`${inc.label} gốc mỗi năm`}
-                        className="pa-cell-input pa-num-cell"
-                        disabled={masked}
-                        value={masked ? '•••' : inc.annualBase}
-                        onChange={(e) => {
-                          const val = Math.max(0, Math.round(safeNum(e.target.value)));
+                      <SheetNumberInput
+                        masked={masked}
+                        label={`${inc.label} gốc mỗi năm`}
+                        value={inc.annualBase}
+                        onValue={(n) => {
+                          const val = Math.max(0, Math.round(n));
                           mutateWorkbook((prev) => ({
                             ...prev,
                             whatIfSheet: {

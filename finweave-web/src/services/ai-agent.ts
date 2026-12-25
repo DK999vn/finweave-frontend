@@ -1977,7 +1977,7 @@ export async function scanReceiptToToolProposals(params: {
       const amountVnd = Number(r.amount);
       const txDate = r.date || clockDay;
       const dateProblem = !r.date ? 'Ảnh không ghi rõ ngày, đang để hôm nay' : r.date < store.tracking || r.date > clockDay ? 'Ngày ngoài khoảng sổ đang ghi, cần sửa trước khi lưu' : '';
-      const similar = findSimilarPostedEvent(store.events, { accountId, kind, amountVnd, date: txDate });
+      const similar = findSimilarPostedEvent(store.events, { accountId, kind, amountVnd, date: txDate, description });
       const rowHasDupWarn = (r.warnings ?? []).some((w) => /tr[uù]ng|duplicate/i.test(w));
       const isPossibleDup = Boolean(similar || rowHasDupWarn);
       const items = scan.rows.length === 1 ? chatLineItems(scan) : [];

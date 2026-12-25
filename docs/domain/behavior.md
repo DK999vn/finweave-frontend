@@ -329,7 +329,7 @@ Ngưỡng của Affordability chốt ở SRS (FR-SHOP). Nguyên tắc: so giá v
 ### 5.7. Khử trùng giao dịch khi import
 
 1. **Dấu vân tay cứng:** `(tài khoản, ngày, số tiền, hash(mô tả chuẩn hóa))` trùng thì bỏ qua, có ghi chú.
-2. **Nghi trùng mềm:** cùng tài khoản và cùng số tiền, ngày lệch ±1, mô tả giống nhau (`similarity` của `pg_trgm` ≥ 0,6) → vào `needs_review`, **không tự bỏ**.
+2. **Nghi trùng mềm:** cùng tài khoản và cùng số tiền, ngày lệch ±1, mô tả giống nhau (độ giống kiểu `pg_trgm` ≥ 0,6, hoặc cùng nhắc một tên riêng) → vào `needs_review`, **không tự bỏ**. Khi nhập tay, bước xem trước cảnh báo và nêu khoản đã ghi (`finweave-backend/src/engine/duplicate.ts`).
 
 ### 5.8. Lời chào không lặp trong 10 lần mở (UC-28, BR-78)
 

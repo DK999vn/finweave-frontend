@@ -8,6 +8,7 @@ import { command } from './replay.ts';
 import { token, jcs, sha } from './crypto.ts';
 import { ApiError, fail } from './errors.ts';
 import { money, decimal, sumMoney, EngineInputError } from '../engine/exact.ts';
+import { duplicateWarning, pickDuplicate } from '../engine/duplicate.ts';
 import { posting, quantity, formatQuantity } from '../engine/posting.ts';
 import { object, checkObjectVersions, history, histories, eventRevision, group, balance, vnd, metric, accountProjection, holdingProjection, holdingProjections, holdingQuantity, eventProjection } from './finance-store.ts';
 import { previewCheck, previewDigest } from './finance-preview.ts';
@@ -253,10 +254,10 @@ export async function financeOperation(tx: Tx, config: Config, a: Actor, req: En
             let after: any;
             try { if (['createAccount', 'archiveAccount'].includes(probe.operationId)) await workspaceOperation(tx, config, a, probe, true); else if (businessMutations.includes(probe.operationId)) await applyBusiness(tx, a, w, probe); else await applyFinance(tx, a, w, probe); await tx.query('SET CONSTRAINTS ALL IMMEDIATE'); after = await snapshot(tx, (await tx.one('SELECT * FROM fw_finance.workspaces WHERE id=$1', [w.id]))!, a.now, pCtx); } finally { await tx.query('ROLLBACK TO SAVEPOINT preview_effect'); await tx.query('RELEASE SAVEPOINT preview_effect'); }
             const id = token(), expiresAt = new Date(a.now + 5 * 60000).toISOString(), digest = previewDigest(i.operationId, i.input, w.version, i.expectedObjectVersions);
-            const warnings: string[] = businessMutations.includes(i.operationId) ? ['Plan/Goal changes preserve actual cash; referenced Plan/Goal versions identify the proposed changes.'] : [];
+            const warnings: string[] = businessMutations.includes(i.operationId) ? ['Kế hoạch và mục tiêu chỉ là dự tính: lưu xong, số dư thật không đổi.'] : [];
             if (i.operationId === 'createEvent' && i.input?.posting !== 'draft' && i.input?.accountId && i.input?.kind && i.input?.amount?.value && /^\d{4}-\d{2}-\d{2}$/.test(String(i.input?.date ?? ''))) {
-                const dup = await tx.one(
-                    `SELECT id FROM fw_finance.event_heads
+                const { rows } = await tx.query<{ date: string; description: string; amount: string }>(
+                    `SELECT payload->>'date' AS date, COALESCE(payload->>'description', '') AS description, payload->'amount'->>'value' AS amount FROM fw_finance.event_heads
                      WHERE workspace_id = $1
                        AND payload->>'posting' = 'posted'
                        AND COALESCE(payload->>'reconciliation', 'clear') <> 'reversed'
@@ -264,10 +265,11 @@ export async function financeOperation(tx: Tx, config: Config, a: Actor, req: En
                        AND payload->>'kind' = $3
                        AND payload->'amount'->>'value' = $4
                        AND ABS((payload->>'date')::date - ($5)::date) <= 1
-                     LIMIT 1`,
+                     LIMIT 50`,
                     [w.id, i.input.accountId, i.input.kind, String(i.input.amount.value), String(i.input.date)],
                 );
-                if (dup) warnings.push('Phát hiện giao dịch tương tự đã có trong sổ (nghi trùng hóa đơn/ảnh OCR). Kiểm tra trước khi xác nhận.');
+                const dup = pickDuplicate(rows, String(i.input.date), String(i.input.description ?? ''));
+                if (dup) warnings.push(duplicateWarning(dup));
             }
             await tx.query('INSERT INTO fw_finance.previews VALUES($1,$2,$3,$4,$5,$6,$7)', [w.id, id, a.identity.id, w.version, digest, expiresAt, i]);
             return { data: { previewToken: id, operationId: i.operationId, workspaceVersion: w.version, expiresAt, before, after, warnings, classification: businessMutations.includes(i.operationId) ? 'planned' : 'actual' }, version: w.version };

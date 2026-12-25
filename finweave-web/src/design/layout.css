@@ -492,9 +492,10 @@
   left: calc(var(--sidebar) + 32px);
   bottom: 24px;
   max-width: calc(100vw - 460px);
-  background: #381410;
-  color: #ffffff;
-  border: 1px solid rgba(229, 178, 76, 0.35);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  border: 1px solid var(--color-border);
+  border-left: 4px solid var(--color-primary);
   padding: 12px 16px;
   border-radius: 12px;
   display: flex;
@@ -505,13 +506,17 @@
   font-size: 14px;
 }
 
+.toast[role='alert'] {
+  border-left-color: var(--color-error);
+}
+
 .toast button {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 32px;
-  min-height: 32px;
-  color: #ffffff;
+  min-width: 44px;
+  min-height: 44px;
+  color: inherit;
   background: transparent;
   border: 0;
 }

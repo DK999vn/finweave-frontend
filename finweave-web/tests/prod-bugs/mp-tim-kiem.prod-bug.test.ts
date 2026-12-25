@@ -1,6 +1,7 @@
 // MP · L-C10: tìm "pho" ra cả "Cơm trưa văn phòng" vì khớp chuỗi con sau khi bỏ dấu.
 // Test lấy NGUYÊN biểu thức lọc tìm kiếm trong Transactions.tsx ra chạy, nên kiểm đúng code đang chạy trên giao diện.
 import { describe, expect, it } from 'vitest';
+import { listCategory } from '../../src/domain/event-view';
 import { foldVi } from '../../src/domain/vi-text';
 import { read } from './ui-scan';
 
@@ -10,7 +11,7 @@ const expr = src.match(/\(!search\|\|([^&]*?\.includes\([^)]*\([^)]*\)\))\)/)?.[
 type Ev = { id: string; description: string; reference?: string; category: string };
 const matches = (e: Ev, search: string): boolean =>
   // eslint-disable-next-line no-new-func
-  new Function('foldVi', 'e', 'search', `return ${expr};`)(foldVi, e, search);
+  new Function('foldVi', 'listCategory', 'e', 'search', `return ${expr};`)(foldVi, listCategory, e, search);
 
 const EVENTS: Ev[] = [
   { id: 'e1', description: 'Phở bò tái', category: 'Ăn uống' },

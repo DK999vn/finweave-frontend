@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as echarts from 'echarts';
+import { compactVnd } from './chart-format';
 import type { EvaluatedWorkbook, GoalRoadmapResult, PlanAimSheetKey } from '../domain/plan-aim-engine';
 
 interface PlanAimChartsProps {
@@ -41,16 +42,6 @@ function useThemeColors() {
     tooltipBg: isDark ? '#211412' : '#ffffff',
     tooltipBorder: isDark ? '#442e28' : '#e1dad4',
   };
-}
-
-function fmtCompactVnd(val: number, masked?: boolean) {
-  if (masked) return '••• ₫';
-  const abs = Math.abs(val);
-  const sign = val < 0 ? '-' : '';
-  if (abs >= 1_000_000_000) return `${sign}${(abs / 1_000_000_000).toFixed(2)} tỷ`;
-  if (abs >= 1_000_000) return `${sign}${(abs / 1_000_000).toFixed(1)} tr`;
-  if (abs >= 1_000) return `${sign}${Math.round(abs / 1_000)}k`;
-  return `${sign}${Math.round(abs)} đ`;
 }
 
 function fmtFullVnd(val: number, masked?: boolean) {
@@ -143,16 +134,16 @@ export function PlanAimCharts({ sheet, evaluated, goalPlan, masked }: PlanAimCha
         formatter: (params: any) => axisTooltipFormatter(params, masked),
       },
       legend: { bottom: 0, textStyle: { color: theme.muted } },
-      grid: { top: 20, left: 64, right: 18, bottom: 38 },
+      grid: { top: 20, left: 64, right: 18, bottom: 72 },
       xAxis: {
         type: 'category',
         data: ['Thu nhập', 'Dành cho mục tiêu', 'Chi tiêu', 'Số dư cuối kỳ'],
-        axisLabel: { color: theme.muted },
+        axisLabel: { color: theme.muted, interval: 0, fontSize: 11, width: 62, overflow: 'break' },
         axisLine: { lineStyle: { color: theme.grid } },
       },
       yAxis: {
         type: 'value',
-        axisLabel: { color: theme.muted, formatter: (v: number) => fmtCompactVnd(v, masked) },
+        axisLabel: { color: theme.muted, formatter: (v: number) => compactVnd(v, masked) },
         splitLine: { lineStyle: { color: theme.grid } },
       },
       series: [
@@ -195,7 +186,7 @@ export function PlanAimCharts({ sheet, evaluated, goalPlan, masked }: PlanAimCha
             formatter: (params: any) => axisTooltipFormatter(params, masked, 'Năm '),
           },
           legend: { bottom: 0, textStyle: { color: theme.muted } },
-          grid: { top: 20, left: 68, right: 20, bottom: 38 },
+          grid: { top: 20, left: 68, right: 20, bottom: 72 },
           xAxis: {
             type: 'category',
             data: goalPlan.yearlySchedule.map((y) => `${y.year}`),
@@ -203,7 +194,7 @@ export function PlanAimCharts({ sheet, evaluated, goalPlan, masked }: PlanAimCha
           },
           yAxis: {
             type: 'value',
-            axisLabel: { color: theme.muted, formatter: (v: number) => fmtCompactVnd(v, masked) },
+            axisLabel: { color: theme.muted, formatter: (v: number) => compactVnd(v, masked) },
             splitLine: { lineStyle: { color: theme.grid } },
           },
           series: [
@@ -236,10 +227,10 @@ export function PlanAimCharts({ sheet, evaluated, goalPlan, masked }: PlanAimCha
             formatter: (params: any) => axisTooltipFormatter(params, masked),
           },
           legend: { bottom: 0, textStyle: { color: theme.muted } },
-          grid: { top: 18, left: 130, right: 24, bottom: 36 },
+          grid: { top: 18, left: 130, right: 24, bottom: 72 },
           xAxis: {
             type: 'value',
-            axisLabel: { color: theme.muted, formatter: (v: number) => fmtCompactVnd(v, masked) },
+            axisLabel: { color: theme.muted, formatter: (v: number) => compactVnd(v, masked) },
             splitLine: { lineStyle: { color: theme.grid } },
           },
           yAxis: {
@@ -294,11 +285,11 @@ export function PlanAimCharts({ sheet, evaluated, goalPlan, masked }: PlanAimCha
         formatter: (params: any) => axisTooltipFormatter(params, masked, 'Năm '),
       },
       legend: { bottom: 0, textStyle: { color: theme.muted } },
-      grid: { top: 20, left: 68, right: 20, bottom: 38 },
+      grid: { top: 20, left: 68, right: 20, bottom: 72 },
       xAxis: { type: 'category', data: labels, axisLabel: { color: theme.muted } },
       yAxis: {
         type: 'value',
-        axisLabel: { color: theme.muted, formatter: (v: number) => fmtCompactVnd(v, masked) },
+        axisLabel: { color: theme.muted, formatter: (v: number) => compactVnd(v, masked) },
         splitLine: { lineStyle: { color: theme.grid } },
       },
       series: [
@@ -319,11 +310,11 @@ export function PlanAimCharts({ sheet, evaluated, goalPlan, masked }: PlanAimCha
         formatter: (params: any) => axisTooltipFormatter(params, masked, 'Năm '),
       },
       legend: { bottom: 0, textStyle: { color: theme.muted } },
-      grid: { top: 20, left: 68, right: 20, bottom: 38 },
+      grid: { top: 20, left: 68, right: 20, bottom: 72 },
       xAxis: { type: 'category', data: labels, axisLabel: { color: theme.muted } },
       yAxis: {
         type: 'value',
-        axisLabel: { color: theme.muted, formatter: (v: number) => fmtCompactVnd(v, masked) },
+        axisLabel: { color: theme.muted, formatter: (v: number) => compactVnd(v, masked) },
         splitLine: { lineStyle: { color: theme.grid } },
       },
       series: [
@@ -370,7 +361,7 @@ export function PlanAimCharts({ sheet, evaluated, goalPlan, masked }: PlanAimCha
     xAxis: { type: 'category', data: sLabels, axisLabel: { color: theme.muted, fontSize: 11, interval: 0, rotate: 10 } },
     yAxis: {
       type: 'value',
-      axisLabel: { color: theme.muted, formatter: (v: number) => fmtCompactVnd(v, masked) },
+      axisLabel: { color: theme.muted, formatter: (v: number) => compactVnd(v, masked) },
       splitLine: { lineStyle: { color: theme.grid } },
     },
     series: [{ name, type: 'bar', barMaxWidth: 32, itemStyle: { color, borderRadius: [6, 6, 0, 0] }, data: values }],
@@ -392,8 +383,8 @@ export function PlanAimCharts({ sheet, evaluated, goalPlan, masked }: PlanAimCha
       {
         name: 'Còn dư cả năm',
         type: 'pie',
-        radius: ['46%', '72%'],
-        center: ['50%', '44%'],
+        radius: ['38%', '58%'],
+        center: ['50%', '40%'],
         itemStyle: { borderRadius: 6, borderColor: theme.isDark ? '#1c110f' : '#ffffff', borderWidth: 2 },
         label: { color: theme.text, formatter: '{b}: {d}%', fontSize: 11 },
         data: scenarios.map((s) => ({
@@ -415,11 +406,11 @@ export function PlanAimCharts({ sheet, evaluated, goalPlan, masked }: PlanAimCha
       formatter: (params: any) => axisTooltipFormatter(params, masked),
     },
     legend: { bottom: 0, textStyle: { color: theme.muted, fontSize: 11 } },
-    grid: { top: 18, left: 64, right: 16, bottom: 48 },
+    grid: { top: 18, left: 64, right: 16, bottom: 76 },
     xAxis: { type: 'category', data: sLabels, axisLabel: { color: theme.muted, fontSize: 11, interval: 0, rotate: 10 } },
     yAxis: {
       type: 'value',
-      axisLabel: { color: theme.muted, formatter: (v: number) => fmtCompactVnd(v, masked) },
+      axisLabel: { color: theme.muted, formatter: (v: number) => compactVnd(v, masked) },
       splitLine: { lineStyle: { color: theme.grid } },
     },
     series: [

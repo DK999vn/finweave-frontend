@@ -16,6 +16,7 @@ import {extractCounterparty, loadTagRules, upsertTagRule} from '../domain/tag-ru
 import type {Command,Store} from '../domain/model';
 import {overdraftWarning} from '../domain/balance-warning';
 import {fieldIssues} from '../domain/form-rules';
+import {fmtDate} from '../domain/selectors';
 import {maskMoneyInText} from '../domain/privacy-mask';
 import {MoneyInput} from './MoneyInput';
 import {PlanningPreview} from './PlanningResults';
@@ -124,8 +125,9 @@ export function ActionForm({spec,onClose}:{spec:ActionSpec;onClose:()=>void}){
    {planning&&previewBase&&proposal&&command?<><p className="planning-preview-label">Xem lại dự tính trước khi lưu.</p><PlanningPreview before={previewBase} after={proposal} command={command}/></>:<>
     <Evidence>Đây là bản xem trước, chưa có gì được lưu.</Evidence>
     {overdraft&&<p role="status" className="notice warning" style={{marginTop:12}}>{overdraft}</p>}
-    {result?.note&&<p role="status" className={/nghi trùng|cảnh báo/i.test(result.note)?'notice warning':'notice info'}>{result.note}</p>}
+    {result?.note&&<p role="status" className={/có thể trùng|cảnh báo/i.test(result.note)?'notice warning':'notice info'}>{result.note}</p>}
     <div className="table-wrap" style={{marginTop:16}}><table><caption className="sr-only">Tác động trước và sau xác nhận, VND</caption><thead><tr><th>Chỉ tiêu (VND)</th><th className="num">Trước</th><th className="num">Sau</th></tr></thead><tbody>{(['cash','assets','income','net'] as const).map((k,i)=><tr key={k}><td>{['Tiền hiện có','Tổng tài sản','Thu nhập','Chi tiêu'][i]}</td><td className="num"><MoneyValue value={result?.before[k]??null}/></td><td className="num"><MoneyValue value={result?.after[k]??null}/></td></tr>)}</tbody></table></div>
+    {store&&<p className="small muted" style={{marginTop:8}}>{dataMode==='backend'?`Thu nhập và Chi tiêu cộng từ ${fmtDate(store.tracking)} (ngày bắt đầu theo dõi) đến hôm nay.`:'Thu nhập và Chi tiêu tính trong kỳ đang xem.'}</p>}
    </>}
    {error&&<div className="notice error" role="alert"><p>{error}</p>{uncertain?<><p>Bấm Thử lại để kiểm tra. Nếu lần trước đã lưu rồi thì không ghi thêm lần nữa.</p><Button disabled={busy} onClick={confirm}>Thử lại</Button></>:<Button disabled={busy} onClick={()=>void recompute()}>Cập nhật dữ liệu & tính lại</Button>}</div>}
    <div className="dialog-footer">{!spec.skipForm&&<Button onClick={back} disabled={busy||uncertain}>Điều chỉnh</Button>}<Button onClick={onClose} disabled={busy}>Hủy</Button><Button variant="primary" disabled={busy} onClick={confirm}>{busy?'Đang lưu…':spec.kind==='goal'?'Lưu mục tiêu':spec.kind==='plan'?'Lưu kế hoạch':spec.kind==='simulate'?'Lưu kịch bản':'Xác nhận'}</Button></div>
